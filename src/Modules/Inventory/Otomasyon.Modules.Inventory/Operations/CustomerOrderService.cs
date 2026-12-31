@@ -203,7 +203,7 @@ internal sealed partial class CustomerOrderService(
         var keyed = await operations.FindKeyedAsync(request.IdempotencyKey, cancellationToken);
         // A key that wrote anything else (another movement kind, another document) is a conflict, as on deliver and cancel
         // (review 11 fix round, R2).
-        if (keyed is not null && (!IsOrder(keyed.DocumentKind) || keyed.DocumentId != id || keyed.Kind != MovementKind.Reserve))
+        if (keyed is not null && (!DocumentKinds.IsOrder(keyed.DocumentKind) || keyed.DocumentId != id || keyed.Kind != MovementKind.Reserve))
         {
             return new OperationProblem(StatusCodes.Status409Conflict, Stock.StockPosting.KeyReusedMessage, "idempotencyKey");
         }
@@ -250,9 +250,6 @@ internal sealed partial class CustomerOrderService(
         var outcome = await operations.PostAsync(posting, cancellationToken);
         return outcome.Problem is { } failure ? failure : await AnsweredAsync(id, outcome.Result!, created: false, cancellationToken);
     }
-
-    /// <summary>Whether the ledger names a customer order by this kind (K2).</summary>
-    internal static bool IsOrder(DocumentKind kind) => kind is DocumentKind.Reservation or DocumentKind.CustomerOrder;
 
     /// <summary>
     /// The reservation to change: it exists (404), the caller sees its location (403; the posting checks İşlem), and,

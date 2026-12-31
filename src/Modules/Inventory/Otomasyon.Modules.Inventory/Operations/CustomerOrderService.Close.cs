@@ -378,7 +378,7 @@ internal sealed partial class CustomerOrderService
             return problem is not null ? (problem, null, null, null) : (null, open, await ReadDetailAsync(open!, cancellationToken), null);
         }
 
-        if (!IsOrder(keyed.DocumentKind) || keyed.DocumentId != id || keyed.Kind != kind)
+        if (!DocumentKinds.IsOrder(keyed.DocumentKind) || keyed.DocumentId != id || keyed.Kind != kind)
         {
             return (new OperationProblem(StatusCodes.Status409Conflict, Stock.StockPosting.KeyReusedMessage, "idempotencyKey"), null, null, null);
         }

@@ -364,7 +364,7 @@ internal sealed class MovementQueries(
     /// </summary>
     private IQueryable<MovementRecord> OfDocument(IQueryable<MovementRecord> query, DocumentKind kind, Guid id)
     {
-        if (!IsOrder(kind))
+        if (!DocumentKinds.IsOrder(kind))
         {
             return query.Where(m => m.DocumentKind == kind && m.DocumentId == id);
         }
@@ -377,7 +377,7 @@ internal sealed class MovementQueries(
     /// <summary>The ledger lines of one document; of what a transfer brought, only those that went to the order.</summary>
     private IQueryable<MovementLineRecord> OfDocument(IQueryable<MovementLineRecord> query, DocumentKind kind, Guid id)
     {
-        if (!IsOrder(kind))
+        if (!DocumentKinds.IsOrder(kind))
         {
             return query.Where(l => l.DocumentKind == kind && l.DocumentId == id);
         }
@@ -385,8 +385,6 @@ internal sealed class MovementQueries(
         var ids = db.MovementLines.Where(l => l.DocumentKind == kind && l.DocumentId == id).Select(l => l.LineId).Union(IntoOrder(id).Select(l => l.LineId));
         return query.Where(l => ids.Contains(l.LineId));
     }
-
-    private static bool IsOrder(DocumentKind kind) => kind is DocumentKind.Reservation or DocumentKind.CustomerOrder;
 
     private IQueryable<MovementLineRecord> IntoOrder(Guid id) =>
         db.MovementLines.Where(l => (l.ToDocumentKind == DocumentKind.Reservation || l.ToDocumentKind == DocumentKind.CustomerOrder) && l.ToDocumentId == id);

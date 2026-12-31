@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
-using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Picking;
@@ -59,7 +58,7 @@ internal sealed partial class StockPosting
         MovementHeader header, PostingContext context, IReadOnlyCollection<Guid> takes, IReadOnlyCollection<Guid> moves, CancellationToken cancellationToken)
     {
         IEnumerable<Guid> products = takes;
-        if (CustomerOrderService.IsOrder(header.Document.Kind))
+        if (DocumentKinds.IsOrder(header.Document.Kind))
         {
             var orderId = header.Document.Id;
             products = products.Concat(moves)
@@ -114,7 +113,7 @@ internal sealed partial class StockPosting
             return;
         }
 
-        if (CustomerOrderService.IsOrder(header.Document.Kind))
+        if (DocumentKinds.IsOrder(header.Document.Kind))
         {
             orders.Add(header.Document.Id);
         }
@@ -141,7 +140,7 @@ internal sealed partial class StockPosting
     /// </summary>
     private async Task RefreshAsync(HeldAllocations held, MovementHeader header, CancellationToken cancellationToken)
     {
-        if ((CustomerOrderService.IsOrder(header.Document.Kind) || held.BoundTo is not null) && held.Allocated.Count > 0)
+        if ((DocumentKinds.IsOrder(header.Document.Kind) || held.BoundTo is not null) && held.Allocated.Count > 0)
         {
             foreach (var (productId, allocated) in await AllocationStore.ReadAsync(db, held.BranchId, held.Allocated.Keys, cancellationToken))
             {
@@ -416,7 +415,7 @@ internal sealed partial class StockPosting
     {
         var arrives = transfer is not null && movement.Kind == MovementKind.TransferReceipt;
         var orderId = arrives ? held.BoundTo!.Value : movement.DocumentId;
-        if ((!arrives && !CustomerOrderService.IsOrder(movement.DocumentKind))
+        if ((!arrives && !DocumentKinds.IsOrder(movement.DocumentKind))
             || await AllocationStore.LockOrderAsync(db, orderId, cancellationToken) is not { Type: CustomerOrderType.Order } order)
         {
             return null;
