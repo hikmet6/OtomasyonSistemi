@@ -107,11 +107,11 @@ public sealed class PendingLiveTests
     }
 
     /// <summary>
-    /// T2-13: a new notification, or one read on another device, reads the bell again; "Bekleyen ürünü gelen sipariş" too, since goods
-    /// may arrive for an order without a stock signal of the kind it hears.
+    /// T2-13: a new notification, or one read on this or another device, reads the notifications once and none of the work: that has
+    /// topics of its own, goods that arrive for an order those of orders.
     /// </summary>
     [Fact]
-    public async Task A_notification_signal_reads_once()
+    public async Task A_notification_signal_reads_the_notifications_once_and_no_work()
     {
         await UsedAsync(InventoryPermissions.ReservationsView.Equals);
         desk.Items = [NotificationDesk.Item(2), .. desk.Items];
@@ -121,23 +121,30 @@ public sealed class PendingLiveTests
         clock.Advance(TimeSpan.FromSeconds(1));
         await Task.WhenAll(pending.Idle(), feed.Idle());
 
-        Assert.Equal(["reservations"], endpoints);
+        Assert.Empty(endpoints);
         Assert.Equal(["summary", "list"], desk.Calls);
         Assert.Equal(2, feed.Unread);
     }
 
-    /// <summary>T2-13: work somebody finished makes its notification done, so the topics of the work read the bell too.</summary>
-    [Fact]
-    public async Task Every_work_signal_reads_the_notifications_too()
+    /// <summary>T2-13: work somebody finished makes its notification done, so the topics of that work read the notifications too, once.</summary>
+    [Theory]
+    [InlineData(LiveTopic.Reservations)]
+    [InlineData(LiveTopic.Transfers)]
+    [InlineData(LiveTopic.Receiving)]
+    [InlineData(LiveTopic.Counts)]
+    [InlineData(LiveTopic.Stock)]
+    public async Task A_signal_of_work_that_is_told_of_reads_the_notifications_too(LiveTopic topic)
     {
         await UsedAsync(Everything.Contains);
         desk.Items = [NotificationDesk.Item(1, done: "Tamamlandı")];
 
-        transport.Send(LiveSignal.Everything(LiveTopic.Counts));
+        transport.Send(LiveSignal.Everything(topic));
         clock.Advance(TimeSpan.FromSeconds(1));
         await Task.WhenAll(pending.Idle(), feed.Idle());
 
         Assert.Equal(0, feed.Unread);
+        Assert.Equal(["summary", "list"], desk.Calls);
+        Assert.Equal(7, endpoints.Count);
     }
 
     [Fact]
@@ -198,7 +205,7 @@ public sealed class PendingLiveTests
 
         Assert.Equal(
             [LiveTopic.Reservations, LiveTopic.Counts, LiveTopic.Devices, LiveTopic.Catalog, LiveTopic.Receiving, LiveTopic.Putaway, LiveTopic.Stock,
-                LiveTopic.Transfers, LiveTopic.Notifications],
+                LiveTopic.Transfers],
             PendingLive.Topics);
     }
 

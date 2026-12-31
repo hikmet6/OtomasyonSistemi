@@ -1,5 +1,6 @@
 using MudBlazor;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Operations;
 
@@ -16,12 +17,20 @@ public sealed class NotificationFeed(INotificationsClient client)
     /// <summary>How many the bell's panel shows.</summary>
     public const int PanelRows = 5;
 
+    /// <summary>What changes the notifications: a new one or one read elsewhere, and the work whose end makes one done.</summary>
+    public static IReadOnlyList<LiveTopic> Topics { get; } =
+        [LiveTopic.Notifications, LiveTopic.Reservations, LiveTopic.Transfers, LiveTopic.Receiving, LiveTopic.Counts, LiveTopic.Stock];
+
     private readonly LatestRead latest = new();
 
-    // What this browser marked: a notification read once stays read, whatever an answer asked for before that says.
+    // What this browser marked, for as long as answers asked for before that may still come (Seen).
     private readonly HashSet<long> read = [];
     private readonly HashSet<long> marking = [];
+
+    // Every notification an answer had: "Tümünü okundu say" marks these and none that the person sees only later.
+    private readonly HashSet<long> seen = [];
     private long readUpTo;
+    private int readUpToAt;
 
     // Moves on whenever the person is forgotten: an answer to the one before changes nothing.
     private int person;
@@ -43,8 +52,11 @@ public sealed class NotificationFeed(INotificationsClient client)
     /// <summary>Why the last reading failed.</summary>
     public string? Error { get; private set; }
 
-    /// <summary>When the last reading finished; the layout reads again on navigation only when it is old.</summary>
+    /// <summary>When the last reading that worked finished; the layout reads again on navigation only when it is old.</summary>
     public DateTimeOffset? ReadAt { get; private set; }
+
+    /// <summary>How many markings of this browser succeeded: whoever asks for a list keeps it for <see cref="Seen"/>.</summary>
+    public int Marks { get; private set; }
 
     /// <summary>Starts for a person who signed in.</summary>
     public Task UseAsync()
@@ -62,7 +74,9 @@ public sealed class NotificationFeed(INotificationsClient client)
         running = Task.CompletedTask;
         read.Clear();
         marking.Clear();
-        (readUpTo, Unread, Latest, Loaded, Error, ReadAt) = (0, null, [], false, null, null);
+        seen.Clear();
+        (readUpTo, readUpToAt) = (0, 0);
+        (Unread, Latest, Loaded, Error, ReadAt) = (null, [], false, null, null);
         Changed?.Invoke();
     }
 
@@ -72,14 +86,35 @@ public sealed class NotificationFeed(INotificationsClient client)
     /// </summary>
     public Task RefreshAsync() => used ? running = ReadAsync(latest.Start()) : Task.CompletedTask;
 
-    /// <summary>Navigation's reading: only when the last one is older than <paramref name="age"/>.</summary>
-    public Task RefreshIfOlderAsync(TimeSpan age, DateTimeOffset now) => ReadAt is { } at && now - at > age ? RefreshAsync() : Task.CompletedTask;
+    /// <summary>Navigation's reading: when the last one failed, unless one is on its way, or is older than <paramref name="age"/>.</summary>
+    public Task RefreshIfOlderAsync(TimeSpan age, DateTimeOffset now) =>
+        (Error is not null && running.IsCompleted) || (Error is null && ReadAt is { } at && now - at > age) ? RefreshAsync() : Task.CompletedTask;
 
     /// <summary>The latest reading on its way, if any (tests wait for it).</summary>
     public Task Idle() => running;
 
     /// <summary>Whether a notification calls for the person: not read, here or elsewhere, and its work still waits.</summary>
     public bool IsUnread(NotificationItem item) => item.DoneText is null && !IsRead(item);
+
+    /// <summary>
+    /// Takes note of a list the server answered, asked for when <see cref="Marks"/> was <paramref name="asked"/>. Asked for after the
+    /// last marking it knows better than this browser; asked for before it, what was marked meanwhile stays read.
+    /// </summary>
+    public void Seen(IEnumerable<NotificationItem> items, int asked)
+    {
+        foreach (var item in items)
+        {
+            seen.Add(item.Id);
+            if (asked < readUpToAt && item.Id <= readUpTo)
+            {
+                read.Add(item.Id);
+            }
+            else if (asked == Marks && !item.Read)
+            {
+                read.Remove(item.Id);
+            }
+        }
+    }
 
     /// <summary>
     /// Marks one the person opens. It never throws and the way to the document does not wait for it: a notification that could not be
@@ -103,6 +138,7 @@ public sealed class NotificationFeed(INotificationsClient client)
         if (answer.Succeeded)
         {
             read.Add(item.Id);
+            Marks++;
             Changed?.Invoke();
         }
 
@@ -120,16 +156,18 @@ public sealed class NotificationFeed(INotificationsClient client)
             return answer;
         }
 
-        readUpTo = Math.Max(readUpTo, upTo);
+        read.UnionWith(seen.Where(id => id <= upTo));
+        (readUpTo, readUpToAt) = (Math.Max(readUpTo, upTo), ++Marks);
         Changed?.Invoke();
         await RefreshAsync();
         return answer;
     }
 
-    private bool IsRead(NotificationItem item) => item.Read || item.Id <= readUpTo || read.Contains(item.Id);
+    private bool IsRead(NotificationItem item) => item.Read || read.Contains(item.Id);
 
     private async Task ReadAsync(int turn)
     {
+        var asked = Marks;
         var summaryCall = AskAsync(async () => await client.GetSummaryAsync());
         var listCall = AskAsync(async () => await client.ListAsync(null, PanelRows));
         var (summary, list) = (await summaryCall, await listCall);
@@ -142,8 +180,8 @@ public sealed class NotificationFeed(INotificationsClient client)
         var failure = !summary.Succeeded ? summary : !list.Succeeded ? list : null;
         Unread = failure is null ? ((ApiResult<NotificationSummary>)summary).Value!.Unread : null;
         Latest = failure is null ? ((ApiResult<NotificationPage>)list).Value!.Items : [];
-        Error = failure?.ErrorText;
-        (Loaded, ReadAt) = (true, DateTimeOffset.UtcNow);
+        (Loaded, Error, ReadAt) = (true, failure?.ErrorText, failure is null ? DateTimeOffset.UtcNow : ReadAt);
+        Seen(Latest, asked);
         Changed?.Invoke();
     }
 

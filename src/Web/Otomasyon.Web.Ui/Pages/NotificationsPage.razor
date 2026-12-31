@@ -1,5 +1,6 @@
 @page "/bildirimler"
 @attribute [Authorize]
+@using Otomasyon.Web.Ui.Operations
 @implements IDisposable
 @inject INotificationsClient Client
 @inject NotificationFeed Feed
@@ -71,11 +72,10 @@ else if (!loading && error is null)
     /// <summary>The most the server gives at once.</summary>
     private const int MostRows = 50;
 
-    /// <summary>What changes the list: a new notification or one read elsewhere, and the work whose end makes one done.</summary>
-    private static readonly LiveTopic[] Topics =
-        [LiveTopic.Notifications, LiveTopic.Reservations, LiveTopic.Transfers, LiveTopic.Receiving, LiveTopic.Counts, LiveTopic.Stock];
-
     private readonly LiveListReload reload = new(PageSize);
+
+    // The quiet reading asked for after a load runs beside those of the signals: only the latest is used.
+    private readonly LatestRead quiet = new();
     private List<NotificationItem> rows = [];
     private long? next;
     private bool loading = true;
@@ -91,7 +91,7 @@ else if (!loading && error is null)
 
     protected override async Task OnInitializedAsync()
     {
-        live = new LiveRefresher(Live, Topics, _ => true, () => InvokeAsync(ReloadSilentlyAsync), Clock);
+        live = new LiveRefresher(Live, NotificationFeed.Topics, _ => true, () => InvokeAsync(ReloadSilentlyAsync), Clock);
         Feed.Changed += Redraw;
         await LoadAsync();
     }
@@ -115,6 +115,18 @@ else if (!loading && error is null)
         (marking, markError) = (false, answer.Succeeded ? null : answer.ErrorText);
     }
 
+    private async Task<ApiResult<NotificationPage>> AskAsync(long? before, int take)
+    {
+        var asked = Feed.Marks;
+        var page = await Client.ListAsync(before, take);
+        if (page.Succeeded)
+        {
+            Feed.Seen(page.Value!.Items, asked);
+        }
+
+        return page;
+    }
+
     private void Apply(NotificationPage page)
     {
         (rows, next, error, moreError) = ([.. page.Items], page.Next, null, null);
@@ -126,7 +138,7 @@ else if (!loading && error is null)
         var mine = ++generation;
         (loading, listChanged) = (true, false);
         reload.Loading();
-        var page = await Client.ListAsync(null, PageSize);
+        var page = await AskAsync(null, PageSize);
         if (mine != generation)
         {
             return;
@@ -157,8 +169,13 @@ else if (!loading && error is null)
             return;
         }
 
-        var (mine, shown) = (generation, rows.Count);
-        var page = await Client.ListAsync(null, step == LiveReloadStep.Read ? PageSize : Math.Min(shown, MostRows));
+        var (mine, shown, turn) = (generation, rows.Count, quiet.Start());
+        var page = await AskAsync(null, step == LiveReloadStep.Read ? PageSize : Math.Min(shown, MostRows));
+        if (!quiet.IsLatest(turn))
+        {
+            return;
+        }
+
         if (page.Succeeded && reload.Applies(mine == generation, loading, shown, rows.Count))
         {
             if (step == LiveReloadStep.Read)
@@ -190,7 +207,7 @@ else if (!loading && error is null)
     {
         var mine = generation;
         (loading, moreError) = (true, null);
-        var page = await Client.ListAsync(next, PageSize);
+        var page = await AskAsync(next, PageSize);
         if (mine != generation)
         {
             return;

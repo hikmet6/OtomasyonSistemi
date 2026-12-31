@@ -138,6 +138,28 @@ public sealed class NotificationFeedTests
         Assert.False(feed.IsUnread(Item(7)));
     }
 
+    /// <summary>
+    /// "Tümünü okundu say" marks on the server what the person sees at that moment. A lower one that they see only later (a location
+    /// they were given, a row committed late) was not among them: it is unread here too, and can be read.
+    /// </summary>
+    [Fact]
+    public async Task One_that_is_seen_only_after_reading_all_is_unread_and_can_be_marked()
+    {
+        desk.Items = [Item(7), Item(6)];
+        await feed.UseAsync();
+        await feed.MarkAllAsync(7);
+        Assert.Equal(0, feed.Unread);
+
+        desk.Items = [.. desk.Items, Item(5)];
+        await feed.RefreshAsync();
+        var late = feed.Latest.Single(i => i.Id == 5);
+        Assert.Equal((1, true), (feed.Unread, feed.IsUnread(late)));
+
+        await feed.MarkReadAsync(late);
+        Assert.Equal((1, 0), (desk.Asked("read 5"), feed.Unread));
+        Assert.All(feed.Latest, i => Assert.False(feed.IsUnread(i)));
+    }
+
     [Fact]
     public async Task Reading_all_that_failed_says_why_and_changes_nothing()
     {
@@ -177,6 +199,22 @@ public sealed class NotificationFeedTests
 
         // The next person's own state is not covered by what the one before read.
         Assert.True(feed.IsUnread(Item(7)));
+    }
+
+    /// <summary>A bell that knows nothing does not wait for the minute to pass.</summary>
+    [Fact]
+    public async Task After_a_reading_that_failed_moving_to_another_screen_reads_at_once()
+    {
+        await feed.UseAsync();
+        desk.Fails.Add("summary");
+        await feed.RefreshAsync();
+        desk.Fails.Clear();
+
+        await feed.RefreshIfOlderAsync(TimeSpan.FromMinutes(1), DateTimeOffset.UtcNow);
+
+        Assert.Equal((3, 7, null), (desk.Asked("summary"), feed.Unread, feed.Error));
+        await feed.RefreshIfOlderAsync(TimeSpan.FromMinutes(1), DateTimeOffset.UtcNow);
+        Assert.Equal(3, desk.Asked("summary"));
     }
 
     [Fact]
