@@ -33,3 +33,8 @@ Sahibin isteği (2026-12-29, S34 cevabında): "Sistemde çeşitli job'lar kurabi
 **2026-12-30 — 11'den devir (ADR 0024).** Satış raporları saklanan toplam tutmaz; her okumada hareketlerden hesaplanır. Temizlenecek yeni bir kayıt yoktur.
 
 **2026-12-30 — 12'den devir (ADR 0025).** Alım Önerisi hiçbir şey saklamaz; temizlenecek kayıt yoktur. Bir iş öneriyi hesaplayacaksa `PurchaseQueries.RowsAsync` (Reporting, iç sınıf) bütün satırları tek SNAPSHOT'ta verir ve kullanıcı lokasyonuna bakmaz.
+
+**2026-12-31 — 13'ten devir (ADR 0026).**
+- Eski bildirimler `inventory.Notifications.CreatedAt`'e göre silinebilir (indeks `IX_Notifications_CreatedAt`). `NotificationReads` satırları basamaklı gider; belgelere dokunulmaz.
+- Ekranlar 30 günü gösterir: saklama süresi **en az 30 gün** olmalı.
+- Başarım (sunucu incelemesi, 50.000 satır, 35.000'i okuyanın lokasyonunda): 10.000 okunmamış "mal geldi" varken sayı yaklaşık 0,3 s, hepsi okununca 0,17 s, sayfa yaklaşık 10 ms, "Tümünü okundu say" 0,33 s. Silinmedikçe tablo büyür. Sayı okunurken SQL Server birincil anahtarı tarar; `(BranchId, Id)` indeksinde `CreatedAt` yoktur. Silme işi yapılmayacaksa indekse yeniden bakılmalı.

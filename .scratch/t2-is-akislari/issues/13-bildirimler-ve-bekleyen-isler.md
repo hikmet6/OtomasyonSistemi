@@ -1,6 +1,6 @@
 # 13 – Bildirimler ve Bekleyen İşler
 
-Status: needs-triage
+Status: ready-for-human
 Blocked by: 02, 03, 04, 05, 06, 09, T1-16, T1-17
 
 ## Kapsam
@@ -11,9 +11,9 @@ Blocked by: 02, 03, 04, 05, 06, 09, T1-16, T1-17
 
 ## Kabul ölçütleri
 
-- Bildirim yalnız izni ve lokasyonu olan kullanıcıya gider.
-- Okundu bilgisi kişiye bağlıdır: bir cihazda okunan öteki cihazda da okunmuş görünür.
-- Her iş rozette bir kez sayılır; ikinci cihazda sayfa yenilenmeden güncellenir.
+- [x] Bildirim yalnız izni ve lokasyonu olan kullanıcıya gider. (`NotificationReadTests.Only_a_holder_of_permission_and_location_gets_each_kind`, `NotificationReadTests.The_right_counts_on_the_channel_of_the_device`, `NotificationReadTests.A_lost_right_hides_the_row_and_reading_it_answers_404_and_a_regained_one_shows_it_as_it_was_read`)
+- [x] Okundu bilgisi kişiye bağlıdır: bir cihazda okunan öteki cihazda da okunmuş görünür. (`NotificationReadTests.What_a_person_reads_is_read_on_all_their_devices_and_stays_unread_for_another`, `NotificationLiveTests.Reading_reaches_the_persons_other_device_and_only_when_something_was_read`, `LiveBroadcasterTests.A_personal_signal_reaches_only_that_users_connections`)
+- [x] Her iş rozette bir kez sayılır; ikinci cihazda sayfa yenilenmeden güncellenir. (`PendingRepeatedTests.A_late_order_to_be_picked_counts_once_in_the_badge`, `PendingRepeatedTests.A_half_picked_transfer_counts_once`, `PendingWorkTests.What_repeats_among_the_rows_of_a_summary_is_taken_off_the_badge_once`, `NotificationScreenTests.The_badge_is_the_pending_total_and_unread_only_adds_a_dot`, `NotificationScreenTests.A_signal_reads_the_first_page_again_in_place`, `PendingLiveTests.A_notification_signal_reads_the_notifications_once_and_no_work`, `ShellLocationTests.Live_signals_read_bekleyen_isler_again_while_the_user_is_signed_in_and_not_after`, `NotificationLiveTests.Goods_that_arrive_for_an_order_reach_who_sees_orders_and_no_stock`, `NotificationLiveTests.Goods_into_and_out_of_Gelenler_reach_who_shelves_and_sees_no_stock`; iki gerçek cihazla uçtan uca test yoktur)
 
 ## Kararlar
 
@@ -51,3 +51,34 @@ Blocked by: 02, 03, 04, 05, 06, 09, T1-16, T1-17
 **2026-12-30 — 11'den devir (ADR 0024).** "Süresi Dolan Ayırmalar" raporu (`/suresi-dolan-ayirmalar`) eklendi; var olan "Süresi dolan ayırma" Bekleyen İşler kaynağı değişmedi, yeni kaynak ya da bildirim yok. Rapor, üstünde mal duran ayırmaları kart başına satırla listeler; sayısı rozetle aynı olmak zorunda değildir.
 
 **2026-12-30 — 12'den devir (ADR 0025).** Alım Önerisi okuma anında hesaplanır; bildirim ve Bekleyen İşler sayacı yoktur. İstenirse sayı `PurchaseSuggestionList.Total`'dır (`GET /api/reports/purchase-suggestion`); her çağrı bütün hesabı yapar (50.001 kartta yaklaşık 1,6 s), rozet için sık çağrılmamalı.
+
+**2026-12-31 — yapıldı (ADR 0026; commit 3440aa4..61df113).**
+
+Zil panelinde "Bildirimler", sayfa `/bildirimler`, API `/api/notifications` (`/summary`, `/{id}/read`, `/read-all`), canlı konu `LiveTopic.Notifications = 11`, Inventory göçü `AddNotifications`. Yeni izin ve ayar yoktur.
+
+**Bekleyen İşler denetimi (kısa).** "Onay bekleyen belge" bugün yalnız sayım onayıdır.
+
+| Kaynaklar | Canlı konu | Bulunan | Yapılan |
+|---|---|---|---|
+| sipariş: süresi dolan, gecikti, mal geldi, toplanacak, teslim bekleyen | Reservations, Stock | gecikti, toplanacak, teslim bekleyen, mal geldi aynı siparişi birden çok sayıyordu | rozette tekrar düşülür (`OrderSummary.Repeated`); mal geldi + toplanacak iki iş kaldı |
+| transfer: toplanacak, araç bekleyen, gelecek, fark | Transfers | yarım toplanan transfer iki kez | bir kez (`TransferSummary.Repeated`) |
+| sayım: onay, görev, açık, 24 saati geçen | Counts | Raf Sayımı'nı açamayana da satır | yalnız açabilene (`Counts.View`, `Bins.View`, `Stock.View`) |
+| kontrol bekleyen, açık uyuşmazlık | Receiving | yeni boşluk yok | - |
+| raflanacak | Putaway, Stock | stok ve hareket izni olmayanın ikinci cihazı güncellenmiyordu | Gelenler'i değiştiren hareket `Putaway` de yollar |
+| rafa geri alınacak, onay bekleyen cihaz, tanımsız ek | ilgili konular | boşluk yok | - |
+
+Sipariş, sayım, mal kabul ve raflama satırları yalnız görüntülenen lokasyonları da sayar; bildirildi, değiştirilmedi.
+
+**Sahibine sorulmadan verilen kararlar** (hepsi sonradan veriye dokunmadan değiştirilebilir; açık soru yok).
+- Bildirim 30 gün görünür; henüz hiçbir şey silinmez.
+- Kendi yaptığınız işin bildirimi size gelmez; iş sayacı yine sayar. **Gelen mal** bildirimi malı girene de gelir.
+- "Acil" yalnız **Sipariş**'tir, ayırma değil. Kapanana, iptal edilene ya da Normal'e dönene kadar bekler; yeniden Acil yapılırsa yeniden haber verilir.
+- Tezgâhtan depodan istemede mağazaya "acil sipariş", depoya "acil depo isteği" gider.
+- Rozette toplama, teslim ve gecikme tek iştir; tahsis, rafa geri alma, teslim alma ve fark kararı ayrı sayılır.
+- Bildirimler üstte seçilen lokasyonu değil, bütün lokasyonlarınızı kapsar.
+- Depodan gelen mal teslim edebilene, serbest kalan mal ayırma/sipariş yazabilene (`Reservations.Create`) bildirilir.
+- Geri gönderilen sayım "Yeniden sayılıyor", açık siparişin artık beklemediği mal "Artık beklemiyor" diye görünür.
+
+**Bilinen sınırlar.** ADR 0026'da; en önemlisi: mal, başka bir açık işlem siparişi bekler hale getirirken girerse "mal geldi" yazılmaz (sayaç yine gösterir).
+
+Tam test ve tarayıcı denetimi: bekliyor.
