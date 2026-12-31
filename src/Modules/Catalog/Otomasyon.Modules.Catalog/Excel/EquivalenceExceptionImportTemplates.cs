@@ -25,11 +25,7 @@ internal sealed class EquivalenceOverrideImportTemplate(CatalogDbContext db, Pro
     public const string KindColumn = "Tür";
     public const string NoteColumn = "Not";
 
-    public string Key => "kart-istisnalari";
-
-    public string Title => "Kart istisnaları";
-
-    public IReadOnlyList<ExcelColumn> Columns { get; } =
+    public static readonly IReadOnlyList<ExcelColumn> AllColumns =
     [
         new(AInternalCodeColumn, ExcelColumnKind.Code, IsKey: true, Description: "Birinci kartın iç kodu; boşsa Marka + Tam kod.", Example: "RUL-000001"),
         new(ABrandColumn, IsKey: true, Description: "Birinci kartın markası (iç kod boşsa).", Example: ""),
@@ -40,6 +36,12 @@ internal sealed class EquivalenceOverrideImportTemplate(CatalogDbContext db, Pro
         new(KindColumn, Description: "Eş yap, Eş yapma ya da Koşullu; yeni kayıtta zorunlu.", Example: "Eş yap"),
         new(NoteColumn, Description: "Not.", Example: ""),
     ];
+
+    public string Key => "kart-istisnalari";
+
+    public string Title => "Kart istisnaları";
+
+    public IReadOnlyList<ExcelColumn> Columns => AllColumns;
 
     public string ImportPermission => CatalogPermissions.EquivalenceExceptionsImport;
 
@@ -156,7 +158,7 @@ internal sealed class EquivalenceOverrideImportTemplate(CatalogDbContext db, Pro
             return outcomes;
         }
 
-        var failure = await EquivalenceImport.SaveAsync(db, null!, [], cancellationToken);
+        var failure = await EquivalenceImport.SaveAsync(db, cancellationToken);
         return failure is null ? outcomes : [.. outcomes.Select(_ => ImportOutcome.Invalid(BInternalCodeColumn, failure))];
     }
 }
@@ -177,16 +179,18 @@ internal sealed class EquivalenceGroupImportTemplate(CatalogDbContext db, Equiva
 
     private const string MovedMeanwhile = "Kartlardan biri denemeden sonra başka bir gruba alındı; yeniden deneyin.";
 
-    public string Key => "esdeger-gruplari";
-
-    public string Title => "Eşdeğer grupları";
-
-    public IReadOnlyList<ExcelColumn> Columns { get; } =
+    public static readonly IReadOnlyList<ExcelColumn> AllColumns =
     [
         new(GroupColumn, Required: true, IsKey: true, Description: "Grup adı; yoksa açılır.", Example: "Pompa keçeleri"),
         new(MemberColumn, ExcelColumnKind.Code, Required: true, IsKey: true, Description: "Gruba girecek kartın iç kodu (Elle kategorideki bir kart).", Example: "KEC-000001"),
         new(NoteColumn, Description: "Grubun notu; grubun ilk dolu Not hücresi kullanılır.", Example: ""),
     ];
+
+    public string Key => "esdeger-gruplari";
+
+    public string Title => "Eşdeğer grupları";
+
+    public IReadOnlyList<ExcelColumn> Columns => AllColumns;
 
     public string ImportPermission => CatalogPermissions.EquivalenceExceptionsImport;
 

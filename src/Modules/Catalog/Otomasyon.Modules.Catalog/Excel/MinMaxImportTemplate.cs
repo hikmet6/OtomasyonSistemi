@@ -24,14 +24,7 @@ internal sealed class MinMaxImportTemplate(CatalogDbContext db, ProductWriter wr
     public const string MinColumn = "Min";
     public const string MaxColumn = "Maks";
 
-    private CatalogNames? names;
-    private Dictionary<string, BranchInfo>? locations;
-
-    public string Key => "min-maks";
-
-    public string Title => "Min-maks";
-
-    public IReadOnlyList<ExcelColumn> Columns { get; } =
+    public static readonly IReadOnlyList<ExcelColumn> AllColumns =
     [
         new(InternalCodeColumn, ExcelColumnKind.Code, IsKey: true, Description: "Kartın iç kodu; boşsa kart Marka + Tam kod ile bulunur.", Example: "RUL-000001"),
         new(BrandColumn, IsKey: true, Description: "Marka adı (İç kod boşsa).", Example: ""),
@@ -40,6 +33,15 @@ internal sealed class MinMaxImportTemplate(CatalogDbContext db, ProductWriter wr
         new(MinColumn, ExcelColumnKind.Number, Description: "En az stok; boşsa mevcut değer kalır.", Example: "5"),
         new(MaxColumn, ExcelColumnKind.Number, Description: "En çok stok; boşsa mevcut değer kalır.", Example: "20"),
     ];
+
+    private CatalogNames? names;
+    private Dictionary<string, BranchInfo>? locations;
+
+    public string Key => "min-maks";
+
+    public string Title => "Min-maks";
+
+    public IReadOnlyList<ExcelColumn> Columns => AllColumns;
 
     public string ImportPermission => CatalogPermissions.ProductsImport;
 
