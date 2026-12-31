@@ -15,27 +15,27 @@ ONLY="${1:-}"
 PASSED=0
 FAILED=0
 FINISHED_SERVER=""
+BACKED_UP_SERVER=""
 TOOLS=(id chown sync sleep flock systemctl curl age age-keygen rclone dpkg dpkg-query apt-get dotnet gpg caddy
-  timedatectl useradd getent runuser sshd ssh-keygen journalctl ss ufw ssh scp)
+  timedatectl useradd getent runuser sshd ssh-keygen journalctl ss ufw ssh scp setsid passwd date)
 REAL_PATH="$PATH"
 IDENTITY=AGE-SECRET-KEY-1GOODKEY123456
 
 # ---- Tools of the tests ----
 
 new_server() { # an empty Ubuntu 24.04
-  local tool
   FAKE="$(mktemp -d)"
   export FAKE OTOMASYON_ROOT="$FAKE/root" PATH="$FAKE/bin:$REAL_PATH" HEALTH_PAUSE=0 HEALTH_TIMEOUT=5 SQL_TRIES=2 SQL_PAUSE=0
   export SUDO_USER=owner
   ROOT="$OTOMASYON_ROOT"
   mkdir -p "$FAKE/bin" "$ROOT"/{etc/{apt/{sources.list.d,preferences.d,apt.conf.d},systemd/system,ssh/sshd_config.d},usr/share/keyrings,proc,root,home/owner/.ssh}
-  for tool in "${TOOLS[@]}"; do cp "$TESTS/stand-in.sh" "$FAKE/bin/$tool"; done
+  tee "${TOOLS[@]/#/$FAKE/bin/}" < "$TESTS/stand-in.sh" > /dev/null
   chmod +x "$FAKE/bin"/*
   printf 'ID=ubuntu\nVERSION_ID="24.04"\n' > "$ROOT/etc/os-release"
   printf 'MemTotal:        4015000 kB\n' > "$ROOT/proc/meminfo"
   echo Etc/UTC > "$FAKE/zone"
   echo 10.0.16 > "$FAKE/runtime-offered"
-  echo "SQL_Latin1_General_CP1_CI_AS|1|1" > "$FAKE/database-options"
+  echo "SQL_Latin1_General_CP1_CI_AS|1|1|SIMPLE" > "$FAKE/database-options"
   echo "120|5000|7" > "$FAKE/counts"
   printf 'objects|400|2026-12-31T10:00:00\ninventory|20261231_Last\n' > "$FAKE/schema"
   echo owner > "$FAKE/users"
@@ -43,10 +43,15 @@ new_server() { # an empty Ubuntu 24.04
 }
 
 # The answers of a first setup in the order they are asked.
-first_answers() { # work address, confirmation if any
+first_answers() { # work address, then what is asked about narrowing SSH
   printf '%s\n' stok.example.com.tr "Örnek Rulman & Kayış Ltd. Şti." yonetici "Ayşe Yılmaz" "${1:-}"
-  if [[ -n "${2:-}" ]]; then echo "$2"; fi
+  if (($# > 1)); then printf '%s\n' "${@:2}"; fi
   printf '%s\n' "" 123456 "KABUL EDİYORUM"
+}
+
+use_ssh_key() { # the owner's key is there and has been used
+  echo "ssh-ed25519 AAAA owner" > "$ROOT/home/owner/.ssh/authorized_keys"
+  echo "Accepted publickey for owner from 203.0.113.9 port 5 ssh2" > "$FAKE/sshlog"
 }
 
 run() { # command...: output in $OUT, exit code in $CODE; standard input is passed on
@@ -63,12 +68,30 @@ finish_setup() { # one setup for all: a run takes ten seconds in Git Bash
   FINISHED_SERVER="$FAKE"
 }
 
-setup_server() { # a copy of the finished setup
+copy_server() { # of a finished one
   FAKE="$(mktemp -d)"
-  cp -a "$FINISHED_SERVER/." "$FAKE/"
+  cp -a "$1/." "$FAKE/"
   export FAKE OTOMASYON_ROOT="$FAKE/root" PATH="$FAKE/bin:$REAL_PATH"
   ROOT="$OTOMASYON_ROOT"
+}
+
+setup_server() { # the setup has just run
+  copy_server "$FINISHED_SERVER"
   OUT="$(cat "$FAKE/output")"
+}
+
+finish_backup() {
+  setup_server
+  add_release 20270101-100000
+  set_remote
+  run "$DEPLOY/backup.sh"
+  [[ $CODE == 0 ]] || { echo "$OUT"; echo "backup itself failed"; exit 1; }
+  BACKED_UP_SERVER="$FAKE"
+}
+
+server_with_backup() { # release 20270101-100000 runs, and there is one backup, here and at the target
+  copy_server "$BACKED_UP_SERVER"
+  add_release 20270101-100000 # the link of the copy still leads to the original
 }
 
 add_release() { # stamp: puts a release in use by hand
@@ -90,6 +113,8 @@ upload_release() { # makes the archive of a release and its digest
 live_release() { basename "$(readlink "$ROOT/opt/otomasyon/current")"; }
 days_ago() { printf 'otomasyon-%s-020000.tar.gz.age' "$(date -d "-$1 days" +%Y%m%d)"; }
 archives() { find "$1" -maxdepth 1 -name 'otomasyon-*.age' | wc -l; }
+set_ping() { sed -i 's|^BACKUP_PING_URL=.*|BACKUP_PING_URL="https://ping.example/secret"|' "$ROOT/etc/otomasyon/backup.env"; }
+backup_status() { sed -nE 's/^RESULT="(.*)"$/\1/p' "$ROOT/var/backups/otomasyon/status"; }
 set_remote() { sed -i 's/^BACKUP_REMOTE=.*/BACKUP_REMOTE="yedek:otomasyon"/' "$ROOT/etc/otomasyon/backup.env"; }
 
 problem() { PROBLEMS+=("$*"); }
@@ -244,7 +269,7 @@ old_runtime() {
 
 other_collation() {
   setup_server
-  echo "Turkish_CI_AS|1|1" > "$FAKE/database-options"
+  echo "Turkish_CI_AS|1|1|SIMPLE" > "$FAKE/database-options"
   : > "$FAKE/sql"
   run "$DEPLOY/server-setup.sh" <<< ""
   expect_failure
@@ -252,24 +277,81 @@ other_collation() {
 }
 
 sql_open_to_the_world() {
-  new_server
+  setup_server
   echo 0.0.0.0 > "$FAKE/sql-address"
-  first_answers > "$FAKE/answers"
+  echo > "$FAKE/answers"
   run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
   expect_failure
   expect_output "dışarıya da açık"
 }
 
 wrong_company_name() {
-  new_server
-  { echo stok.example.com.tr; echo 'Fir"ma'; printf 'Fir\033ma\n'; echo 'Fir$(id)ma'; first_answers | tail -n +2; } > "$FAKE/answers"
+  new_server # stops at the licence: the settings are written before it
+  { echo stok.example.com.tr; echo 'Fir"ma'; printf 'Fir\033ma\n'; echo 'Fir$(id)ma'; first_answers | tail -n +2 | grep -v KABUL; } > "$FAKE/answers"
   run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
-  expect_code 0
+  expect_output "Lisans kabul edilmedi"
   expect_output 'Geçersiz değer: Fir"ma'
   grep -qx 'Organization__CompanyName="Örnek Rulman & Kayış Ltd. Şti."' "$ROOT/etc/otomasyon/otomasyon.env" || problem "wrong name"
 }
 
+sql_setup_cut_off() {
+  new_server
+  touch "$FAKE/cut-setup"
+  first_answers > "$FAKE/answers"
+  run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
+  expect_failure
+  local password
+  password="$(cat "$ROOT/etc/otomasyon/sa.password")"
+  run "$DEPLOY/server-setup.sh" <<< $'\nKABUL EDİYORUM'
+  expect_code 0
+  expect_equal "$(grep -c '^mssql-conf -n setup' "$FAKE/calls")" 2
+  expect_equal "$(cat "$ROOT/etc/otomasyon/sa.password")" "$password"
+  expect_file "$ROOT/etc/otomasyon/.sql-setup-done"
+}
+
+sql_setup_mark_lost() {
+  setup_server
+  rm "$ROOT/etc/otomasyon/.sql-setup-done"
+  : > "$FAKE/calls"
+  run "$DEPLOY/server-setup.sh" <<< ""
+  expect_code 0
+  expect_no_call "mssql-conf"
+  # With a database there and a sign-in that fails, Microsoft's setup must not run over it.
+  rm "$ROOT/etc/otomasyon/.sql-setup-done"
+  touch "$FAKE/sa-not-set" "$ROOT/var/opt/mssql/data/Otomasyon.mdf"
+  run "$DEPLOY/server-setup.sh" <<< $'\nKABUL EDİYORUM'
+  expect_failure
+  expect_no_call "mssql-conf"
+}
+
+database_options_cut_off() {
+  setup_server
+  echo "SQL_Latin1_General_CP1_CI_AS|0|0|FULL" > "$FAKE/database-options"
+  : > "$FAKE/sql"
+  run "$DEPLOY/server-setup.sh" <<< ""
+  expect_code 0
+  expect_no_sql "CREATE DATABASE"
+  expect_sql "SET READ_COMMITTED_SNAPSHOT ON"
+  add_release 20270101-100000
+  : > "$FAKE/sql"
+  run "$DEPLOY/server-setup.sh" <<< ""
+  expect_code 0
+  expect_no_sql "ALTER DATABASE" # connections of a live application are not cut
+}
+
+setup_keeps_application_held() {
+  setup_server
+  add_release 20270101-100000
+  printf 'HELD="1"\n' > "$ROOT/opt/otomasyon/release.state"
+  rm -f "$FAKE/enabled"
+  run "$DEPLOY/server-setup.sh" <<< ""
+  expect_code 0
+  expect_no_file "$FAKE/enabled"
+  expect_output "BİLEREK DURDURULMUŞ"
+}
+
 # ---- SSH ----
+# The setup runs a second time on a finished server here, which takes half as long and decides the same way.
 
 ssh_without_key() {
   setup_server
@@ -278,20 +360,19 @@ ssh_without_key() {
 }
 
 ssh_key_never_used() {
-  new_server
+  setup_server
   echo "ssh-ed25519 AAAA owner" > "$ROOT/home/owner/.ssh/authorized_keys"
   echo "Accepted password for owner from 203.0.113.9 port 5" > "$FAKE/sshlog"
-  first_answers > "$FAKE/answers"
+  echo > "$FAKE/answers"
   run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
   expect_code 0
   expect_no_file "$ROOT/etc/ssh/sshd_config.d/10-otomasyon.conf"
 }
 
 ssh_key_works() {
-  new_server
-  echo "ssh-ed25519 AAAA owner" > "$ROOT/home/owner/.ssh/authorized_keys"
-  echo "Accepted publickey for owner from 203.0.113.9 port 5 ssh2" > "$FAKE/sshlog"
-  first_answers > "$FAKE/answers"
+  setup_server
+  use_ssh_key
+  printf '%s\n' "" DENEDİM > "$FAKE/answers"
   run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
   expect_code 0
   grep -qx "PasswordAuthentication no" "$ROOT/etc/ssh/sshd_config.d/10-otomasyon.conf" || problem "password still on"
@@ -300,11 +381,10 @@ ssh_key_works() {
 }
 
 ssh_setting_refused() {
-  new_server
-  echo "ssh-ed25519 AAAA owner" > "$ROOT/home/owner/.ssh/authorized_keys"
-  echo "Accepted publickey for owner from 203.0.113.9 port 5 ssh2" > "$FAKE/sshlog"
+  setup_server
+  use_ssh_key
   touch "$FAKE/fail-sshd"
-  first_answers > "$FAKE/answers"
+  printf '%s\n' "" DENEDİM > "$FAKE/answers"
   run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
   expect_failure
   expect_no_file "$ROOT/etc/ssh/sshd_config.d/10-otomasyon.conf"
@@ -317,9 +397,9 @@ ssh_no_address() {
 }
 
 ssh_address_from_there() {
-  new_server
+  setup_server
   echo "0 0 10.0.0.5:22 [::ffff:203.0.113.9]:51000" > "$FAKE/peers"
-  first_answers 203.0.113.9 > "$FAKE/answers"
+  printf '%s\n' 203.0.113.9 DENEDİM > "$FAKE/answers"
   run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
   expect_code 0
   grep -q '^ufw allow from 203.0.113.9 to any port 22 proto tcp' "$FAKE/rules" || problem "no rule for the address"
@@ -327,9 +407,9 @@ ssh_address_from_there() {
 }
 
 ssh_address_from_elsewhere() {
-  new_server
+  setup_server
   echo "0 0 10.0.0.5:22 198.51.100.7:51000" > "$FAKE/peers"
-  first_answers 203.0.113.9 hayir > "$FAKE/answers"
+  printf '%s\n' 203.0.113.9 DENEDİM hayir > "$FAKE/answers"
   run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
   expect_code 0
   grep -q '^ufw allow 22/tcp' "$FAKE/rules" || problem "locked out"
@@ -337,13 +417,69 @@ ssh_address_from_elsewhere() {
 }
 
 ssh_rerun_keeps_restriction() {
-  new_server
+  setup_server
   echo "0 0 10.0.0.5:22 203.0.113.9:51000" > "$FAKE/peers"
-  first_answers 203.0.113.9 > "$FAKE/answers"
+  printf '%s\n' 203.0.113.9 DENEDİM > "$FAKE/answers"
   run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
   run "$DEPLOY/server-setup.sh" < /dev/null
   expect_code 0
   ! grep -q '^ufw allow 22/tcp' "$FAKE/rules" || problem "second run opened SSH to all"
+  expect_output "SSH zaten yalnız 203.0.113.9 adresine açık"
+}
+
+ssh_half_done_restriction() {
+  setup_server
+  echo "ufw allow from 203.0.113.9 to any port 22 proto tcp comment 'SSH isyeri'" >> "$FAKE/rules"
+  echo "ufw limit OpenSSH" >> "$FAKE/rules" # as a provider's image may have it
+  echo "0 0 10.0.0.5:22 203.0.113.9:51000" > "$FAKE/peers"
+  run "$DEPLOY/server-setup.sh" < /dev/null
+  expect_code 0
+  expect_no_output "SSH zaten yalnız"
+  expect_output "HERKESE AÇAN"
+  grep -q '^ufw allow 22/tcp' "$FAKE/rules" || problem "narrowed although the console was not tried"
+  run "$DEPLOY/server-setup.sh" <<< DENEDİM
+  expect_code 0
+  expect_output "SSH artık yalnız 203.0.113.9 adresine açık"
+  expect_equal "$(grep -cE '22/tcp|OpenSSH' "$FAKE/rules")" 0
+  grep -q '^ufw allow from 203.0.113.9 to any port 22 proto tcp' "$FAKE/rules" || problem "the address lost its rule"
+}
+
+ssh_rule_the_script_does_not_know() {
+  setup_server
+  echo "ufw allow from 203.0.113.9 to any port 22 proto tcp comment 'SSH isyeri'" > "$FAKE/rules"
+  echo "ufw allow 22,2200/tcp" >> "$FAKE/rules"
+  echo "0 0 10.0.0.5:22 203.0.113.9:51000" > "$FAKE/peers"
+  run "$DEPLOY/server-setup.sh" <<< DENEDİM
+  expect_code 0
+  expect_no_output "SSH zaten yalnız"
+  expect_no_output "SSH artık yalnız"
+  expect_output "SSH HÂLÂ HERKESE AÇIK (allow 22,2200/tcp)"
+}
+
+ssh_other_ports() {
+  setup_server
+  printf 'Listen=0.0.0.0:2222 (Stream)\nListen=[::]:2222 (Stream)\n' > "$FAKE/ssh-socket"
+  # Connected through 2022; the tunnel to SQL Server and a reverse tunnel are no doors.
+  printf '0 0 10.0.0.5:2022 198.51.100.7:51000 users:(("sshd",pid=1,fd=4))\n0 0 127.0.0.1:40000 127.0.0.1:1433 users:(("sshd",pid=1,fd=9))\n0 0 10.0.0.5:5555 198.51.100.8:443 users:(("sshd",pid=1,fd=9))\n0 0 10.0.0.5:443 198.51.100.8:40 users:(("caddy",pid=2,fd=9))\n' > "$FAKE/connections"
+  printf 'LISTEN 0 1 0.0.0.0:2022 0.0.0.0:*\nLISTEN 0 1 *:443 *:*\nLISTEN 0 1 0.0.0.0:2222 0.0.0.0:*\n' > "$FAKE/listening"
+  echo > "$FAKE/answers"
+  run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
+  expect_code 0
+  expect_equal "$(grep -oE "^ufw allow [0-9]+/tcp comment 'SSH'" "$FAKE/rules" | grep -oE '[0-9]+' | tr '\n' ' ')" "22 2022 2222 "
+  expect_output "birden çok kapıda"
+}
+
+ssh_no_console_password() {
+  setup_server
+  use_ssh_key
+  touch "$FAKE/no-passwords"
+  echo "0 0 10.0.0.5:22 203.0.113.9:51000" > "$FAKE/peers"
+  printf '%s\n' 203.0.113.9 > "$FAKE/answers"
+  run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
+  expect_code 0
+  expect_output "sudo passwd owner"
+  expect_no_file "$ROOT/etc/ssh/sshd_config.d/10-otomasyon.conf"
+  grep -q '^ufw allow 22/tcp' "$FAKE/rules" || problem "narrowed without a way back"
 }
 
 # ---- Backup ----
@@ -366,9 +502,13 @@ backup_with_remote() {
   setup_server
   set_remote
   echo "<key/>" > "$ROOT/var/lib/otomasyon/keys/key-1.xml"
-  sed -i 's|^BACKUP_PING_URL=.*|BACKUP_PING_URL="https://ping.example/secret"|' "$ROOT/etc/otomasyon/backup.env"
+  set_ping
+  mkdir "$ROOT/var/backups/otomasyon/.work-killed" # left by a run that was killed
+  echo data > "$ROOT/var/opt/mssql/backup/otomasyon-20260101-020000.bak"
   run "$DEPLOY/backup.sh"
   expect_code 0
+  expect_no_file "$ROOT/var/backups/otomasyon/.work-killed"
+  expect_no_file "$ROOT/var/opt/mssql/backup/otomasyon-20260101-020000.bak"
   expect_equal "$(archives "$FAKE/remote/otomasyon")" 1
   content="$(tail -n +2 "$FAKE/remote/otomasyon"/*.age | tar -tz)"
   for part in manifest otomasyon.env database.bak keys/key-1.xml; do
@@ -381,9 +521,7 @@ backup_with_remote() {
   expect_output "sunucu dışına gönderildi"
 }
 
-old_copies() {
-  setup_server
-  set_remote
+old_copies() { # there and here
   mkdir -p "$FAKE/remote/otomasyon"
   for day in 5 6 8 20 29 31 45; do echo old > "$FAKE/remote/otomasyon/$(days_ago $day)"; done
   for day in 5 6 8 20 29 31 45; do echo old > "$ROOT/var/backups/otomasyon/$(days_ago $day)"; done
@@ -391,6 +529,8 @@ old_copies() {
 }
 
 retention() {
+  setup_server
+  set_remote
   old_copies
   run "$DEPLOY/backup.sh"
   expect_code 0
@@ -416,14 +556,12 @@ retention_after_a_long_gap() {
 }
 
 backup_fails() { # the file in $FAKE that makes one step fail
-  old_copies
-  run "$DEPLOY/backup.sh"
   local remote_before local_before last_success
+  server_with_backup
+  old_copies
+  last_success="$(grep LAST_SUCCESS "$ROOT/var/backups/otomasyon/status")"
   remote_before="$(archives "$FAKE/remote/otomasyon")"
   local_before="$(archives "$ROOT/var/backups/otomasyon")"
-  last_success="$(grep LAST_SUCCESS "$ROOT/var/backups/otomasyon/status")"
-  echo old > "$FAKE/remote/otomasyon/$(days_ago 50)"
-  echo old > "$ROOT/var/backups/otomasyon/$(days_ago 50)"
   sed -i 's|^BACKUP_PING_URL=.*|BACKUP_PING_URL="https://ping.example/x"|' "$ROOT/etc/otomasyon/backup.env"
   touch "$FAKE/$1"
   run "$DEPLOY/backup.sh" --stamp 20300101-020000
@@ -432,9 +570,9 @@ backup_fails() { # the file in $FAKE that makes one step fail
   grep -qx 'RESULT="failed"' "$ROOT/var/backups/otomasyon/status" || problem "status is not 'failed'"
   grep -qxF "$last_success" "$ROOT/var/backups/otomasyon/status" || problem "last success was lost"
   expect_no_file "$FAKE/pings"
-  expect_file "$FAKE/remote/otomasyon/$(days_ago 50)"
-  expect_file "$ROOT/var/backups/otomasyon/$(days_ago 50)"
-  [[ "$(archives "$FAKE/remote/otomasyon")" -gt "$remote_before" && "$(archives "$ROOT/var/backups/otomasyon")" -gt "$local_before" ]] \
+  expect_file "$FAKE/remote/otomasyon/$(days_ago 45)"
+  expect_file "$ROOT/var/backups/otomasyon/$(days_ago 45)"
+  [[ "$(archives "$FAKE/remote/otomasyon")" -ge "$remote_before" && "$(archives "$ROOT/var/backups/otomasyon")" -ge "$local_before" ]] \
     || problem "an old copy was deleted"
   expect_equal "$(find "$ROOT/var/opt/mssql/backup" "$ROOT/var/backups/otomasyon" -name '*.bak' -o -name '*.partial' | wc -l)" 0
   run "$DEPLOY/backup.sh" --status
@@ -445,6 +583,60 @@ backup_verify_fails() { backup_fails fail-verify; }
 backup_encryption_fails() { backup_fails fail-age; }
 backup_upload_fails() { backup_fails fail-upload; }
 backup_upload_cut() { backup_fails cut-upload; }
+
+expect_refused_target() { # what the owner wrote
+  run "$DEPLOY/backup.sh"
+  [[ $CODE != 0 && "$(backup_status)" == failed ]] || problem "accepted: $1 (exit $CODE, $(backup_status))"
+  expect_no_file "$FAKE/pings"
+  expect_no_output "Yedek tamamlandı"
+  expect_no_call "rclone copyto"
+  expect_equal "$(archives "$ROOT/var/backups/otomasyon")" 1 # the copy here is made all the same
+  find "$ROOT/var/backups/otomasyon" -name '*.age' -delete
+}
+
+backup_target_on_this_server() {
+  local value
+  setup_server
+  set_ping
+  for value in yedek/otomasyon baska:otomasyon; do
+    sed -i "s|^BACKUP_REMOTE=.*|BACKUP_REMOTE=\"$value\"|" "$ROOT/etc/otomasyon/backup.env"
+    expect_refused_target "$value"
+  done
+  for value in yedekler /mnt/yedek ./yedek:x ":local:/mnt/yedek" "yedek,type=local:x"; do
+    if (. "$DEPLOY/lib/common.sh"; check_remote "$value") 2> /dev/null; then problem "accepted: $value"; fi
+  done
+  (. "$DEPLOY/lib/common.sh"; check_remote "yedek:") 2> /dev/null || problem "refused: yedek:"
+  for value in alias crypt; do
+    echo "$value" > "$FAKE/remote-type"
+    if (. "$DEPLOY/lib/common.sh"; check_remote yedek:x) 2> /dev/null; then problem "accepted: type $value"; fi
+  done
+  echo local > "$FAKE/remote-type"
+  set_remote
+  expect_refused_target "type local"
+  run "$DEPLOY/restore.sh" --from-remote latest <<< "$IDENTITY"
+  expect_failure
+  expect_no_call "rclone lsf"
+}
+
+backup_settings_mistyped() {
+  local line
+  setup_server
+  set_ping
+  for line in 'BACKUP_REMOTE = "yedek:oto"' 'BACKUP_REMOTE="yedek:yedek\\oto"' 'BACKUP_REMOT="yedek:oto"' 'BACKUP_REMOTE="yedek:oto'; do
+    sed -i -E "s|^BACKUP_REMOT.*|$line|" "$ROOT/etc/otomasyon/backup.env"
+    if [[ "$line" == *'oto' ]]; then echo local > "$FAKE/remote-type"; fi
+    expect_refused_target "$line"
+  done
+}
+
+backup_local_no_ping() {
+  setup_server
+  set_ping
+  run "$DEPLOY/backup.sh"
+  expect_code 0
+  expect_equal "$(backup_status)" local
+  expect_no_file "$FAKE/pings"
+}
 
 backup_no_key() {
   setup_server
@@ -474,9 +666,7 @@ backup_already_running() {
 # ---- Restore ----
 
 restore_trial() {
-  setup_server
-  add_release 20270101-100000
-  run "$DEPLOY/backup.sh"
+  server_with_backup
   : > "$FAKE/sql"
   run "$DEPLOY/restore.sh" latest <<< "$IDENTITY"
   expect_code 0
@@ -492,8 +682,7 @@ restore_trial() {
 }
 
 restore_trial_corrupt() {
-  setup_server
-  run "$DEPLOY/backup.sh"
+  server_with_backup
   touch "$FAKE/corrupt"
   run "$DEPLOY/restore.sh" latest <<< "$IDENTITY"
   expect_failure
@@ -501,8 +690,7 @@ restore_trial_corrupt() {
 }
 
 restore_trial_fewer_movements() {
-  setup_server
-  run "$DEPLOY/backup.sh"
+  server_with_backup
   echo "120|4999|7" > "$FAKE/trial-counts"
   run "$DEPLOY/restore.sh" latest <<< "$IDENTITY"
   expect_failure
@@ -510,9 +698,7 @@ restore_trial_fewer_movements() {
 }
 
 restore_from_remote() {
-  setup_server
-  set_remote
-  run "$DEPLOY/backup.sh"
+  server_with_backup
   rm "$ROOT"/var/backups/otomasyon/*.age
   run "$DEPLOY/restore.sh" --from-remote latest <<< "$IDENTITY"
   expect_code 0
@@ -520,17 +706,14 @@ restore_from_remote() {
 }
 
 restore_wrong_key() {
-  setup_server
-  run "$DEPLOY/backup.sh"
+  server_with_backup
   run "$DEPLOY/restore.sh" latest <<< "AGE-SECRET-KEY-1OTHER"
   expect_failure
   expect_output "anahtar yanlış"
 }
 
 restore_real_unconfirmed() {
-  setup_server
-  add_release 20270101-100000
-  run "$DEPLOY/backup.sh"
+  server_with_backup
   run "$DEPLOY/restore.sh" --real latest <<< "$IDENTITY"$'\nevet'
   expect_failure
   expect_output "hiçbir şey değişmedi"
@@ -561,9 +744,7 @@ restore_real() {
 }
 
 restore_real_no_safety_backup() {
-  setup_server
-  add_release 20270101-100000
-  run "$DEPLOY/backup.sh"
+  server_with_backup
   touch "$FAKE/fail-backup"
   run "$DEPLOY/restore.sh" --real latest <<< "$IDENTITY"$'\nstok.example.com.tr'
   expect_failure
@@ -572,18 +753,81 @@ restore_real_no_safety_backup() {
 }
 
 restore_real_with_release() {
-  setup_server
-  add_release 20270101-100000
+  server_with_backup
   add_release 20270102-100000
-  run "$DEPLOY/backup.sh"
   run "$DEPLOY/restore.sh" --real --release 20270101-100000 latest <<< "$IDENTITY"$'\nstok.example.com.tr'
   expect_code 0
   expect_equal "$(live_release)" 20270101-100000
 }
 
+restore_real_older_release() {
+  setup_server
+  add_release 20270101-100000
+  add_release 20270102-100000
+  run "$DEPLOY/backup.sh"
+  add_release 20270101-100000 # went back afterwards
+  : > "$FAKE/calls"
+  run "$DEPLOY/restore.sh" --real latest <<< "$IDENTITY"$'\nstok.example.com.tr'
+  expect_failure
+  expect_output "sudo otomasyon-restore --real --release 20270102-100000 otomasyon-"
+  expect_no_call "systemctl stop otomasyon.service"
+  expect_no_sql "RESTORE DATABASE [Otomasyon]"
+  rm -r "$ROOT/opt/otomasyon/releases/20270102-100000"
+  run "$DEPLOY/restore.sh" --real latest <<< "$IDENTITY"$'\nstok.example.com.tr'
+  expect_failure
+  expect_output "20270102-100000 sunucudan silinmiş"
+  expect_no_call "systemctl stop otomasyon.service"
+}
+
+restore_real_fails() {
+  server_with_backup
+  touch "$FAKE/fail-real-restore"
+  run "$DEPLOY/restore.sh" --real latest <<< "$IDENTITY"$'\nstok.example.com.tr'
+  expect_failure
+  expect_output "Uygulama DURDURULMUŞ"
+  expect_output "sudo otomasyon-restore --real --skip-safety-backup --release 20270101-100000 otomasyon-"
+  expect_no_file "$FAKE/running"
+  expect_no_file "$FAKE/enabled" # a reboot does not start it on half a database
+  # Publishing now must not start the application either.
+  upload_release
+  rm "$FAKE/fail-real-restore"
+  touch "$FAKE/fail-backup"
+  release 20270102-100000
+  expect_code 1
+  expect_no_file "$FAKE/running"
+}
+
+restore_real_signals() {
+  server_with_backup
+  echo HUP > "$FAKE/signal" # Ctrl-C takes the same way; it cannot be sent to a job in the background
+  run "$DEPLOY/restore.sh" --real latest <<< "$IDENTITY"$'\nstok.example.com.tr'
+  expect_code 0
+  expect_file "$FAKE/running"
+  expect_file "$FAKE/enabled"
+  expect_call "setsid --wait"
+  echo TERM > "$FAKE/signal"
+  run "$DEPLOY/restore.sh" --real latest <<< "$IDENTITY"$'\nstok.example.com.tr'
+  expect_failure
+  expect_output "Uygulama DURDURULMUŞ"
+  expect_output "sudo otomasyon-restore --real --skip-safety-backup"
+}
+
+restore_disk_full() {
+  server_with_backup
+  echo 900000000000000 > "$FAKE/file-size"
+  run "$DEPLOY/restore.sh" latest <<< "$IDENTITY"
+  expect_failure
+  expect_output "Disk alanı yetmiyor"
+  expect_no_sql "RESTORE DATABASE"
+}
+
 # ---- Release ----
 
-release() { run "$DEPLOY/server/release.sh" "$FAKE/upload.tar.gz" "$1" "${2:-$DIGEST}"; }
+release() { # stamp digest: the server's clock is a minute after the stamp
+  date -d "${1:0:4}-${1:4:2}-${1:6:2} ${1:9:2}:${1:11:2}:${1:13:2} 1 minute" +%s > "$FAKE/now"
+  run "$DEPLOY/server/release.sh" "$FAKE/upload.tar.gz" "$1" "${2:-$DIGEST}"
+}
+state() { sed -nE "s/^$1=\"(.*)\"\$/\1/p" "$ROOT/opt/otomasyon/release.state"; }
 
 first_release() {
   setup_server
@@ -637,7 +881,7 @@ release_unhealthy_same_database() {
   upload_release
   echo 20270102-100000 > "$FAKE/bad"
   release 20270102-100000
-  expect_code 2
+  expect_code 42
   expect_output "LAST LOG LINES"
   expect_output "ESKİ SÜRÜM ÇALIŞIYOR"
   expect_equal "$(live_release)" 20270101-100000
@@ -655,6 +899,92 @@ release_unhealthy_migrated() {
   expect_output "sudo otomasyon-restore --real --release 20270101-100000 otomasyon-20270102-100000.tar.gz.age"
   expect_equal "$(live_release)" 20270102-100000
   expect_no_file "$FAKE/running"
+  expect_no_file "$FAKE/enabled"
+}
+
+release_two_failures() {
+  local back="sudo otomasyon-restore --real --release 20270101-100000 otomasyon-20270102-100000.tar.gz.age" old
+  setup_server
+  add_release 20270101-100000
+  printf '20270102-100000\n20270103-100000\n' > "$FAKE/bad"
+  echo 20270102-100000 > "$FAKE/migrating"
+  upload_release
+  release 20270102-100000
+  upload_release
+  : > "$FAKE/calls"
+  release 20270103-100000 # changes nothing more, but the one before it is no way back
+  expect_code 1
+  expect_output "$back"
+  expect_no_output "ESKİ SÜRÜM ÇALIŞIYOR"
+  expect_no_file "$FAKE/running"
+  expect_no_file "$FAKE/enabled"
+  expect_equal "$(live_release)" 20270103-100000
+  # Its backup outlives the seven days.
+  old="$(days_ago 50)"
+  for day in 40 41 42 43 44 45; do echo old > "$ROOT/var/backups/otomasyon/$(days_ago $day)"; done
+  echo old > "$ROOT/var/backups/otomasyon/$old"
+  sed -i "s/^BACK_STAMP=.*/BACK_STAMP=\"${old:10:15}\"/" "$ROOT/opt/otomasyon/release.state"
+  run "$DEPLOY/backup.sh"
+  expect_code 0
+  expect_file "$ROOT/var/backups/otomasyon/$old"
+  expect_no_file "$ROOT/var/backups/otomasyon/$(days_ago 45)"
+  # A release that works ends all this.
+  upload_release
+  release 20270104-100000
+  expect_code 0
+  expect_file "$FAKE/enabled"
+  expect_equal "$(state GOOD_RELEASE)|$(state BACK_STAMP)|$(state HELD)" "20270104-100000||"
+}
+
+release_way_back_works() {
+  setup_server
+  add_release 20270101-100000
+  upload_release
+  echo 20270102-100000 > "$FAKE/bad"
+  echo 20270102-100000 > "$FAKE/migrating"
+  release 20270102-100000
+  run "$DEPLOY/restore.sh" --real --release 20270101-100000 otomasyon-20270102-100000.tar.gz.age <<< "$IDENTITY"$'\nstok.example.com.tr'
+  expect_code 0
+  expect_equal "$(live_release)" 20270101-100000
+  expect_file "$FAKE/running"
+  expect_file "$FAKE/enabled"
+  expect_equal "$(state GOOD_RELEASE)|$(state BACK_STAMP)|$(state HELD)" "20270101-100000||"
+}
+
+release_first_fails_twice() {
+  setup_server
+  printf '20270101-100000\n20270102-100000\n' > "$FAKE/bad"
+  upload_release
+  release 20270101-100000
+  expect_code 1
+  upload_release
+  release 20270102-100000
+  expect_code 1
+  expect_output "henüz çalışmış bir sürüm yok"
+  expect_no_file "$FAKE/running"
+}
+
+release_damaged_archive() { # arrives as it was sent, but cannot be unpacked: tar's own code is 2
+  setup_server
+  add_release 20270101-100000
+  echo "no archive" > "$FAKE/upload.tar.gz"
+  DIGEST="$(sha256sum "$FAKE/upload.tar.gz" | cut -d ' ' -f 1)"
+  release 20270102-100000
+  expect_code 1
+  expect_output "Arşiv açılamadı"
+  expect_file "$FAKE/running"
+  expect_no_file "$FAKE/upload.tar.gz"
+}
+
+release_wrong_clock() {
+  setup_server
+  add_release 20270101-100000
+  upload_release
+  date -d "2027-01-02 10:00" +%s > "$FAKE/now"
+  run "$DEPLOY/server/release.sh" "$FAKE/upload.tar.gz" 20270102-110000 "$DIGEST"
+  expect_code 1
+  expect_output "saatiyle tutmuyor"
+  expect_no_call "systemctl stop otomasyon.service"
 }
 
 release_damaged_upload() {
@@ -748,17 +1078,19 @@ publish_unpushed() {
 
 publish_reports_failure() {
   new_repository
-  echo 2 > "$FAKE/ssh-status"
+  echo 42 > "$FAKE/ssh-status"
   run "$REPO/deploy/publish.sh" owner@server.example
   expect_failure
   expect_output "ESKİ SÜRÜM ÇALIŞIYOR"
-  echo 1 > "$FAKE/ssh-status"
-  run "$REPO/deploy/publish.sh" owner@server.example
+  echo 2 > "$FAKE/ssh-status" # what a failed command on the server may end with
+  run "$REPO/deploy/publish.sh" --wait 1200 owner@server.example
   expect_failure
   expect_output "YAYIN BAŞARISIZ"
+  grep -qE "^ssh .* 1200\$" "$FAKE/calls" || problem "the waiting time was not passed on"
 }
 
 finish_setup
+finish_backup
 check "setup: first run" first_setup
 check "setup: second run changes nothing" second_setup
 check "setup: licence refused" licence_refused
@@ -768,6 +1100,10 @@ check "setup: runtime older than 10.0.16" old_runtime
 check "setup: database with another collation" other_collation
 check "setup: SQL Server listening outside" sql_open_to_the_world
 check "setup: company name that breaks the settings file" wrong_company_name
+check "setup: SQL Server's setup cut off" sql_setup_cut_off
+check "setup: SQL Server's setup, mark lost" sql_setup_mark_lost
+check "setup: database options cut off" database_options_cut_off
+check "setup: leaves a stopped application stopped" setup_keeps_application_held
 check "ssh: no key, passwords stay on" ssh_without_key
 check "ssh: key never used, passwords stay on" ssh_key_never_used
 check "ssh: working key, passwords off" ssh_key_works
@@ -776,7 +1112,14 @@ check "ssh: no work address, open to all" ssh_no_address
 check "ssh: work address, connected from it" ssh_address_from_there
 check "ssh: work address, connected from elsewhere" ssh_address_from_elsewhere
 check "ssh: second run keeps the restriction" ssh_rerun_keeps_restriction
+check "ssh: half-done restriction is finished" ssh_half_done_restriction
+check "ssh: an open rule the script cannot delete" ssh_rule_the_script_does_not_know
+check "ssh: other ports than sshd's settings name" ssh_other_ports
+check "ssh: no password for the console" ssh_no_console_password
 check "backup: no remote" backup_without_remote
+check "backup: no remote, monitor stays silent" backup_local_no_ping
+check "backup: target that is on this server" backup_target_on_this_server
+check "backup: mistyped settings" backup_settings_mistyped
 check "backup: with remote" backup_with_remote
 check "backup: retention 30 there, 7 here" retention
 check "backup: retention after a long gap" retention_after_a_long_gap
@@ -797,12 +1140,21 @@ check "restore: real, not confirmed" restore_real_unconfirmed
 check "restore: real" restore_real
 check "restore: real, safety backup fails" restore_real_no_safety_backup
 check "restore: real, with an older release" restore_real_with_release
+check "restore: real, release older than the archive" restore_real_older_release
+check "restore: real, fails" restore_real_fails
+check "restore: real, closed terminal and kill" restore_real_signals
+check "restore: disk full" restore_disk_full
 check "release: first one" first_release
 check "release: first one, no user made" first_release_without_user
 check "release: stop, backup, start" release_order
 check "release: backup fails" release_backup_fails
 check "release: unhealthy, database unchanged" release_unhealthy_same_database
 check "release: unhealthy, database migrated" release_unhealthy_migrated
+check "release: two failures in a row" release_two_failures
+check "release: the way back it names works" release_way_back_works
+check "release: first one fails twice" release_first_fails_twice
+check "release: archive cannot be unpacked" release_damaged_archive
+check "release: wrong clock" release_wrong_clock
 check "release: damaged upload" release_damaged_upload
 check "release: keeps five" release_keeps_five
 check "admin: settings and user" admin_command
@@ -814,5 +1166,7 @@ check "publish: failure is reported" publish_reports_failure
 
 report
 STATUS=$?
-if [[ "$FINISHED_SERVER" == */tmp.* ]]; then rm -rf "$FINISHED_SERVER"; fi
+for FAKE in "$FINISHED_SERVER" "$BACKED_UP_SERVER"; do
+  if [[ "$FAKE" == */tmp.* ]]; then rm -rf "$FAKE"; fi
+done
 exit "$STATUS"

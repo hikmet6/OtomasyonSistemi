@@ -1,9 +1,9 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Plays the server's tools for run.sh. It is copied under the name of each tool and behaves by that name;
 # files in $FAKE decide what succeeds. Every call is written to $FAKE/calls, every T-SQL text to $FAKE/sql.
 set -uo pipefail
 
-name="$(basename "$0")"
+name="${0##*/}"
 printf '%s %s\n' "$name" "$*" >> "$FAKE/calls"
 root="$OTOMASYON_ROOT"
 unit_running="$FAKE/running"
@@ -25,12 +25,22 @@ current() { basename "$(readlink "$root/opt/otomasyon/current" 2>/dev/null)" 2>/
 case "$name" in
   id) if [[ "${1:-}" == -u ]]; then cat "$FAKE/uid" 2>/dev/null || echo 0; fi ;;
   chown | sync | sleep | logger) ;;
+  setsid) shift; exec "$@" ;;
+  passwd) if flag no-passwords; then echo "$2 L 2026-12-01 0 99999 7 -1"; else echo "$2 P 2026-12-01 0 99999 7 -1"; fi ;;
+  date) # only the server's clock is played
+    if [[ "$*" == +%s && -e "$FAKE/now" ]]; then cat "$FAKE/now"; else PATH="${PATH#*:}" date "$@"; fi
+    ;;
   flock) if flag locked; then exit 1; fi ;;
 
   sqlcmd)
     text="$(cat "$(option -i "$@")")"
     printf -- '---- %s\n%s\n' "$(option -d "$@")" "$text" >> "$FAKE/sql"
     [[ -n "${SQLCMDPASSWORD:-}" ]] || { echo "no password" >&2; exit 1; }
+    if flag sa-not-set; then echo "Login failed for user 'sa'" >&2; exit 1; fi
+    if [[ "$text" == *"RESTORE DATABASE [Otomasyon] "* ]]; then
+      if flag signal; then kill "-$(cat "$FAKE/signal")" "$PPID"; fi
+      if flag fail-real-restore; then exit 1; fi
+    fi
     case "$text" in
       *"BACKUP DATABASE"*)
         if flag fail-backup; then echo "BACKUP failed" >&2; exit 1; fi
@@ -38,7 +48,8 @@ case "$name" in
         ;;
       *"RESTORE VERIFYONLY"*) if flag fail-verify; then exit 1; fi ;;
       *"RESTORE FILELISTONLY"*)
-        printf 'Otomasyon|/var/opt/mssql/data/Otomasyon.mdf|D|PRIMARY\nOtomasyon_log|/var/opt/mssql/data/Otomasyon_log.ldf|L|NULL\n'
+        size="$(cat "$FAKE/file-size" 2>/dev/null || echo 8388608)"
+        printf 'Otomasyon|/var/opt/mssql/data/Otomasyon.mdf|D|PRIMARY|%s|1|1\nOtomasyon_log|/var/opt/mssql/data/Otomasyon_log.ldf|L|NULL|1|1|2\n' "$size"
         ;;
       *"RESTORE DATABASE"*)
         if flag fail-restore; then exit 1; fi
@@ -72,6 +83,8 @@ case "$name" in
     if [[ "$*" == "-n setup" ]]; then
       [[ "${ACCEPT_EULA:-}" == Y && "${MSSQL_PID:-}" == Express && -n "${MSSQL_SA_PASSWORD:-}" ]] || exit 1
       echo data > "$root/var/opt/mssql/data/master.mdf"
+      if flag cut-setup; then rm "$FAKE/cut-setup"; touch "$FAKE/sa-not-set"; exit 1; fi
+      rm -f "$FAKE/sa-not-set"
       : > "$conf"
     else # set section.key value
       printf '[%s]\n%s = %s\n' "${2%%.*}" "${2#*.}" "$3" >> "$conf"
@@ -89,7 +102,10 @@ case "$name" in
         fi
         ;;
       stop) if [[ "$2" == otomasyon.service ]]; then rm -f "$unit_running"; fi ;;
-      show) if grep -qx "$(current)" "$FAKE/bad" 2>/dev/null; then echo 3; else echo 0; fi ;;
+      enable) if [[ "$*" == *otomasyon.service ]]; then touch "$FAKE/enabled"; fi ;;
+      disable) if [[ "$*" == *otomasyon.service ]]; then rm -f "$FAKE/enabled"; fi ;;
+      is-active) if [[ "$*" == *ssh.socket ]]; then flag ssh-socket; fi ;;
+      show) if [[ "$*" == *ssh.socket ]]; then cat "$FAKE/ssh-socket"; elif grep -qx "$(current)" "$FAKE/bad" 2>/dev/null; then echo 3; else echo 0; fi ;;
     esac
     ;;
 
@@ -127,6 +143,8 @@ case "$name" in
   rclone)
     target() { printf '%s/remote/%s' "$FAKE" "${1#*:}"; }
     case "$1" in
+      listremotes) echo yedek: ;;
+      config) printf '[%s]\ntype = %s\nhost = ftp.example\n' "$3" "$(cat "$FAKE/remote-type" 2>/dev/null || echo ftp)" ;;
       copyto)
         if flag fail-upload; then echo "530 Login incorrect" >&2; exit 1; fi
         if [[ "$2" == *:*/* && "$2" != /* ]]; then
@@ -151,12 +169,13 @@ case "$name" in
     esac
     ;;
 
-  dpkg) echo amd64 ;;
+  dpkg) if [[ "$1" == --print-architecture ]]; then echo amd64; fi ;;
   dpkg-query) if grep -qx "${!#}" "$FAKE/packages"; then printf 'install ok installed'; else exit 1; fi ;;
   apt-get)
     [[ "$1" == install ]] || exit 0
     shift 2
     for package in "$@"; do
+      if [[ "$package" == -o || "$package" == *::* ]]; then continue; fi
       if [[ "$package" == mssql-tools18 && "${ACCEPT_EULA:-}" != Y ]]; then exit 1; fi
       echo "$package" >> "$FAKE/packages"
       case "$package" in
@@ -208,12 +227,16 @@ case "$name" in
       echo "passwordauthentication yes"
     fi
     # The real one prints far more than a pipe takes in one go before a reader may leave.
-    for ((line = 0; line < 3000; line++)); do echo "option$line value"; done
+    printf 'option%s value\n' {1..3000}
     ;;
   ssh-keygen) grep -q '^ssh-ed25519 ' "$3" ;;
   journalctl) if [[ "$*" == *"-t sshd"* ]]; then cat "$FAKE/sshlog" 2>/dev/null; else echo "LAST LOG LINES"; fi ;;
   ss)
-    if [[ "$*" == *established* ]]; then
+    if [[ "$*" == "-Htnp state established" ]]; then
+      cat "$FAKE/connections" 2>/dev/null
+    elif [[ "$*" == -Hltn ]]; then
+      cat "$FAKE/listening" 2>/dev/null
+    elif [[ "$*" == *established* ]]; then
       cat "$FAKE/peers" 2>/dev/null
     else
       echo "LISTEN 0 128 $(cat "$FAKE/sql-address" 2>/dev/null || echo 127.0.0.1):1433 0.0.0.0:*"
@@ -228,7 +251,7 @@ case "$name" in
       "--force enable") touch "$FAKE/ufw-active" ;;
       default*) ;;
       delete*)
-        grep -v "^ufw ${*:2}" "$rules" > "$rules.new"
+        grep -vE "^ufw ${*:2}( |\$)" "$rules" > "$rules.new"
         mv "$rules.new" "$rules"
         ;;
       "allow proto tcp from"*) # allow proto tcp from A to any port P comment C; ufw lists it in another order
