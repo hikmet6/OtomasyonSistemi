@@ -225,7 +225,7 @@ internal static class EquivalenceExceptionEndpoints
     private static async Task<IResult> DeleteGroupAsync(Guid id, CatalogDbContext db, ICatalogChangeFeed feed, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await HoldGroupAsync(id, db, cancellationToken);
+        await EquivalenceGroupMembers.HoldAsync(db, id, cancellationToken);
         await db.Products.Where(p => p.EquivalenceGroupId == id).ExecuteUpdateAsync(s => s.SetProperty(p => p.EquivalenceGroupId, (Guid?)null), cancellationToken);
         if (await db.EquivalenceGroups.Where(g => g.Id == id).ExecuteDeleteAsync(cancellationToken) == 0)
         {
@@ -238,14 +238,6 @@ internal static class EquivalenceExceptionEndpoints
     }
 
     /// <summary>
-    /// Holds a group to the end of the transaction, before any of its cards (the Excel import too, so nobody waits crosswise): of two changes of the members the second sees what
-    /// the first left, and a deletion waits for them. False when there is no such group.
-    /// </summary>
-    internal static async Task<bool> HoldGroupAsync(Guid id, CatalogDbContext db, CancellationToken cancellationToken) =>
-        (await db.Database.SqlQuery<Guid>($"SELECT [Id] AS [Value] FROM [catalog].[EquivalenceGroups] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {id}")
-            .ToListAsync(cancellationToken)).Count > 0;
-
-    /// <summary>
     /// Replaces the members. Only cards of a category kept by hand (Elle, on the card's category or above it) may join:
     /// the other cards are matched by their key. A card in another group must leave it there first. The save says which
     /// members its window read; the group's row says nothing of them, so they are compared with the ones stored now.
@@ -256,7 +248,7 @@ internal static class EquivalenceExceptionEndpoints
     {
         var dictionary = await snapshots.GetAsync(db, null, null, cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        if (!await HoldGroupAsync(id, db, cancellationToken))
+        if (!await EquivalenceGroupMembers.HoldAsync(db, id, cancellationToken))
         {
             return Results.NotFound();
         }
@@ -270,7 +262,7 @@ internal static class EquivalenceExceptionEndpoints
         var ids = (request.ProductIds ?? []).Distinct().ToList();
         if (ids.Count > EquivalenceRules.ListCount)
         {
-            return ApiProblems.Validation("productIds", $"Bir grupta en çok {EquivalenceRules.ListCount} kart olabilir.");
+            return ApiProblems.Validation("productIds", EquivalenceGroupMembers.LimitMessage);
         }
 
         var cards = await db.Products.AsNoTracking().Where(p => ids.Contains(p.Id))
@@ -295,9 +287,7 @@ internal static class EquivalenceExceptionEndpoints
         var leaving = stored.Except(ids).ToList();
         await db.Products.Where(p => p.EquivalenceGroupId == id && leaving.Contains(p.Id))
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.EquivalenceGroupId, (Guid?)null), cancellationToken);
-        var joined = await db.Products.Where(p => ids.Contains(p.Id) && (p.EquivalenceGroupId == null || p.EquivalenceGroupId == id))
-            .ExecuteUpdateAsync(s => s.SetProperty(p => p.EquivalenceGroupId, id), cancellationToken);
-        if (joined != ids.Count)
+        if (!await EquivalenceGroupMembers.JoinAsync(db, id, ids, cancellationToken))
         {
             return ApiProblems.Conflict(TakenMeanwhileMessage);
         }

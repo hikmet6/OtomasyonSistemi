@@ -327,7 +327,7 @@ internal sealed class EquivalenceGroupImportTemplate(CatalogDbContext db, Equiva
 
             if (plan.MemberCount >= EquivalenceRules.ListCount)
             {
-                outcomes.Add(ImportOutcome.Invalid(MemberColumn, $"Bir grupta en çok {EquivalenceRules.ListCount} kart olabilir."));
+                outcomes.Add(ImportOutcome.Invalid(MemberColumn, EquivalenceGroupMembers.LimitMessage));
                 continue;
             }
 
@@ -347,7 +347,7 @@ internal sealed class EquivalenceGroupImportTemplate(CatalogDbContext db, Equiva
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             foreach (var id in plans.Values.Where(p => !p.IsNew).Select(p => p.Group.Id).Order())
             {
-                if (!await EquivalenceExceptionEndpoints.HoldGroupAsync(id, db, cancellationToken))
+                if (!await EquivalenceGroupMembers.HoldAsync(db, id, cancellationToken))
                 {
                     return [.. outcomes.Select(_ => ImportOutcome.Invalid(GroupColumn, GroupsMeanwhile))];
                 }
@@ -361,15 +361,7 @@ internal sealed class EquivalenceGroupImportTemplate(CatalogDbContext db, Equiva
             await db.SaveChangesAsync(cancellationToken);
             foreach (var plan in plans.Values.Where(p => p.Joining.Count > 0))
             {
-                var id = plan.Group.Id;
-                var affected = 0;
-                foreach (var chunk in plan.Joining.Chunk(1000))
-                {
-                    affected += await db.Products.Where(p => chunk.Contains(p.Id) && (p.EquivalenceGroupId == null || p.EquivalenceGroupId == id))
-                        .ExecuteUpdateAsync(s => s.SetProperty(p => p.EquivalenceGroupId, id), cancellationToken);
-                }
-
-                if (affected != plan.Joining.Count)
+                if (!await EquivalenceGroupMembers.JoinAsync(db, plan.Group.Id, plan.Joining, cancellationToken))
                 {
                     // A card joined another group since the check: nothing is written, the transaction is not committed
                     // (fix round, engine M-5).
