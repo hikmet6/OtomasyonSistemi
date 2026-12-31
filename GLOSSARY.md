@@ -139,6 +139,10 @@ _Avoid_: lot
 Bir **Parti**'nin alış fiyatını sonradan yazan, yalnız eklenen kayıt: yeni ve eski değer, kim, ne zaman. Boş fiyat maliyet görme izniyle bir kez doldurulur; yazılmış fiyatı yalnız değiştirme izni olan (başlangıçta yalnız Yönetici) değiştirir. **Parti** ve **Hareket** güncellenmez; raporlar geçerli maliyeti gösterir.
 _Avoid_: fiyat güncelleme
 
+**Genel Kur** (General rate, `GeneralRate`):
+Yöneticinin girdiği, 1 USD ya da 1 EUR'nun kaç TL olduğu; yalnız eklenir, para biriminin son yazılanı geçerlidir. Kur yazılan yerlerde **öneridir**: "Kullan"a basılmadan siparişe ya da satışa yazılmaz, hiçbir tutarı çevirmez. Bugün girilmemişse "bugünün kuru değil" diye uyarır (ADR 0032).
+_Avoid_: günlük kur, sistem kuru, TCMB kuru
+
 **Giriş Tarihi** (Receipt date):
 Malın işletmeye kabul edildiği tarih; ilk giren ilk çıkar (FIFO) bu tarihe göre uygulanır. Açılış stoğu dosyasında hücresi boş satırlara **Açılış Tarihi** yazılır.
 _Avoid_: üretim tarihi
