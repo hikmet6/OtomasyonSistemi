@@ -54,15 +54,16 @@ run() { # command...: output in $OUT, exit code in $CODE; standard input is pass
   CODE=$?
 }
 
-setup_server() { # a copy of one finished setup: a run takes ten seconds in Git Bash
-  if [[ -z "$FINISHED_SERVER" ]]; then
-    new_server
-    first_answers > "$FAKE/answers"
-    run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
-    [[ $CODE == 0 ]] || { echo "$OUT"; echo "setup itself failed"; exit 1; }
-    printf '%s' "$OUT" > "$FAKE/output"
-    FINISHED_SERVER="$FAKE"
-  fi
+finish_setup() { # one setup for all: a run takes ten seconds in Git Bash
+  new_server
+  first_answers > "$FAKE/answers"
+  run "$DEPLOY/server-setup.sh" < "$FAKE/answers"
+  [[ $CODE == 0 ]] || { echo "$OUT"; echo "setup itself failed"; exit 1; }
+  printf '%s' "$OUT" > "$FAKE/output"
+  FINISHED_SERVER="$FAKE"
+}
+
+setup_server() { # a copy of the finished setup
   FAKE="$(mktemp -d)"
   cp -a "$FINISHED_SERVER/." "$FAKE/"
   export FAKE OTOMASYON_ROOT="$FAKE/root" PATH="$FAKE/bin:$REAL_PATH"
@@ -104,21 +105,49 @@ expect_file() { [[ -e "$1" ]] || problem "missing file: ${1#"$FAKE"}"; }
 expect_no_file() { [[ ! -e "$1" ]] || problem "file is there: ${1#"$FAKE"}"; }
 expect_equal() { [[ "$1" == "$2" ]] || problem "'$1', expected '$2'"; }
 
-check() { # name function
-  [[ -z "$ONLY" || "$1" == *"$ONLY"* ]] || return 0
+# Every test has a server directory of its own, so a few run side by side; the results are printed in order.
+RESULTS="$(mktemp -d)"
+PROCESSORS="$(nproc)"
+JOBS="${JOBS:-$((PROCESSORS < 8 ? PROCESSORS : 8))}"
+NAMES=()
+
+run_check() { # function file: writes the problems on standard output; the file shows that it got to its end
   PROBLEMS=()
   OUT=""
-  "$2"
+  "$1"
   if ((${#PROBLEMS[@]})); then
-    FAILED=$((FAILED + 1))
-    printf 'FAIL  %s\n' "$1"
     printf '        %s\n' "${PROBLEMS[@]}"
     printf '%s\n' "$OUT" | tail -n 15 | sed 's/^/        | /'
-  else
-    PASSED=$((PASSED + 1))
-    printf 'ok    %s\n' "$1"
   fi
   if [[ "$FAKE" == */tmp.* ]]; then rm -rf "$FAKE"; fi
+  echo finished > "$2"
+}
+
+check() { # name function
+  [[ -z "$ONLY" || "$1" == *"$ONLY"* ]] || return 0
+  local file="$RESULTS/${#NAMES[@]}"
+  NAMES+=("$1")
+  while (($(jobs -rp | wc -l) >= JOBS)); do wait -n; done
+  run_check "$2" "$file.finished" > "$file" 2>&1 &
+}
+
+report() {
+  local index
+  wait
+  for index in "${!NAMES[@]}"; do
+    [[ -e "$RESULTS/$index.finished" ]] || echo "        the test itself broke off" >> "$RESULTS/$index"
+    if [[ -s "$RESULTS/$index" ]]; then
+      FAILED=$((FAILED + 1))
+      printf 'FAIL  %s\n' "${NAMES[index]}"
+      cat "$RESULTS/$index"
+    else
+      PASSED=$((PASSED + 1))
+      printf 'ok    %s\n' "${NAMES[index]}"
+    fi
+  done
+  rm -rf "$RESULTS"
+  printf '\n%d passed, %d failed\n' "$PASSED" "$FAILED"
+  ((FAILED == 0))
 }
 
 # ---- Setup ----
@@ -729,6 +758,7 @@ publish_reports_failure() {
   expect_output "YAYIN BAŞARISIZ"
 }
 
+finish_setup
 check "setup: first run" first_setup
 check "setup: second run changes nothing" second_setup
 check "setup: licence refused" licence_refused
@@ -782,6 +812,7 @@ check "publish: dirty tree" publish_dirty
 check "publish: unpushed commit" publish_unpushed
 check "publish: failure is reported" publish_reports_failure
 
+report
+STATUS=$?
 if [[ "$FINISHED_SERVER" == */tmp.* ]]; then rm -rf "$FINISHED_SERVER"; fi
-printf '\n%d passed, %d failed\n' "$PASSED" "$FAILED"
-((FAILED == 0))
+exit "$STATUS"
