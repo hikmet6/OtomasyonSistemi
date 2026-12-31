@@ -70,7 +70,7 @@
     {
         // The answers of the panel are about this count, whichever is shown when they come.
         var reviewed = Id;
-        <CountReviewPanel @key="(reviewed, reviewTurn)" CountId="reviewed" Place="header.BinKind" LocksEntry="starter.LocksEntry" CanAct="@operable.Contains(header.BranchId)"
+        <CountReviewPanel @key="(reviewed, reviewTurn)" CountId="reviewed" Place="header.BinKind" LocksEntry="starter.LocksEntry" CanAct="@operable.Allows(header.BranchId)"
                           OnChanged="changed => ReviewedAsync(reviewed, changed)" OnDeciding="value => Deciding(reviewed, value)" />
     }
     else if (Counting)
@@ -191,7 +191,7 @@
     private CountDetail? detail;
     private readonly CountSheet sheet = new();
     private IReadOnlyList<StorageConditionInfo> conditions = [];
-    private HashSet<Guid> operable = [];
+    private OperableBranches operable = new(null);
     private bool mayPerform;
     private bool mayApprove;
     private CountStarter starter = null!;
@@ -231,7 +231,7 @@
     private readonly HashSet<Guid> deciding = [];
 
     /// <summary>The count is open for counting here: the state, the right to count and the location's operate access.</summary>
-    private bool Counting => detail is { Header.Status: CountStatus.Counting } shown && mayPerform && operable.Contains(shown.Header.BranchId);
+    private bool Counting => detail is { Header.Status: CountStatus.Counting } shown && mayPerform && operable.Allows(shown.Header.BranchId);
 
     /// <summary>The approval view: a waiting count and the right to approve it.</summary>
     private bool Reviewing => detail is { Header.Status: CountStatus.PendingApproval } && mayApprove;
@@ -241,11 +241,11 @@
 
     /// <summary>The user has a place to count next: they just finished one, or a full count goes on and this count is no longer being counted (review of 10b).</summary>
     private bool OffersShelf => Sent is not null
-        || (openRound is not null && mayPerform && detail is { Header: var header } && header.Status != CountStatus.Counting && operable.Contains(header.BranchId));
+        || (openRound is not null && mayPerform && detail is { Header: var header } && header.Status != CountStatus.Counting && operable.Allows(header.BranchId));
 
     /// <summary>An approver may go on from every count that waits, is closed or was just sent back (T2-10, K12).</summary>
     private bool OffersApproval =>
-        mayApprove && detail is { Header: var header } && operable.Contains(header.BranchId) && (header.Status != CountStatus.Counting || decided);
+        mayApprove && detail is { Header: var header } && operable.Allows(header.BranchId) && (header.Status != CountStatus.Counting || decided);
 
     /// <summary>While there is something to decide here, that comes first.</summary>
     private Variant NextVariant => Reviewing ? Variant.Outlined : Variant.Filled;
@@ -284,7 +284,7 @@
         var conditionCall = Inventory.GetStorageConditionsAsync();
         var summaryCall = Counts.GetSummaryAsync(null);
         await Task.WhenAll(branchCall, conditionCall, summaryCall);
-        operable = branchCall.Result.Succeeded ? [.. branchCall.Result.Value!.Where(b => b.CanOperate).Select(b => b.BranchId)] : [];
+        operable = OperableBranches.Of(branchCall.Result);
         conditions = conditionCall.Result.Value ?? [];
         starter.LocksEntry = summaryCall.Result.Value?.LocksEntry ?? true;
     }

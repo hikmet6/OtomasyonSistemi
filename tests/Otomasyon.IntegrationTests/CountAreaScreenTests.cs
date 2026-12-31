@@ -46,6 +46,23 @@ public sealed class CountAreaScreenTests
         Assert.StartsWith("AA02 rafı sayıma açılacak.", Assert.Single(office.Questions), StringComparison.Ordinal);
     }
 
+    /// <summary>Locations that could not be read take no right away: the page shows its buttons and the server decides, as on the other documents (E-bug-7).</summary>
+    [Theory]
+    [InlineData(CountStatus.Counting, "Sayımı bitir (0)")]
+    [InlineData(CountStatus.PendingApproval, "Onayla ve düzelt")]
+    public async Task Without_the_list_of_locations_the_count_goes_on_and_the_server_decides(CountStatus status, string button)
+    {
+        await using var office = new Office(BinKind.Shelf, status, InventoryPermissions.CountsPerform, InventoryPermissions.CountsApprove) { LocationsFail = true };
+        var html = await office.OpenAsync();
+        Assert.DoesNotContain("yalnız görüntüleme erişiminiz var", html, StringComparison.Ordinal);
+        Assert.NotEmpty(office.Screen.Buttons(button));
+
+        // A list that was read and does not name the location still says no.
+        await using var seen = new Office(BinKind.Shelf, status, InventoryPermissions.CountsPerform, InventoryPermissions.CountsApprove) { CanOperate = false };
+        await seen.OpenAsync();
+        Assert.Empty(seen.Screen.Buttons(button));
+    }
+
     /// <summary>What was sent is news only while it still stands so: the approver may send it back or decide it while the page is open.</summary>
     [Theory]
     [InlineData(CountStatus.Counting, "Onaylayan yeniden sayılmasını istedi: tekrar · Gelenler bu arada açıktı; baştan sayın.")]
@@ -244,7 +261,7 @@ public sealed class CountAreaScreenTests
                 services.AddSingleton(Fake.Of<IStockOperationsClient>((_, _) => Task.FromResult<object>(
                     ApiResult<IReadOnlyList<StockReasonInfo>>.Success([new(Guid.NewGuid(), "Sayım farkı", StockReasonScope.CountDifference, false, 1, true)]))));
                 services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name == nameof(IInventoryClient.GetBinBranchesAsync)
-                    ? ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new(Depo, "DEPO", "Depo", true, 9, 9)])
+                    ? LocationsFail ? ApiResult<IReadOnlyList<BinBranchSummary>>.Failed(["Bağlantı yok."]) : ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new(Depo, "DEPO", "Depo", CanOperate, 9, 9)])
                     : ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([]))));
                 services.AddSingleton(Fake.Of<IDialogService>((name, args) =>
                 {
@@ -279,6 +296,12 @@ public sealed class CountAreaScreenTests
         public List<Guid> Reviews { get; } = [];
 
         public bool LocksEntry { get; init; } = true;
+
+        /// <summary>The user may work at the count's location.</summary>
+        public bool CanOperate { get; init; } = true;
+
+        /// <summary>The list of locations is not answered.</summary>
+        public bool LocationsFail { get; init; }
 
         /// <summary>The server finds the approver's stamp out of date.</summary>
         public bool IsBehind { get; init; }
