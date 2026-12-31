@@ -54,6 +54,9 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
     /// <summary>Whether the chosen location keeps reservations (its Ayrılanlar area is enabled); not known without its bins, the server decides then.</summary>
     public bool ReservedAreaOpen => BinsError is not null || Area(BinKind.Reserved) is { Enabled: true };
 
+    /// <summary>The shelf a form was given before its location was known, if it may stay there; null for one of another location.</summary>
+    public BinInfo? Here(BinInfo? bin) => Branch is null || bin?.BranchId == Branch.BranchId ? bin : null;
+
     public string? BinCode(Guid id) => Bins.TryGetValue(id, out var bin) ? OperationTexts.BinName(bin) : null;
 
     public string BranchName(Guid id) => Visible.FirstOrDefault(b => b.BranchId == id) is { } branch ? $"{branch.Name} ({branch.Code})" : "Başka lokasyon";

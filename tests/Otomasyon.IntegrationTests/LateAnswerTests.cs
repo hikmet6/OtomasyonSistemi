@@ -143,6 +143,128 @@ public sealed class LateAnswerTests
         SentTheSame(desk);
     }
 
+    /// <summary>What was typed while the locations were unread, with a shelf of the location that is there afterwards, stays.</summary>
+    [Theory]
+    [InlineData(typeof(StockEntryPage), "Raf", "Fatura / irsaliye no ya da not")]
+    [InlineData(typeof(StockMovePage), "Kaynak raf", "Not")]
+    [InlineData(typeof(ConditionChangePage), "Raf", "Not")]
+    [InlineData(typeof(DamagedPage), "Kaynak raf", "Not")]
+    public async Task What_was_typed_before_the_locations_were_read_again_stays(Type page, string shelf, string note)
+    {
+        await using var desk = new Desk { LocationsFail = true };
+        await TypeAsync(desk, page, shelf, note, "B:DEPO:AA01");
+
+        Assert.Equal((Depot, Tracked, 3m, "üst kat", DepotShelf.Id), Typed(desk, shelf, note));
+    }
+
+    /// <summary>A shelf of another location cannot stay in the form of this one; the rest does.</summary>
+    [Theory]
+    [InlineData(typeof(StockEntryPage), "Raf", "Fatura / irsaliye no ya da not")]
+    [InlineData(typeof(StockMovePage), "Kaynak raf", "Not")]
+    [InlineData(typeof(StockMovePage), "Hedef raf", "Not")]
+    [InlineData(typeof(ConditionChangePage), "Raf", "Not")]
+    [InlineData(typeof(DamagedPage), "Kaynak raf", "Not")]
+    public async Task Only_a_shelf_of_another_location_goes(Type page, string shelf, string note)
+    {
+        await using var desk = new Desk { LocationsFail = true };
+        await TypeAsync(desk, page, shelf, note, "B:MGZ:AA01");
+
+        Assert.Equal((Depot, Tracked, 3m, "üst kat", null), Typed(desk, shelf, note));
+    }
+
+    /// <summary>Without a remembered location the first one is chosen by hand: that is no change of place either. The next one is.</summary>
+    [Fact]
+    public async Task The_first_location_chosen_leaves_the_form_and_another_one_clears_it()
+    {
+        await using var desk = new Desk { LocationsFail = true, DeviceIsAt = null };
+        await TypeAsync(desk, typeof(StockMovePage), "Kaynak raf", "Not", "B:MGZ:AA01");
+        Assert.Null(desk.Location);
+
+        await desk.ChooseLocationAsync(Shop);
+        Assert.Equal((Shop, Tracked, 3m, "üst kat", ShopShelf.Id), Typed(desk, "Kaynak raf", "Not"));
+
+        await desk.ChooseLocationAsync(Depot);
+        Assert.Equal((Depot, null, null, null, null), Typed(desk, "Kaynak raf", "Not"));
+    }
+
+    /// <summary>Stok Çıkış asks where the goods would come from once it knows the location.</summary>
+    [Fact]
+    public async Task An_exit_gets_its_suggestion_with_the_location()
+    {
+        await using var desk = new Desk { LocationsFail = true };
+        await desk.OpenAsync(typeof(StockExitPage));
+        await desk.ChooseProductAsync(Tracked);
+        await desk.Screen.TypeAsync("Miktar", "3");
+        Assert.DoesNotContain("AB77", await desk.HtmlAsync(), StringComparison.Ordinal);
+
+        desk.LocationsFail = false;
+        await desk.Screen.ClickAsync(Again);
+        Assert.Contains("AB77", await desk.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Equal(3m, desk.Screen.Parts<QuantityField>()[0].Quantity);
+    }
+
+    /// <summary>A shelf scanned while the shelves, or the locations, are read again moves the form to its location; the answer does not take it back.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_shelf_scanned_while_reading_again_stays(bool shelves)
+    {
+        await using var desk = new Desk { ShelvesFail = shelves, LocationsFail = !shelves };
+        await desk.OpenAsync(typeof(QuickOperationPage));
+        var slow = new TaskCompletionSource();
+        (desk.ShelvesFail, desk.LocationsFail) = (false, false);
+        (desk.Shelves, desk.Device, desk.SlowAt) = (shelves ? slow.Task : Task.CompletedTask, shelves ? Task.CompletedTask : slow.Task, Depot);
+        var again = desk.Screen.ClickAsync(Again);
+        await ScanAsync(desk, "B:MGZ:AA01");
+        Assert.Equal((Shop, "AA01"), (desk.Location, desk.Scanned));
+
+        slow.SetResult();
+        await again;
+        Assert.Equal((Shop, "AA01"), (desk.Location, desk.Scanned));
+        Assert.Contains("1 kalem", await desk.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>A shelf that could not be looked up without the locations is looked up once they are there.</summary>
+    [Theory]
+    [InlineData("B:MGZ:AA01")]
+    [InlineData("AA01")]
+    public async Task A_shelf_scanned_before_the_locations_were_read_is_found_afterwards(string scanned)
+    {
+        await using var desk = new Desk { LocationsFail = true };
+        await desk.OpenAsync(typeof(QuickOperationPage));
+        await ScanAsync(desk, scanned);
+        desk.LocationsFail = false;
+        await desk.Screen.ClickAsync(Again);
+
+        Assert.Equal((scanned == "AA01" ? Depot : Shop, "AA01"), (desk.Location, desk.Scanned));
+        var html = await desk.HtmlAsync();
+        Assert.Contains("1 kalem", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("okunamadı", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>Fills the form while the locations are unread, and reads them again.</summary>
+    private static async Task TypeAsync(Desk desk, Type page, string shelf, string note, string scanned)
+    {
+        await desk.OpenAsync(page);
+        await desk.ChooseProductAsync(Tracked);
+        await desk.Screen.TypeAsync("Miktar", "3");
+        await desk.Screen.TypeAsync(note, "üst kat");
+        await desk.Screen.RunAsync(() => desk.Picker(shelf).ResolveAsync(scanned));
+        Assert.NotNull(desk.Picker(shelf).Value);
+        desk.LocationsFail = false;
+        await desk.Screen.ClickAsync(Again);
+    }
+
+    private static (Guid? Location, ProductStockForm? Product, decimal? Quantity, string? Note, Guid? Shelf) Typed(Desk desk, string shelf, string note) => (
+        desk.Location, desk.Screen.Parts<ProductPicker>()[0].Value, desk.Screen.Parts<QuantityField>()[0].Quantity,
+        desk.Screen.Parts<MudTextField<string>>().Single(b => b.Label == note).GetState(b => b.Value), desk.Picker(shelf).Value?.Id);
+
+    private static async Task ScanAsync(Desk desk, string label)
+    {
+        await desk.Screen.TypeAsync(ShelfBox, label);
+        await desk.Screen.RunAsync(() => desk.Screen.Parts<MudTextField<string>>().Single(b => b.Label == ShelfBox).OnAdornmentClick.InvokeAsync(new()));
+    }
+
     private static void SentTheSame(Desk desk)
     {
         Assert.Equal(2, desk.Sent.Count);
@@ -175,7 +297,7 @@ public sealed class LateAnswerTests
                     services.AddSingleton(Fake.Of<ISearchClient>(async (name, _) =>
                     {
                         await (name == nameof(ISearchClient.GetCurrentDeviceAsync) ? Device : throw new NotSupportedException(name));
-                        return ApiResult<CurrentDeviceResponse>.Success(new CurrentDeviceResponse(Guid.NewGuid(), "Tezgah", Channels.Computer, Depot));
+                        return ApiResult<CurrentDeviceResponse>.Success(new CurrentDeviceResponse(Guid.NewGuid(), "Tezgah", Channels.Computer, DeviceIsAt));
                     }));
                 });
         }
@@ -190,7 +312,12 @@ public sealed class LateAnswerTests
 
         public Task Shelves { get; set; } = Task.CompletedTask;
 
+        /// <summary>The location whose shelves <see cref="Shelves"/> holds back; null for every one.</summary>
+        public Guid? SlowAt { get; set; }
+
         public Task Device { get; set; } = Task.CompletedTask;
+
+        public Guid? DeviceIsAt { get; init; } = Depot;
 
         public Task Rows { get; set; } = Task.CompletedTask;
 
@@ -201,6 +328,9 @@ public sealed class LateAnswerTests
         public bool LocationsFail { get; set; }
 
         public bool ShelvesFail { get; set; }
+
+        /// <summary>The text of the shelf box of Hızlı İşlem.</summary>
+        public string? Scanned => Screen.Parts<MudTextField<string>>().Single(b => b.Label == ShelfBox).GetState(b => b.Value);
 
         public Guid? Location => Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Lokasyon").GetState(s => s.Value);
 
@@ -241,7 +371,7 @@ public sealed class LateAnswerTests
                     await Conditions.Task;
                     return Of<IReadOnlyList<StorageConditionInfo>>([Boxed, Open]);
                 case nameof(IInventoryClient.GetBinsAsync):
-                    await Shelves;
+                    await (SlowAt is { } slow && slow != (Guid)args[0]! ? Task.CompletedTask : Shelves);
                     return ShelvesFail ? Unread<IReadOnlyList<BinInfo>>()
                         : Of<IReadOnlyList<BinInfo>>((Guid)args[0]! == Depot ? [DepotShelf, OtherDepotShelf, DepotDamaged] : [ShopShelf, ShopDamaged]);
                 case nameof(IInventoryClient.ResolveBinAsync):
@@ -261,6 +391,8 @@ public sealed class LateAnswerTests
                 case nameof(IStockOperationsClient.GetReasonsAsync):
                     await Reasons;
                     return Of<IReadOnlyList<StockReasonInfo>>([]);
+                case nameof(IStockOperationsClient.SuggestAsync):
+                    return Of<IReadOnlyList<PickSuggestionInfo>>([new(Guid.NewGuid(), "AB77", (Guid)args[2]!, Guid.NewGuid(), Open.Id, new DateOnly(2026, 1, 1), 3, 5)]);
                 case nameof(IStockOperationsClient.PostAsync):
                     Sent.Add((StockOperationRequest)args[1]!);
                     await Written;
@@ -272,6 +404,11 @@ public sealed class LateAnswerTests
 
         private async Task<object> StockAsync(string name, object?[] args)
         {
+            if (name == nameof(IStockClient.GetProductStockAsync))
+            {
+                return Of(new ProductStockDetail(Tracked.ProductId, new ProductStockLevels(Tracked.ProductId, []), []));
+            }
+
             if (name != nameof(IStockClient.GetBinContentsAsync))
             {
                 throw new NotSupportedException(name);

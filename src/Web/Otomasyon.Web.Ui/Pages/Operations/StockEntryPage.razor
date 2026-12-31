@@ -17,7 +17,7 @@ else
 {
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4">
-            <OperationLocationSelect Session="session" OnChanged="LocationChanged" OnReadAgain="FillConditions" Disabled="busy" />
+            <OperationLocationSelect Session="session" OnChanged="LocationChanged" OnReadAgain="LocationFound" Disabled="busy" />
         </MudItem>
     </MudGrid>
 
@@ -225,6 +225,12 @@ else
         }
 
         failure = null;
+        FillConditions();
+    }
+
+    private void LocationFound()
+    {
+        lines.ForEach(l => l.ToBin = session.Here(l.ToBin));
         FillConditions();
     }
 

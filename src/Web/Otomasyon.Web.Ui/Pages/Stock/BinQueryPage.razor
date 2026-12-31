@@ -182,7 +182,10 @@
             branches.ToDictionary(b => b.BranchId, b => new StockBranchSummary(b.BranchId, b.Code, b.Name)),
             conditions.Succeeded ? conditions.Value!.ToDictionary(c => c.Id) : new Dictionary<Guid, StorageConditionInfo>(),
             units.Succeeded ? units.Value!.ToDictionary(u => u.Id) : new Dictionary<Guid, UnitSummary>());
-        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]) ?? (branches.Count == 1 ? branches[0].BranchId : null);
+        var start = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]) ?? (branches.Count == 1 ? branches[0].BranchId : null);
+
+        // One chosen meanwhile stays; with a shelf on the screen it is the shelf's, as after every search (LoadAsync).
+        branchId ??= branches.FirstOrDefault(b => b.BranchId == query.Bin?.BranchId)?.BranchId ?? start;
         loading = false;
     }
 

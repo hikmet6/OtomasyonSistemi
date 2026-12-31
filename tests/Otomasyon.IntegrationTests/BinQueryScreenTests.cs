@@ -101,6 +101,55 @@ public sealed class BinQueryScreenTests
         Assert.DoesNotContain("AB01", await screen.HtmlAsync(root), StringComparison.Ordinal);
     }
 
+    /// <summary>The locations read again, or a location chosen while the device's is asked for: a bare code typed next is looked up at the shelf's, or the chosen one.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_location_box_stays_with_the_shelf_or_the_choice(bool again)
+    {
+        BinBranchSummary[] branches = [new(Guid.NewGuid(), "DEPO", "Depo", true, 2, 2), new(Guid.NewGuid(), "MGZ", "Mağaza", true, 2, 2)];
+        var shelf = new BinInfo(Guid.NewGuid(), branches[1].BranchId, "MGZ", BinKind.Shelf, "AB01", null, true, true);
+        var (fails, device) = (again, new TaskCompletionSource());
+        var navigation = new TransferScreenTests.Navigation();
+        navigation.NavigateTo(again ? "/raf-sorgula?etiket=B:MGZ:AB01" : "/raf-sorgula");
+        await using var screen = ComponentRenderer.CreateFor([InventoryPermissions.BinsView, InventoryPermissions.StockView], services =>
+        {
+            services.AddSingleton<NavigationManager>(navigation);
+            services.AddSupplyValueFromQueryProvider();
+            services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name switch
+            {
+                nameof(IInventoryClient.GetBinBranchesAsync) => fails ? ApiResult<IReadOnlyList<BinBranchSummary>>.Failed(["Bağlantı yok."]) : ApiResult<IReadOnlyList<BinBranchSummary>>.Success(branches),
+                nameof(IInventoryClient.GetStorageConditionsAsync) => ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([]),
+                nameof(IInventoryClient.ResolveBinAsync) => ApiResult<BinInfo>.Success(shelf),
+                _ => throw new NotSupportedException(name),
+            })));
+            services.AddSingleton(Fake.Of<ICatalogClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<UnitSummary>>.Success([]))));
+            services.AddSingleton(Fake.Of<IStockClient>((_, _) => Task.FromResult<object>(ApiResult<BinContents>.Success(new BinContents(shelf, 0, [])))));
+            services.AddSingleton(Fake.Of<ISearchClient>(async (_, _) =>
+            {
+                await device.Task;
+                return ApiResult<CurrentDeviceResponse>.Success(new CurrentDeviceResponse(Guid.NewGuid(), "Tezgah", Channels.Computer, branches[0].BranchId));
+            }));
+        });
+
+        if (again)
+        {
+            device.SetResult();
+            await screen.ShowAsync<BinQueryPage>([]);
+            fails = false;
+            await screen.ClickAsync("Yeniden dene");
+        }
+        else
+        {
+            var root = await screen.BeginAsync<BinQueryPage>();
+            await screen.RunAsync(() => screen.Parts<MudSelect<Guid?>>().Single().ValueChanged.InvokeAsync(branches[1].BranchId));
+            device.SetResult();
+            await root.QuiescenceTask;
+        }
+
+        Assert.Equal(branches[1].BranchId, screen.Parts<MudSelect<Guid?>>().Single().GetState(s => s.Value));
+    }
+
     private static MudTextField<string> Box(ComponentRenderer screen) => screen.Parts<MudTextField<string>>().Single();
 
     private static Task SearchAsync(ComponentRenderer screen) => screen.RunAsync(() => Box(screen).OnAdornmentClick.InvokeAsync(new MouseEventArgs()));

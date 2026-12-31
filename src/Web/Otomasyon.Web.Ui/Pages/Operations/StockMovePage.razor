@@ -17,7 +17,7 @@ else
 {
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4">
-            <OperationLocationSelect Session="session" OnChanged="NewForm" OnReadAgain="StateHasChanged" Disabled="busy" />
+            <OperationLocationSelect Session="session" OnChanged="NewForm" OnReadAgain="LocationFound" Disabled="busy" />
         </MudItem>
     </MudGrid>
 
@@ -200,6 +200,15 @@ else
         cardError = null;
         line.FromBatchId = value?.BatchId;
         line.FromConditionId = value?.ConditionId;
+    }
+
+    private void LocationFound()
+    {
+        line.ToBin = session.Here(line.ToBin);
+        if (session.Here(line.FromBin) is null)
+        {
+            FromChosen(null);
+        }
     }
 
     private void NewForm()

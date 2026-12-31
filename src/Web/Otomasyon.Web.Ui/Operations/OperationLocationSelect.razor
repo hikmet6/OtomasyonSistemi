@@ -30,13 +30,14 @@ else
     [Parameter, EditorRequired]
     public OperationSession Session { get; set; } = null!;
 
-    /// <summary>Raised after the location changed and its bins were read, for the latest choice only. Required: the choice is written into <see cref="Session"/>, which draws nothing.</summary>
+    /// <summary>Raised after the location changed from one to another and its bins were read, for the latest choice only. Required: the choice is written into <see cref="Session"/>, which draws nothing.</summary>
     [Parameter, EditorRequired]
     public EventCallback OnChanged { get; set; }
 
     /// <summary>
-    /// Raised after the locations or shelves were read again and the location stayed as it was: the form keeps what it has, and the page
-    /// draws, or reads, what was missing. With another location <see cref="OnChanged"/> is raised instead.
+    /// Raised after the locations or shelves were read again, and after the first location was chosen where there was none: the form keeps
+    /// what it has, except a shelf of another location (<see cref="OperationSession.Here"/>), and the page draws, or reads, what was missing.
+    /// A read again never moves a form from one location to another; what does meanwhile, a scanned shelf, sees to the form itself.
     /// </summary>
     [Parameter, EditorRequired]
     public EventCallback OnReadAgain { get; set; }
@@ -55,19 +56,19 @@ else
         }
 
         reading = true;
-        var before = Session.Branch?.BranchId;
         await Session.ReadAgainAsync();
         reading = false;
-        await (Session.Branch?.BranchId == before ? OnReadAgain : OnChanged).InvokeAsync();
+        await OnReadAgain.InvokeAsync();
     }
 
     private async Task ChooseAsync(Guid? branchId)
     {
+        var first = Session.Branch is null;
         await Session.ChooseAsync(branchId);
         if (Session.Branch?.BranchId == branchId)
         {
             // Otherwise another location was chosen while the bins of this one were read: that choice raises it.
-            await OnChanged.InvokeAsync();
+            await (first ? OnReadAgain : OnChanged).InvokeAsync();
         }
     }
 }

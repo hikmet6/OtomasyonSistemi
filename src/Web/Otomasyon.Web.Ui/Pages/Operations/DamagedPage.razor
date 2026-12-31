@@ -18,7 +18,7 @@ else
 {
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4">
-            <OperationLocationSelect Session="session" OnChanged="LocationChangedAsync" OnReadAgain="LoadAreaAsync" Disabled="busy" />
+            <OperationLocationSelect Session="session" OnChanged="LocationChangedAsync" OnReadAgain="LocationFoundAsync" Disabled="busy" />
         </MudItem>
     </MudGrid>
 
@@ -251,6 +251,12 @@ else
     {
         NewMark();
         await LoadAreaAsync();
+    }
+
+    private Task LocationFoundAsync()
+    {
+        mark.FromBin = session.Here(mark.FromBin);
+        return LoadAreaAsync();
     }
 
     /// <summary>Reads Hasarlı of the location; an answer about the location before it is dropped, however late it comes.</summary>
