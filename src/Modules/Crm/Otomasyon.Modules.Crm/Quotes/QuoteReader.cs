@@ -47,7 +47,7 @@ internal sealed class QuoteReader(
             quote.CreatedAt, NameOf(quote.CreatedBy, names),
             await ToInfoAsync(current, names, cancellationToken),
             [.. revisions.Select(r => new QuoteRevisionHead(r.No, r.QuoteDate, r.ValidUntil, r.SentAt, NameOf(r.SentBy, names)))],
-            [.. events.Select(e => new QuoteEventInfo(e.Kind, e.CreatedAt, NameOf(e.CreatedBy, names), e.RevisionNo, e.Note))],
+            [.. events.Select(e => new QuoteEventInfo(e.Kind, e.CreatedAt, NameOf(e.CreatedBy, names), e.RevisionNo, e.Note, e.CloseKind, e.LossReason))],
             quote.RowVersion);
     }
 

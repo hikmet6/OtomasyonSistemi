@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
@@ -25,6 +26,16 @@ internal static class QuoteEndpoints
             await AnswerAsync(await writer.CreateAsync(request, cancellationToken), reader));
         manage.MapPut("/{id:guid}/draft", async (Guid id, SaveQuoteRequest request, QuoteWriter writer, QuoteReader reader, CancellationToken cancellationToken) =>
             await AnswerAsync(await writer.SaveDraftAsync(id, request, cancellationToken), reader));
+        manage.MapDelete("/{id:guid}/draft", async (Guid id, [FromBody] QuoteActionRequest request, QuoteActions actions, QuoteReader reader, CancellationToken cancellationToken) =>
+            await AnswerAsync(await actions.DiscardDraftAsync(id, request, cancellationToken), reader));
+        manage.MapPost("/{id:guid}/send", async (Guid id, QuoteActionRequest request, QuoteActions actions, QuoteReader reader, CancellationToken cancellationToken) =>
+            await AnswerAsync(await actions.SendAsync(id, request, cancellationToken), reader));
+        manage.MapPost("/{id:guid}/revisions", async (Guid id, QuoteActionRequest request, QuoteActions actions, QuoteReader reader, CancellationToken cancellationToken) =>
+            await AnswerAsync(await actions.ReviseAsync(id, request, cancellationToken), reader));
+        manage.MapPost("/{id:guid}/close", async (Guid id, CloseQuoteRequest request, QuoteActions actions, QuoteReader reader, CancellationToken cancellationToken) =>
+            await AnswerAsync(await actions.CloseAsync(id, request, cancellationToken), reader));
+        manage.MapPost("/{id:guid}/reopen", async (Guid id, QuoteActionRequest request, QuoteActions actions, QuoteReader reader, CancellationToken cancellationToken) =>
+            await AnswerAsync(await actions.ReopenAsync(id, request, cancellationToken), reader));
     }
 
     /// <summary>The quote as it stands. Once written, a caller who hangs up stops nothing: the live signal of the answer goes out.</summary>

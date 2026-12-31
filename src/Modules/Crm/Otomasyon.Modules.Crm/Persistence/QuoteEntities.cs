@@ -96,7 +96,8 @@ internal sealed class QuoteRevision : IAuditable
 
 /// <summary>
 /// A line of a revision. An alternative points to its main line and repeats that line's quantity and unit. Saving a draft writes
-/// its lines anew.
+/// its lines anew. Once the revision is sent the database takes no change but of <see cref="OrderProductId"/>: a new column belongs
+/// into its trigger too.
 /// </summary>
 internal sealed class QuoteLine
 {
@@ -140,6 +141,9 @@ internal sealed class QuoteLine
 
     /// <summary>The card a free-text line is tied to for an order.</summary>
     public Guid? OrderProductId { get; set; }
+
+    /// <summary>The line as it is, for a new revision.</summary>
+    public QuoteLine Copy() => (QuoteLine)MemberwiseClone();
 }
 
 /// <summary>The history of a quote; rows are only added.</summary>
@@ -155,6 +159,14 @@ internal sealed class QuoteEvent
     public int? RevisionNo { get; set; }
 
     public string? Note { get; set; }
+
+    /// <summary>How it was closed: the quote itself forgets it when it is reopened.</summary>
+    public QuoteCloseKind? CloseKind { get; set; }
+
+    public QuoteLossReason? LossReason { get; set; }
+
+    /// <summary>The digest of the request that did it, so the same one sent again does nothing twice. Null on Created, whose key is the quote's.</summary>
+    public byte[]? RequestHash { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
 

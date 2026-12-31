@@ -24,4 +24,19 @@ public interface ICrmClient
     Task<ApiResult<ActivityInfo>> UpdateActivityAsync(Guid partyId, Guid activityId, SaveActivityRequest request);
 
     Task<ApiResult> DeleteActivityAsync(Guid partyId, Guid activityId, DeleteActivityRequest request);
+
+    /// <summary>Marks the draft as sent (Gönderildi olarak işaretle), which locks it for good; the version is the revision's. The program sends no e-mail.</summary>
+    Task<ApiResult<QuoteDetail>> SendQuoteAsync(Guid quoteId, QuoteActionRequest request);
+
+    /// <summary>Opens the next revision as a draft with what is still open (Revize et); the version is the quote's.</summary>
+    Task<ApiResult<QuoteDetail>> ReviseQuoteAsync(Guid quoteId, QuoteActionRequest request);
+
+    /// <summary>Deletes the draft beside a sent revision (Taslağı sil); the version is the revision's.</summary>
+    Task<ApiResult<QuoteDetail>> DiscardQuoteDraftAsync(Guid quoteId, QuoteActionRequest request);
+
+    /// <summary>Closes it as lost or as closed (Kapat); the version is the quote's.</summary>
+    Task<ApiResult<QuoteDetail>> CloseQuoteAsync(Guid quoteId, CloseQuoteRequest request);
+
+    /// <summary>Opens a closed quote again (Yeniden aç); the version is the quote's.</summary>
+    Task<ApiResult<QuoteDetail>> ReopenQuoteAsync(Guid quoteId, QuoteActionRequest request);
 }

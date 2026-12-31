@@ -8,6 +8,10 @@ internal static class QuoteModel
 {
     public const string CodeSequence = "QuoteCodes";
 
+    /// <summary>They refuse every change of a sent revision and of its lines, but the card a line is tied to.</summary>
+    public const string RevisionTrigger = "TR_QuoteRevisions_Sent";
+    public const string LineTrigger = "TR_QuoteLines_Sent";
+
     private const int LongText = 2000;
 
     public static void Build(ModelBuilder builder)
@@ -29,6 +33,7 @@ internal static class QuoteModel
 
         builder.Entity<QuoteRevision>(revision =>
         {
+            revision.ToTable(t => t.HasTrigger(RevisionTrigger));
             revision.HasKey(r => r.Id);
             revision.Property(r => r.Id).ValueGeneratedNever();
             revision.Property(r => r.RowVersion).IsRowVersion();
@@ -48,6 +53,7 @@ internal static class QuoteModel
 
         builder.Entity<QuoteLine>(line =>
         {
+            line.ToTable(t => t.HasTrigger(LineTrigger));
             line.HasKey(l => l.Id);
             line.Property(l => l.Id).ValueGeneratedNever();
             line.Property(l => l.Code).HasMaxLength(QuoteLimits.Code);
@@ -70,6 +76,7 @@ internal static class QuoteModel
         {
             entry.HasKey(e => e.Id);
             entry.Property(e => e.Note).HasMaxLength(LongText);
+            entry.Property(e => e.RequestHash).HasMaxLength(32).IsFixedLength();
             entry.HasOne<Quote>().WithMany().HasForeignKey(e => e.QuoteId).OnDelete(DeleteBehavior.NoAction);
         });
 
