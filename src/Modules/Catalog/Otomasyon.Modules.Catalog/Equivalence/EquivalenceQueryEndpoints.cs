@@ -93,7 +93,8 @@ internal static class EquivalenceQueryEndpoints
         }
 
         exact.InsertRange(0, await EquivalentRows.QueryAsync(db.Products.Where(p => equivalentByHand.Contains(p.Id)), "Kart istisnası", MaxEquivalents, cancellationToken));
-        var conditionalExceptions = conditionalByHand.Except(not).ToList();
+        // A Koşullu card with the same key is one of the exact ones already, as in the search.
+        var conditionalExceptions = conditionalByHand.Except(not).Except(exact.Take(MaxEquivalents).Select(e => e.Id)).ToList();
         conditional.InsertRange(0, await EquivalentRows.QueryAsync(
             db.Products.Where(p => conditionalExceptions.Contains(p.Id)), "Kart istisnası", MaxEquivalents, cancellationToken));
 
