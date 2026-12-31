@@ -14,7 +14,7 @@
             </MudPaper>
         }
         <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="TransferLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Held" />
-        <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" LineFields="lineFields" RowOf="RowOf" />
+        <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" LineFields="lineFields" RowOf="RowOf" NoBox="(line, field) => line < sent.Count && sent[line].HasNoBox(field)" />
     </DialogContent>
     <DialogActions>
         <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>

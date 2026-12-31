@@ -343,6 +343,24 @@ public sealed class PutBackScreenTests
         Assert.Empty(place.Screen.Parts<OperationErrorBand>().SelectMany(b => OperationTexts.BandErrors(b.Failure!, b.ShownElsewhere, b.LineFields, numberLines: false)));
     }
 
+    /// <summary>A card without a condition box says the refusal of the condition itself.</summary>
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task A_refused_condition_is_said_by_the_card_when_it_has_no_box(bool tracks, int said)
+    {
+        const string wrong = "Muhafaza durumunu seçin.";
+        await using var place = new Place(OfOrder(true, Row(3, Shelf, tracks: tracks)))
+        {
+            Answer = new ApiResult { Errors = [wrong], Fields = new Dictionary<string, IReadOnlyList<string>> { ["lines[0].toConditionId"] = [wrong] } },
+        };
+        await place.OpenAsync();
+        await place.Screen.ClickAsync(Take);
+        await place.Screen.ClickAsync(Put);
+
+        Assert.Equal(said, (await place.HtmlAsync()).Split($"Satır 1: {wrong}").Length - 1);
+    }
+
     /// <summary>Another device put a part back: a figure nobody touched follows, a typed one stays; another location's signal reads nothing.</summary>
     [Theory]
     [InlineData(false, 1)]

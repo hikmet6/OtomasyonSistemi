@@ -66,7 +66,7 @@ else if (!loading && cards.Count == 0)
                                Disabled="@(sending is not null || card.Kept is not null)" BinError="@LineError(card, "toBinId")" QuantityError="@LineError(card, "quantity")"
                                ConditionError="@LineError(card, "toConditionId")" />
                 </CascadingValue>
-                <TransferStepNotice Failure="card.Failure" Lost="@(card.Kept is not null && card != sending)" LineFields="lineFields" />
+                <TransferStepNotice Failure="card.Failure" Lost="@(card.Kept is not null && card != sending)" LineFields="lineFields" NoBox="(_, field) => card.Goods.HasNoBox(field)" />
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action mt-2" StartIcon="@Icons.Material.Filled.MoveDown"
                            Disabled="@(sending is not null || !card.Ready)" OnClick="() => PutAsync(card)"
                            aria-label="@($"{Press(card)}: {PutBackScreen.NameOf(card.Goods.Row, document.Code)}")">@Press(card)</MudButton>

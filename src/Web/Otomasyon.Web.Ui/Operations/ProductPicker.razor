@@ -21,6 +21,10 @@
             <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Ürünü değiştir" OnClick="ClearAsync" />
         }
     </MudPaper>
+    @if (Error is { } refused && chosen.ProductId == errorOf)
+    {
+        <MudText Typo="Typo.caption" Color="Color.Error">@refused</MudText>
+    }
 }
 else
 {
@@ -113,9 +117,23 @@ else
     [Parameter]
     public bool Disabled { get; set; }
 
-    /// <summary>The message of the API for this line's product, shown under the box.</summary>
+    /// <summary>The message of the API for this line's product, shown under the box; not beside another product chosen since.</summary>
     [Parameter]
     public string? Error { get; set; }
+
+    private string? errorSeen;
+
+    /// <summary>The product that was chosen when <see cref="Error"/> came.</summary>
+    private Guid? errorOf;
+
+    protected override void OnParametersSet()
+    {
+        // By reference: the same words said again after another send are a new message, about the product sent then.
+        if (!ReferenceEquals(Error, errorSeen))
+        {
+            (errorSeen, errorOf) = (Error, Value?.ProductId);
+        }
+    }
 
     private decimal? StockAt(SearchCard card) =>
         card.Stock?.Branches.FirstOrDefault(b => b.BranchId == BranchId) is { } level ? level.Available : BranchId is null ? null : 0m;

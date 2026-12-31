@@ -73,11 +73,12 @@ public static partial class OperationTexts
     /// (<paramref name="lineFields"/>, e.g. <c>quantity</c>), so no refusal is swallowed. With
     /// <paramref name="numberLines"/> a line message reads "Satır 2: …", counted by the row the user sees:
     /// <paramref name="rowOf"/> turns the index of a sent line into its row when a form sends only its filled rows
-    /// (review 11 fix round, R7).
+    /// (review 11 fix round, R7). <paramref name="noBox"/> says of a sent line that its row draws no box for one of those
+    /// fields (a condition the card does not track): that message belongs to the band too (SOLID-10, F-bug-1).
     /// </summary>
     public static IReadOnlyList<string> BandErrors(
         ApiResult result, IReadOnlyCollection<string>? shownElsewhere, IReadOnlyCollection<string>? lineFields, bool numberLines,
-        Func<int, int>? rowOf = null, Func<int, string?>? lineName = null)
+        Func<int, int>? rowOf = null, Func<int, string?>? lineName = null, Func<int, string, bool>? noBox = null)
     {
         if (result.Fields.Count == 0)
         {
@@ -90,7 +91,7 @@ public static partial class OperationTexts
             if (LineOf(field) is { } line)
             {
                 var name = field.IndexOf('.', StringComparison.Ordinal) is var dot and >= 0 ? field[(dot + 1)..] : string.Empty;
-                if (lineFields?.Contains(name) != true)
+                if (lineFields?.Contains(name) != true || noBox?.Invoke(line, name) == true)
                 {
                     messages.AddRange(texts.Select(text => numberLines ? $"{lineName?.Invoke(line) ?? $"Satır {(rowOf?.Invoke(line) ?? line) + 1}"}: {text}" : text));
                 }

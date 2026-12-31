@@ -11,7 +11,7 @@
 }
 else
 {
-    <OperationErrorBand Failure="Failure" LineFields="LineFields" ShownElsewhere="ShownElsewhere" NumberLines="true" RowOf="RowOf" LineName="LineName" OnOverride="OnOverride" />
+    <OperationErrorBand Failure="Failure" LineFields="LineFields" ShownElsewhere="ShownElsewhere" NumberLines="true" RowOf="RowOf" LineName="LineName" NoBox="NoBox" OnOverride="OnOverride" />
 }
 
 @code {
@@ -33,6 +33,10 @@ else
 
     [Parameter]
     public Func<int, int>? RowOf { get; set; }
+
+    /// <summary>Whether the row of a sent line draws no box for one of <see cref="LineFields"/>.</summary>
+    [Parameter]
+    public Func<int, string, bool>? NoBox { get; set; }
 
     /// <summary>What a sent line is called instead of its number.</summary>
     [Parameter]

@@ -21,7 +21,7 @@
             <QuantityField Form="form" @bind-Quantity="quantity" @bind-UnitId="unitId" Label="Sayılan miktar" Large="true"
                            Error="@OperationTexts.FieldError(failure, "quantity")" />
         </div>
-        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" />
+        <OperationErrorBand Failure="failure" ShownElsewhere="@(form is { TracksStorageCondition: true } ? ["quantity", "conditionId"] : ["quantity"])" />
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
@@ -30,8 +30,6 @@
 </MudDialog>
 
 @code {
-    private static readonly string[] shownElsewhere = ["quantity", "conditionId"];
-
     [CascadingParameter]
     private IMudDialogInstance MudDialog { get; set; } = default!;
 

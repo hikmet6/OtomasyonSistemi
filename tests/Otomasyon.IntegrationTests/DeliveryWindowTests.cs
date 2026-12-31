@@ -38,6 +38,19 @@ public sealed class DeliveryWindowTests
         Assert.Equal([(ShelfA.Id, 3m), (ShelfB.Id, 2m)], window.Taken(0));
     }
 
+    /// <summary>Goods that lie ready have no shelf box: what the server says of the place they are taken from is said by the window itself.</summary>
+    [Fact]
+    public async Task A_refused_place_of_goods_that_lie_ready_is_said_by_the_window()
+    {
+        const string counted = "Gidecekler sayımda; sayım bitene kadar mal çıkışı kilitli.";
+        await using var window = await Window.OpenAsync([Line("A", 5, outgoing: 5)], []);
+        window.Answer = new ApiResult { Errors = [counted], Fields = new Dictionary<string, IReadOnlyList<string>> { ["lines[0].fromBinId"] = [counted] } };
+
+        await window.Screen.ClickAsync("Teslim et");
+
+        Assert.Contains($"Satır 1: {counted}", await window.HtmlAsync(), StringComparison.Ordinal);
+    }
+
     /// <summary>The suggestions go on to other locations when the order's own has too little (P-23); a delivery takes none from there.</summary>
     [Fact]
     public async Task A_shelf_of_another_location_is_never_filled_in()

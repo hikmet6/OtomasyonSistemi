@@ -7,7 +7,7 @@
     {
         <MudAlert Severity="Severity.Warning" Class="mb-2">@OperationTexts.Shortage(failure, available, requested, Unit ?? string.Empty)</MudAlert>
     }
-    @foreach (var message in OperationTexts.BandErrors(failure, ShownElsewhere, LineFields, NumberLines, RowOf, LineName).Distinct())
+    @foreach (var message in OperationTexts.BandErrors(failure, ShownElsewhere, LineFields, NumberLines, RowOf, LineName, NoBox).Distinct())
     {
         <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@message</MudAlert>
     }
@@ -70,6 +70,10 @@
     /// </summary>
     [Parameter]
     public IReadOnlyCollection<string>? LineFields { get; set; }
+
+    /// <summary>Whether the row of a sent line draws no box for one of <see cref="LineFields"/> just now, so its message is shown here.</summary>
+    [Parameter]
+    public Func<int, string, bool>? NoBox { get; set; }
 
     /// <summary>Whether the form has several lines, so a line message reads "Satır 2: …".</summary>
     [Parameter]

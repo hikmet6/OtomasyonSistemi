@@ -44,7 +44,8 @@ else
                     <PartyPicker Role="@PartyRoles.Supplier" Label="Tedarikçi" @bind-Value="supplier" Error="@OperationTexts.FieldError(failure, "supplierId")" />
                 </MudItem>
                 <MudItem xs="12" sm="6">
-                    <MudTextField T="string" @bind-Value="note" Label="Fatura / irsaliye no ya da not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    <MudTextField T="string" @bind-Value="note" Label="Fatura / irsaliye no ya da not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Error="@(OperationTexts.FieldError(failure, "note") is not null)" ErrorText="@OperationTexts.FieldError(failure, "note")" />
                 </MudItem>
             }
             else
@@ -147,7 +148,7 @@ else
             </MudPaper>
         }
 
-        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" LineFields="lineFields" NumberLines="true" />
+        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" LineFields="lineFields" NoBox="NoBox" NumberLines="true" />
 
         <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" Class="mb-4">
             <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Add" OnClick="AddLine" Disabled="busy">Satır ekle</MudButton>
@@ -163,6 +164,14 @@ else
     private static readonly string[] lineFields = ["productId", "quantity", "unitId", "toBinId", "toConditionId", "lotNo", "receiptDate", "unitPrice", "rate"];
 
     private static readonly string[] shownElsewhere = ["supplierId", "reasonId", "note"];
+
+    /// <summary>The boxes a line has only for some cards: the card may have changed since it was chosen here.</summary>
+    private bool NoBox(int line, string field) => line < lines.Count && field switch
+    {
+        "toConditionId" => lines[line].Product is not { TracksStorageCondition: true },
+        "lotNo" => lines[line].Product is not { AllowsLotNumber: true },
+        _ => false,
+    };
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;

@@ -131,7 +131,7 @@ else
                                 <MudSelectItem T="Guid?" Value="@((Guid?)reason.Id)">@reason.Name</MudSelectItem>
                             }
                         </MudSelect>
-                        @if (wasteReasons.FirstOrDefault(r => r.Id == reasonId) is { RequiresNote: true })
+                        @if (NoteAsked)
                         {
                             <MudTextField T="string" @bind-Value="note" Label="Açıklama (bu gerekçede zorunlu)" MaxLength="500" Variant="Variant.Outlined"
                                           Error="@(OperationTexts.FieldError(failure, "note") is not null)" ErrorText="@OperationTexts.FieldError(failure, "note")" />
@@ -142,11 +142,16 @@ else
                         <BinPicker @bind-Value="line.ToBin" BranchId="shelf.BranchId" BranchCode="@session.Lookups.BranchCode(shelf.BranchId)" Label="Hedef raf"
                                    Error="@OperationTexts.LineError(failure, 0, "toBinId")" />
                     }
-                    <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="line.BaseQuantity" Unit="@line.BaseUnitName" LineFields="lineFields" OnOverride="() => SaveAsync(true)" />
+                    <OperationErrorBand Failure="failure" ShownElsewhere="ShownElsewhere" Requested="line.BaseQuantity" Unit="@line.BaseUnitName" LineFields="LineFields" OnOverride="() => SaveAsync(true)" />
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" FullWidth="true" Class="op-save" Disabled="busy" OnClick="() => SaveAsync(false)">
                         @(busy ? "Kaydediliyor…" : $"{NameOf(act)} · kaydet")
                     </MudButton>
                 }
+            }
+            else
+            {
+                @* The card of the row could not be read. *@
+                <OperationErrorBand Failure="failure" />
             }
         }
 
@@ -155,10 +160,26 @@ else
 }
 
 @code {
-    /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
-    private static readonly string[] lineFields = ["productId", "quantity", "toBinId", "unitPrice", "rate"];
+    /// <summary>
+    /// The line fields this form shows under a box; any other line message goes to the band (review 11, M1). Only the boxes the
+    /// chosen operation draws: "Hasarlıya al" goes to Hasarlı without a box for it.
+    /// </summary>
+    private string[] LineFields => chosenAction switch
+    {
+        QuickAction.Move => ["productId", "quantity", "toBinId"],
+        QuickAction.Sale when canPrice => ["productId", "quantity", "unitPrice", "rate"],
+        _ => ["productId", "quantity"],
+    };
 
-    private static readonly string[] shownElsewhere = ["partyId", "reasonId", "note", "receivedBy"];
+    private string[] ShownElsewhere => chosenAction switch
+    {
+        QuickAction.Sale => ["partyId", "receivedBy"],
+        QuickAction.Reserve => ["partyId"],
+        QuickAction.Waste => NoteAsked ? ["reasonId", "note"] : ["reasonId"],
+        _ => [],
+    };
+
+    private bool NoteAsked => wasteReasons.FirstOrDefault(r => r.Id == reasonId) is { RequiresNote: true };
 
     private static readonly Dictionary<string, object?> binAttributes = new()
     {

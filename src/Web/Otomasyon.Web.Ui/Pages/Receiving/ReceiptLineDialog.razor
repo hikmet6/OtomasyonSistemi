@@ -126,7 +126,16 @@
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
-    private static readonly string[] fields = ["productId", "documentQuantity", "countedSound", "countedDamaged", "conditionId", "lotNo", "unitPrice", "rate"];
+    /// <summary>The fields that have a box as the window is drawn now; whatever else is refused is said under the boxes.</summary>
+    private string[] Boxes =>
+    [
+        "documentQuantity", "countedSound", "countedDamaged",
+        .. Line is null ? ["productId"] : Array.Empty<string>(),
+        .. form is { TracksStorageCondition: true } ? ["conditionId"] : Array.Empty<string>(),
+        .. form is { AllowsLotNumber: true } ? ["lotNo"] : Array.Empty<string>(),
+        .. Receipt.ShowsPrice ? ["unitPrice"] : Array.Empty<string>(),
+        .. Receipt.ShowsPrice && currency != "TRY" ? ["rate"] : Array.Empty<string>(),
+    ];
 
     private readonly Guid newLineId = Guid.CreateVersion7();
     private ProductStockForm? product;
@@ -154,7 +163,7 @@
 
     private string? Field(string name) => OperationTexts.FieldError(failure, name);
 
-    private IReadOnlyList<string> OtherErrors => OperationTexts.OtherErrors(failure, fields);
+    private IReadOnlyList<string> OtherErrors => OperationTexts.OtherErrors(failure, Boxes);
 
     /// <summary>The damaged count as it is saved: 0 when only the sound goods were typed.</summary>
     private decimal? Damaged => ReceiptCounts.Damaged(countedSound, countedDamaged);

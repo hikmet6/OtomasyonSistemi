@@ -86,6 +86,9 @@ public sealed class PutBackEntry(PutBackRow row)
     /// <summary>The line fields whose box says something else since the last send: what the server said of them is about a value that is gone.</summary>
     public HashSet<string> Mended { get; } = [];
 
+    /// <summary>Whether <see cref="PutBackFields"/> draws no box for this line field: the condition of goods whose card does not track it.</summary>
+    public bool HasNoBox(string field) => field == "toConditionId" && !Row.TracksCondition;
+
     /// <summary>The condition to send: null while the goods keep theirs.</summary>
     public Guid? NewConditionId => ConditionId == Row.ConditionId ? null : ConditionId;
 

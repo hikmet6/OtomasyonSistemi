@@ -29,7 +29,7 @@
             <MudText Typo="Typo.caption" Class="d-block mb-2">@(split ? "Sipariş için olan mal rafta bu siparişe tahsisli kalır; fazlası kalmaz." : "Mal rafta bu siparişe tahsisli kalır.") Siparişten düşmek için "Miktarları değiştir" kullanın.</MudText>
         }
         <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" />
-        <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" />
+        <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" NoBox="(line, field) => line < sent.Count && sent[line].HasNoBox(field)" />
     </DialogContent>
     <DialogActions>
         <MudButton Class="touch-target" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
