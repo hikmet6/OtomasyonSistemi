@@ -18,6 +18,7 @@ RCLONE_CONF="$ETC_DIR/rclone.conf"
 APP_DIR="$ROOT_DIR/opt/otomasyon"
 RELEASES_DIR="$APP_DIR/releases"
 CURRENT_LINK="$APP_DIR/current"
+RELEASE_STATE="$APP_DIR/release.state"
 STATE_DIR="$ROOT_DIR/var/lib/otomasyon"
 KEYS_DIR="$STATE_DIR/keys"
 
@@ -34,6 +35,8 @@ HEALTH_PAUSE="${HEALTH_PAUSE:-3}"
 
 STAMP_PATTERN='^[0-9]{8}-[0-9]{6}$'
 ARCHIVE_PATTERN='^otomasyon-[0-9]{8}-[0-9]{6}\.tar\.gz\.age$'
+# name:folder of rclone. https://rclone.org/docs/ (valid remote names)
+REMOTE_PATTERN='^[A-Za-z0-9_.+@][A-Za-z0-9_.+@ -]*:'
 
 # A closed terminal must not stop a script half way, so a failed write is ignored.
 say() { printf '%s\n' "$*" 2>/dev/null || true; }
@@ -77,6 +80,21 @@ env_value() {
   printf '%s' "$value"
 }
 
+# check_settings_file FILE: refuses a line that is no KEY=value, such as 'KEY = value'. Skipping it would
+# look like a key that was left empty on purpose.
+check_settings_file() {
+  local line
+  [[ -r "$1" ]] || die "Ayar dosyası okunamadı: $1"
+  line="$(grep -nvE '^[[:space:]]*([#;]|$)|^[A-Za-z_][A-Za-z0-9_]*=' "$1" | head -n 1 | cut -d : -f 1 || true)"
+  [[ -z "$line" ]] || die "$1 dosyasının $line. satırı okunamıyor. Doğru biçim AD=\"değer\"; eşittir işaretinin çevresinde boşluk olmaz."
+}
+
+# required_setting FILE KEY: the value, which may be empty; a key that is missing or unreadable ends the script.
+required_setting() {
+  grep -qE "^$2=" "$1" || die "$1 içinde $2 satırı yok. Kullanılmayacaksa boş yazın: $2=\"\""
+  env_value "$1" "$2" || die "$1 içindeki $2 değeri okunamadı."
+}
+
 # Exports every setting of the application, for the admin command.
 export_app_settings() {
   local key value
@@ -92,6 +110,37 @@ site_domain() {
   printf '%s' "${hosts%%;*}"
 }
 
+# check_remote VALUE: ends the script unless the value names a place outside this server. rclone takes a value
+# without a remote's name for a folder of this server: https://rclone.org/docs/ (syntax of remote paths).
+# Remotes that only wrap another one are refused too, because what is behind them may be this server.
+check_remote() {
+  local name type
+  [[ "$1" =~ $REMOTE_PATTERN ]] \
+    || die "BACKUP_REMOTE sunucu dışını göstermiyor: \"$1\". Doğru biçim ad:klasor; ad, rclone'da tanımlı hedefin adıdır."
+  name="${1%%:*}"
+  grep -Fxq "$name:" <<< "$(rclone listremotes)" \
+    || die "rclone'da \"$name\" adlı bir hedef yok. Tanımlayın: sudo rclone config --config $RCLONE_CONF"
+  type="$(rclone config show "$name" | sed -nE 's/^type = ([a-z0-9]+)[[:space:]]*$/\1/p')"
+  case "$type" in
+    "") die "rclone'daki \"$name\" hedefinin türü okunamadı: sudo rclone config --config $RCLONE_CONF" ;;
+    local | alias | crypt | union | combine | chunker | compress | hasher | cache)
+      die "rclone'daki \"$name\" hedefinin türü \"$type\": bu sunucunun kendi diskini gösterebilir. Arşiv zaten şifreli; dışarıdaki yerin kendisini tanımlayın (FTP, SFTP ya da bulut)."
+      ;;
+  esac
+}
+
+remote_file() { # remote name
+  if [[ "$1" == *: ]]; then printf '%s%s' "$1" "$2"; else printf '%s/%s' "$1" "$2"; fi
+}
+
+# From here Ctrl-C and a closed terminal do not stop the work. sqlcmd catches Ctrl-C by itself, so run_sql puts
+# it in a session of its own, where the terminal's signals do not arrive.
+# https://manpages.debian.org/bookworm/util-linux/setsid.1.en.html
+protect_work() {
+  trap '' INT QUIT HUP PIPE
+  export OTOMASYON_PROTECTED=1
+}
+
 # take_lock NAME SECONDS: one run at a time; the lock ends with the process.
 take_lock() {
   mkdir -p "$LOCK_DIR"
@@ -105,7 +154,8 @@ take_lock() {
 # never leaves this machine. -r1: messages go to standard error, only values to standard output.
 # https://learn.microsoft.com/en-us/sql/tools/sqlcmd/sqlcmd-utility
 run_sql() {
-  local database="$1" file password status=0
+  local database="$1" file password status=0 runner=()
+  if [[ -n "${OTOMASYON_PROTECTED:-}" ]]; then runner=(setsid --wait); fi
   password="$(cat "$SA_PASSWORD_FILE")" || return 1
   file="$(mktemp)" || return 1
   chmod 600 "$file"
@@ -113,7 +163,7 @@ run_sql() {
     printf 'SET NOCOUNT ON;\n'
     cat
   } > "$file"
-  SQLCMDPASSWORD="$password" "$SQLCMD" -S "tcp:127.0.0.1,1433" -U sa -d "$database" \
+  SQLCMDPASSWORD="$password" "${runner[@]}" "$SQLCMD" -S "tcp:127.0.0.1,1433" -U sa -d "$database" \
     -C -b -r1 -x -l 30 -h -1 -W -s '|' -w 65535 -i "$file" || status=$?
   rm -f "$file"
   return "$status"
@@ -152,6 +202,12 @@ database_size_mb() {
 
 free_mb() { df -Pm "$1" | awk 'NR == 2 { print $4 }'; }
 
+need_space() { # folder megabytes
+  local free
+  free="$(free_mb "$1")"
+  ((free > $2)) || die "Disk alanı yetmiyor: boş $free MB, gereken $2 MB."
+}
+
 # The application's answer, asked the way Caddy asks: with the site's name and as https.
 is_healthy() {
   local domain answer
@@ -187,6 +243,43 @@ switch_release() {
   }
   rm -f "$CURRENT_LINK.new"
   ln -s "$RELEASES_DIR/$1" "$CURRENT_LINK.new" && mv -T "$CURRENT_LINK.new" "$CURRENT_LINK"
+}
+
+# What release.sh and restore.sh have to know from earlier runs:
+#   GOOD_RELEASE               the last release that answered
+#   BACK_RELEASE, BACK_STAMP   the way back while no newer release has answered: that release, and the stamp of
+#                              the backup taken before the first failed one touched the database
+#   HELD                       1 while the application is stopped on purpose; a reboot does not start it then
+load_release_state() {
+  GOOD_RELEASE="$(env_value "$RELEASE_STATE" GOOD_RELEASE)" || GOOD_RELEASE=""
+  BACK_RELEASE="$(env_value "$RELEASE_STATE" BACK_RELEASE)" || BACK_RELEASE=""
+  BACK_STAMP="$(env_value "$RELEASE_STATE" BACK_STAMP)" || BACK_STAMP=""
+  HELD="$(env_value "$RELEASE_STATE" HELD)" || HELD=""
+}
+
+save_release_state() {
+  printf 'GOOD_RELEASE="%s"\nBACK_RELEASE="%s"\nBACK_STAMP="%s"\nHELD="%s"\n' \
+    "$GOOD_RELEASE" "$BACK_RELEASE" "$BACK_STAMP" "$HELD" > "$RELEASE_STATE.new"
+  mv -f "$RELEASE_STATE.new" "$RELEASE_STATE"
+}
+
+hold_application() {
+  HELD=1
+  save_release_state
+  systemctl disable --quiet "$SERVICE" || true
+}
+
+allow_application() {
+  HELD=""
+  save_release_state
+  systemctl enable --quiet "$SERVICE"
+}
+
+mark_good() { # release
+  GOOD_RELEASE="$1"
+  BACK_RELEASE=""
+  BACK_STAMP=""
+  allow_application
 }
 
 # expired_archives DAYS KEEP: from archive names on standard input, those older than DAYS days; the newest

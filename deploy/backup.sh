@@ -96,8 +96,9 @@ write_status() { # result
   mv -f "$STATUS_FILE.new" "$STATUS_FILE"
 }
 
-# Dead man's switch: the address is called only after a good run, so silence is the alarm. Whoever knows the
-# address can fake that call, so it goes to curl on standard input (-K -), not on its command line.
+# Dead man's switch: the address is called only after a copy went off the server, so silence is the alarm.
+# Whoever knows the address can fake that call, so it goes to curl on standard input (-K -), not on its
+# command line.
 call_monitor() {
   local address
   address="$(env_value "$BACKUP_ENV" BACKUP_PING_URL)" || return 0
@@ -126,23 +127,19 @@ take_lock backup 900
 trap on_exit EXIT
 trap 'exit 130' INT TERM HUP
 
+# A run that was killed leaves the whole database here, unencrypted.
+rm -rf "$BACKUP_DIR"/.work-* "$BACKUP_DIR"/*.partial
+find "$SQL_BACKUP_DIR" -maxdepth 1 -type f -regextype posix-extended -regex '.*/otomasyon-[0-9]{8}-[0-9]{6}\.bak' -delete
+
 STEP="ayarların okunması"
 RECIPIENT="$(env_value "$BACKUP_ENV" BACKUP_AGE_RECIPIENT)" || RECIPIENT=""
-REMOTE="$(env_value "$BACKUP_ENV" BACKUP_REMOTE)" || REMOTE=""
-LOCAL_DAYS="$(env_value "$BACKUP_ENV" BACKUP_LOCAL_DAYS)" || LOCAL_DAYS=7
-REMOTE_DAYS="$(env_value "$BACKUP_ENV" BACKUP_REMOTE_DAYS)" || REMOTE_DAYS=30
-REMOTE="${REMOTE%/}"
 [[ -n "$RECIPIENT" ]] || die "$BACKUP_ENV içinde BACKUP_AGE_RECIPIENT (şifreleme açık anahtarı) yok."
-[[ "$LOCAL_DAYS" =~ ^[1-9][0-9]*$ && "$REMOTE_DAYS" =~ ^[1-9][0-9]*$ ]] \
-  || die "Saklama günleri pozitif tam sayı olmalı ($BACKUP_ENV)."
 [[ -r "$APP_ENV" ]] || die "Ayar dosyası okunamadı: $APP_ENV"
 
 STEP="disk alanı denetimi"
 mkdir -p "$BACKUP_DIR"
 SIZE_MB="$(database_size_mb)" || die "Veritabanına ulaşılamadı."
-FREE_MB="$(free_mb "$BACKUP_DIR")"
-NEEDED_MB=$((SIZE_MB * 2 + 1024))
-((FREE_MB > NEEDED_MB)) || die "Disk alanı yetmiyor: boş $FREE_MB MB, gereken $NEEDED_MB MB."
+need_space "$BACKUP_DIR" $((SIZE_MB * 2 + 1024))
 
 WORK_DIR="$(mktemp -d "$BACKUP_DIR/.work-XXXXXX")"
 mkdir "$WORK_DIR/keys"
@@ -201,33 +198,47 @@ if ((LOCAL_ONLY)); then
   exit 0
 fi
 
+# Read only now: a mistake here must be reported, but it must not cost the copy on this server.
+STEP="hedef ayarlarının okunması"
+check_settings_file "$BACKUP_ENV"
+REMOTE="$(required_setting "$BACKUP_ENV" BACKUP_REMOTE)"
+LOCAL_DAYS="$(required_setting "$BACKUP_ENV" BACKUP_LOCAL_DAYS)"
+REMOTE_DAYS="$(required_setting "$BACKUP_ENV" BACKUP_REMOTE_DAYS)"
+REMOTE="${REMOTE%/}"
+[[ "$LOCAL_DAYS" =~ ^[1-9][0-9]*$ && "$REMOTE_DAYS" =~ ^[1-9][0-9]*$ ]] \
+  || die "Saklama günleri pozitif tam sayı olmalı ($BACKUP_ENV)."
+
 RESULT=local
 if [[ -n "$REMOTE" ]]; then
+  export RCLONE_CONFIG="$RCLONE_CONF"
+  STEP="hedefin denetimi"
+  check_remote "$REMOTE"
   # The copy is good when the target lists it with the same size: FTP has no checksums.
   # https://rclone.org/ftp/  https://rclone.org/commands/rclone_lsf/
   STEP="sunucu dışına gönderme"
-  export RCLONE_CONFIG="$RCLONE_CONF"
-  rclone copyto "$BACKUP_DIR/$ARCHIVE" "$REMOTE/$ARCHIVE"
+  rclone copyto "$BACKUP_DIR/$ARCHIVE" "$(remote_file "$REMOTE" "$ARCHIVE")"
   STEP="gönderilen kopyanın denetimi"
   REMOTE_LIST="$(rclone lsf --files-only --format sp --separator '|' "$REMOTE")"
   grep -Fxq "$ARCHIVE_SIZE|$ARCHIVE" <<< "$REMOTE_LIST" \
-    || die "Arşiv hedefte aynı boyutta görünmüyor: $REMOTE/$ARCHIVE"
-  say "Sunucu dışına gönderildi: $REMOTE/$ARCHIVE"
+    || die "Arşiv hedefte aynı boyutta görünmüyor: $(remote_file "$REMOTE" "$ARCHIVE")"
+  say "Sunucu dışına gönderildi: $(remote_file "$REMOTE" "$ARCHIVE")"
   RESULT=ok
 
   STEP="hedefteki eski kopyaların silinmesi"
   EXPIRED="$(cut -d '|' -f 2- <<< "$REMOTE_LIST" | expired_archives "$REMOTE_DAYS" "$KEEP_AT_LEAST")"
   while IFS= read -r name; do
     [[ -n "$name" ]] || continue
-    rclone deletefile "$REMOTE/$name"
+    rclone deletefile "$(remote_file "$REMOTE" "$name")"
     say "Hedefte silindi ($REMOTE_DAYS günden eski): $name"
   done <<< "$EXPIRED"
 fi
 
 STEP="sunucudaki eski kopyaların silinmesi"
+load_release_state
 EXPIRED="$(find "$BACKUP_DIR" -maxdepth 1 -type f -printf '%f\n' | expired_archives "$LOCAL_DAYS" "$KEEP_AT_LEAST")"
 while IFS= read -r name; do
-  [[ -n "$name" ]] || continue
+  # The way back from a release that failed stays until a release answers again.
+  if [[ -z "$name" || "$name" == "otomasyon-$BACK_STAMP.tar.gz.age" ]]; then continue; fi
   rm -f "${BACKUP_DIR:?}/$name"
   say "Sunucuda silindi ($LOCAL_DAYS günden eski): $name"
 done <<< "$EXPIRED"
@@ -241,6 +252,8 @@ if [[ "$RESULT" == local ]]; then
   warn "Hedefi ayarlayın: sudo rclone config --config $RCLONE_CONF"
   warn "sonra $BACKUP_ENV içine BACKUP_REMOTE=\"ad:klasor\" yazın."
   warn "=================================================================="
+else
+  # Not for a local copy: the call says that a copy is off the server.
+  call_monitor
 fi
-call_monitor
 say "Yedek tamamlandı."
