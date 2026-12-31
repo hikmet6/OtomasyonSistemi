@@ -1,0 +1,167 @@
+# 10 - Possible bugs (owner decides)
+
+Status: needs-info
+
+Found by reading the code in the survey at `ae8e5f2`. **None was reproduced.** Each fix changes behaviour, so none belongs to issues 01-09. Reproduce with a failing test before fixing. The "fix" lines are proposals.
+
+`W/` = `src/Web/Otomasyon.Web.Ui/`, `INV/` = `src/Modules/Inventory/Otomasyon.Modules.Inventory/`, `CAT/` = `src/Modules/Catalog/Otomasyon.Modules.Catalog/`, `REP/` = `src/Modules/Reporting/Otomasyon.Modules.Reporting/`, `IDN/` = `src/Modules/Identity/Otomasyon.Modules.Identity/`.
+
+## E-bug-1: the address and the list can disagree (with E-2)
+
+- **User sees:** filter a page (address A), open it with other filters (B), press Back: the address says A, the list shows B.
+- **Evidence:** `W/Pages/Movements/MovementHistoryPage.razor:314`, `W/Pages/Stock/StockStatusPage.razor:310`, `W/Pages/Stock/BinContentsReportPage.razor:180` never reset `written`; `W/Reports/ReportListPage.cs:172-173` does.
+- **Severity:** M.
+- **Fix:** E-2: `W/Reports/FilterAddress.cs` owning `written` and the page path, with `bool IsNews(string location)` (uses `ReportTexts.SameAddress`, resets `written` on news) and `Write(NavigationManager, string)`, used by all four. Original: `ReportListPage.cs:163-180`; copies: `MovementHistoryPage.razor:312-325, 477`, `StockStatusPage.razor:308-321, 475`, `BinContentsReportPage.razor:178 ff, 250`. Do not move the three pages onto `ReportListPage`. BinContentsReportPage has no test.
+- **Waiting refactoring:** E-2.
+
+## E-bug-2: an earlier tab's slow answer ends the newer list's loading
+
+- **User sees:** on the Counts page "Daha fazla" is enabled while the list is still loading, and a live signal may read in parallel.
+- **Evidence:** `W/Pages/Counts/CountsPage.razor:262-273`: `loading = false` runs even when `mine != generation`.
+- **Severity:** L.
+- **Fix:** end loading only for the current generation.
+- **Waiting refactoring:** none (CountsPage is not among the E-1 pages).
+
+## E-bug-3: detail pages accept late answers
+
+- **User sees:** another document's late answer, or an older state replacing the newer one; the next action gets a 409.
+- **Evidence:** `W/Pages/Orders/OrderDetailPage.razor:447` (also `PutawayDetailPage` 260, `ReceiptDetailPage` 278, `PickListDetailPage` 225) assigns without checking `Id`; live reads (`OrderDetailPage:455`) check `Id` only. `TransferDetailPage` checks; `CountRoundDetailPage` (`LatestRead`) is right.
+- **Severity:** M.
+- **Fix:** use the `LatestRead` pattern on those pages.
+- **Waiting refactoring:** none.
+
+## E-bug-4: two clocks
+
+- **User sees:** on a device in another zone, one event has two different times (orders, putaway, transfers, prints against movement history and counts). A receipt date starts at the device's day.
+- **Evidence:** `OperationTexts.Time` (`W/Operations/OperationTexts.cs:26`) uses the device zone; `CountTexts.Moment` uses Istanbul; `OperationLineModel.ReceiptDate`.
+- **Severity:** L. A decision.
+- **Fix:** if all screens should show Istanbul time, change `OperationTexts.Time` and the receipt date start.
+- **Waiting refactoring:** none; E-6 (issue 07) makes it a one-place change.
+
+## E-bug-5: quick address changes can mix filters
+
+- **User sees:** filters from two addresses mixed on Movements, Stock status or Bin contents.
+- **Evidence:** `ReadAddressAsync` of the three pages in E-bug-1 sets filters across awaits with no overtaken check.
+- **Severity:** L.
+- **Fix:** an overtaken check after each await.
+- **Waiting refactoring:** E-2 (same code).
+
+## E-bug-6: Raf Sorgula does not find "Hasarlı" (with E-9)
+
+- **User sees:** typing "Hasarlı" in Raf Sorgula finds nothing, though every other shelf box accepts it.
+- **Evidence:** `W/Pages/Stock/BinQueryPage.razor:220` sends `ToUpperInvariant()`, giving `HASARLı`; `W/Operations/BinInput.cs:29-52` has the Turkish names (`CodeOf`).
+- **Severity:** L.
+- **Fix:** E-9: in `QueryAsync` (`BinQueryPage.razor:200-235`, messages retyped at 215 and 224) call `BinInput.Read(text, BinLabel.TryParse(text, out _, out _) ? null : branch?.Code)`. Null for a full label matters: Raf Sorgula may open any location's shelf. Add a test (area name, bare code, another location's label, unreadable label).
+- **Waiting refactoring:** E-9.
+
+## E-bug-7: minor screen faults
+
+- **User sees:** (a) an old error stays above the list after a successful "Daha fazla" on most E-1 pages; (b) OrdersPage and CountsPage lose the tab counts when only the summary read fails (ReceiptsPage keeps them); (c) CountPage shows a count as read-only, without a message, when the location list cannot be read.
+- **Evidence:** (a) the pages of issue 08; (b) `OrdersPage`, `CountsPage`; (c) `W/Pages/Counts/CountPage.razor:287`.
+- **Severity:** minor.
+- **Fix:** (a) clear the error on success everywhere, then drop the flag of E-1; (b) keep the counts; (c) show a message, or allow and let the API refuse.
+- **Waiting refactoring:** unifying E-1's flag (a); E-7 leaves (c) alone.
+
+## B-bug-1: the count export writes "Cancelled" in English (with the count half of B1)
+
+- **User sees:** "Excel'e aktar" on cancelled or all counts shows "Cancelled" under "Durum"; the screen says "İptal".
+- **Evidence:** confirmed by reading. `INV/InventoryExportSources.cs:42-48` has no case for `CountStatus.Cancelled`; `W/Operations/CountTexts.cs:49-56` (:54); `INV/Counts/CountService.Read.cs:18, 67-74` accepts `cancelled` and `all`.
+- **Severity:** reports rate the fix benefit H, risk L.
+- **Fix:** `CountStatusTexts.Name(CountStatus)` in `Otomasyon.Modules.Inventory.Contracts/CountContracts.cs`, used by both. Add an export test with a cancelled count.
+- **Waiting refactoring:** B1, count half.
+
+## B-bug-2: a receipt cancelled twice at once can answer "stale"
+
+- **User sees:** the second caller gets 409 "stale" instead of the cancelled receipt (data is right). Only when the control wrote no movement.
+- **Evidence:** `INV/Receiving/ReceiptService.Decisions.cs:300-306` against `:313-317`.
+- **Severity:** low.
+- **Fix:** look whether the receipt is already cancelled first, as the movement path does.
+- **Waiting refactoring:** none.
+
+## B-bug-3: the source document is checked in three ways
+
+- **User sees:** for a wrong source, an empty list or "nothing to shelve" instead of "wrong source".
+- **Evidence:** `INV/Putaway/PutawayService.Read.cs:36-40` accepts `PutawayList` and undefined numbers; `PutawayService.cs:105` refuses `PutawayList` only; `INV/Transfers/TransferService.Incoming.cs:36` refuses both.
+- **Severity:** low.
+- **Fix:** one check that refuses both, used by all three.
+- **Waiting refactoring:** none.
+
+## B-bug-4: a deadlock in a count or receipt step without a movement is not retried
+
+- **User sees:** a server error instead of a retry. Unproven; ADR 0010 and 0015 prevent these deadlocks by lock order.
+- **Evidence:** `INV/Counts/CountService.cs:93`, `CountService.Close.cs:34, 326, 386, 460`, `CountService.Lines.cs:60, 136, 173`, `INV/Receiving/ReceiptService.Control.cs:181`, `ReceiptService.Decisions.cs:302, 388`, `ReceiptService.Lines.cs:49, 225`; no `EnableRetryOnFailure` or 1205 handler found.
+- **Severity:** a missing safety net, not a known failure.
+- **Fix:** run these steps through the retry helper of A4 = B2 (issue 09).
+- **Waiting refactoring:** none; the fix itself is cheap only after A4 = B2.
+
+## A-bug-1: last sale price can add quantities sold at different rates
+
+- **User sees:** one rate shown beside a quantity that was partly sold at another rate.
+- **Evidence:** `INV/Operations/StockOperationReadEndpoints.cs:81-82` groups on `UnitPrice`, `PriceCurrency`, `EnteredUnitId`, not `PriceRate`. Not confirmed that a form can send one product twice with two rates. `LastSalePriceTests` has no rate case.
+- **Severity:** low; only the shown quantity.
+- **Fix:** match `PriceRate` too.
+- **Waiting refactoring:** none.
+
+## C-bug-1: a Koşullu card exception can be listed twice
+
+- **User sees:** the same card under both Exact and Conditional on the Eşdeğerler panel (search shows it once).
+- **Evidence:** `CAT/Equivalence/EquivalenceQueryEndpoints.cs:72` leaves out only Değil and Eşdeğer; `:95-97` adds every Koşullu; comment `:41-46`.
+- **Severity:** M/L.
+- **Fix:** leave Koşullu exception cards out of the exact list.
+- **Waiting refactoring:** merging the SQL and in-memory equivalents (`EquivalenceQueryEndpoints.cs:47-145`, `CAT/Search/SearchEngine.cs:450-546`).
+
+## C-bug-2: a Değil exception does not remove a card from the panel's Grup list
+
+- **User sees:** the card under Grup on the panel but not in search.
+- **Evidence:** `CAT/Equivalence/EquivalenceQueryEndpoints.cs:103` has no filter; `CAT/Search/SearchEngine.cs:470-479`, `:637` do.
+- **Severity:** L. The owner decides which is right.
+- **Fix:** make the panel or the search follow the chosen answer.
+- **Waiting refactoring:** the same merge as C-bug-1.
+
+## C-bug-3: loading the default dictionary can create refused chained pairs
+
+- **User sees:** a wanted equivalence is not found, and later edits of those pairs may be refused.
+- **Evidence:** `CAT/Equivalence/EquivalenceDefaultsLoader.cs:268-283` checks same source or exact reverse only; `EquivalenceTableRules.cs:85-88` refuses chains; `BaseCodeResolver.cs:6-10` never follows twice. Example: own `X -> 3206`, then default `3206 -> 5206`. Touches 3206, 5206, UC205, YAR205, UCP205, SY25.
+- **Severity:** L.
+- **Fix:** have the loader skip pairs that would chain.
+- **Waiting refactoring:** none.
+
+## C-bug-4: two belt spellings are one card in some imports only
+
+- **User sees:** Min/Maks and Kart istisnaları answer "Kart bulunamadı" for `SPC 5300 Lw` where product import and opening accept it. Nothing wrong is written.
+- **Evidence:** `CAT/Excel/CardLookup.cs:75-85` uses the canonical code; `MinMaxImportTemplate.cs:157` and `ExcelCards` (`EquivalenceExceptionImportTemplates.cs:64`) compare normalized text only.
+- **Severity:** L/M.
+- **Fix:** canonical belt code in `ExcelCards`.
+- **Waiting refactoring:** none; after C2 (issue 03) it is one place.
+
+## C-bug-5 = D-bug-1: a typed ı or İ misses the internal code
+
+- **User sees:** `rsı-000001` finds RSI-000001 in the product picker but not in the product list, its export or the reports. Only prefixes containing I.
+- **Evidence:** `ToUpperInvariant` at `CAT/ProductEndpoints.cs:91`, `CAT/Equivalence/EquivalenceTableEndpoints.cs:290` (rule patterns, mostly digits), `REP/Stock/StockStatusQueries.cs:339, 381`, `REP/Sales/SaleQueries.cs:180`, `REP/Purchasing/PurchaseQueries.cs:265`; folding done at `CAT/ProductCatalog.cs:47, 144`.
+- **Severity:** L to medium.
+- **Fix:** use the shared `CodeNormalizer.UpperTrimmed` there.
+- **Waiting refactoring:** none; D-1 = C1 (issue 01) makes it easy and deliberately leaves these.
+
+## D-bug-2: four Catalog edits check the version after the rules
+
+- **User sees:** a stale window whose data also breaks a rule gets the rule error (400) instead of "someone changed it" (409). Nothing is overwritten.
+- **Evidence:** ADR 0028 says version first. `CAT/Belts/BeltProfileEndpoints.cs:105` then `:114`; `CAT/Equivalence/AffixEndpoints.cs:126` then `:133`; `EquivalenceExceptionEndpoints.cs:197` then `:205`; `CAT/Writing/ProductWriter.cs:71-83` (not named in the ADR's list).
+- **Severity:** low.
+- **Fix:** move the version check before the rules.
+- **Waiting refactoring:** none.
+
+## D-bug-3: creating a user saves twice without a transaction
+
+- **User sees:** a user without roles, and "name is taken" on retry.
+- **Evidence:** `IDN/UserEndpoints.cs:200-203`: `CreateAsync`, then `AddToRolesAsync`.
+- **Severity:** low, rare.
+- **Fix:** one transaction around both.
+- **Waiting refactoring:** none.
+
+## D-bug-4: revoking a device takes no row lock
+
+- **User sees:** if the device is given to an administrator at the same moment, the administrator-device guard may judge the old state.
+- **Evidence:** `IDN/Devices/DeviceEndpoints.cs:202-224` against `:92-102` (`OfDeviceAsync`).
+- **Severity:** low, tiny window.
+- **Fix:** take the same row lock when revoking.
+- **Waiting refactoring:** none.
