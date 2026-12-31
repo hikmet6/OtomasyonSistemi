@@ -35,6 +35,7 @@ public static class CatalogModule
         services.AddScoped<BeltProfileSource>();
         services.AddScoped<CategoryWriter>();
         services.AddScoped<BaseCodeWriter>();
+        services.AddScoped<QueriedReferences>();
         services.AddScoped<ProductWriter>();
         services.AddScoped<BeltSearch>();
         services.AddSingleton<EquivalenceSignal>();

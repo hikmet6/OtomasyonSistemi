@@ -22,6 +22,7 @@ internal sealed class DeadlockMaker(Func<string> connectionString) : DbCommandIn
     private (string Verb, string Table)? after;
     private bool reached;
     private int left;
+    private Func<Task>? meanwhile;
     private Task other = Task.CompletedTask;
 
     /// <summary>How many deadlocks were made since <see cref="ArmAsync"/>.</summary>
@@ -30,14 +31,17 @@ internal sealed class DeadlockMaker(Func<string> connectionString) : DbCommandIn
     /// <summary>
     /// The next <paramref name="times"/> commands with this verb on this inventory table lose; with <paramref name="onlyAfter"/> each
     /// of them is the first one behind a command with that verb on that table, looked for anew after every loss.
+    /// <paramref name="doneMeanwhile"/> is what somebody else does before the last of them loses, after the step has read what it
+    /// decides on.
     /// </summary>
-    public async Task ArmAsync(string onVerb, string onTable, int times, (string Verb, string Table)? onlyAfter = null)
+    public async Task ArmAsync(
+        string onVerb, string onTable, int times, (string Verb, string Table)? onlyAfter = null, Func<Task>? doneMeanwhile = null)
     {
         await using var connection = new SqlConnection(connectionString());
         await connection.OpenAsync();
         await RunAsync(connection, null,
             "IF OBJECT_ID('dbo.DeadlockBait') IS NULL BEGIN CREATE TABLE dbo.DeadlockBait (Id int PRIMARY KEY, N int NOT NULL); INSERT dbo.DeadlockBait VALUES (1, 0), (2, 0); END");
-        (verb, table, left, Made) = (onVerb + " ", $"[inventory].[{onTable}]", times, 0);
+        (verb, table, left, Made, meanwhile) = (onVerb + " ", $"[inventory].[{onTable}]", times, 0, doneMeanwhile);
         (after, reached) = (onlyAfter, onlyAfter is null);
     }
 
@@ -78,6 +82,11 @@ internal sealed class DeadlockMaker(Func<string> connectionString) : DbCommandIn
         reached = after is null;
         left--;
         Made++;
+        if (left == 0 && meanwhile is not null)
+        {
+            await meanwhile();
+        }
+
         await other;
         var connection = new SqlConnection(connectionString());
         await connection.OpenAsync();

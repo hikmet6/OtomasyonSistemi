@@ -6,7 +6,7 @@ namespace Otomasyon.Modules.Inventory.Stock;
 
 /// <summary>
 /// Runs a step that writes no movement, and so has no posting to start it over: of a count, a receipt, a distribution list, a pick
-/// list, a transfer or an order, and the edit of a shelf or a storage condition (SOLID-10 B-bug-4, SOLID-09 A4). The lock order
+/// list, a transfer or an order, and the writes of a shelf or a storage condition (SOLID-10 B-bug-4, SOLID-09 A4). The lock order
 /// keeps deadlocks away (ADR 0010, 0015); this is for the one that comes all the same.
 /// </summary>
 internal static class StepRetry
