@@ -305,44 +305,23 @@ internal sealed partial class CustomerOrderService
         for (var i = 0; i < lines.Count; i++)
         {
             var line = lines[i];
-            (List<WantedLine>?, OperationProblem?) Wrong(string field, string message) => (null, OperationProblem.Invalid($"lines[{i}].{field}", message));
+            (List<WantedLine>?, OperationProblem?) Wrong((string Field, string Message) wrong) => (null, OperationProblem.Invalid($"lines[{i}].{wrong.Field}", wrong.Message));
 
-            if (line.ProductId == Guid.Empty)
+            var (product, wrongCard) = FormLineUnits.CardOf(line.ProductId, products);
+            if (product is null)
             {
-                return Wrong("productId", "Ürünü seçin.");
-            }
-
-            if (!products.TryGetValue(line.ProductId, out var product))
-            {
-                return Wrong("productId", "Stok kartı bulunamadı.");
-            }
-
-            if (product.TrackingType == TrackingType.Serial)
-            {
-                return Wrong("productId", StockPosting.SerialMessage);
+                return Wrong(wrongCard!.Value);
             }
 
             if (line.FromBinId is not null || line.ToBinId is not null || line.FromBatchId is not null || line.FromConditionId is not null || line.ToConditionId is not null)
             {
-                return Wrong("fromBinId", NoShelfMessage);
+                return Wrong(("fromBinId", NoShelfMessage));
             }
 
-            if (StockQuantityRules.Check(line.Quantity) is { } wrongQuantity)
+            var (quantity, wrongQuantity) = FormLineUnits.ToBase(product, line.Quantity, line.UnitId, factors);
+            if (wrongQuantity is { } noQuantity)
             {
-                return Wrong("quantity", wrongQuantity);
-            }
-
-            var unitId = line.UnitId == product.BaseUnitId ? null : line.UnitId;
-            var factor = 1m;
-            if (unitId is { } unit && !(factors.TryGetValue(product.Id, out var units) && units.TryGetValue(unit, out factor)))
-            {
-                return Wrong("unitId", "Bu ürün bu birimi kullanmıyor.");
-            }
-
-            var (quantity, wrongBase) = StockQuantityRules.ToBase(line.Quantity, factor, product.BaseUnitAllowsFraction);
-            if (wrongBase is not null)
-            {
-                return Wrong("quantity", wrongBase);
+                return Wrong(noQuantity);
             }
 
             LinePrice? price = null;
@@ -350,12 +329,13 @@ internal sealed partial class CustomerOrderService
             {
                 if (CurrencyRules.Check(unitPrice, line.Currency, line.Rate) is { } wrongPrice)
                 {
-                    return Wrong(wrongPrice.Field, wrongPrice.Message);
+                    return Wrong(wrongPrice);
                 }
 
                 price = new LinePrice(unitPrice, CurrencyRules.Normalize(line.Currency), line.Rate);
             }
 
+            var unitId = line.UnitId == product.BaseUnitId ? null : line.UnitId;
             wanted.Add(new WantedLine(i, product, quantity, unitId, unitId is null ? null : line.Quantity, price));
         }
 
