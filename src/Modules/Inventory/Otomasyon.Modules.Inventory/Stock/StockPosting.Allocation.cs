@@ -388,12 +388,12 @@ internal sealed partial class StockPosting
                 e => e.OrderId == orderId && e.Kind == OrderEventKind.QuantityChanged && e.CreatedAt > transfer.CreatedAt
                     && e.ProductId != null && products.Contains(e.ProductId.Value) && e.Quantity < e.PreviousQuantity,
                 cancellationToken);
-            await TransferService.CloseEmptyAsync(
+            await BoundTransfers.CloseEmptyAsync(
                 db, transfer.Id, actor.UserId,
-                order.CancelledAt is not null ? TransferService.OrderCancelledReason
-                    : order.ClosedAt is not null ? TransferService.OrderDeliveredReason
-                    : lowered ? TransferService.OrderLoweredReason
-                    : TransferService.OrderCoveredReason,
+                order.CancelledAt is not null ? TransferRules.OrderCancelledReason
+                    : order.ClosedAt is not null ? TransferRules.OrderDeliveredReason
+                    : lowered ? TransferRules.OrderLoweredReason
+                    : TransferRules.OrderCoveredReason,
                 clock.GetUtcNow(), cancellationToken);
         }
 

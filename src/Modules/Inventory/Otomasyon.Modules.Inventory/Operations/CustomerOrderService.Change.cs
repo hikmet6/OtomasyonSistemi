@@ -265,7 +265,7 @@ internal sealed partial class CustomerOrderService
                     return refused;
                 }
 
-                await TransferService.CutAsync(db, work, transfers, form.UserId, form.At, ct);
+                await BoundTransfers.CutAsync(db, work, transfers, form.UserId, form.At, ct);
                 return null;
             },
             after, cancellationToken);

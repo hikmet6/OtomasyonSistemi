@@ -207,7 +207,7 @@ internal sealed partial class TransferService(
                     [.. products.SelectMany(p => new[] { (transfer.SourceBranchId, p), (transfer.TargetBranchId, p) })], mayRelease: true, transfer.OrderId, ct);
             }
 
-            if (await SetCancelledAsync(db, id, user.UserId, reason, now, ct) == 0)
+            if (await BoundTransfers.SetCancelledAsync(db, id, user.UserId, reason, now, ct) == 0)
             {
                 var stands = await db.Transfers.AsNoTracking().SingleAsync(t => t.Id == id, ct);
                 return stands.Status != TransferStatus.Cancelled ? Conflict(LeftMessage)

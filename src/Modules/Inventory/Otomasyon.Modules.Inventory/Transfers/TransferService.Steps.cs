@@ -92,7 +92,7 @@ internal sealed partial class TransferService
         }
 
         await PickSources.CloseListsAsync(context, new DocumentRef(DocumentKind.Transfer, transfer.Id), now, cancellationToken);
-        return await HoldsAsync(context, transfer.Id, BinKind.Outgoing, cancellationToken)
+        return await BoundTransfers.HoldsAsync(context, transfer.Id, BinKind.Outgoing, cancellationToken)
             ? new PostingFailure(PostingFailureCode.Conflict, OutgoingChangedMessage)
             : null;
     }
@@ -206,7 +206,7 @@ internal sealed partial class TransferService
             await AllocationStore.LockOrderAsync(context, orderId, cancellationToken);
         }
 
-        if (!await HoldsAsync(context, id, BinKind.InTransit, cancellationToken))
+        if (!await BoundTransfers.HoldsAsync(context, id, BinKind.InTransit, cancellationToken))
         {
             await transfers.ExecuteUpdateAsync(
                 set => set.SetProperty(t => t.Status, TransferStatus.Received).SetProperty(t => t.ReceivedAt, now), cancellationToken);
@@ -267,9 +267,4 @@ internal sealed partial class TransferService
 
     private Task<Guid> AreaAsync(Guid branchId, BinKind kind, CancellationToken cancellationToken) =>
         db.Bins.AsNoTracking().Where(b => b.BranchId == branchId && b.Kind == kind).Select(b => b.Id).SingleAsync(cancellationToken);
-
-    /// <summary>Whether the transfer has goods in this area of its sender.</summary>
-    private static Task<bool> HoldsAsync(InventoryDbContext context, Guid id, BinKind area, CancellationToken cancellationToken) =>
-        context.StockQuants.AnyAsync(
-            q => q.DocumentKind == DocumentKind.Transfer && q.DocumentId == id && q.BinKind == area && q.Quantity > 0, cancellationToken);
 }

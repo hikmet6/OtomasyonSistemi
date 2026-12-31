@@ -46,6 +46,16 @@ internal static class TransferRules
 
     public const string LostWord = "Kayıp";
 
+    /// <summary>The reasons a bound transfer is cancelled with when its order no longer wants what it was to bring (K7).</summary>
+    public const string OrderCancelledReason = "Sipariş iptal edildi";
+
+    public const string OrderLoweredReason = "Sipariş azaltıldı";
+
+    public const string OrderDeliveredReason = "Sipariş teslim edildi";
+
+    /// <summary>The order wants as much as ever and got it another way: from its own shelf or with another transfer.</summary>
+    public const string OrderCoveredReason = "Siparişin beklediği mal başka yerden karşılandı";
+
     public static string ReleasedNote(string code, string why) => $"{code} · {why}";
 
     /// <summary>A part of a line of "Teslim al": <paramref name="Line"/> is the form's line, <paramref name="Before"/> what an earlier part took of it.</summary>

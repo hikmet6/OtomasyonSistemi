@@ -121,7 +121,7 @@ internal sealed partial class CustomerOrderService
     /// <summary>Adds the transfer that fetches the lines for the order, and tells its history.</summary>
     private void Ask(OrderWork work, Guid transferId, string code, Guid sourceBranchId, IReadOnlyList<AskedLine> asked)
     {
-        TransferService.AddBound(db, transferId, work.Order, code, sourceBranchId, [.. asked.Select(a => (a.ProductId, a.Quantity))]);
+        BoundTransfers.AddBound(db, transferId, work.Order, code, sourceBranchId, [.. asked.Select(a => (a.ProductId, a.Quantity))]);
         foreach (var line in asked)
         {
             work.Record(OrderEventKind.Requested, line.ProductId, quantity: line.Quantity, note: code);
@@ -185,10 +185,10 @@ internal sealed partial class CustomerOrderService
             List<(Guid ProductId, decimal Quantity)> freed = [];
             return await WriteAsync(
                 order, form, request.Version!, [], [.. products.Select(p => (transfer.SourceBranchId, p))],
-                before: ct => TransferService.CancelPreparingAsync(db, transferId, form.UserId, WithdrawnReason, form.At, AlreadyPickedMessage, ct),
+                before: ct => BoundTransfers.CancelPreparingAsync(db, transferId, form.UserId, WithdrawnReason, form.At, AlreadyPickedMessage, ct),
                 async (work, ct) =>
                 {
-                    freed = await TransferService.ReleaseAsync(db, transferId, ct);
+                    freed = await BoundTransfers.ReleaseAsync(db, transferId, ct);
                     var note = TransferRules.ReleasedNote(transfer.Code, TransferRules.WithdrawnWord);
                     foreach (var (productId, quantity) in freed)
                     {
