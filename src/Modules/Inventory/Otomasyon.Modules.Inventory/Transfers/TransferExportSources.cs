@@ -36,21 +36,12 @@ internal sealed class TransferExportSource(TransferService transfers, InventoryE
             var page = InventoryExport.Checked(await transfers.ListAsync(Filter(context, skip, take), cancellationToken));
             return [.. page.Items.Select(t => (IReadOnlyList<object?>)
             [
-                t.Code, t.SourceBranchCode, t.TargetBranchCode, t.Order?.Code, StatusText(t.Status), t.LineCount, t.CreatedAt, t.CreatedByName, t.DispatchedAt, t.ReceivedAt, t.Note,
+                t.Code, t.SourceBranchCode, t.TargetBranchCode, t.Order?.Code, TransferStatusTexts.Name(t.Status), t.LineCount, t.CreatedAt, t.CreatedByName, t.DispatchedAt, t.ReceivedAt, t.Note,
             ])];
         }, cancellationToken);
 
     internal static TransferService.Filter Filter(ExportContext context, int skip, int take) =>
         new(context.Id("branchId"), context.Text("direction"), context.Text("state"), context.Text("q"), skip, take);
-
-    internal static string StatusText(TransferStatus status) => status switch
-    {
-        TransferStatus.Preparing => "Hazırlanıyor",
-        TransferStatus.OnTheWay => "Yolda",
-        TransferStatus.Received => "Teslim alındı",
-        TransferStatus.Cancelled => "İptal edildi",
-        _ => status.ToString(),
-    };
 }
 
 /// <summary>
@@ -93,7 +84,7 @@ internal sealed class TransferLineExportSource(TransferService transfers, Invent
 
             return (page!.Value.Transfers, page.Value.Lines.Select(l => (IReadOnlyList<object?>)
             [
-                l.Transfer.Code, l.Transfer.SourceBranchCode, l.Transfer.TargetBranchCode, l.Transfer.Order?.Code, TransferExportSource.StatusText(l.Transfer.Status),
+                l.Transfer.Code, l.Transfer.SourceBranchCode, l.Transfer.TargetBranchCode, l.Transfer.Order?.Code, TransferStatusTexts.Name(l.Transfer.Status),
                 l.Transfer.CreatedAt, l.Transfer.DispatchedAt, l.Transfer.ReceivedAt, l.InternalCode, l.Designation, l.BaseUnitName,
                 l.Quantity, l.Picked, l.Sent, l.Added, l.Received, l.Kept, l.Lost, l.OnTheWay,
             ]));

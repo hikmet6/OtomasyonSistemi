@@ -108,13 +108,8 @@ public static class TransferTexts
     /// <summary>The window of "Araç çıktı" once the transfer is not being prepared any more.</summary>
     public static string NotPreparing(TransferStatus status) => $"Transfer artık hazırlanmıyor: {StatusName(status)}.";
 
-    public static string StatusName(TransferStatus status) => status switch
-    {
-        TransferStatus.Preparing => "Hazırlanıyor",
-        TransferStatus.OnTheWay => "Yolda",
-        TransferStatus.Received => "Teslim alındı",
-        _ => "İptal edildi",
-    };
+    /// <summary>The status in words; a value this client does not know reads as cancelled.</summary>
+    public static string StatusName(TransferStatus status) => TransferStatusTexts.Name(Enum.IsDefined(status) ? status : TransferStatus.Cancelled);
 
     /// <summary>A movement of the transfer as its own page names it.</summary>
     public static string StepName(MovementKind kind) => kind switch

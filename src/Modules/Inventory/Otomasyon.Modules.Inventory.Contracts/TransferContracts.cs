@@ -16,6 +16,19 @@ public enum TransferStatus
     Cancelled = 4,
 }
 
+/// <summary>Where a transfer stands in words, the same on the screens and in Excel.</summary>
+public static class TransferStatusTexts
+{
+    public static string Name(TransferStatus status) => status switch
+    {
+        TransferStatus.Preparing => "Hazırlanıyor",
+        TransferStatus.OnTheWay => "Yolda",
+        TransferStatus.Received => "Teslim alındı",
+        TransferStatus.Cancelled => "İptal edildi",
+        _ => status.ToString(),
+    };
+}
+
 /// <summary>Where a report of surplus goods (T2-06, K18) stands. The numbers are stored; never renumber them.</summary>
 public enum TransferSurplusState
 {
