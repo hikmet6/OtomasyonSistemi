@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Identity.Authorization;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.SharedKernel.Live;
 using Otomasyon.Modules.Identity.Persistence;
@@ -96,6 +97,7 @@ internal static class DeviceEndpoints
         IdentityModuleDbContext db,
         IBranchDirectory branches,
         EscalationGuard guard,
+        PermissionEvaluator permissions,
         CancellationToken cancellationToken)
     {
         var device = await db.RegisteredDevices.Include(d => d.AllowedUsers).SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
@@ -123,6 +125,14 @@ internal static class DeviceEndpoints
         if (request.Kind is not (Channels.Phone or Channels.Computer))
         {
             return ApiProblems.Validation("kind", "Cihaz türü Telefon ya da Bilgisayar olmalı.");
+        }
+
+        // The kind is the channel: where the login permission does not reach the other one, the session in hand would end with the save.
+        if (cookie.DeviceId == id && request.Kind != device.Kind && CurrentUserId(principal) is { } caller
+            && !await guard.CallerIsAdministratorAsync()
+            && !await permissions.HasAsync(caller, IdentityPermissions.Login, request.Kind, cancellationToken))
+        {
+            return ApiProblems.Validation("kind", KindInHandMessage(request.Kind));
         }
 
         if (request.BranchId is { } branchId && !await branches.ExistsAsync(branchId, cancellationToken))
@@ -190,6 +200,9 @@ internal static class DeviceEndpoints
         await db.SaveChangesAsync(cancellationToken);
         return Results.NoContent();
     }
+
+    private static string KindInHandMessage(Channels wanted) =>
+        $"Kullandığınız cihazın türünü {(wanted == Channels.Phone ? "Telefon" : "Bilgisayar")} yapamazsınız: o türde giriş yetkiniz yok, oturumunuz kapanırdı.";
 
     private static Guid? CurrentUserId(ClaimsPrincipal principal) =>
         Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;

@@ -365,6 +365,55 @@ public sealed class DeviceTests(DeviceFlowApiFactory factory) : IClassFixture<De
         Assert.True(lastPending < firstOther, "Pending devices should be listed before the others.");
     }
 
+    /// <summary>The kind is the channel of the device: with a login permission that does not reach the other one, the session in hand would end at once.</summary>
+    [Fact]
+    public async Task The_kind_of_the_device_in_hand_changes_only_when_its_user_may_sign_in_there()
+    {
+        var admin = await factory.AdministratorAsync();
+        var manager = await CreateUserAsync(admin, "tur.degistiren",
+            new(IdentityPermissions.Login, Channels.Computer, UserPermissionEffect.Grant),
+            new(IdentityPermissions.DevicesView, Channels.All, UserPermissionEffect.Grant),
+            new(IdentityPermissions.DevicesManage, Channels.All, UserPermissionEffect.Grant));
+        await CreateUserAsync(admin, "turu.degisen", new UserPermissionGrant(IdentityPermissions.Login, Channels.All, UserPermissionEffect.Grant));
+        using var hand = await SignedInOnApprovedDeviceAsync(admin, "tur.degistiren", Channels.Computer, MacSafari);
+        using var somebody = await SignedInOnApprovedDeviceAsync(admin, "turu.degisen", Channels.Computer, MacSafari);
+        var devices = await admin.GetFromJsonAsync<List<RegisteredDeviceSummary>>("/api/devices");
+        var own = devices.Single(d => d.Name == "tur.degistiren cihazı").Id;
+        var others = devices.Single(d => d.Name == "turu.degisen cihazı").Id;
+        var asPhone = new ApproveDeviceRequest("Telefon oldu", Channels.Phone, null, AllowAllUsers: true);
+
+        using var refused = await hand.PostAsJsonAsync($"/api/devices/{own}/approve", asPhone);
+        using var renamed = await hand.PostAsJsonAsync($"/api/devices/{own}/approve", asPhone with { Name = "Bilgisayar kaldı", Kind = Channels.Computer });
+        using var another = await hand.PostAsJsonAsync($"/api/devices/{others}/approve", asPhone);
+        using var stillIn = await hand.GetAsync("/api/devices");
+
+        await BranchTests.AssertValidationAsync(refused, "kind");
+        Assert.Equal(
+            (HttpStatusCode.NoContent, HttpStatusCode.NoContent, HttpStatusCode.OK), (renamed.StatusCode, another.StatusCode, stillIn.StatusCode));
+
+        using var grant = await admin.PutAsJsonAsync($"/api/users/{manager.Id}/permissions", new SetUserPermissionsRequest([
+            new(IdentityPermissions.Login, Channels.All, UserPermissionEffect.Grant),
+            new(IdentityPermissions.DevicesManage, Channels.All, UserPermissionEffect.Grant)]));
+        Assert.Equal(HttpStatusCode.NoContent, grant.StatusCode);
+        using var allowed = await hand.PostAsJsonAsync($"/api/devices/{own}/approve", asPhone);
+        Assert.Equal(HttpStatusCode.NoContent, allowed.StatusCode);
+    }
+
+    /// <summary>An administrator may change the kind of the device in hand, and change it back.</summary>
+    [Fact]
+    public async Task An_administrator_changes_the_kind_of_the_device_in_hand()
+    {
+        var admin = await factory.AdministratorAsync();
+        var own = Assert.Single(await admin.GetFromJsonAsync<List<RegisteredDeviceSummary>>("/api/devices"),
+            d => d.Status == DeviceStatus.Approved && d.Name == "İlk yönetici cihazı");
+        var request = new ApproveDeviceRequest(own.Name!, Channels.Phone, own.BranchId, AllowAllUsers: true);
+
+        using var phone = await admin.PostAsJsonAsync($"/api/devices/{own.Id}/approve", request);
+        using var back = await admin.PostAsJsonAsync($"/api/devices/{own.Id}/approve", request with { Kind = Channels.Computer });
+
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent), (phone.StatusCode, back.StatusCode));
+    }
+
     private static async Task<UserSummary> CreateUserAsync(BrowserClient admin, string userName, params UserPermissionGrant[] permissions)
     {
         using var create = await admin.PostAsJsonAsync("/api/users", new CreateUserRequest(userName, $"Test {userName}", Password));
