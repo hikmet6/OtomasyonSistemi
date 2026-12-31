@@ -38,13 +38,13 @@
     <FacetChip T="MinMaxKind" Value="MinMaxKind.Above">Maks üstü@(Count(above))</FacetChip>
 </FacetChips>
 
-@if (error is not null)
+@if (paged.Error is not null)
 {
-    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    <MudAlert Severity="Severity.Error" Class="mb-2">@paged.Error</MudAlert>
 }
 
-<LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
-<MudTable Items="items" Loading="loading" Dense="true" T="MinMaxRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary" Class="close-cells">
+<LiveStaleBar Visible="paged.Changed" OnRefresh="paged.LoadAsync" />
+<MudTable Items="paged.Items" Loading="paged.Loading" Dense="true" T="MinMaxRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary" Class="close-cells">
     <HeaderContent>
         <MudTh>Lokasyon</MudTh>
         <MudTh>Ürün</MudTh>
@@ -79,9 +79,9 @@
         <MudText>@(kind == MinMaxKind.Below ? "Min altında ürün yok." : "Maks üstünde ürün yok.")</MudText>
     </NoRecordsContent>
 </MudTable>
-@if (items.Count < total)
+@if (paged.Items.Count < paged.Total)
 {
-    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@items.Count / @total)</MudButton>
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
 }
 
 @code {
@@ -95,15 +95,9 @@
     private Guid? branchId;
     private readonly ListSearch search = new();
     private MinMaxKind kind = MinMaxKind.Below;
-    private List<MinMaxRow> items = [];
-    private int total;
     private int? below;
     private int? above;
-    private bool loading = true;
-    private string? error;
-    private int generation;
-    private bool listChanged;
-    private readonly LiveListReload reload = new(PageSize);
+    private LivePagedList<MinMaxRow, MinMaxList> paged = null!;
     private LiveRefresher? live;
 
     private MinMaxQuery Query(int skip) => new(kind, branchId, search.Shown, skip, PageSize);
@@ -115,10 +109,11 @@
 
     protected override async Task OnInitializedAsync()
     {
-        live = new LiveRefresher(Live, ReplenishmentTexts.Topics, s => ReplenishmentTexts.Concerns(s, branchId), () => InvokeAsync(ReloadSilentlyAsync));
+        paged = new(PageSize, skip => Replenishment.GetLevelsAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged, CountFacets);
+        live = new LiveRefresher(Live, ReplenishmentTexts.Topics, s => ReplenishmentTexts.Concerns(s, branchId), () => InvokeAsync(paged.ReloadSilentlyAsync));
         branches = (await Stock.GetStockBranchesAsync()).Value ?? [];
         branchId = Lokasyon is { } asked && branches.Any(b => b.BranchId == asked) ? asked : await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     public void Dispose() => live?.Dispose();
@@ -127,104 +122,24 @@
     {
         branchId = value;
         await Location.RememberAsync(value);
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task TextChangedAsync(string? value)
     {
         search.Typed = value;
-        if (search.Take(again: error is not null))
+        if (search.Take(again: paged.Error is not null))
         {
-            await LoadAsync();
+            await paged.LoadAsync();
         }
     }
 
     private async Task KindChangedAsync(MinMaxKind value)
     {
         kind = value;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
-    private void Show(MinMaxList? page)
-    {
-        items = [.. page?.Items ?? []];
-        (total, below, above) = (page?.Total ?? 0, page?.Below, page?.Above);
-    }
-
-    /// <summary>The first page; an answer overtaken by a newer filter is dropped.</summary>
-    private async Task LoadAsync()
-    {
-        var mine = ++generation;
-        loading = true;
-        listChanged = false;
-        reload.Loading();
-        var page = await Replenishment.GetLevelsAsync(Query(0));
-        if (mine != generation)
-        {
-            return;
-        }
-
-        loading = false;
-        error = page.Succeeded ? null : page.ErrorText;
-        Show(page.Value);
-        ReadAgainIfAsked();
-    }
-
-    /// <summary>The live read (ADR 0014): the first page again under the same filters, or the bar once "Daha fazla" brought more.</summary>
-    private async Task ReloadSilentlyAsync()
-    {
-        switch (reload.Next(loading, items.Count))
-        {
-            case LiveReloadStep.Later:
-                return;
-            case LiveReloadStep.ShowBar:
-                listChanged = true;
-                StateHasChanged();
-                return;
-        }
-
-        var (mine, shown) = (generation, items.Count);
-        var page = await Replenishment.GetLevelsAsync(Query(0));
-        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
-        {
-            error = null;
-            Show(page.Value);
-        }
-
-        StateHasChanged();
-        ReadAgainIfAsked();
-    }
-
-    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
-    private void ReadAgainIfAsked()
-    {
-        if (reload.Again(loading))
-        {
-            _ = InvokeAsync(ReloadSilentlyAsync);
-        }
-    }
-
-    private async Task MoreAsync()
-    {
-        var mine = generation;
-        loading = true;
-        var page = await Replenishment.GetLevelsAsync(Query(items.Count));
-        if (mine != generation)
-        {
-            return;
-        }
-
-        loading = false;
-        if (page.Succeeded)
-        {
-            items.AddRange(page.Value!.Items);
-            (total, below, above) = (page.Value.Total, page.Value.Below, page.Value.Above);
-        }
-        else
-        {
-            error = page.ErrorText;
-        }
-
-        ReadAgainIfAsked();
-    }
+    /// <summary>The numbers on the two facets come with every read of the list; after a failed one there are none.</summary>
+    private void CountFacets(MinMaxList? page) => (below, above) = (page?.Below, page?.Above);
 }
