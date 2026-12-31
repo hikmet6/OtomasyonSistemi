@@ -179,7 +179,14 @@ internal sealed partial class JobEngine : IDisposable
     /// <summary>Asks the runs still going to stop and waits for them, as long as the host allows.</summary>
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        await stopping.CancelAsync();
+        try
+        {
+            await stopping.CancelAsync();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Stopped and disposed by whoever stops the same host, too.
+        }
 
         // A run that does not stop in time dies with the process; the first pass after the start marks it.
         await RunningAsync().WaitAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);

@@ -286,6 +286,16 @@ public sealed class JobEngineTests(JobsApiFactory factory) : IClassFixture<JobsA
             (await RunsAsync()).Select(r => (r.Id, r.Status)));
     }
 
+    /// <summary>Two may stop one host at once (a test host and the program in it): the slower one finds the engine gone.</summary>
+    [Fact]
+    public async Task Stopping_an_engine_that_is_gone_already_is_no_error()
+    {
+        var engine = ActivatorUtilities.CreateInstance<JobEngine>(factory.Services);
+        engine.Dispose();
+
+        await engine.StopAsync(Ct);
+    }
+
     [Fact]
     public async Task A_stopping_server_ends_the_run_as_interrupted()
     {
