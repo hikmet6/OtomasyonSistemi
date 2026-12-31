@@ -105,6 +105,24 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
     }
 
     [Fact]
+    public async Task A_rate_of_a_slip_sends_stock_with_its_cards_and_location()
+    {
+        var (world, admin) = await WorldAsync("A-01");
+        var product = await world.BearingAsync();
+        await world.ReceiveAsync(product.Id, "A-01", 2);
+        var sale = await world.Admin.OperatedAsync("/stock/sales", new StockOperationRequest(StockOperationTestData.NewKey(),
+            [new OperationLine(product.Id, 1, UnitPrice: 5, Currency: "USD")], world.Branch.Id, (await world.Admin.CreatePartyAsync(isSupplier: false)).Id));
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Stock && s.ProductIds.Contains(product.Id) && s.BranchIds.Contains(world.Branch.Id), async () =>
+        {
+            using var written = await world.Admin.PostAsJsonAsync(
+                $"/api/delivery-notes/{sale.DeliveryNoteId}/rates", new SetSlipRatesRequest([new("USD", 41)], [new(product.Id, 0)]), Ct);
+            Assert.Equal(HttpStatusCode.OK, written.StatusCode);
+        });
+    }
+
+    [Fact]
     public async Task Every_step_of_a_count_sends_counts_with_the_count()
     {
         var (world, admin) = await WorldAsync("A-01", "A-02", "A-03");

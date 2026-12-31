@@ -19,6 +19,9 @@ public static class DeliveryNoteTexts
 
     public const string Cancelled = "İptal edildi";
 
+    /// <summary>A price in a foreign currency was written without its exchange rate.</summary>
+    public const string NoRate = "Kur yok";
+
     public static string Source(bool ofOrder) => ofOrder ? OfOrder : Counter;
 }
 
@@ -41,7 +44,11 @@ public sealed record DeliveryNoteItem(
     DateTimeOffset CreatedAt,
     string? CreatedByName,
     bool IsCancelled,
-    int ProductCount);
+    int ProductCount)
+{
+    /// <summary>A foreign price of it that stands has no exchange rate; only for a user who may see prices, and never on a cancelled slip.</summary>
+    public bool LacksRate { get; init; }
+}
 
 public sealed record DeliveryNoteList(int Total, IReadOnlyList<DeliveryNoteItem> Items);
 
@@ -73,6 +80,18 @@ public sealed record DeliveryNoteLine(
     public bool CanWritePrice { get; init; }
 
     public bool IsPriceCorrected { get; init; }
+
+    /// <summary>How often the price was written since the sale; "Kur gir" sends it back.</summary>
+    public int PriceSequence { get; init; }
+
+    /// <summary>The price is in a foreign currency and has no exchange rate; false once the sale was reversed.</summary>
+    public bool LacksRate { get; init; }
+
+    /// <summary>
+    /// The caller may write the rate alone, which leaves the price and the amount as they are; only on a slip read by itself. Not so
+    /// for a product at several prices, or one whose amount the price per base unit does not give to the kuruş.
+    /// </summary>
+    public bool CanWriteRate { get; init; }
 }
 
 /// <summary>A slip with its products; <see cref="CancelledAt"/> is when its movement was reversed.</summary>

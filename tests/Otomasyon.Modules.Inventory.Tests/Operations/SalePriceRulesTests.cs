@@ -28,6 +28,36 @@ public sealed class SalePriceRulesTests
     public void A_price_per_entered_unit_becomes_a_price_per_base_unit(int price, int factor, string expected) =>
         Assert.Equal(decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture), SalePriceRules.ToBase(price, factor));
 
+    /// <summary>What the reports count before and after a correction that keeps the price that stands (1.000 boxes, belts in mm).</summary>
+    [Theory]
+    [InlineData("100", 12, 12_000, true)] // 99.999,99996 is 100.000,0000 to four decimals
+    [InlineData("9.99", 7, 7_000, true)]
+    [InlineData("100", 30_000, 30_000_000, false)] // 99.999,90
+    [InlineData("0.0125", 1, 7, true)]
+    [InlineData("0", 12, 12_000, true)]
+    [InlineData("999999999", 1, 999_999_999, true)]
+    public void A_correction_with_the_same_price_keeps_the_amount_or_is_known_not_to(string price, int factor, int quantity, bool keeps)
+    {
+        var line = new SaleLinePrice(decimal.Parse(price, System.Globalization.CultureInfo.InvariantCulture), "USD", null, factor, quantity);
+
+        Assert.Equal(keeps, SalePriceRules.KeepsAmount([line], SalePriceRules.Current([line], []).UnitPrice!.Value));
+    }
+
+    /// <summary>A piece typed with four decimals beside its box: few of them come to the same kuruş, many do not.</summary>
+    [Theory]
+    [InlineData(6, true)]
+    [InlineData(140, false)] // 1.166,662 and 1.166,66667
+    public void Lines_in_two_units_keep_their_amount_only_to_the_kurus(int pieces, bool keeps)
+    {
+        SaleLinePrice[] lines = [new(100, "USD", null, 12, 12), new(8.3333m, "USD", null, 1, pieces)];
+
+        Assert.Equal(keeps, SalePriceRules.KeepsAmount(lines, SalePriceRules.Current(lines, []).UnitPrice!.Value));
+    }
+
+    [Fact]
+    public void An_amount_too_large_to_work_out_is_not_said_to_stay() =>
+        Assert.False(SalePriceRules.KeepsAmount([new(99_999_999_999_999m, "USD", null, 0.000001m, 999_999_999_999_999m)], 99_999_999_999_999m));
+
     [Fact]
     public void Only_a_sale_and_a_delivery_have_a_price_to_correct()
     {

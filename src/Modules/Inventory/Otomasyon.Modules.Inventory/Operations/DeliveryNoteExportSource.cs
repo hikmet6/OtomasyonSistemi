@@ -5,7 +5,7 @@ namespace Otomasyon.Modules.Inventory.Operations;
 
 /// <summary>
 /// Teslim fişleri as Excel (T2-04, K24): a row for each product of a slip, with the screen's filters (<c>branchId</c>,
-/// <c>partyId</c>, <c>orderId</c>, <c>source</c>, <c>q</c>, <c>from</c>, <c>to</c>). The price is the one that stands and
+/// <c>partyId</c>, <c>orderId</c>, <c>source</c>, <c>q</c>, <c>from</c>, <c>to</c>, <c>missingRate</c>). The price is the one that stands and
 /// its columns are not in the file without the price permission. The screen pages slips, so the rows are read whole.
 /// </summary>
 internal sealed class DeliveryNoteExportSource(DeliveryNoteService notes, InventoryExportSnapshot snapshot) : ListExportSource
@@ -29,6 +29,7 @@ internal sealed class DeliveryNoteExportSource(DeliveryNoteService notes, Invent
             new ExportColumn(new ExcelColumn("Satış fiyatı", ExcelColumnKind.Number), InventoryPermissions.PriceView),
             new ExportColumn(new ExcelColumn("Para birimi", ExcelColumnKind.Code), InventoryPermissions.PriceView),
             new ExportColumn(new ExcelColumn("Kur", ExcelColumnKind.Number), InventoryPermissions.PriceView),
+            new ExportColumn(new ExcelColumn("Kur durumu"), InventoryPermissions.PriceView),
         ]);
 
     protected override Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken) =>
@@ -37,13 +38,13 @@ internal sealed class DeliveryNoteExportSource(DeliveryNoteService notes, Invent
             var page = InventoryExport.Checked(await notes.WithLinesAsync(
                 new DeliveryNoteFilter(
                     context.Id("branchId"), context.Id("partyId"), context.Id("orderId"), context.Text("source"), context.Text("q"),
-                    context.Date("from"), context.Date("to")),
+                    context.Date("from"), context.Date("to"), context.Flag("missingRate") ?? false),
                 skip, take, cancellationToken));
             return (page.Count, page.SelectMany(n => n.Lines.Select(l => (IReadOnlyList<object?>)
             [
                 n.Note.Code, n.Note.CreatedAt, DeliveryNoteTexts.Source(n.Note.OrderId is not null), n.Note.IsCancelled ? DeliveryNoteTexts.Cancelled : null,
                 n.Note.BranchCode, n.Note.PartyCode, n.Note.PartyName, n.Note.OrderCode, n.Note.ReceivedBy, n.Note.CreatedByName,
-                l.InternalCode, l.Designation, l.BrandName, l.Quantity, l.BaseUnitName, l.UnitPrice, l.Currency, l.Rate,
+                l.InternalCode, l.Designation, l.BrandName, l.Quantity, l.BaseUnitName, l.UnitPrice, l.Currency, l.Rate, l.LacksRate ? DeliveryNoteTexts.NoRate : null,
             ])));
         }, cancellationToken);
 }

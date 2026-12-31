@@ -116,7 +116,7 @@ public sealed class PickingExportTests(OtomasyonApiFactory factory) : IClassFixt
         Assert.Equal(["", "25"], Column(rows, "Satış fiyatı"));
         Assert.Equal(["", "TRY"], Column(rows, "Para birimi"));
         Assert.Equal([sale.DeliveryNoteCode!], Column(counter, "Fiş no"));
-        Assert.Equal(rows[0].Except(["Satış fiyatı", "Para birimi", "Kur"]), blind[0]);
+        Assert.Equal(rows[0].Except(["Satış fiyatı", "Para birimi", "Kur", "Kur durumu"]), blind[0]);
         Assert.Equal(3, rows.Count);
         Assert.DoesNotContain(blind.SelectMany(r => r), cell => cell == "25");
     }

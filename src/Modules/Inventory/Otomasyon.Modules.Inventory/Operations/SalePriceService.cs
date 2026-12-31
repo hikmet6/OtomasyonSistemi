@@ -18,7 +18,7 @@ internal sealed record SalePriceWritten(SalePriceDetail Detail, Guid BranchId);
 /// a write adds a correction with the next sequence, and the price that stands is the latest one. The caller must see (read)
 /// or operate at (write) the location of the movement.
 /// </summary>
-internal sealed class SalePriceService(
+internal sealed partial class SalePriceService(
     InventoryDbContext db,
     BinAccess access,
     StockOperations operations,
@@ -125,25 +125,8 @@ internal sealed class SalePriceService(
             return (new SalePriceWritten(await DetailAsync(sale, cancellationToken), sale.BranchId), null);
         }
 
-        var had = current.UnitPrice is not null;
-        db.SalePriceCorrections.Add(new SalePriceCorrection
-        {
-            Id = Guid.CreateVersion7(),
-            CompanyId = await company.GetCompanyIdAsync(cancellationToken),
-            MovementId = movementId,
-            ProductId = productId,
-            Sequence = current.Sequence + 1,
-            UnitPrice = wanted.UnitPrice!.Value,
-            Currency = wanted.Currency!,
-            Rate = wanted.Rate,
-            PreviousUnitPrice = current.UnitPrice,
-            PreviousCurrency = had ? current.Currency ?? CurrencyRules.Default : null,
-            PreviousRate = had ? current.Rate : null,
-            EnteredFactor = SplitFactor(sale.Lines, units),
-            Note = note,
-            CreatedAt = clock.GetUtcNow(),
-            CreatedBy = user.UserId,
-        });
+        db.SalePriceCorrections.Add(Correction(
+            await company.GetCompanyIdAsync(cancellationToken), movementId, productId, current, wanted, SplitFactor(sale.Lines, units), note));
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -157,6 +140,31 @@ internal sealed class SalePriceService(
         db.ChangeTracker.Clear();
         (sale, problem) = await FindAsync(movementId, productId, access.CanOperateAsync, cancellationToken);
         return problem is not null ? (null, problem) : (new SalePriceWritten(await DetailAsync(sale!, cancellationToken), sale!.BranchId), null);
+    }
+
+    /// <summary>The row that puts <paramref name="wanted"/> in the place of <paramref name="current"/>.</summary>
+    private SalePriceCorrection Correction(
+        Guid companyId, Guid movementId, Guid productId, SalePrice current, SalePrice wanted, decimal? enteredFactor, string? note)
+    {
+        var had = current.UnitPrice is not null;
+        return new SalePriceCorrection
+        {
+            Id = Guid.CreateVersion7(),
+            CompanyId = companyId,
+            MovementId = movementId,
+            ProductId = productId,
+            Sequence = current.Sequence + 1,
+            UnitPrice = wanted.UnitPrice!.Value,
+            Currency = wanted.Currency!,
+            Rate = wanted.Rate,
+            PreviousUnitPrice = current.UnitPrice,
+            PreviousCurrency = had ? current.Currency ?? CurrencyRules.Default : null,
+            PreviousRate = had ? current.Rate : null,
+            EnteredFactor = enteredFactor,
+            Note = note,
+            CreatedAt = clock.GetUtcNow(),
+            CreatedBy = user.UserId,
+        };
     }
 
     /// <summary>

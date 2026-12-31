@@ -57,3 +57,15 @@ public sealed record SalePriceState(Guid ProductId, bool CanWrite, bool IsCorrec
 /// </summary>
 public sealed record SetSalePriceRequest(
     int Sequence, decimal? UnitPrice, Guid? UnitId = null, string? Currency = null, decimal? Rate = null, string? Note = null);
+
+/// <summary>The exchange rate of the invoice's day for one foreign currency: how many TRY one of it is.</summary>
+public sealed record SlipRate(string? Currency, decimal? Rate);
+
+/// <summary>A product of the slip that gets the rate of its currency, with the <see cref="DeliveryNoteLine.PriceSequence"/> the caller read.</summary>
+public sealed record SlipRateLine(Guid ProductId, int Sequence);
+
+/// <summary>
+/// "Kur gir" (<c>POST /api/delivery-notes/{id}/rates</c>): writes a rate to the foreign prices of a slip and nothing else, all of
+/// <see cref="Lines"/> or none. A line that has another rate is only written with <see cref="Replace"/>. Sent again it writes nothing more.
+/// </summary>
+public sealed record SetSlipRatesRequest(IReadOnlyList<SlipRate>? Rates, IReadOnlyList<SlipRateLine>? Lines, bool Replace = false);

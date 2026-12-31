@@ -29,6 +29,22 @@ internal static class SalePriceRules
 
     public const string NotASaleMessage = "Yalnız satışın ve teslimin fiyatı düzeltilir.";
 
+    public const string RateRequiredMessage = "Kur yazın.";
+
+    public const string NoRateLinesMessage = "Kur yazılacak ürün seçilmedi.";
+
+    public const string RateTwiceMessage = "Bir ürün ya da para birimi iki kez yazılmış.";
+
+    public const string RateUnusedMessage = "Seçilen ürünlerde bu para birimi yok.";
+
+    public const string NotOnSlipMessage = "Bu ürün teslim fişinde yok.";
+
+    public const string NoSinglePriceMessage = "Bu ürünün tek bir fiyatı yok; kuru \"Fiyatı düzelt\" ile yazılır.";
+
+    public const string HasRateMessage = "Bu ürünün kuru yazılmış; değiştirmek için \"Yazılmış kurları da değiştir\"i seçin.";
+
+    public const string AmountMovesMessage = "Kur yazılınca bu ürünün tutarı kuruş oynar; kuru \"Fiyatı düzelt\" ile yazın.";
+
     public const int NoteLength = 200;
 
     /// <summary>The movements whose price may be corrected: the goods left for a customer. An internal use is none.</summary>
@@ -73,6 +89,26 @@ internal static class SalePriceRules
             ? own == price
             : Typed(own) == Typed(price * line.Factor / largest.Factor)
                 && Math.Abs((own / line.Factor - price / largest.Factor) * line.Quantity) < 0.005m);
+
+    /// <summary>
+    /// Whether the lines come to the same money, to the kuruş, once a correction with the price that stands is over them. The reports
+    /// count a line as it was entered (boxes times the box price) until then, and from then on its base units times
+    /// <paramref name="basePrice"/>, each to four decimals (ADR 0024). For a very large sale the two differ.
+    /// </summary>
+    public static bool KeepsAmount(IReadOnlyCollection<SaleLinePrice> lines, decimal basePrice)
+    {
+        try
+        {
+            return Kurus(lines.Sum(l => Typed(l.UnitPrice.GetValueOrDefault() * l.Quantity / l.Factor)))
+                == Kurus(lines.Sum(l => Typed(basePrice * l.Quantity)));
+        }
+        catch (OverflowException)
+        {
+            return false; // an absurd price: nothing can be said of its amount
+        }
+
+        static decimal Kurus(decimal amount) => Math.Round(amount, 2, MidpointRounding.AwayFromZero);
+    }
 
     private static decimal Typed(decimal price) => Math.Round(price, 4, MidpointRounding.AwayFromZero);
 
