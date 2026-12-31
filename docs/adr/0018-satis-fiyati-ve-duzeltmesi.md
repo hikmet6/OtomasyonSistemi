@@ -35,3 +35,13 @@ Satışa yazılan fiyat defterde değiştirilemez (ADR 0007) ve fiyat görme yet
 - **Eski kayıt.** 8,3333 olarak kalmış bir satış, düzeltme penceresinde kutu başına 100 kaydedilerek onarılır. Kendiliğinden değişmez.
 - **Sınırlar.** 0,005 sınırı defter satırı başınadır; birçok satırın küçük farkları toplanabilir. Hareket Geçmişi'nde girilen birime çevrilmiş fiyat 10^20 ya da daha büyükse boş görünür. Temel birime çevrilince sütuna sığmayacak kadar büyük fiyat reddedilir.
 - **Göçler ve geri dönüş** ADR 0013'tedir.
+
+## Ek: kur teslimden sonra fişten toplu yazılır (2027-01-01)
+
+Fatura başka programda kesilir; fatura günündeki kur teslimden sonra belli olur. Teslim fişinde **Kur gir** her para birimi için tek kur ister (`POST /api/delivery-notes/{id}/rates`).
+
+- **Yazılan şey** her satır için sıradan bir `SalePriceCorrections` kaydıdır: geçerli fiyat ve para birimi aynen, yalnız kur yeni. Hepsi tek yazmada eklenir ya da hiçbiri. Satır başına görülen sıra gönderilir; biri değiştiyse 409.
+- **Yetki değişmedi.** Kursuz dövizli fiyat yazılmış fiyattır: `Inventory.Price.View`, `Inventory.Price.Change` ve lokasyonda **İşlem** erişimi gerekir.
+- **Aynı istek yeniden gelirse** kendi yazdığı kayıtları bulur ve yeni kayıt eklemez; ayrı bir anahtar saklanmaz.
+- **Tutar korunur.** Düzeltilen satırın tutarı temel birim fiyatı × temel miktardır (ADR 0024); çok büyük miktarda bu, kutu fiyatı × kutu sayısından kuruş farklı çıkabilir. Böyle bir ürüne kur tek başına yazılmaz; aynı kart fişte farklı fiyatlarla satıldıysa da yazılmaz. İkisi de "Fiyatı düzelt" ile yazılır. Denetim ürün başınadır; çok satırlı bir raporun genel toplamında satır altı farklar birikebilir.
+- **"Kur yok"** işareti, "Kuru girilmemiş" süzgeci ve Excel sütunu ("Kur durumu") tek kuraldan (`SalePriceReader.LackingRate`) okunur, yalnız fiyat görene gösterilir. Geri alınmış satış sayılmaz.

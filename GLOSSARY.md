@@ -250,7 +250,7 @@ Bir aracın dağıtacağı **Sipariş**'lerin numaralı, yazdırılan listesi (`
 _Avoid_: sevk fişi (o **Transfer** içindir), irsaliye
 
 **Satış Fiyatı Düzeltmesi** (Sale price correction):
-Yazılmış bir satışın ya da **Teslim**'in fiyatını sonradan yazan, yalnız eklenen kayıt; **Hareket** başına ürün için, temel birim fiyatıdır. Geçerli satış fiyatı son düzeltmedir. Boş fiyatı fiyat gören doldurur; yazılmış fiyatı `Inventory.Price.Change` (başlangıçta Şube Sorumlusu ve Yönetici) değiştirir.
+Yazılmış bir satışın ya da **Teslim**'in fiyatını sonradan yazan, yalnız eklenen kayıt; **Hareket** başına ürün için, temel birim fiyatıdır. Geçerli satış fiyatı son düzeltmedir. Boş fiyatı fiyat gören doldurur; yazılmış fiyatı `Inventory.Price.Change` (başlangıçta Şube Sorumlusu ve Yönetici) değiştirir. **Kur gir**, bir **Teslim Fişi**'nin dövizli satırlarına fatura günündeki kuru toplu yazar: her satıra fiyatı aynı kalan bir düzeltme ekler, tutar değişmez. Kursuz dövizli fiyat "Kur yok" görünür.
 _Avoid_: fiyat güncelleme
 
 **Transfer**:
