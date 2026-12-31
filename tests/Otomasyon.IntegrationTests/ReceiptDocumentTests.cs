@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Receiving;
 using Otomasyon.Modules.Inventory.Stock;
@@ -59,8 +60,8 @@ public sealed class ReceiptDocumentTests(OtomasyonApiFactory factory) : IClassFi
         using var noKey = await world.Admin.OpenReceiptAsync(ReceiptTestData.Open(world) with { IdempotencyKey = " " });
 
         Assert.Equal(("supplierId", ReceiptRules.SupplierRequiredMessage), await StockOperationTestData.FieldErrorAsync(none));
-        Assert.Equal(("supplierId", ReceiptRules.SupplierMessage), await StockOperationTestData.FieldErrorAsync(notSupplier));
-        Assert.Equal(("supplierId", ReceiptRules.SupplierMessage), await StockOperationTestData.FieldErrorAsync(inactive));
+        Assert.Equal(("supplierId", PartyRules.SupplierMessage), await StockOperationTestData.FieldErrorAsync(notSupplier));
+        Assert.Equal(("supplierId", PartyRules.SupplierMessage), await StockOperationTestData.FieldErrorAsync(inactive));
         Assert.Equal("arrivalDate", (await StockOperationTestData.FieldErrorAsync(ahead)).Field);
         Assert.Equal("externalNo", (await StockOperationTestData.FieldErrorAsync(longNo)).Field);
         Assert.Equal("idempotencyKey", (await StockOperationTestData.FieldErrorAsync(noKey)).Field);

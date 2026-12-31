@@ -11,8 +11,6 @@ internal static class CurrencyRules
 {
     public const string Default = "TRY";
 
-    public const decimal MaxRate = 999_999m;
-
     public static IReadOnlyList<string> All => Currencies.All;
 
     public static string Normalize(string? currency) => string.IsNullOrWhiteSpace(currency) ? Default : currency.Trim().ToUpperInvariant();
@@ -44,9 +42,6 @@ internal static class CurrencyRules
             return ("rate", "TL fiyatına kur yazılmaz.");
         }
 
-        var value = rate.Value;
-        return value <= 0m || value > MaxRate || decimal.Round(value, 6) != value
-            ? ("rate", "Kur sıfırdan büyük, en çok altı ondalıklı bir sayı olmalı.")
-            : null;
+        return MovementRules.IsRate(rate.Value) ? null : ("rate", MovementRules.RateMessage);
     }
 }

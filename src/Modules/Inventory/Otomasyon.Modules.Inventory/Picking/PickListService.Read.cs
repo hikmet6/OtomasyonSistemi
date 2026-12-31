@@ -100,14 +100,9 @@ internal sealed partial class PickListService
             return (null, OperationProblem.Invalid("state", "Durum open, closed ya da all olmalı."));
         }
 
-        if (filter.Skip < 0)
+        if (FormRules.CheckPage(filter.Skip, filter.Take, MaxTake) is { } wrongPage)
         {
-            return (null, OperationProblem.Invalid("skip", "Atlanacak satır sayısı eksi olamaz."));
-        }
-
-        if (filter.Take is < 1 or > MaxTake)
-        {
-            return (null, OperationProblem.Invalid("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir."));
+            return (null, wrongPage);
         }
 
         var visible = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();

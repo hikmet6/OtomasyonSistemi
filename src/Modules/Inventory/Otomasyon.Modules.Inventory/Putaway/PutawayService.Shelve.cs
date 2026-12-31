@@ -27,14 +27,9 @@ internal sealed partial class PutawayService
     /// </summary>
     public async Task<PutawayOutcome<ShelveResult>> ShelveAsync(Guid id, Guid lineId, ShelveRequest request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
-            return OperationProblem.Invalid("idempotencyKey", PutawayRules.KeyRequiredMessage);
-        }
-
-        if (request.IdempotencyKey.Length > MovementRules.KeyLength)
-        {
-            return OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir.");
+            return wrongKey;
         }
 
         var (list, problem) = await VisibleAsync(id, cancellationToken);
@@ -143,7 +138,7 @@ internal sealed partial class PutawayService
         }
 
         await RepairListAsync(id, cancellationToken);
-        return new PutawayOutcome<ShelveResult>(new ShelveResult(await ReadDetailAsync(id, cancellationToken), ToResult(posted)), null);
+        return new PutawayOutcome<ShelveResult>(new ShelveResult(await ReadDetailAsync(id, cancellationToken), StockOperations.ToResult(posted)), null);
     }
 
     /// <summary>
@@ -173,7 +168,7 @@ internal sealed partial class PutawayService
         {
             return ([], new OperationProblem(
                 StatusCodes.Status409Conflict,
-                $"Gelenler'de bu belgenin malından {Amount(covered)} var, {Amount(quantity)} istendi.",
+                $"Gelenler'de bu belgenin malından {MovementTexts.Number(covered)} var, {MovementTexts.Number(quantity)} istendi.",
                 "quantity",
                 covered));
         }
@@ -242,10 +237,6 @@ internal sealed partial class PutawayService
             new OperationResultLine(l.LineNo, l.ProductId, l.Quantity, l.FromBinId, l.ToBinId, l.BatchId, l.FromConditionId, l.ToConditionId))]);
         return new PutawayOutcome<ShelveResult>(new ShelveResult(await ReadDetailAsync(id, cancellationToken), result), null);
     }
-
-    private static StockOperationResult ToResult(PostedMovement posted) =>
-        new(posted.MovementId, posted.AlreadyPosted, [.. posted.Lines.Select(l =>
-            new OperationResultLine(l.LineNo, l.ProductId, l.Quantity, l.FromBinId, l.ToBinId, l.BatchId, l.FromConditionId, l.ToConditionId))]);
 
     /// <summary>
     /// The engine's refusal in the shelving form's words: the form has no lines (a source list's batches become several),

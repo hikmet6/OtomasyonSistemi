@@ -1,8 +1,7 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 
@@ -17,15 +16,13 @@ internal static class TransferRules
     /// The transfer id of a form's key: the first 16 bytes of SHA-256("transfer:" + company + ":" + key), so the same form sent
     /// again finds the same transfer.
     /// </summary>
-    public static Guid IdFor(Guid companyId, string key) => Hashed($"transfer:{companyId:D}:{key}");
+    public static Guid IdFor(Guid companyId, string key) => FormRules.IdOf("transfer", companyId, key);
 
     /// <summary>The id of the transfer "Depodan getir" opens for an order, made from the form's key in the same way (T2-08, K6).</summary>
-    public static Guid FetchIdFor(Guid companyId, string key) => Hashed($"transfer-order:{companyId:D}:{key}");
+    public static Guid FetchIdFor(Guid companyId, string key) => FormRules.IdOf("transfer-order", companyId, key);
 
     /// <summary>The id of a report of surplus goods, made from its form's key in the same way.</summary>
-    public static Guid SurplusIdFor(Guid companyId, string key) => Hashed($"transfer-surplus:{companyId:D}:{key}");
-
-    private static Guid Hashed(string text) => new(SHA256.HashData(Encoding.UTF8.GetBytes(text)).AsSpan(0, 16));
+    public static Guid SurplusIdFor(Guid companyId, string key) => FormRules.IdOf("transfer-surplus", companyId, key);
 
     public static string CodeFor(long number) => string.Create(CultureInfo.InvariantCulture, $"TR-{number:D6}");
 
@@ -48,6 +45,16 @@ internal static class TransferRules
     public const string KeptWord = "Gönderende kaldı";
 
     public const string LostWord = "Kayıp";
+
+    /// <summary>The reasons a bound transfer is cancelled with when its order no longer wants what it was to bring (K7).</summary>
+    public const string OrderCancelledReason = "Sipariş iptal edildi";
+
+    public const string OrderLoweredReason = "Sipariş azaltıldı";
+
+    public const string OrderDeliveredReason = "Sipariş teslim edildi";
+
+    /// <summary>The order wants as much as ever and got it another way: from its own shelf or with another transfer.</summary>
+    public const string OrderCoveredReason = "Siparişin beklediği mal başka yerden karşılandı";
 
     public static string ReleasedNote(string code, string why) => $"{code} · {why}";
 

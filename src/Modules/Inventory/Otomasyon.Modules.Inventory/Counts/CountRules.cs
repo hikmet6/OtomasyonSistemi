@@ -1,13 +1,12 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
 
 namespace Otomasyon.Modules.Inventory.Counts;
 
 /// <summary>
 /// The shelf count rules that need no database (issue 12, ADR 0010): the count's id comes from the form's key, so the
-/// same form sent twice is the same count; its code; and which step each status allows. Counting and PendingApproval
+/// same form sent twice is the same count; its code; and when it is open or stale. Counting and PendingApproval
 /// are open and hold the shelf's lock (an area's only while it is counted, T2-10).
 /// </summary>
 internal static class CountRules
@@ -20,7 +19,7 @@ internal static class CountRules
 
     public const string NoOperateMessage = "Bu lokasyonda sayım yetkiniz yok.";
 
-    public const string KeyRequiredMessage = "İşlem anahtarı gerekli.";
+    public const string KeyRequiredMessage = FormRules.KeyRequiredMessage;
 
     public const string NotCountableMessage = "Yalnız raflar, Gelenler ve Hasarlı sayılır.";
 
@@ -117,26 +116,12 @@ internal static class CountRules
     /// The count id of a form's key: the first 16 bytes of SHA-256("count:" + company + ":" + key). Not a Guid v7: the same
     /// key must give the same count (and so the same lock).
     /// </summary>
-    public static Guid IdFor(Guid companyId, string key)
-    {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"count:{companyId:D}:{key}"));
-        return new Guid(hash.AsSpan(0, 16));
-    }
+    public static Guid IdFor(Guid companyId, string key) => FormRules.IdOf("count", companyId, key);
 
     public static string CodeFor(long number) => string.Create(CultureInfo.InvariantCulture, $"SAY-{number:D6}");
 
     /// <summary>Counting and PendingApproval are open: the shelf is locked; an area only while Counting (T2-10).</summary>
     public static bool IsOpen(CountStatus status) => status is CountStatus.Counting or CountStatus.PendingApproval;
-
-    public static bool CanEditLines(CountStatus status) => status == CountStatus.Counting;
-
-    public static bool CanSubmit(CountStatus status) => status == CountStatus.Counting;
-
-    public static bool CanReturn(CountStatus status) => status == CountStatus.PendingApproval;
-
-    public static bool CanApprove(CountStatus status) => status == CountStatus.PendingApproval;
-
-    public static bool CanCancel(CountStatus status) => IsOpen(status);
 
     /// <summary>An open count started before this instant is stale ("24 saatten uzun süredir açık").</summary>
     public static DateTimeOffset StaleBefore(DateTimeOffset now) => now.AddHours(-CountLimits.StaleHours);

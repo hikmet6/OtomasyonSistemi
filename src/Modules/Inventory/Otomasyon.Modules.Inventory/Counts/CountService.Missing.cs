@@ -25,14 +25,9 @@ internal sealed partial class CountService
             return (null, OperationProblem.Invalid("state", $"Durum {string.Join(", ", MissStates)} değerlerinden biri olmalı."));
         }
 
-        if (skip < 0)
+        if (FormRules.CheckPage(skip, take, MaxTake) is { } wrongPage)
         {
-            return (null, OperationProblem.Invalid("skip", "Atlanacak satır sayısı eksi olamaz."));
-        }
-
-        if (take is < 1 or > MaxTake)
-        {
-            return (null, OperationProblem.Invalid("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir."));
+            return (null, wrongPage);
         }
 
         if (IstanbulDate.CheckRange(from, to) is { } wrongDays)

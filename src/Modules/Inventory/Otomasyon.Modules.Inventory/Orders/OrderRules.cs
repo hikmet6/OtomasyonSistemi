@@ -10,6 +10,16 @@ namespace Otomasyon.Modules.Inventory.Orders;
 /// </summary>
 internal static class OrderRules
 {
+    public const string NotFoundMessage = "Sipariş ya da ayırma bulunamadı.";
+
+    public const string OrderClosedMessage = "Bu sipariş kapandı.";
+
+    public const string OrdersOnlyMessage = "Bu işlem yalnız siparişte yapılır; ayırmayı önce siparişe dönüştürün.";
+
+    public const string NotInOrderMessage = "Bu ürün bu siparişte yok.";
+
+    public const string PutBackChangedMessage = "Sipariş değişti; liste yenilendi, miktara yeniden bakın.";
+
     public const string PastDeliveryMessage = "Teslim tarihi geçmiş bir gün olamaz.";
 
     public const string FarDeliveryMessage = "Teslim tarihi en çok bir yıl sonrası olabilir.";
@@ -18,7 +28,7 @@ internal static class OrderRules
 
     /// <summary>Why nothing more is given to an order that would take it if goods were not <paramref name="coming"/> for it (T2-08, K4).</summary>
     public static string OverComingMessage(decimal coming) =>
-        $"Siparişin istediğinden fazlası verilemez: bu üründen {coming.ToString("0.###", CultureInfo.GetCultureInfo("tr-TR"))} başka lokasyondan geliyor.";
+        $"Siparişin istediğinden fazlası verilemez: bu üründen {MovementTexts.Number(coming)} başka lokasyondan geliyor.";
 
     /// <summary>What nobody has allocated yet of the goods on shelves and in Gelenler.</summary>
     public static decimal Free(decimal stock, decimal allocated) => AvailableStock.Of(stock, allocated);
@@ -48,7 +58,7 @@ internal static class OrderRules
     /// area of it held them (T2-04, K18): a delivery straight from a shelf that is undone, like one of picked goods.
     /// </summary>
     public static bool UndoneDeliveryReturns(MovementKind? undone, BinKind to) =>
-        undone == MovementKind.Deliver && to is (BinKind.Shelf or BinKind.Incoming);
+        undone == MovementKind.Deliver && BinKinds.IsAvailable(to);
 
     /// <summary>What a waiting line takes of the free goods: first come, first served (K11).</summary>
     public static decimal ToAllocate(decimal waiting, decimal free) => Math.Max(0m, Math.Min(waiting, free));

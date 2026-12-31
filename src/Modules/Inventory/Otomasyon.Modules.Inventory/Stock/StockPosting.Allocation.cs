@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
-using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Picking;
@@ -46,7 +45,7 @@ internal sealed partial class StockPosting
         public Dictionary<Guid, BinKind> Kinds { get; } = [];
 
         /// <summary>Whether goods in this bin count as available: a shelf or Gelenler.</summary>
-        public bool IsAvailable(Guid? binId) => binId is { } id && Kinds.GetValueOrDefault(id, BinKind.InTransit) is BinKind.Shelf or BinKind.Incoming;
+        public bool IsAvailable(Guid? binId) => binId is { } id && BinKinds.IsAvailable(Kinds.GetValueOrDefault(id, BinKind.InTransit));
     }
 
     /// <summary>
@@ -59,7 +58,7 @@ internal sealed partial class StockPosting
         MovementHeader header, PostingContext context, IReadOnlyCollection<Guid> takes, IReadOnlyCollection<Guid> moves, CancellationToken cancellationToken)
     {
         IEnumerable<Guid> products = takes;
-        if (CustomerOrderService.IsOrder(header.Document.Kind))
+        if (DocumentKinds.IsOrder(header.Document.Kind))
         {
             var orderId = header.Document.Id;
             products = products.Concat(moves)
@@ -114,7 +113,7 @@ internal sealed partial class StockPosting
             return;
         }
 
-        if (CustomerOrderService.IsOrder(header.Document.Kind))
+        if (DocumentKinds.IsOrder(header.Document.Kind))
         {
             orders.Add(header.Document.Id);
         }
@@ -141,7 +140,7 @@ internal sealed partial class StockPosting
     /// </summary>
     private async Task RefreshAsync(HeldAllocations held, MovementHeader header, CancellationToken cancellationToken)
     {
-        if ((CustomerOrderService.IsOrder(header.Document.Kind) || held.BoundTo is not null) && held.Allocated.Count > 0)
+        if ((DocumentKinds.IsOrder(header.Document.Kind) || held.BoundTo is not null) && held.Allocated.Count > 0)
         {
             foreach (var (productId, allocated) in await AllocationStore.ReadAsync(db, held.BranchId, held.Allocated.Keys, cancellationToken))
             {
@@ -251,7 +250,7 @@ internal sealed partial class StockPosting
         var index = lines.First(l => l.ProductId == productId && l.From is not null).RequestIndex;
         return new PostingFailure(
             PostingFailureCode.Allocated,
-            $"Bu üründen {Amount(held.Allocated[productId])} siparişlere tahsisli: en çok {Amount(free)} kullanılabilir.",
+            $"Bu üründen {MovementTexts.Number(held.Allocated[productId])} siparişlere tahsisli: en çok {MovementTexts.Number(free)} kullanılabilir.",
             index,
             PostingFailure.LineField(index, "quantity"),
             free)
@@ -389,12 +388,12 @@ internal sealed partial class StockPosting
                 e => e.OrderId == orderId && e.Kind == OrderEventKind.QuantityChanged && e.CreatedAt > transfer.CreatedAt
                     && e.ProductId != null && products.Contains(e.ProductId.Value) && e.Quantity < e.PreviousQuantity,
                 cancellationToken);
-            await TransferService.CloseEmptyAsync(
+            await BoundTransfers.CloseEmptyAsync(
                 db, transfer.Id, actor.UserId,
-                order.CancelledAt is not null ? TransferService.OrderCancelledReason
-                    : order.ClosedAt is not null ? TransferService.OrderDeliveredReason
-                    : lowered ? TransferService.OrderLoweredReason
-                    : TransferService.OrderCoveredReason,
+                order.CancelledAt is not null ? TransferRules.OrderCancelledReason
+                    : order.ClosedAt is not null ? TransferRules.OrderDeliveredReason
+                    : lowered ? TransferRules.OrderLoweredReason
+                    : TransferRules.OrderCoveredReason,
                 clock.GetUtcNow(), cancellationToken);
         }
 
@@ -416,7 +415,7 @@ internal sealed partial class StockPosting
     {
         var arrives = transfer is not null && movement.Kind == MovementKind.TransferReceipt;
         var orderId = arrives ? held.BoundTo!.Value : movement.DocumentId;
-        if ((!arrives && !CustomerOrderService.IsOrder(movement.DocumentKind))
+        if ((!arrives && !DocumentKinds.IsOrder(movement.DocumentKind))
             || await AllocationStore.LockOrderAsync(db, orderId, cancellationToken) is not { Type: CustomerOrderType.Order } order)
         {
             return null;
@@ -478,15 +477,15 @@ internal sealed partial class StockPosting
                 return new PostingFailure(
                     PostingFailureCode.Conflict,
                     cancelled
-                        ? $"Geri alınamıyor: iptal edilen siparişin bu üründen {Amount(coming)} malı başka lokasyonda bekliyor ya da yolda. Önce o mal orada rafa geri alınmalı; müşteri malı yeniden istiyorsa yeni sipariş açın."
-                        : $"Geri alınamıyor: siparişe bu üründen {Amount(coming)} başka lokasyondan geliyor. Siparişe daha fazla mal gerekiyorsa miktarını yeniden artırın; gerekmiyorsa önce o isteği geri çekin ya da malın gelmesini bekleyin.",
+                        ? $"Geri alınamıyor: iptal edilen siparişin bu üründen {MovementTexts.Number(coming)} malı başka lokasyonda bekliyor ya da yolda. Önce o mal orada rafa geri alınmalı; müşteri malı yeniden istiyorsa yeni sipariş açın."
+                        : $"Geri alınamıyor: siparişe bu üründen {MovementTexts.Number(coming)} başka lokasyondan geliyor. Siparişe daha fazla mal gerekiyorsa miktarını yeniden artırın; gerekmiyorsa önce o isteği geri çekin ya da malın gelmesini bekleyin.",
                     LineOf(productId));
             }
 
             if (original is null && taken.ContainsKey(productId) && delivered + there > quantity)
             {
                 throw new InvalidOperationException(
-                    $"A {movement.Kind} gives order {order.Code} {Amount(delivered + there)} of product {productId}, of which it wants {Amount(quantity)}; {nameof(OrderTake)} should have refused it.");
+                    $"A {movement.Kind} gives order {order.Code} {MovementTexts.Number(delivered + there)} of product {productId}, of which it wants {MovementTexts.Number(quantity)}; {nameof(OrderTake)} should have refused it.");
             }
 
             var current = row?.AllocatedQuantity ?? 0m;

@@ -1,7 +1,6 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
 
 namespace Otomasyon.Modules.Inventory.Counts;
 
@@ -23,8 +22,7 @@ internal static class CountRoundRules
     /// The id of a form's key: the first 16 bytes of SHA-256("count-round:" + company + ":" + key), so the same form sent again finds
     /// the same full count, and a count's key never does.
     /// </summary>
-    public static Guid IdFor(Guid companyId, string key) =>
-        new(SHA256.HashData(Encoding.UTF8.GetBytes($"count-round:{companyId:D}:{key}")).AsSpan(0, 16));
+    public static Guid IdFor(Guid companyId, string key) => FormRules.IdOf("count-round", companyId, key);
 
     /// <summary>
     /// Where a place stands (K9), from its open count and whether a count of it was finished since the full count began and closed.

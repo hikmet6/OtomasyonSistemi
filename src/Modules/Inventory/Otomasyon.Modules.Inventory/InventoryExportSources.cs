@@ -21,8 +21,6 @@ internal static class InventoryExport
 {
     public const int ServicePage = 200;
 
-    public static T Value<T>(IResult result) => (T)((IValueHttpResult)result).Value!;
-
     public static T Checked<T>((T? Value, OperationProblem? Problem) answer)
         where T : class
     {
@@ -371,7 +369,7 @@ internal sealed class StorageConditionExportSource(InventoryDbContext db) : List
         ]);
 
     protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken) =>
-        [.. InventoryExport.Value<List<StorageConditionInfo>>(await StorageConditionEndpoints.ListAsync(context.Flag("includeInactive"), db, cancellationToken))
+        [.. (await StorageConditionEndpoints.ReadAsync(context.Flag("includeInactive"), db, cancellationToken))
             .Select(c => (IReadOnlyList<object?>)[c.Name, c.Priority, c.IsDefault, c.IsUnspecified, c.IsActive])];
 }
 
@@ -393,7 +391,6 @@ internal sealed class StockReasonExportSource(InventoryDbContext db) : ListExpor
         ]);
 
     protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken) =>
-        [.. InventoryExport.Value<List<StockReasonInfo>>(await StockReasonEndpoints.ListAsync(
-                context.Enum<StockReasonScope>("scope"), context.Flag("includeInactive"), db, cancellationToken))
+        [.. (await StockReasonEndpoints.ReadAsync(context.Enum<StockReasonScope>("scope"), context.Flag("includeInactive"), db, cancellationToken))
             .Select(r => (IReadOnlyList<object?>)[r.Name, r.Scope.ToString(), r.RequiresNote, r.SortOrder, r.IsActive])];
 }

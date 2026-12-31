@@ -25,13 +25,8 @@ internal sealed partial class ReplenishmentService
     public async Task<(MinMaxList? Value, OperationProblem? Problem)> LevelsAsync(
         Guid? branchId, string? kind, string? q, int? skip, int? take, CancellationToken cancellationToken)
     {
-        if (skip < 0)
-        {
-            return (null, OperationProblem.Invalid("skip", "Atlanacak satır sayısı eksi olamaz."));
-        }
-
-        return take is < 1 or > MaxTake
-            ? (null, OperationProblem.Invalid("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir."))
+        return FormRules.CheckPage(skip, take, MaxTake) is { } wrongPage
+            ? (null, wrongPage)
             : await ReadLevelsAsync(branchId, kind, q, skip ?? 0, take ?? DefaultTake, cancellationToken);
     }
 

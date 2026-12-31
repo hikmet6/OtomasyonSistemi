@@ -14,14 +14,9 @@ internal sealed partial class CountService
     public async Task<(CountDifferenceList? Value, OperationProblem? Problem)> DifferencesAsync(
         Guid? branchId, DateOnly? from, DateOnly? to, Guid? productId, Guid? binId, int? skip, int? take, CancellationToken cancellationToken)
     {
-        if (skip < 0)
+        if (FormRules.CheckPage(skip, take, MaxTake) is { } wrongPage)
         {
-            return (null, OperationProblem.Invalid("skip", "Atlanacak satır sayısı eksi olamaz."));
-        }
-
-        if (take is < 1 or > MaxTake)
-        {
-            return (null, OperationProblem.Invalid("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir."));
+            return (null, wrongPage);
         }
 
         if (IstanbulDate.CheckRange(from, to) is { } wrongDays)

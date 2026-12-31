@@ -4,7 +4,6 @@ using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
-using Otomasyon.Modules.Inventory.Picking;
 using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.Modules.Inventory.Transfers;
@@ -40,7 +39,7 @@ internal sealed partial class TransferService
             return new OperationProblem(StatusCodes.Status403Forbidden, NoReceiveMessage);
         }
 
-        if (PickListService.CheckKey(request.IdempotencyKey) is { } wrongKey)
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
             return wrongKey;
         }

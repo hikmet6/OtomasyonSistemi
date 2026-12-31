@@ -41,18 +41,13 @@ internal sealed partial class ReceiptService(
     /// </summary>
     public async Task<(ReceiptDetail? Value, OperationProblem? Problem, bool Created)> OpenAsync(OpenReceiptRequest request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
-            return (null, OperationProblem.Invalid("idempotencyKey", ReceiptRules.KeyRequiredMessage), false);
-        }
-
-        if (request.IdempotencyKey.Length > MovementRules.KeyLength)
-        {
-            return (null, OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir."), false);
+            return (null, wrongKey, false);
         }
 
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
-        var id = ReceiptRules.IdFor(companyId, request.IdempotencyKey);
+        var id = ReceiptRules.IdFor(companyId, request.IdempotencyKey!);
         if (await ReplayAsync(id, request.BranchId, cancellationToken) is { } replayed)
         {
             return replayed;
@@ -233,9 +228,9 @@ internal sealed partial class ReceiptService(
             return (null, OperationProblem.Invalid("supplierId", ReceiptRules.SupplierRequiredMessage));
         }
 
-        if (await parties.FindAsync(supplier, cancellationToken) is not { IsSupplier: true, IsActive: true })
+        if (!PartyRules.IsActiveSupplier(await parties.FindAsync(supplier, cancellationToken)))
         {
-            return (null, OperationProblem.Invalid("supplierId", ReceiptRules.SupplierMessage));
+            return (null, OperationProblem.Invalid("supplierId", PartyRules.SupplierMessage));
         }
 
         var today = IstanbulDate.Today(clock);

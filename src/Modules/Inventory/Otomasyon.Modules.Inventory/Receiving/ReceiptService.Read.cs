@@ -26,7 +26,7 @@ internal sealed partial class ReceiptService
         Guid? branchId, string? state, Guid? supplierId, DateOnly? from, DateOnly? to, Guid? productId, string? q, int? skip, int? take,
         CancellationToken cancellationToken)
     {
-        if (CheckPage(skip, take) is { } paging)
+        if (FormRules.CheckPage(skip, take, MaxTake) is { } paging)
         {
             return (null, paging);
         }
@@ -76,12 +76,6 @@ internal sealed partial class ReceiptService
             })],
             total), null);
     }
-
-    /// <summary>The paging of a list: no negative skip, 1..<see cref="MaxTake"/> rows.</summary>
-    private static OperationProblem? CheckPage(int? skip, int? take) =>
-        skip < 0 ? OperationProblem.Invalid("skip", "Atlanacak satır sayısı eksi olamaz.")
-        : take is < 1 or > MaxTake ? OperationProblem.Invalid("take", $"Bir sayfada 1 ile {MaxTake} arası satır istenebilir.")
-        : null;
 
     /// <summary>
     /// The receipts the list's filters keep at the locations the caller may see (403 for a location they may not): open

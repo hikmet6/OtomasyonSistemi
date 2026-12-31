@@ -14,7 +14,7 @@ internal sealed partial class ReceiptService
         Guid? branchId, string? state, Guid? supplierId, DateOnly? from, DateOnly? to, Guid? productId, string? q, int? skip, int? take,
         CancellationToken cancellationToken)
     {
-        if (CheckPage(skip, take) is { } paging)
+        if (FormRules.CheckPage(skip, take, MaxTake) is { } paging)
         {
             return (null, paging);
         }
@@ -84,7 +84,7 @@ internal sealed partial class ReceiptService
         Guid? branchId, string? state, DiscrepancyType? type, Guid? supplierId, DateOnly? from, DateOnly? to, Guid? productId, int? skip, int? take,
         CancellationToken cancellationToken)
     {
-        if (CheckPage(skip, take) is { } paging)
+        if (FormRules.CheckPage(skip, take, MaxTake) is { } paging)
         {
             return (null, paging);
         }

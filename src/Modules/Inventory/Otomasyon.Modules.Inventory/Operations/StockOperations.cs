@@ -6,7 +6,6 @@ using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
-using Otomasyon.Modules.Inventory.Picking;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
@@ -80,18 +79,14 @@ internal sealed partial class StockOperations(
     ICompanyDirectory company,
     TimeProvider clock)
 {
-    public const string NotCustomerMessage = "Müşteri olarak işaretli bir cari seçin.";
-
     public const string UntrackedConditionMessage = "Bu kartta muhafaza durumu takip edilmiyor.";
 
     public const string ReasonNotFoundMessage = "Gerekçe bulunamadı ya da bu işlem için kullanılmıyor.";
 
-    public const string SupplierMessage = "Tedarikçi, tedarikçi olarak işaretli, aktif bir cari olmalı.";
-
     public async Task<OperationOutcome> RunAsync(StockOperation operation, StockOperationRequest request, CancellationToken cancellationToken)
     {
         // Without one a form sent twice, after a lost answer, would be two movements (T1-18).
-        if (PickListService.CheckKey(request.IdempotencyKey) is { } wrongKey)
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
             return wrongKey;
         }
@@ -202,26 +197,15 @@ internal sealed partial class StockOperations(
 
         if (spec.Customer != FieldRule.Forbidden && request.PartyId is { } partyId && !replaying)
         {
-            var party = await parties.FindAsync(partyId, cancellationToken);
-            if (party is null)
+            if (PartyRules.CheckCustomer(await parties.FindAsync(partyId, cancellationToken)) is { } wrongCustomer)
             {
-                return (null, OperationProblem.Invalid("partyId", "Cari bulunamadı."));
-            }
-
-            if (!party.IsCustomer)
-            {
-                return (null, OperationProblem.Invalid("partyId", NotCustomerMessage));
-            }
-
-            if (!party.IsActive)
-            {
-                return (null, OperationProblem.Invalid("partyId", "Pasif bir cari seçilemez."));
+                return (null, wrongCustomer);
             }
         }
 
-        if (request.SupplierId is { } supplierId && !replaying && await parties.FindAsync(supplierId, cancellationToken) is not { IsSupplier: true, IsActive: true })
+        if (request.SupplierId is { } supplierId && !replaying && !PartyRules.IsActiveSupplier(await parties.FindAsync(supplierId, cancellationToken)))
         {
-            return (null, OperationProblem.Invalid("supplierId", SupplierMessage));
+            return (null, OperationProblem.Invalid("supplierId", PartyRules.SupplierMessage));
         }
 
         var place = await ResolveLocationAsync(request, cancellationToken);

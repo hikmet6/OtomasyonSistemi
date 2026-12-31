@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
-using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 
@@ -28,18 +27,18 @@ internal static class OrderTake
     {
         if (await AllocationStore.LockOrderAsync(db, orderId, cancellationToken) is not { } order)
         {
-            return PostingFailure.NotFound("reservation", CustomerOrderService.NotFoundMessage);
+            return PostingFailure.NotFound("reservation", OrderRules.NotFoundMessage);
         }
 
         if (order.Type != CustomerOrderType.Order)
         {
-            return lines.Any(l => l.FromShelf) ? PostingFailure.Invalid("reservation", CustomerOrderService.OrdersOnlyMessage) : null;
+            return lines.Any(l => l.FromShelf) ? PostingFailure.Invalid("reservation", OrderRules.OrdersOnlyMessage) : null;
         }
 
         if (order.ClosedAt is not null || order.CancelledAt is not null)
         {
             return new PostingFailure(
-                PostingFailureCode.Conflict, delivers && order.ClosedAt is null ? CancelledMessage : CustomerOrderService.OrderClosedMessage);
+                PostingFailureCode.Conflict, delivers && order.ClosedAt is null ? CancelledMessage : OrderRules.OrderClosedMessage);
         }
 
         var goods = await OrderGoods.ReadAsync(db, orderId, cancellationToken);
@@ -69,7 +68,7 @@ internal static class OrderTake
 
             if (wanted <= 0)
             {
-                return PostingFailure.Invalid(PostingFailure.LineField(i, "productId"), CustomerOrderService.NotInOrderMessage, i);
+                return PostingFailure.Invalid(PostingFailure.LineField(i, "productId"), OrderRules.NotInOrderMessage, i);
             }
 
             // What is to come from another location is not given from the shelf too (T2-08, K4).

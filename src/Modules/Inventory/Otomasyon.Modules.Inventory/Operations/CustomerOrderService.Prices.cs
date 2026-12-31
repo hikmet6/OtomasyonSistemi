@@ -63,7 +63,7 @@ internal sealed partial class CustomerOrderService
             var isOrder = work.Order.Type == CustomerOrderType.Order;
             if (isOrder ? work.Lines.GetValueOrDefault(productId) is not { Quantity: > 0 } : work.Goods.GetValueOrDefault(productId).Reserved <= 0)
             {
-                return OperationProblem.Invalid($"lines[{i}].productId", isOrder ? NotInOrderMessage : NotInReservationMessage);
+                return OperationProblem.Invalid($"lines[{i}].productId", isOrder ? OrderRules.NotInOrderMessage : NotInReservationMessage);
             }
 
             var before = work.Lines.GetValueOrDefault(productId) is { } known ? PriceOf(known) : null;

@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
-using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
 
 namespace Otomasyon.Modules.Inventory.Stock;
@@ -21,7 +20,7 @@ internal sealed partial class StockPosting
             .Where(l => l.To is not null && held.Taken.GetValueOrDefault(l.ProductId) < 0 && held.IsAvailable(l.To.BinId))
             .Select(l => (context.Bins[l.To!.BinId].BranchId, l.ProductId))
             .ToHashSet();
-        var mayRelease = held.BoundTo is not null || CustomerOrderService.IsOrder(header.Document.Kind);
+        var mayRelease = held.BoundTo is not null || DocumentKinds.IsOrder(header.Document.Kind);
         if (mayRelease)
         {
             places.UnionWith(held.Allocated.Keys.Select(id => (held.BranchId, id)));

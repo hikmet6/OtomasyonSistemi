@@ -5,6 +5,7 @@ using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Inventory.Transfers;
@@ -76,7 +77,7 @@ internal sealed partial class PickListService(
     /// </summary>
     public async Task<PickOutcome<PickListDetail>> OpenAsync(OpenPickListRequest request, CancellationToken cancellationToken)
     {
-        if (CheckKey(request.IdempotencyKey) is { } wrongKey)
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
             return wrongKey;
         }
@@ -226,7 +227,7 @@ internal sealed partial class PickListService(
     private async Task<(DocumentRef Document, OperationProblem? Problem)> OrderAsync(Guid id, CancellationToken cancellationToken)
     {
         var order = await db.CustomerOrders.AsNoTracking().SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
-        return order is null ? (default, new OperationProblem(StatusCodes.Status404NotFound, CustomerOrderService.NotFoundMessage))
+        return order is null ? (default, new OperationProblem(StatusCodes.Status404NotFound, OrderRules.NotFoundMessage))
             : !await access.CanOperateAsync(order.BranchId, cancellationToken) ? (default, new OperationProblem(StatusCodes.Status403Forbidden, NoOperateMessage))
             : order.Type != CustomerOrderType.Order ? (default, OperationProblem.Invalid("orderId", OrdersOnlyMessage))
             : (order.Document, null);
@@ -335,11 +336,6 @@ internal sealed partial class PickListService(
         return PickRules.Plan(wants);
     }
 
-    internal static OperationProblem? CheckKey(string? key) =>
-        string.IsNullOrWhiteSpace(key) ? OperationProblem.Invalid("idempotencyKey", PickRules.KeyRequiredMessage)
-        : key.Length > MovementRules.KeyLength ? OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir.")
-        : null;
-
     /// <summary>
     /// The list a key already opened, answered as it stands (403 at a location the caller may not see); 409 when the form
     /// names another document, so the key was not that form's; null when none.
@@ -379,6 +375,4 @@ internal sealed partial class PickListService(
             ? (list, null)
             : (null, new OperationProblem(StatusCodes.Status403Forbidden, NoAccessMessage));
     }
-
-    private static string Amount(decimal quantity) => quantity.ToString("0.###", Turkish);
 }

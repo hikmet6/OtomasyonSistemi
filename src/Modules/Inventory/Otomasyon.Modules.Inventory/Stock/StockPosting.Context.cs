@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Transfers;
 using Otomasyon.Modules.Organization.Contracts;
@@ -150,9 +151,9 @@ internal sealed partial class StockPosting
                     return PostingFailure.Invalid(Field("receiptDate"), "Giriş tarihi ileri bir tarih olamaz.", i);
                 }
 
-                if (batch.SupplierId is { } supplierId && await parties.FindAsync(supplierId, cancellationToken) is not { IsSupplier: true, IsActive: true })
+                if (batch.SupplierId is { } supplierId && !PartyRules.IsActiveSupplier(await parties.FindAsync(supplierId, cancellationToken)))
                 {
-                    return PostingFailure.Invalid(Field("supplierId"), "Tedarikçi, tedarikçi olarak işaretli, aktif bir cari olmalı.", i);
+                    return PostingFailure.Invalid(Field("supplierId"), PartyRules.SupplierMessage, i);
                 }
             }
 

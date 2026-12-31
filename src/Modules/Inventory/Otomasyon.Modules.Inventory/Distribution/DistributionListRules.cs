@@ -1,7 +1,6 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
 
 namespace Otomasyon.Modules.Inventory.Distribution;
 
@@ -16,8 +15,7 @@ internal static class DistributionListRules
     /// The list id of a form's key: the first 16 bytes of SHA-256("distribution-list:" + company + ":" + key), so the same form sent
     /// again finds the same list.
     /// </summary>
-    public static Guid IdFor(Guid companyId, string key) =>
-        new(SHA256.HashData(Encoding.UTF8.GetBytes($"distribution-list:{companyId:D}:{key}")).AsSpan(0, 16));
+    public static Guid IdFor(Guid companyId, string key) => FormRules.IdOf("distribution-list", companyId, key);
 
     /// <summary>
     /// Whether something of an order happened while the list was open: after it was made and no later than it was closed. The edges

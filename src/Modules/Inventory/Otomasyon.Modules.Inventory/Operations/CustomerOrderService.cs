@@ -60,7 +60,7 @@ internal sealed partial class CustomerOrderService(
     /// </summary>
     public async Task<OrderOutcome> CreateAsync(CreateOrderRequest request, CancellationToken cancellationToken)
     {
-        if (CheckKey(request.IdempotencyKey) is { } wrongKey)
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
             return wrongKey;
         }
@@ -194,7 +194,7 @@ internal sealed partial class CustomerOrderService(
     /// </summary>
     public async Task<OrderOutcome> AddLinesAsync(Guid id, AddOrderLinesRequest request, CancellationToken cancellationToken)
     {
-        if (CheckKey(request.IdempotencyKey) is { } wrongKey)
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
             return wrongKey;
         }
@@ -203,7 +203,7 @@ internal sealed partial class CustomerOrderService(
         var keyed = await operations.FindKeyedAsync(request.IdempotencyKey, cancellationToken);
         // A key that wrote anything else (another movement kind, another document) is a conflict, as on deliver and cancel
         // (review 11 fix round, R2).
-        if (keyed is not null && (!IsOrder(keyed.DocumentKind) || keyed.DocumentId != id || keyed.Kind != MovementKind.Reserve))
+        if (keyed is not null && (!DocumentKinds.IsOrder(keyed.DocumentKind) || keyed.DocumentId != id || keyed.Kind != MovementKind.Reserve))
         {
             return new OperationProblem(StatusCodes.Status409Conflict, Stock.StockPosting.KeyReusedMessage, "idempotencyKey");
         }
@@ -251,9 +251,6 @@ internal sealed partial class CustomerOrderService(
         return outcome.Problem is { } failure ? failure : await AnsweredAsync(id, outcome.Result!, created: false, cancellationToken);
     }
 
-    /// <summary>Whether the ledger names a customer order by this kind (K2).</summary>
-    internal static bool IsOrder(DocumentKind kind) => kind is DocumentKind.Reservation or DocumentKind.CustomerOrder;
-
     /// <summary>
     /// The reservation to change: it exists (404), the caller sees its location (403; the posting checks İşlem), and,
     /// with its state repaired against the balance, it is still open (400) unless <paramref name="mustBeOpen"/> is false.
@@ -263,7 +260,7 @@ internal sealed partial class CustomerOrderService(
         var reservation = await db.CustomerOrders.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
         if (reservation is null)
         {
-            return (null, new OperationProblem(StatusCodes.Status404NotFound, NotFoundMessage));
+            return (null, new OperationProblem(StatusCodes.Status404NotFound, OrderRules.NotFoundMessage));
         }
 
         if (!await access.CanViewAsync(reservation.BranchId, cancellationToken))
@@ -272,7 +269,7 @@ internal sealed partial class CustomerOrderService(
         }
 
         reservation = await RepairedAsync(id, cancellationToken);
-        return reservation!.ClosedAt is null || !mustBeOpen ? (reservation, null) : (null, OperationProblem.Invalid("reservation", reservation.Type == CustomerOrderType.Order ? OrderClosedMessage : ReservationRules.ClosedMessage));
+        return reservation!.ClosedAt is null || !mustBeOpen ? (reservation, null) : (null, OperationProblem.Invalid("reservation", reservation.Type == CustomerOrderType.Order ? OrderRules.OrderClosedMessage : ReservationRules.ClosedMessage));
     }
 
     private async Task<OrderOutcome> AnsweredAsync(

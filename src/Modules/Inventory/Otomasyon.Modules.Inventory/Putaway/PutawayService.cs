@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
@@ -57,8 +56,6 @@ internal sealed partial class PutawayService(
 
     private const string PrimaryKey = "PK_PutawayLists";
 
-    private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
-
     /// <summary>
     /// Opens a list (K1, K2): (1) its id from the key, and a list already there is answered as it stands; (2) the location
     /// exists and the caller may operate there; (3) the lines are checked against what Gelenler holds less the open lists
@@ -67,14 +64,9 @@ internal sealed partial class PutawayService(
     /// </summary>
     public async Task<PutawayOutcome<PutawayDetail>> OpenAsync(OpenPutawayRequest request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
-            return OperationProblem.Invalid("idempotencyKey", PutawayRules.KeyRequiredMessage);
-        }
-
-        if (request.IdempotencyKey.Length > MovementRules.KeyLength)
-        {
-            return OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir.");
+            return wrongKey;
         }
 
         var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
@@ -84,7 +76,7 @@ internal sealed partial class PutawayService(
         }
 
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
-        var id = PutawayRules.IdFor(companyId, request.IdempotencyKey);
+        var id = PutawayRules.IdFor(companyId, request.IdempotencyKey!);
         var source = request.SourceDocument ?? DocumentRef.None;
         if (await ExistingAsync(id, request.BranchId, source, cancellationToken) is { } existing)
         {
@@ -305,7 +297,7 @@ internal sealed partial class PutawayService(
             {
                 return ([], new OperationProblem(
                     StatusCodes.Status400BadRequest,
-                    $"Gelenler'de listeye alınabilecek {Amount(item.Available)} var, {Amount(line.Quantity)} istendi.",
+                    $"Gelenler'de listeye alınabilecek {MovementTexts.Number(item.Available)} var, {MovementTexts.Number(line.Quantity)} istendi.",
                     $"lines[{i}].quantity",
                     item.Available));
             }
@@ -317,6 +309,4 @@ internal sealed partial class PutawayService(
     }
 
     private static OperationProblem TooManyLines() => OperationProblem.Invalid("lines", $"Bir listede en çok {PutawayRules.MaxLines} satır olur.");
-
-    private static string Amount(decimal quantity) => quantity.ToString("0.###", Turkish);
 }

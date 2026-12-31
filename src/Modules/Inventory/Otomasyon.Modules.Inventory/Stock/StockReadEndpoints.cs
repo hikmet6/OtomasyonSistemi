@@ -5,7 +5,6 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
-using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Organization.Contracts;
 
@@ -67,14 +66,14 @@ internal static class StockReadEndpoints
         var receiptCodes = receiptIds.Count == 0 ? [] : await db.GoodsReceipts.AsNoTracking()
             .Where(r => receiptIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.Code, cancellationToken);
         // Goods in Ayrılanlar are named by their order's code; both kinds of document lie in the same table (T2-03, K2).
-        var orderIds = balances.Where(b => CustomerOrderService.IsOrder(b.DocumentKind)).Select(b => b.DocumentId).Distinct().ToList();
+        var orderIds = balances.Where(b => DocumentKinds.IsOrder(b.DocumentKind)).Select(b => b.DocumentId).Distinct().ToList();
         var orderCodes = orderIds.Count == 0 ? [] : await db.CustomerOrders.AsNoTracking()
             .Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Code, cancellationToken);
         var transferIds = balances.Where(b => b.DocumentKind == DocumentKind.Transfer).Select(b => b.DocumentId).Distinct().ToList();
         var transferCodes = transferIds.Count == 0 ? [] : await db.Transfers.AsNoTracking()
             .Where(t => transferIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Code, cancellationToken);
         var productIds = balances.Select(b => b.ProductId).Distinct().ToList();
-        var allocated = bin.Kind is not (BinKind.Shelf or BinKind.Incoming) ? [] : await db.ProductAllocations.AsNoTracking()
+        var allocated = !BinKinds.IsAvailable(bin.Kind) ? [] : await db.ProductAllocations.AsNoTracking()
             .Where(a => a.BranchId == bin.BranchId && a.Quantity > 0 && productIds.Contains(a.ProductId))
             .ToDictionaryAsync(a => a.ProductId, a => a.Quantity, cancellationToken);
         var products = await catalog.FindManyAsync(productIds, cancellationToken);

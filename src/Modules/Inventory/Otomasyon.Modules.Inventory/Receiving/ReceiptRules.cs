@@ -1,7 +1,6 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.Modules.Inventory.Receiving;
@@ -20,11 +19,7 @@ internal static class ReceiptRules
 
     public const string NoOperateMessage = "Bu lokasyonda mal kabul yetkiniz yok.";
 
-    public const string KeyRequiredMessage = "İşlem anahtarı gerekli.";
-
     public const string SupplierRequiredMessage = "Tedarikçiyi seçin.";
-
-    public const string SupplierMessage = "Tedarikçi, tedarikçi olarak işaretli, aktif bir cari olmalı.";
 
     public const string ArrivalAheadMessage = "Geliş tarihi ileri bir tarih olamaz.";
 
@@ -91,11 +86,7 @@ internal static class ReceiptRules
     /// The receipt id of a form's key: the first 16 bytes of SHA-256("receipt:" + company + ":" + key). The same form sent
     /// twice opens one receipt.
     /// </summary>
-    public static Guid IdFor(Guid companyId, string key)
-    {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"receipt:{companyId:D}:{key}"));
-        return new Guid(hash.AsSpan(0, 16));
-    }
+    public static Guid IdFor(Guid companyId, string key) => FormRules.IdOf("receipt", companyId, key);
 
     public static string CodeFor(long number) => string.Create(CultureInfo.InvariantCulture, $"MK-{number:D6}");
 

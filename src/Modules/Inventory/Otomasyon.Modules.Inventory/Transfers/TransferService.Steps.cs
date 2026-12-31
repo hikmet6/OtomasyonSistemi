@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -13,8 +12,6 @@ namespace Otomasyon.Modules.Inventory.Transfers;
 /// <summary>Araç çıktı and Teslim al (K12, K13), and what the stock steps of a transfer share.</summary>
 internal sealed partial class TransferService
 {
-    private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
-
     /// <summary>
     /// Araç çıktı (K12): all of the transfer's goods in Gidecekler go to the sender's Yoldaki, the transfer is on the way and
     /// its open pick list closes, and the vehicle's dispatch slip gets its number (S31), together. The form names what the screen showed (K8); when Gidecekler holds less, or
@@ -92,7 +89,7 @@ internal sealed partial class TransferService
         }
 
         await PickSources.CloseListsAsync(context, new DocumentRef(DocumentKind.Transfer, transfer.Id), now, cancellationToken);
-        return await HoldsAsync(context, transfer.Id, BinKind.Outgoing, cancellationToken)
+        return await BoundTransfers.HoldsAsync(context, transfer.Id, BinKind.Outgoing, cancellationToken)
             ? new PostingFailure(PostingFailureCode.Conflict, OutgoingChangedMessage)
             : null;
     }
@@ -182,7 +179,7 @@ internal sealed partial class TransferService
     /// <summary>More than is on the way, in the words of a step that takes goods off it.</summary>
     private static OperationProblem? NotOnTheWay(PostingFailure failure) =>
         failure is { Code: PostingFailureCode.InsufficientStock, Available: { } there }
-            ? StockOperations.FromFailure(failure with { Message = $"En çok {there.ToString("0.###", Turkish)} yolda." })
+            ? StockOperations.FromFailure(failure with { Message = $"En çok {MovementTexts.Number(there)} yolda." })
             : null;
 
     /// <summary>
@@ -206,7 +203,7 @@ internal sealed partial class TransferService
             await AllocationStore.LockOrderAsync(context, orderId, cancellationToken);
         }
 
-        if (!await HoldsAsync(context, id, BinKind.InTransit, cancellationToken))
+        if (!await BoundTransfers.HoldsAsync(context, id, BinKind.InTransit, cancellationToken))
         {
             await transfers.ExecuteUpdateAsync(
                 set => set.SetProperty(t => t.Status, TransferStatus.Received).SetProperty(t => t.ReceivedAt, now), cancellationToken);
@@ -236,7 +233,7 @@ internal sealed partial class TransferService
     {
         if (string.IsNullOrWhiteSpace(key))
         {
-            return (false, OperationProblem.Invalid("idempotencyKey", PickRules.KeyRequiredMessage));
+            return (false, OperationProblem.Invalid("idempotencyKey", FormRules.KeyRequiredMessage));
         }
 
         if (lines is not { Count: > 0 } || lines.Any(l => l is null))
@@ -267,9 +264,4 @@ internal sealed partial class TransferService
 
     private Task<Guid> AreaAsync(Guid branchId, BinKind kind, CancellationToken cancellationToken) =>
         db.Bins.AsNoTracking().Where(b => b.BranchId == branchId && b.Kind == kind).Select(b => b.Id).SingleAsync(cancellationToken);
-
-    /// <summary>Whether the transfer has goods in this area of its sender.</summary>
-    private static Task<bool> HoldsAsync(InventoryDbContext context, Guid id, BinKind area, CancellationToken cancellationToken) =>
-        context.StockQuants.AnyAsync(
-            q => q.DocumentKind == DocumentKind.Transfer && q.DocumentId == id && q.BinKind == area && q.Quantity > 0, cancellationToken);
 }

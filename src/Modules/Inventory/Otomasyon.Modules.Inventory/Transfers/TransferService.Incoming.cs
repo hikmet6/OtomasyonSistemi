@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
-using Otomasyon.Modules.Inventory.Picking;
 using Otomasyon.Modules.Inventory.Putaway;
 using Otomasyon.Modules.Inventory.Stock;
 
@@ -21,7 +20,7 @@ internal sealed partial class TransferService
 
     private async Task<TransferOutcome> TrySendIncomingAsync(SendIncomingRequest request, CancellationToken cancellationToken)
     {
-        if (PickListService.CheckKey(request.IdempotencyKey) is { } wrongKey)
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
             return wrongKey;
         }

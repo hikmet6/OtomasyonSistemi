@@ -41,7 +41,7 @@ internal sealed partial class PickListService
 
     private async Task<PickOutcome<PickResult>> TryPickAsync(Guid id, PickRequest request, CancellationToken cancellationToken)
     {
-        if (CheckKey(request.IdempotencyKey) is { } wrongKey)
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
             return wrongKey;
         }

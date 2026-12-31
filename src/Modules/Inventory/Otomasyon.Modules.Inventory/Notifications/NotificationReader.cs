@@ -169,9 +169,9 @@ internal sealed class NotificationReader(
         IQueryable<NotificationRead> reads = db.NotificationReads;
         var urgent = db.CustomerOrders.Where(o => o.Type == CustomerOrderType.Order && o.ClosedAt == null && o.CancelledAt == null && o.Priority == OrderPriority.Urgent);
         IQueryable<Transfer> transfers = db.Transfers;
-        var requests = TransferService.ToPick(db, transfers.Where(t => urgent.Any(o => o.Id == t.OrderId)));
-        var incoming = TransferService.Incoming(db, transfers);
-        var untouched = TransferService.Untouched(db);
+        var requests = TransferQueries.ToPick(db, transfers.Where(t => urgent.Any(o => o.Id == t.OrderId)));
+        var incoming = TransferQueries.Incoming(db, transfers);
+        var untouched = TransferQueries.Untouched(db);
         var discrepancies = ReceiptService.ToDecide(db, db.GoodsReceipts);
         var counts = db.CountSessions.Where(c => c.Status == CountStatus.PendingApproval);
         return visible.AsNoTracking().Select(n => new Row

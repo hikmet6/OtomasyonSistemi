@@ -3,7 +3,7 @@ using Otomasyon.Modules.Inventory.Counts;
 
 namespace Otomasyon.Modules.Inventory.Tests.Counts;
 
-/// <summary>The count's id from its key, its code, and which step each status allows (issue 12).</summary>
+/// <summary>The count's id from its key, its code, and when it is open or stale (issue 12).</summary>
 public sealed class CountRulesTests
 {
     private static readonly Guid Company = Guid.Parse("0197a000-0000-7000-8000-000000000001");
@@ -26,26 +26,12 @@ public sealed class CountRulesTests
     [InlineData(1234567L, "SAY-1234567")]
     public void A_count_code_is_SAY_and_six_digits(long number, string code) => Assert.Equal(code, CountRules.CodeFor(number));
 
-    public static TheoryData<CountStatus, bool, bool, bool, bool, bool> Steps => new()
-    {
-        // status, open, lines and submit, return, approve, cancel
-        { CountStatus.Counting, true, true, false, false, true },
-        { CountStatus.PendingApproval, true, false, true, true, true },
-        { CountStatus.Approved, false, false, false, false, false },
-        { CountStatus.Cancelled, false, false, false, false, false },
-    };
-
     [Theory]
-    [MemberData(nameof(Steps))]
-    public void Each_status_allows_its_own_steps(CountStatus status, bool open, bool counting, bool sendBack, bool approve, bool cancel)
-    {
-        Assert.Equal(open, CountRules.IsOpen(status));
-        Assert.Equal(counting, CountRules.CanEditLines(status));
-        Assert.Equal(counting, CountRules.CanSubmit(status));
-        Assert.Equal(sendBack, CountRules.CanReturn(status));
-        Assert.Equal(approve, CountRules.CanApprove(status));
-        Assert.Equal(cancel, CountRules.CanCancel(status));
-    }
+    [InlineData(CountStatus.Counting, true)]
+    [InlineData(CountStatus.PendingApproval, true)]
+    [InlineData(CountStatus.Approved, false)]
+    [InlineData(CountStatus.Cancelled, false)]
+    public void A_count_is_open_until_it_is_approved_or_cancelled(CountStatus status, bool open) => Assert.Equal(open, CountRules.IsOpen(status));
 
     [Fact]
     public void An_open_count_is_stale_after_its_hours_and_a_closed_one_never()

@@ -25,6 +25,13 @@ internal static class MovementRules
         ? price is >= 0 and <= BasePrice.Max && decimal.Round(price, BasePrice.Decimals) == price
         : price is >= 0 and <= MaxPrice && decimal.Round(price, 4) == price;
 
+    public const decimal MaxRate = 999_999m;
+
+    public const string RateMessage = "Kur sıfırdan büyük, en çok altı ondalıklı bir sayı olmalı.";
+
+    /// <summary>Whether it is an exchange rate, of a form or of a movement. That a TRY price takes none is the forms' rule alone (<c>CurrencyRules</c>).</summary>
+    public static bool IsRate(decimal rate) => rate is > 0 and <= MaxRate && decimal.Round(rate, 6) == rate;
+
     public const string CrossBranchMessage = "Lokasyonlar arası taşıma Transfer ile yapılır.";
 
     public const string TransferRequiredMessage = "Transfer hareketi bir transfer belgesine bağlı olmalı.";
@@ -331,16 +338,11 @@ internal static class MovementRules
 
     private static string PlaceName(BinKind kind) => kind == BinKind.Shelf ? "raftan" : $"{AreaName(kind)} alanından";
 
-    private static string AreaName(BinKind kind) => kind switch
-    {
-        BinKind.Shelf => "Raf",
-        BinKind.Incoming => "Gelenler",
-        BinKind.Outgoing => "Gidecekler",
-        BinKind.Reserved => "Ayrılanlar",
-        BinKind.Damaged => "Hasarlı",
-        BinKind.InTransit => "Yoldaki",
-        _ => kind.ToString(),
-    };
+    /// <summary>A shelf has no name of its own in <see cref="MovementTexts"/>, nor has a kind that does not exist.</summary>
+    private static string AreaName(BinKind kind) =>
+        kind == BinKind.Shelf ? "Raf"
+        : MovementTexts.AreaName(kind) is { Length: > 0 } name ? name
+        : kind.ToString();
 
     private static PostingFailure? CheckLine(MovementKind kind, PostingLine line, int index)
     {
@@ -432,9 +434,9 @@ internal static class MovementRules
                 return PostingFailure.Invalid(Field("price"), $"Para birimi {string.Join(", ", Currencies.All)} olmalı.", index);
             }
 
-            if (price.Rate is <= 0 or > 999_999m || (price.Rate is { } rate && decimal.Round(rate, 6) != rate))
+            if (price.Rate is { } rate && !IsRate(rate))
             {
-                return PostingFailure.Invalid(Field("price"), "Kur sıfırdan büyük, en çok altı ondalıklı bir sayı olmalı.", index);
+                return PostingFailure.Invalid(Field("price"), RateMessage, index);
             }
         }
 

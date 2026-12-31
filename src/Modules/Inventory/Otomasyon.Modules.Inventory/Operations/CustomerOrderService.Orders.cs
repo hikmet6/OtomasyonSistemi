@@ -20,10 +20,6 @@ internal sealed partial class CustomerOrderService
 
     public const string PriceChangeForbiddenMessage = "Yazılmış fiyatı değiştirme yetkiniz yok.";
 
-    public const string OrderClosedMessage = "Bu sipariş kapandı.";
-
-    public const string OrdersOnlyMessage = "Bu işlem yalnız siparişte yapılır; ayırmayı önce siparişe dönüştürün.";
-
     public const string NoShelfMessage = "Siparişte raf, parti ya da muhafaza seçilmez; mal toplanırken seçilir.";
 
     public const string DeliveryOnReservationMessage = "Teslim tarihi yalnız siparişte olur; ayırmanın son günü vardır.";
@@ -271,14 +267,12 @@ internal sealed partial class CustomerOrderService
             {
                 var most = Math.Max(0m, line.Quantity - waiting);
                 return new OperationProblem(
-                    StatusCodes.Status400BadRequest, $"Pasif karta yeni mal gelmez: en çok {Amount(most)} istenebilir.", $"lines[{line.Index}].quantity", most);
+                    StatusCodes.Status400BadRequest, $"Pasif karta yeni mal gelmez: en çok {MovementTexts.Number(most)} istenebilir.", $"lines[{line.Index}].quantity", most);
             }
         }
 
         return null;
     }
-
-    private static string Amount(decimal quantity) => quantity.ToString("0.###", Turkish);
 
     /// <summary>
     /// The lines of an order's form with their cards, one per product (a product named twice adds up, the last price
@@ -383,10 +377,7 @@ internal sealed partial class CustomerOrderService
 
     private async Task<OperationProblem?> CheckCustomerAsync(Guid partyId, CancellationToken cancellationToken) =>
         partyId == Guid.Empty ? OperationProblem.Invalid("partyId", OperationRules.CustomerRequiredMessage)
-        : await parties.FindAsync(partyId, cancellationToken) is not { } party ? OperationProblem.Invalid("partyId", "Cari bulunamadı.")
-        : !party.IsCustomer ? OperationProblem.Invalid("partyId", StockOperations.NotCustomerMessage)
-        : !party.IsActive ? OperationProblem.Invalid("partyId", "Pasif bir cari seçilemez.")
-        : null;
+        : PartyRules.CheckCustomer(await parties.FindAsync(partyId, cancellationToken));
 
     /// <summary>
     /// Takes the prices off a reservation's lines: they are kept with the document, not on the Reserve movement. Dropped
@@ -484,11 +475,6 @@ internal sealed partial class CustomerOrderService
             ? new object?[] { null }
             : [l.ProductId, l.Quantity, l.UnitId, l.FromBinId, l.ToBinId, l.UnitPrice, l.Currency, l.Rate]);
 
-    private static OperationProblem? CheckKey(string? key) =>
-        string.IsNullOrWhiteSpace(key) ? OperationProblem.Invalid("idempotencyKey", ReservationRules.KeyRequiredMessage)
-        : key.Length > MovementRules.KeyLength ? OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir.")
-        : null;
-
     private async Task<bool> IsEventKeyAsync(string? key, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(key))
@@ -537,7 +523,7 @@ internal sealed partial class CustomerOrderService
         Guid id, string operation, string? key, byte[]? version, IEnumerable<object?> body, bool ordersOnly,
         Func<CustomerOrder, OrderForm, Task<OperationProblem?>> write, CancellationToken cancellationToken, bool deliveredToo = false)
     {
-        if (CheckKey(key) is { } wrongKey)
+        if (FormRules.CheckKey(key) is { } wrongKey)
         {
             return wrongKey;
         }
@@ -566,7 +552,7 @@ internal sealed partial class CustomerOrderService
 
             if (order!.CancelledAt is not null)
             {
-                return OperationProblem.Invalid("reservation", OrderClosedMessage);
+                return OperationProblem.Invalid("reservation", OrderRules.OrderClosedMessage);
             }
 
             if (!await access.CanOperateAsync(order.BranchId, cancellationToken))
@@ -586,7 +572,7 @@ internal sealed partial class CustomerOrderService
 
             if (ordersOnly && order.Type != CustomerOrderType.Order)
             {
-                return OperationProblem.Invalid("reservation", OrdersOnlyMessage);
+                return OperationProblem.Invalid("reservation", OrderRules.OrdersOnlyMessage);
             }
 
             return await write(order, new OrderForm(user.UserId ?? Guid.Empty, clock.GetUtcNow(), key!, hash));

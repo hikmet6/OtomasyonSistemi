@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Orders;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -117,10 +118,10 @@ public sealed class OrderChangeTests(OtomasyonApiFactory factory) : IClassFixtur
         using var other = await world.Admin.OrderActionAsync(pure.Header.Id, "quantities", Quantity(pure, (await world.BearingAsync()).Id, 1));
 
         Assert.Equal((false, (1m, 1m, 0m, 0m, 0m, 7m)), (closed.Order.Header.IsOpen, closed.Order.State()));
-        Assert.Equal(("reservation", CustomerOrderService.OrderClosedMessage), await StockOperationTestData.FieldErrorAsync(late));
+        Assert.Equal(("reservation", OrderRules.OrderClosedMessage), await StockOperationTestData.FieldErrorAsync(late));
         Assert.Equal(("lines", CustomerOrderService.CancelInsteadMessage), await StockOperationTestData.FieldErrorAsync(none));
         Assert.Equal(("lines", CustomerOrderService.NothingChangedMessage), await StockOperationTestData.FieldErrorAsync(same));
-        Assert.Equal(("lines[0].productId", CustomerOrderService.NotInOrderMessage), await StockOperationTestData.FieldErrorAsync(other));
+        Assert.Equal(("lines[0].productId", OrderRules.NotInOrderMessage), await StockOperationTestData.FieldErrorAsync(other));
         Assert.Equal([7m], await world.AssertAllocationsAsync(product));
     }
 
@@ -207,6 +208,6 @@ public sealed class OrderChangeTests(OtomasyonApiFactory factory) : IClassFixtur
         using var quantities = await world.Admin.OrderActionAsync(reservation.Header.Id, "quantities",
             Quantity((await StockOperationTestData.ReservationResultAsync(urgent)).Order, product.Id, 2));
         Assert.Equal(("deliveryDate", CustomerOrderService.DeliveryOnReservationMessage), await StockOperationTestData.FieldErrorAsync(dated));
-        Assert.Equal(("reservation", CustomerOrderService.OrdersOnlyMessage), await StockOperationTestData.FieldErrorAsync(quantities));
+        Assert.Equal(("reservation", OrderRules.OrdersOnlyMessage), await StockOperationTestData.FieldErrorAsync(quantities));
     }
 }

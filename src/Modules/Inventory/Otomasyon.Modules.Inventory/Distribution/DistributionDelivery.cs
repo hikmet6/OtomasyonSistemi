@@ -1,5 +1,5 @@
-using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 
@@ -39,12 +39,10 @@ internal static class DistributionDelivery
                 return new PostingFailure(PostingFailureCode.Conflict, $"{nameOf(product.Key)}: " + (
                     line is null ? "bu listede yok."
                     : left == 0 ? "listedeki mal teslim edildi."
-                    : $"listede {Amount(left)} kaldı, {Amount(product.Sum())} istendi.") + " Miktara yeniden bakın.");
+                    : $"listede {MovementTexts.Number(left)} kaldı, {MovementTexts.Number(product.Sum())} istendi.") + " Miktara yeniden bakın.");
             }
         }
 
         return null;
     }
-
-    private static string Amount(decimal quantity) => quantity.ToString("0.###", CultureInfo.GetCultureInfo("tr-TR"));
 }

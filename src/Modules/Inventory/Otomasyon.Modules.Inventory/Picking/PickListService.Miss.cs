@@ -18,7 +18,7 @@ internal sealed partial class PickListService
     /// </summary>
     public async Task<PickOutcome<PickListDetail>> MarkMissingAsync(Guid id, MarkMissingRequest request, CancellationToken cancellationToken)
     {
-        if (CheckKey(request.IdempotencyKey) is { } wrongKey)
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
             return wrongKey;
         }

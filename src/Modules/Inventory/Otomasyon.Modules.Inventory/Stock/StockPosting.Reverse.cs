@@ -88,7 +88,7 @@ internal sealed partial class StockPosting
             companyId, actor, header, context, _ => Task.FromResult<PlanResult>(lines), (Lowered(lines, bins), [.. lines.Select(l => l.ProductId).Distinct()]), cancellationToken,
             (line, available) => new PostingFailure(
                 PostingFailureCode.InsufficientStock,
-                $"Geri alınamıyor: {bins[line.From!.BinId].Code} rafında yeterli mal yok ({Amount(available)} var, {Amount(line.Quantity)} gerekiyor).",
+                $"Geri alınamıyor: {bins[line.From!.BinId].Code} rafında yeterli mal yok ({MovementTexts.Number(available)} var, {MovementTexts.Number(line.Quantity)} gerekiyor).",
                 line.RequestIndex,
                 PostingFailure.LineField(line.RequestIndex, "quantity"),
                 available));
@@ -106,7 +106,7 @@ internal sealed partial class StockPosting
     /// <summary>The products a fixed plan takes out of shelves and Gelenler together: undoing an entry does, undoing a sale does not.</summary>
     private static List<Guid> Lowered(IReadOnlyList<PlannedLine> lines, Dictionary<Guid, Bin> bins)
     {
-        decimal Side(Guid? binId, decimal quantity) => binId is { } id && bins[id].Kind is BinKind.Shelf or BinKind.Incoming ? quantity : 0m;
+        decimal Side(Guid? binId, decimal quantity) => binId is { } id && BinKinds.IsAvailable(bins[id].Kind) ? quantity : 0m;
         return [.. lines.GroupBy(l => l.ProductId).Where(g => g.Sum(l => Side(l.From?.BinId, l.Quantity) - Side(l.To?.BinId, l.Quantity)) > 0).Select(g => g.Key)];
     }
 }

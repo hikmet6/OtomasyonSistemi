@@ -17,8 +17,6 @@ internal sealed partial class CustomerOrderService
 
     public const string NothingHeldMessage = "Bu siparişin Ayrılanlar'da ya da Gidecekler'de malı yok.";
 
-    public const string PutBackChangedMessage = "Sipariş değişti; liste yenilendi, miktara yeniden bakın.";
-
     public const string NothingToDeliverMessage = "Bu siparişte teslim edilecek mal yok; hazırdaki mal rafa geri alınacak.";
 
     public const string ShelfOnListMessage = "Dağıtım listesinden teslimde mal raftan verilmez.";
@@ -117,7 +115,7 @@ internal sealed partial class CustomerOrderService
     /// </summary>
     private async Task<OrderOutcome> AnsweredOnceAsync(string? key, Func<Task<OrderOutcome>> attempt, CancellationToken cancellationToken)
     {
-        if (CheckKey(key) is { } wrongKey)
+        if (FormRules.CheckKey(key) is { } wrongKey)
         {
             return wrongKey;
         }
@@ -307,7 +305,7 @@ internal sealed partial class CustomerOrderService
 
             if (!left.TryGetValue(productId, out var line))
             {
-                return OperationProblem.Invalid($"lines[{i}].productId", isOrder ? NotInOrderMessage : NotInReservationMessage);
+                return OperationProblem.Invalid($"lines[{i}].productId", isOrder ? OrderRules.NotInOrderMessage : NotInReservationMessage);
             }
 
             var remaining = line.Remaining;
@@ -316,7 +314,7 @@ internal sealed partial class CustomerOrderService
             {
                 return new OperationProblem(
                     StatusCodes.Status400BadRequest,
-                    $"{(isOrder ? OrderTexts.HeldAt(remaining, line.InOutgoing) + " bu üründen" : "Bu ayırmada")} {remaining.ToString("0.###", Turkish)} kaldı, {asked[productId].ToString("0.###", Turkish)} istendi.",
+                    $"{(isOrder ? OrderTexts.HeldAt(remaining, line.InOutgoing) + " bu üründen" : "Bu ayırmada")} {MovementTexts.Number(remaining)} kaldı, {MovementTexts.Number(asked[productId])} istendi.",
                     $"lines[{i}].quantity",
                     remaining);
             }
@@ -378,7 +376,7 @@ internal sealed partial class CustomerOrderService
             return problem is not null ? (problem, null, null, null) : (null, open, await ReadDetailAsync(open!, cancellationToken), null);
         }
 
-        if (!IsOrder(keyed.DocumentKind) || keyed.DocumentId != id || keyed.Kind != kind)
+        if (!DocumentKinds.IsOrder(keyed.DocumentKind) || keyed.DocumentId != id || keyed.Kind != kind)
         {
             return (new OperationProblem(StatusCodes.Status409Conflict, Stock.StockPosting.KeyReusedMessage, "idempotencyKey"), null, null, null);
         }

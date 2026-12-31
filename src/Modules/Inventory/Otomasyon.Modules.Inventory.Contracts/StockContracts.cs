@@ -111,6 +111,16 @@ public enum DocumentKind
     PutawayList = 7,
 }
 
+/// <summary>What the kinds of document have in common.</summary>
+public static class DocumentKinds
+{
+    /// <summary>
+    /// Whether this kind is a customer order (T2-03, K2): the AYR- papers of the first reservations live on beside the MS- ones. For
+    /// values in memory only: a query cannot translate the call, so expressions name the same two kinds.
+    /// </summary>
+    public static bool IsOrder(DocumentKind kind) => kind is DocumentKind.Reservation or DocumentKind.CustomerOrder;
+}
+
 /// <summary>
 /// An opaque reference to a document. "No document" is <see cref="None"/> (kind 0 and an empty id), never null, so the
 /// balance key and its equality stay simple.
