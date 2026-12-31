@@ -32,7 +32,7 @@ internal sealed partial class TransferService
         }
 
         var source = request.SourceDocument ?? DocumentRef.None;
-        if (!source.IsNone && (source.Id == Guid.Empty || source.Kind is DocumentKind.None or DocumentKind.PutawayList || !Enum.IsDefined(source.Kind)))
+        if (!PutawayRules.IsSource(source))
         {
             return OperationProblem.Invalid("sourceDocument", PutawayService.SourceMessage);
         }
