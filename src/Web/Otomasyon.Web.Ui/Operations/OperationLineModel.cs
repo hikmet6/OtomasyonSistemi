@@ -32,7 +32,8 @@ public sealed class OperationLineModel : IPricedLine
 
     public string? LotNo { get; set; }
 
-    public DateTime? ReceiptDate { get; set; } = DateTime.Today;
+    /// <summary>The day the goods came; it begins with today as the server counts it, in Istanbul.</summary>
+    public DateTime? ReceiptDate { get; set; } = ReservationDates.Picker(ReservationDates.Today(DateTimeOffset.UtcNow));
 
     public decimal? UnitPrice { get; set; }
 

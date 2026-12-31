@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Search;
 
@@ -22,8 +23,8 @@ public static partial class OperationTexts
     /// <summary>A date that may be missing: "—" when there is none.</summary>
     public static string Date(DateOnly? date) => date is { } day ? Date(day) : "—";
 
-    /// <summary>A moment on the user's clock (26.12.2026 14:05).</summary>
-    public static string Time(DateTimeOffset at) => at.ToLocalTime().ToString("dd.MM.yyyy HH:mm", Turkish);
+    /// <summary>A moment in Istanbul, whatever the clock of the device says (26.12.2026 14:05).</summary>
+    public static string Time(DateTimeOffset at) => IstanbulTime.Of(at).ToString("dd.MM.yyyy HH:mm", Turkish);
 
     /// <summary>
     /// How a quantity box shows its number: no trailing zeros, so a whole-number unit (Adet) never reads "3,000" and a

@@ -16,6 +16,17 @@ public sealed partial class OneHomeTests
     public void The_time_zone_of_Istanbul_is_looked_up_only_in_IstanbulTime() =>
         Assert.Equal(["src/BuildingBlocks/Otomasyon.SharedKernel/IstanbulTime.cs"], Naming("src", IstanbulZone()));
 
+    /// <summary>
+    /// Every moment and every "today" the screens show is Istanbul's, whatever the clock of the device says (SOLID-10, E-bug-4): two
+    /// screens never give one event two times. A device in Turkey shows the same either way, so no test of a screen would notice.
+    /// </summary>
+    [Fact]
+    public void No_screen_reads_the_time_zone_of_the_device()
+    {
+        Assert.NotEmpty(Files("src/Web"));
+        Assert.Empty(Naming("src/Web", DeviceClock()));
+    }
+
     /// <summary>The stock engine is below the documents: they call it, and it knows none of their services.</summary>
     [Fact]
     public void The_stock_engine_names_no_order_or_transfer_service()
@@ -48,6 +59,9 @@ public sealed partial class OneHomeTests
     /// <summary>The zone by either of its names; Windows has the second.</summary>
     [GeneratedRegex("Europe/Istanbul|Turkey Standard Time")]
     private static partial Regex IstanbulZone();
+
+    [GeneratedRegex(@"\b(ToLocalTime|LocalDateTime|GetLocalNow|TimeZoneInfo\.Local|DateTime\.(Now|Today)|DateTimeOffset\.Now)\b")]
+    private static partial Regex DeviceClock();
 
     [GeneratedRegex(@"\b(CustomerOrderService|TransferService)\b")]
     private static partial Regex DocumentService();
