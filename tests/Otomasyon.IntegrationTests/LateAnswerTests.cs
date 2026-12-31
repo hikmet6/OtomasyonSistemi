@@ -332,6 +332,64 @@ public sealed class LateAnswerTests
         }
     }
 
+    /// <summary>
+    /// A shelf the user named is dropped for its location: the box says so, and nothing is taken from a suggested shelf until the user has
+    /// named another or emptied the box.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof(DamagedPage), "Hasarlıya al", false)]
+    [InlineData(typeof(StockExitPage), "Kaydet", false)]
+    [InlineData(typeof(DamagedPage), "Hasarlıya al", true)]
+    [InlineData(typeof(StockExitPage), "Kaydet", true)]
+    public async Task A_dropped_shelf_is_said_and_not_replaced_by_a_suggested_one(Type page, string save, bool byHand)
+    {
+        await using var desk = new Desk { LocationsFail = true, DeviceIsAt = byHand ? null : Depot };
+        await desk.OpenAsync(page);
+        await desk.ChooseProductAsync(Tracked);
+        await desk.Screen.TypeAsync("Miktar", "3");
+        if (page == typeof(StockExitPage))
+        {
+            await desk.Screen.ClickAsync("Raf seç");
+        }
+
+        await desk.Screen.RunAsync(() => desk.Picker("Kaynak raf").ResolveAsync("B:MGZ:AA01"));
+        desk.LocationsFail = false;
+        await desk.Screen.ClickAsync(Again);
+        if (byHand)
+        {
+            await desk.ChooseLocationAsync(Depot);
+        }
+
+        Assert.Contains(BinInput.OtherLocation, await desk.HtmlAsync(), StringComparison.Ordinal);
+        await desk.Screen.ClickAsync(save);
+        Assert.Empty(desk.Sent);
+
+        await desk.Screen.TypeAsync("Kaynak raf", string.Empty);
+        Assert.DoesNotContain(BinInput.OtherLocation, await desk.HtmlAsync(), StringComparison.Ordinal);
+        await desk.Screen.ClickAsync(save);
+        Assert.Equal((Depot, null), (Assert.Single(desk.Sent).BranchId, desk.Sent[0].Lines[0].FromBinId));
+    }
+
+    /// <summary>The same when an exit goes from one location to another: its lines stay.</summary>
+    [Fact]
+    public async Task An_exit_that_moves_says_which_shelf_it_dropped()
+    {
+        await using var desk = new Desk();
+        await desk.OpenAsync(typeof(StockExitPage));
+        await desk.ChooseProductAsync(Tracked);
+        await desk.Screen.TypeAsync("Miktar", "3");
+        await desk.Screen.ClickAsync("Raf seç");
+        await desk.Screen.RunAsync(() => desk.Picker("Kaynak raf").ResolveAsync("AA01"));
+        await desk.ChooseLocationAsync(Shop);
+
+        Assert.Contains(BinInput.OtherLocation, await desk.HtmlAsync(), StringComparison.Ordinal);
+        await desk.Screen.ClickAsync("Kaydet");
+        Assert.Empty(desk.Sent);
+        await desk.Screen.ClickAsync("Otomatik öneriye dön");
+        await desk.Screen.ClickAsync("Kaydet");
+        Assert.Equal((Shop, null), (Assert.Single(desk.Sent).BranchId, desk.Sent[0].Lines[0].FromBinId));
+    }
+
     /// <summary>Goods marked before the shelves of the location came lie in Hasarlı, which nobody has read yet.</summary>
     [Fact]
     public async Task Hasarli_is_not_called_empty_after_a_mark_before_the_shelves_came()

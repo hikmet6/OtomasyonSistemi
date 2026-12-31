@@ -33,7 +33,7 @@
     private TaskCompletionSource? reading;
 
     private string text = string.Empty;
-    private Guid? showing;
+    private BinInfo? showing;
     private string? message;
 
     private string? shown => message ?? Error;
@@ -104,15 +104,24 @@
 
     protected override void OnParametersSet()
     {
-        if (Value?.Id != showing)
+        if (Value?.Id != showing?.Id)
         {
             // The page's own word: an answer still on its way is to a text that is gone.
             lookup++;
             looking = false;
             reading?.TrySetResult();
-            showing = Value?.Id;
+            var before = showing;
+            showing = Value;
             text = Value is { } bin ? OperationTexts.BinName(bin) : string.Empty;
             message = null;
+            if (Value is null && !IsFilter && before is not null && BranchId is { } here && before.BranchId != here)
+            {
+                // The form left the location of its shelf. The box says which one went and holds the save until it is emptied or filled:
+                // a form that may go without a shelf would take the goods from a suggested one instead.
+                text = BinLabel.Format(before.BranchCode, before.Code);
+                message = BinInput.OtherLocation;
+                Unread.Note(this);
+            }
         }
     }
 
@@ -177,7 +186,7 @@
 
     private async Task SetAsync(BinInfo? bin)
     {
-        showing = bin?.Id;
+        showing = bin;
         if (BinInput.IsNews(Value, bin))
         {
             await ValueChanged.InvokeAsync(bin);

@@ -251,6 +251,43 @@ public sealed class BinPickerTests
         Assert.False(form.Unread);
     }
 
+    /// <summary>
+    /// The page moves to another location and drops the shelf of the one before: the box says which went and holds the save, until it is
+    /// emptied or another shelf is read. A box that only narrows a list has nothing to save.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(false, "AB01")]
+    [InlineData(true, "")]
+    public async Task A_shelf_dropped_for_its_location_is_said(bool filter, string next)
+    {
+        var elsewhere = new BinInfo(Guid.NewGuid(), Guid.NewGuid(), "MGZ", BinKind.Shelf, "ZZ09", null, true, true);
+        await using var form = new Form { Start = elsewhere, IsFilter = filter };
+        await form.OpenAsync();
+        await form.Page.SetAsync(null);
+
+        Assert.Equal((!filter, filter ? string.Empty : "B:MGZ:ZZ09"), (form.Unread, form.Text ?? string.Empty));
+        Assert.Equal(!filter, (await form.HtmlAsync()).Contains(BinInput.OtherLocation, StringComparison.Ordinal));
+        if (!filter)
+        {
+            await form.TypeAsync(next);
+            Assert.False(form.Unread);
+            Assert.DoesNotContain(BinInput.OtherLocation, await form.HtmlAsync(), StringComparison.Ordinal);
+            Assert.Equal(next.Length == 0 ? null : Shelf, form.Page.Value);
+        }
+    }
+
+    /// <summary>A shelf of the same location the page itself takes out (the next form) leaves an empty box, as before.</summary>
+    [Fact]
+    public async Task A_shelf_of_the_same_location_goes_without_a_word()
+    {
+        await using var form = new Form { Start = Shelf };
+        await form.OpenAsync();
+        await form.Page.SetAsync(null);
+
+        Assert.Equal((false, string.Empty), (form.Unread, form.Text ?? string.Empty));
+    }
+
     /// <summary>A page with one shelf box, and another whose shelf it does not keep.</summary>
     private sealed class FormPage : ComponentBase
     {
