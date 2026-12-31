@@ -705,6 +705,7 @@ public sealed class CountAreaApproveTests(OtomasyonApiFactory factory) : IClassF
     public async Task A_finish_racing_entries_keeps_a_system_quantity_the_ledger_can_tell()
     {
         var (world, product) = await WorldAsync(500);
+        using var watch = await DeadlockWatch.StartAsync(world);
         for (var round = 0; round < Rounds; round++)
         {
             var before = await IncomingAsync(world, product);
@@ -727,6 +728,7 @@ public sealed class CountAreaApproveTests(OtomasyonApiFactory factory) : IClassF
             await world.Admin.ApprovedAsync(count.Header.Id, await ApprovalAsync(world, count.Header.Id));
             Assert.Equal(before - 4 + received.Sum(), await IncomingAsync(world, product));
         }
+        Assert.Empty(watch.Lost);
     }
 
     /// <summary>One of two gets a head start, another one in each round, so either of them comes first in some.</summary>

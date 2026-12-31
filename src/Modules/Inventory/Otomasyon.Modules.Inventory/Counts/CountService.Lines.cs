@@ -57,11 +57,12 @@ internal sealed partial class CountService
             return (null, invalid);
         }
 
-        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+        var refused = await StepRetry.RunAsync<OperationProblem?>(db, async () =>
         {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             if (!await HoldCountingAsync(count!.Id, cancellationToken))
             {
-                return (null, NotCounting);
+                return NotCounting;
             }
 
             var ids = inputs.Select(l => l.LineId).ToList();
@@ -74,7 +75,7 @@ internal sealed partial class CountService
                 {
                     if (stored.SessionId != id || !Same(stored, line))
                     {
-                        return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.LineConflictMessage, $"lines[{i}].lineId"));
+                        return new OperationProblem(StatusCodes.Status409Conflict, CountRules.LineConflictMessage, $"lines[{i}].lineId");
                     }
 
                     continue;
@@ -96,7 +97,7 @@ internal sealed partial class CountService
             {
                 if (await db.CountLines.CountAsync(l => l.SessionId == id, cancellationToken) + added.Count > CountLimits.MaxLines)
                 {
-                    return (null, OperationProblem.Invalid("lines", await LinesFullAsync(count!.BinId, cancellationToken)));
+                    return OperationProblem.Invalid("lines", await LinesFullAsync(count!.BinId, cancellationToken));
                 }
 
                 db.CountLines.AddRange(added);
@@ -104,9 +105,10 @@ internal sealed partial class CountService
             }
 
             await transaction.CommitAsync(cancellationToken);
-        }
+            return null;
+        }, Busy, cancellationToken);
 
-        return (await DetailOfAsync(id, cancellationToken), null);
+        return refused is null ? (await DetailOfAsync(id, cancellationToken), null) : (null, refused);
     }
 
     /// <summary>Changes a line's quantity, unit or condition while counting.</summary>
@@ -133,11 +135,12 @@ internal sealed partial class CountService
             return (null, invalid);
         }
 
-        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+        var refused = await StepRetry.RunAsync<OperationProblem?>(db, async () =>
         {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             if (!await HoldCountingAsync(count!.Id, cancellationToken))
             {
-                return (null, NotCounting);
+                return NotCounting;
             }
 
             var line = lines![0];
@@ -152,13 +155,14 @@ internal sealed partial class CountService
                 cancellationToken);
             if (changed == 0)
             {
-                return (null, new OperationProblem(StatusCodes.Status404NotFound, CountRules.LineNotFoundMessage));
+                return new OperationProblem(StatusCodes.Status404NotFound, CountRules.LineNotFoundMessage);
             }
 
             await transaction.CommitAsync(cancellationToken);
-        }
+            return null;
+        }, Busy, cancellationToken);
 
-        return (await DetailOfAsync(id, cancellationToken), null);
+        return refused is null ? (await DetailOfAsync(id, cancellationToken), null) : (null, refused);
     }
 
     /// <summary>Removes a line while counting; a line already gone is answered the same, so a repeated tap is harmless.</summary>
@@ -170,18 +174,20 @@ internal sealed partial class CountService
             return (null, problem);
         }
 
-        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+        var refused = await StepRetry.RunAsync<OperationProblem?>(db, async () =>
         {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             if (!await HoldCountingAsync(count!.Id, cancellationToken))
             {
-                return (null, NotCounting);
+                return NotCounting;
             }
 
             await db.CountLines.Where(l => l.Id == lineId && l.SessionId == id).ExecuteDeleteAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-        }
+            return null;
+        }, Busy, cancellationToken);
 
-        return (await DetailOfAsync(id, cancellationToken), null);
+        return refused is null ? (await DetailOfAsync(id, cancellationToken), null) : (null, refused);
     }
 
     /// <summary>
@@ -194,6 +200,9 @@ internal sealed partial class CountService
             cancellationToken) == 1;
 
     private static OperationProblem NotCounting => new(StatusCodes.Status409Conflict, CountRules.NotCountingMessage, "count");
+
+    /// <summary>What a step answers that lost every attempt to a deadlock.</summary>
+    private static OperationProblem Busy => new(StatusCodes.Status409Conflict, StockPosting.BusyMessage);
 
     private static bool Same(CountLine stored, CheckedLine line) =>
         stored.ProductId == line.ProductId && stored.ConditionId == line.ConditionId && stored.Quantity == line.Quantity

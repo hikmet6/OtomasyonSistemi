@@ -117,6 +117,7 @@ public sealed class DiscrepancyTests(OtomasyonApiFactory factory) : IClassFixtur
     public async Task Two_people_deciding_two_discrepancies_of_one_receipt_at_once_both_go_through()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        using var watch = await DeadlockWatch.StartAsync(world);
         var bearing = await world.BearingAsync();
         for (var round = 0; round < 6; round++)
         {
@@ -135,6 +136,7 @@ public sealed class DiscrepancyTests(OtomasyonApiFactory factory) : IClassFixtur
             var after = await world.Admin.ReceiptAsync(receipt.Id);
             Assert.Equal([DiscrepancyStatus.Accepted, DiscrepancyStatus.ReturnPending], after.Discrepancies.Select(d => d.Status));
         }
+        Assert.Empty(watch.Lost);
     }
 
     [Fact]
@@ -354,5 +356,26 @@ public sealed class DiscrepancyTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal(ReceiptStatus.Cancelled, after.Status);
         Assert.Equal(DiscrepancyStatus.Void, after.Of(DiscrepancyType.Short).Status);
         Assert.Equal(0, await ReceiptMovementsAsync(receipt.Id));
+    }
+
+    /// <summary>Both read the receipt while it was controlled; the one that comes second at its row answers with the cancelled receipt.</summary>
+    [Fact]
+    public async Task A_receipt_where_nothing_came_cancelled_twice_at_once_answers_both_with_the_cancelled_receipt()
+    {
+        var (world, _, receipt) = await ControlledAsync(factory, 4, 0, 0);
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+        Task<HttpResponseMessage> CancelAsync() => world.Admin.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(reason.Id));
+
+        var answers = await world.WhileHeldAsync(
+            $"SELECT Id AS [Value] FROM inventory.GoodsReceipts WITH (UPDLOCK, ROWLOCK) WHERE Id = {receipt.Id}", CancelAsync, CancelAsync);
+
+        foreach (var answer in answers)
+        {
+            using (answer)
+            {
+                var after = await ReceiptTestData.ReadAsync(answer);
+                Assert.Equal((ReceiptStatus.Cancelled, DiscrepancyStatus.Void), (after.Status, after.Of(DiscrepancyType.Short).Status));
+            }
+        }
     }
 }

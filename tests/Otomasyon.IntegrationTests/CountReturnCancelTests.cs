@@ -94,4 +94,29 @@ public sealed class CountReturnCancelTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal(("count", CountRules.NotPendingMessage), await StockOperationTestData.FieldErrorAsync(returnClosed));
         Assert.Equal(5m, await world.QuantityAsync(bearing.Id, "AA01"));
     }
+
+    [Fact]
+    public async Task A_cancelled_count_is_exported_with_the_word_of_the_screen()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01", "AA02");
+        var cancelled = await world.Admin.StartedAsync(world.Bin("AA01").Id);
+        using (var response = await world.Admin.CancelCountAsync(cancelled.Header.Id))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        var open = await world.Admin.StartedAsync(world.Bin("AA02").Id);
+
+        var all = await StatesAsync("all");
+
+        Assert.Equal([(cancelled.Header.Code, "İptal"), (open.Header.Code, "Sayılıyor")], all.Order());
+        Assert.Equal([(cancelled.Header.Code, "İptal")], await StatesAsync("cancelled"));
+
+        async Task<List<(string? Code, string? State)>> StatesAsync(string state)
+        {
+            var rows = ExcelTestData.ReadSheet(await world.Admin.GetByteArrayAsync($"/api/excel/exports/sayimlar?branchId={world.Branch.Id}&state={state}", Ct));
+            var (code, status) = (Array.IndexOf(rows[0], "Sayım no"), Array.IndexOf(rows[0], "Durum"));
+            return [.. rows.Skip(1).Select(r => (r[code], r[status]))];
+        }
+    }
 }

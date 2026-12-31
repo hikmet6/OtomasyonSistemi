@@ -34,7 +34,7 @@ internal sealed partial class PutawayService
         }
 
         var source = sourceKind is { } kind && sourceId is { } id ? new DocumentRef(kind, id) : DocumentRef.None;
-        if ((sourceKind is null) != (sourceId is null) || (!source.IsNone && (source.Kind == DocumentKind.None || source.Id == Guid.Empty)))
+        if ((sourceKind is null) != (sourceId is null) || !PutawayRules.IsSource(source))
         {
             return (null, OperationProblem.Invalid("sourceId", SourceMessage));
         }

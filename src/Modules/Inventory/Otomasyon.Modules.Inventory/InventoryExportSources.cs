@@ -36,14 +36,6 @@ internal static class InventoryExport
             throw new ExportRefusedException(problem.Status, problem.Message, problem.Field ?? "filter");
         }
     }
-
-    public static string StatusText(CountStatus status) => status switch
-    {
-        CountStatus.Counting => "Sayılıyor",
-        CountStatus.PendingApproval => "Onay bekliyor",
-        CountStatus.Approved => "Onaylandı",
-        _ => status.ToString(),
-    };
 }
 
 /// <summary>
@@ -267,7 +259,7 @@ internal sealed class CountExportSource(CountService counts, InventoryExportSnap
                 context.Id("branchId"), context.Text("state"), context.Text("q"), context.Id("binId"), skip, take, cancellationToken));
             return [.. list.Items.Select(c => (IReadOnlyList<object?>)
             [
-                c.Code, c.BranchCode, c.BinCode, InventoryExport.StatusText(c.Status), c.StartedAt, c.StartedByName, c.LineCount, c.IsStale,
+                c.Code, c.BranchCode, c.BinCode, CountStatusTexts.Name(c.Status), c.StartedAt, c.StartedByName, c.LineCount, c.IsStale,
                 c.ReviewedAt, c.Note,
             ])];
         }, cancellationToken);

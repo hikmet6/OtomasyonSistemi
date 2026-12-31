@@ -66,6 +66,13 @@ internal static class PutawayRules
             .ThenByDescending(o => o.Quantity)
             .ThenBy(o => o.SortKey, StringComparer.Ordinal)];
 
+    /// <summary>
+    /// Whether goods of Gelenler can be asked for by this source document: none at all, or a document that brings goods there.
+    /// A putaway list brings none, and a kind that does not exist or a reference with half of it missing is no document.
+    /// </summary>
+    public static bool IsSource(DocumentRef source) => source.IsNone
+        || (source.Id != Guid.Empty && source.Kind is not (DocumentKind.None or DocumentKind.PutawayList) && Enum.IsDefined(source.Kind));
+
     /// <summary>What may go into a new list (K2): Gelenler less what the open lists still plan, never below zero.</summary>
     public static decimal Available(decimal inIncoming, decimal inOpenLists) => Math.Max(0, inIncoming - inOpenLists);
 

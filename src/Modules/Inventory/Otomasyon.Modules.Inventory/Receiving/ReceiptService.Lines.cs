@@ -44,22 +44,23 @@ internal sealed partial class ReceiptService
             return (null, invalid);
         }
 
-        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+        var refused = await StepRetry.RunAsync<OperationProblem?>(db, async () =>
         {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             if (!await HoldAwaitingAsync(receipt!.Id, cancellationToken))
             {
-                return (null, NotAwaiting);
+                return NotAwaiting;
             }
 
             var stored = await db.GoodsReceiptLines.AsNoTracking().SingleOrDefaultAsync(l => l.Id == lineId, cancellationToken);
             if (stored is not null && stored.ReceiptId != id)
             {
-                return (null, new OperationProblem(StatusCodes.Status409Conflict, ReceiptRules.LineChangedMessage, "lineId"));
+                return new OperationProblem(StatusCodes.Status409Conflict, ReceiptRules.LineChangedMessage, "lineId");
             }
 
             if (stored is not null && stored.ProductId != line!.ProductId)
             {
-                return (null, OperationProblem.Invalid("productId", ReceiptRules.LineProductMessage));
+                return OperationProblem.Invalid("productId", ReceiptRules.LineProductMessage);
             }
 
             var others = await db.GoodsReceiptLines.AsNoTracking()
@@ -68,7 +69,7 @@ internal sealed partial class ReceiptService
                 .ToListAsync(cancellationToken);
             if (others.FirstOrDefault(o => o.LotNo == line!.LotNo && o.ConditionId == line.ConditionId) is { } twin)
             {
-                return (null, OperationProblem.Invalid("productId", ReceiptRules.DuplicateLineMessage(twin.LineNo)));
+                return OperationProblem.Invalid("productId", ReceiptRules.DuplicateLineMessage(twin.LineNo));
             }
 
             var lotPrice = ReceiptLotPrice.Decide(
@@ -80,7 +81,7 @@ internal sealed partial class ReceiptService
                 others.Where(o => o.LotNo == line.LotNo).Select(o => ReceiptPrice.Of(o.UnitPrice, o.Currency, o.Rate)).ToList());
             if (lotPrice.Refusal is { } refusal)
             {
-                return (null, OperationProblem.Invalid(refusal));
+                return OperationProblem.Invalid(refusal);
             }
 
             var price = lotPrice.Price;
@@ -90,7 +91,7 @@ internal sealed partial class ReceiptService
                 var count = await db.GoodsReceiptLines.CountAsync(l => l.ReceiptId == id, cancellationToken);
                 if (count >= ReceiptLimits.MaxLines)
                 {
-                    return (null, OperationProblem.Invalid("lineId", ReceiptRules.LinesFullMessage));
+                    return OperationProblem.Invalid("lineId", ReceiptRules.LinesFullMessage);
                 }
 
                 var lineNo = count == 0 ? 1 : await db.GoodsReceiptLines.Where(l => l.ReceiptId == id).MaxAsync(l => l.LineNo, cancellationToken) + 1;
@@ -116,14 +117,14 @@ internal sealed partial class ReceiptService
                 catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, LinePrimaryKey))
                 {
                     // The same line id in another receipt, written meanwhile.
-                    return (null, new OperationProblem(StatusCodes.Status409Conflict, ReceiptRules.LineChangedMessage, "lineId"));
+                    return new OperationProblem(StatusCodes.Status409Conflict, ReceiptRules.LineChangedMessage, "lineId");
                 }
             }
             else if (!Same(stored, line!, price))
             {
                 if (ReceiptRules.ParseVersion(request.Version) is not { } version || !version.AsSpan().SequenceEqual(stored.RowVersion))
                 {
-                    return (null, new OperationProblem(StatusCodes.Status409Conflict, ReceiptRules.LineChangedMessage, "version"));
+                    return new OperationProblem(StatusCodes.Status409Conflict, ReceiptRules.LineChangedMessage, "version");
                 }
 
                 decimal? newPrice = price?.UnitPrice;
@@ -144,7 +145,7 @@ internal sealed partial class ReceiptService
                     cancellationToken);
                 if (changed == 0)
                 {
-                    return (null, new OperationProblem(StatusCodes.Status409Conflict, ReceiptRules.LineChangedMessage, "version"));
+                    return new OperationProblem(StatusCodes.Status409Conflict, ReceiptRules.LineChangedMessage, "version");
                 }
             }
 
@@ -184,9 +185,11 @@ internal sealed partial class ReceiptService
             {
                 await transaction.CommitAsync(cancellationToken);
             }
-        }
 
-        return (await DetailOfAsync(id, cancellationToken), null);
+            return null;
+        }, Busy, cancellationToken);
+
+        return refused is null ? (await DetailOfAsync(id, cancellationToken), null) : (null, refused);
     }
 
     /// <summary>
@@ -201,21 +204,22 @@ internal sealed partial class ReceiptService
             return (null, problem, null);
         }
 
-        Guid? productId;
-
-        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+        Guid? productId = null;
+        var refused = await StepRetry.RunAsync<OperationProblem?>(db, async () =>
         {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             if (!await HoldAwaitingAsync(receipt!.Id, cancellationToken))
             {
-                return (null, NotAwaiting, null);
+                return NotAwaiting;
             }
 
             productId = await db.GoodsReceiptLines.Where(l => l.Id == lineId && l.ReceiptId == id).Select(l => (Guid?)l.ProductId).FirstOrDefaultAsync(cancellationToken);
             await db.GoodsReceiptLines.Where(l => l.Id == lineId && l.ReceiptId == id).ExecuteDeleteAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-        }
+            return null;
+        }, Busy, cancellationToken);
 
-        return (await DetailOfAsync(id, cancellationToken), null, productId);
+        return refused is null ? (await DetailOfAsync(id, cancellationToken), null, productId) : (null, refused, null);
     }
 
     /// <summary>The card (exists, active, not serial-tracked), the quantities in base units, the lot, the condition and the price.</summary>

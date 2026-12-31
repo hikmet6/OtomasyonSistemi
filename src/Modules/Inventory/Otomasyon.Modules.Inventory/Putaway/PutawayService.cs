@@ -94,7 +94,7 @@ internal sealed partial class PutawayService(
             return new OperationProblem(StatusCodes.Status403Forbidden, NoOperateMessage);
         }
 
-        if (!source.IsNone && (source.Kind == DocumentKind.None || source.Id == Guid.Empty || source.Kind == DocumentKind.PutawayList))
+        if (!PutawayRules.IsSource(source))
         {
             return OperationProblem.Invalid("sourceDocument", SourceMessage);
         }

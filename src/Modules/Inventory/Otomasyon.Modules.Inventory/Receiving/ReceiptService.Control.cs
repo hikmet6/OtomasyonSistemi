@@ -172,25 +172,25 @@ internal sealed partial class ReceiptService
     private async Task<(ReceiptDetail? Value, OperationProblem? Problem)> ControlWithoutGoodsAsync(
         Guid id, Func<InventoryDbContext, CancellationToken, Task<PostingFailure?>> markControlledAsync, CancellationToken cancellationToken)
     {
-        notifications.Clear();
-        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+        var refused = await StepRetry.RunAsync<OperationProblem?>(db, async () =>
         {
+            notifications.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             if (await markControlledAsync(db, cancellationToken) is not null)
             {
                 await transaction.RollbackAsync(cancellationToken);
                 db.ChangeTracker.Clear();
-                return await db.GoodsReceipts.AsNoTracking().AnyAsync(r => r.Id == id && r.Status == ReceiptStatus.Controlled, cancellationToken)
-                    ? (await DetailOfAsync(id, cancellationToken), null)
-                    : (null, Stale);
+                return await db.GoodsReceipts.AsNoTracking().AnyAsync(r => r.Id == id && r.Status == ReceiptStatus.Controlled, cancellationToken) ? null : Stale;
             }
 
             await db.SaveChangesAsync(cancellationToken);
             await notifications.SaveAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             notifications.Publish();
-        }
+            return null;
+        }, Busy, cancellationToken);
 
-        return (await DetailOfAsync(id, cancellationToken), null);
+        return refused is null ? (await DetailOfAsync(id, cancellationToken), null) : (null, refused);
     }
 
     /// <summary>The discrepancies a line leaves (K8), each for its whole quantity.</summary>

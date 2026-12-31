@@ -265,6 +265,7 @@ public sealed class CountTaskConcurrencyTests(OtomasyonApiFactory factory) : ICl
     public async Task A_mark_and_the_end_of_a_count_leave_the_shelf_counted_or_waiting_once_more(bool differs)
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01");
+        using var watch = await DeadlockWatch.StartAsync(world);
         var reason = await world.Admin.ReasonAsync(StockReasonScope.CountDifference, "Sayım farkı");
         for (var round = 0; round < Rounds; round++)
         {
@@ -295,6 +296,7 @@ public sealed class CountTaskConcurrencyTests(OtomasyonApiFactory factory) : ICl
             Assert.NotNull(counted.ClosedAt);
             await ClearAsync(world, misses, tasks);
         }
+        Assert.Empty(watch.Lost);
     }
 
     /// <summary>The mark reads what the line has left under the list's lock, so a picking of the line is before or after it, never between.</summary>

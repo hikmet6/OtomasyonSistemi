@@ -34,6 +34,14 @@ internal sealed partial class CountService(
 {
     private const string PrimaryKey = "PK_CountSessions";
 
+    /// <summary>How the write of a start ended: it opened the count, something else came first, or it lost every attempt to a deadlock.</summary>
+    private enum StartOutcome
+    {
+        Started = 1,
+        Lost = 2,
+        Busy = 3,
+    }
+
     /// <summary>The location of the count task this request closed, once that is committed (T2-05); null when it closed none.</summary>
     public Guid? TaskClosedAt { get; private set; }
 
@@ -85,8 +93,9 @@ internal sealed partial class CountService(
             return (null, OperationProblem.Invalid("note", $"Not en çok {CountLimits.NoteLength} karakter olabilir."), false);
         }
 
-        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+        var outcome = await StepRetry.RunAsync(db, async () =>
         {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             // The exclusive row lock waits for postings that share-lock the shelf (they finish first and the count sees
             // their goods), and a posting that comes after sees the lock (CheckLockedBinsAsync).
             var locked = await db.Bins
@@ -110,7 +119,7 @@ internal sealed partial class CountService(
                 {
                     await db.SaveChangesAsync(cancellationToken);
                     await transaction.CommitAsync(cancellationToken);
-                    return (await DetailOfAsync(id, cancellationToken), null, true);
+                    return StartOutcome.Started;
                 }
                 catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, PrimaryKey)
                     || ApiProblems.IsUniqueViolation(exception, InventoryDbContext.OpenCountIndex))
@@ -123,6 +132,12 @@ internal sealed partial class CountService(
             {
                 await transaction.RollbackAsync(cancellationToken);
             }
+
+            return StartOutcome.Lost;
+        }, StartOutcome.Busy, cancellationToken);
+        if (outcome != StartOutcome.Lost)
+        {
+            return outcome == StartOutcome.Started ? (await DetailOfAsync(id, cancellationToken), null, true) : (null, Busy, false);
         }
 
         // Someone else holds the shelf, or the same key won a moment ago, or the shelf was made passive meanwhile.

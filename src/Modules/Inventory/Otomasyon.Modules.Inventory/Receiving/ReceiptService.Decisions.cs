@@ -264,7 +264,9 @@ internal sealed partial class ReceiptService
 
         var id = receipt.Id;
         var total = await db.GoodsReceiptDiscrepancies.CountAsync(d => d.ReceiptId == id, cancellationToken);
-        if (await db.GoodsReceiptDiscrepancies.AnyAsync(d => d.ReceiptId == id && d.Status != DiscrepancyStatus.Open, cancellationToken))
+        // Void is no decision: another cancel wrote it since the receipt was read, and the step below finds the receipt cancelled.
+        if (await db.GoodsReceiptDiscrepancies.AnyAsync(
+            d => d.ReceiptId == id && d.Status != DiscrepancyStatus.Open && d.Status != DiscrepancyStatus.Void, cancellationToken))
         {
             return (null, new OperationProblem(StatusCodes.Status409Conflict, ReceiptRules.DecisionsFirstMessage, "receipt"));
         }
@@ -297,20 +299,18 @@ internal sealed partial class ReceiptService
             .Where(m => m.Kind == MovementKind.GoodsReceipt && m.DocumentKind == DocumentKind.GoodsReceipt && m.DocumentId == id)
             .Select(m => (Guid?)m.Id)
             .FirstOrDefaultAsync(cancellationToken);
-        if (control is not { } movementId)
+        PostingFailure? refusal;
+        if (control is { } movementId)
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-            if (await CancelStepAsync(db, cancellationToken) is not null)
-            {
-                return (null, Stale);
-            }
-
-            await transaction.CommitAsync(cancellationToken);
-            return (await DetailOfAsync(id, cancellationToken), null);
+            refusal = (await posting.ReverseAsync(movementId, reason, new PostingActor(userId), cancellationToken, new PostingDocumentHeader(CancelStepAsync))).Failure;
+        }
+        else
+        {
+            refusal = await WithoutMovementAsync(CancelStepAsync, cancellationToken);
         }
 
-        var outcome = await posting.ReverseAsync(movementId, reason, new PostingActor(userId), cancellationToken, new PostingDocumentHeader(CancelStepAsync));
-        if (outcome.Failure is { } failure)
+        // Cancelled by another send meanwhile: that is what this one asked for.
+        if (refusal is { } failure)
         {
             return await db.GoodsReceipts.AsNoTracking().AnyAsync(r => r.Id == id && r.Status == ReceiptStatus.Cancelled, cancellationToken)
                 ? (await DetailOfAsync(id, cancellationToken), null)
@@ -385,19 +385,20 @@ internal sealed partial class ReceiptService
         Guid id, Guid discrepancyId, DiscrepancyStatus target, Func<InventoryDbContext, CancellationToken, Task<PostingFailure?>> stepAsync,
         CancellationToken cancellationToken)
     {
-        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
-        {
-            if (await stepAsync(db, cancellationToken) is { } failure)
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                return await AnsweredAsync(id, discrepancyId, target, failure, cancellationToken);
-            }
-
-            await transaction.CommitAsync(cancellationToken);
-        }
-
-        return (await DetailOfAsync(id, cancellationToken), null);
+        var refusal = await WithoutMovementAsync(stepAsync, cancellationToken);
+        return await AnsweredAsync(id, discrepancyId, target, refusal, cancellationToken);
     }
+
+    /// <summary>The step in a transaction of its own; a deadlock starts it over, and one that loses every time is refused as the posting engine would.</summary>
+    private Task<PostingFailure?> WithoutMovementAsync(
+        Func<InventoryDbContext, CancellationToken, Task<PostingFailure?>> stepAsync, CancellationToken cancellationToken) =>
+        StepRetry.RunAsync(db, async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            var refusal = await stepAsync(db, cancellationToken);
+            await (refusal is null ? transaction.CommitAsync(cancellationToken) : transaction.RollbackAsync(cancellationToken));
+            return refusal;
+        }, new PostingFailure(PostingFailureCode.Conflict, StockPosting.BusyMessage), cancellationToken);
 
     /// <summary>
     /// The answer of a step: the receipt when it went through, or when a send of the same step won meanwhile (the

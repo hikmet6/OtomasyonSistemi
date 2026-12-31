@@ -314,6 +314,9 @@ internal sealed partial class ReceiptService(
 
     private static OperationProblem NotAwaiting => new(StatusCodes.Status409Conflict, ReceiptRules.NotAwaitingMessage, "receipt");
 
+    /// <summary>What a step answers that lost every attempt to a deadlock.</summary>
+    private static OperationProblem Busy => new(StatusCodes.Status409Conflict, StockPosting.BusyMessage);
+
     private static OperationProblem HeaderNotAwaiting => new(StatusCodes.Status409Conflict, ReceiptRules.HeaderNotAwaitingMessage, "receipt");
 
     private static OperationProblem HeaderStale => new(StatusCodes.Status409Conflict, ReceiptRules.HeaderStaleMessage, "version");

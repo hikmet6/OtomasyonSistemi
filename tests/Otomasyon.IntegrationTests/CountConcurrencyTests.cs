@@ -55,6 +55,7 @@ public sealed class CountConcurrencyTests(OtomasyonApiFactory factory) : IClassF
     public async Task A_Sixteen_starts_on_one_shelf_open_one_count_and_one_lock()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        using var watch = await DeadlockWatch.StartAsync(world);
         var grease = await world.GreaseAsync();
         await world.ReceiveAsync(grease.Id, "AA01", 5);
         for (var round = 0; round < Rounds; round++)
@@ -72,12 +73,14 @@ public sealed class CountConcurrencyTests(OtomasyonApiFactory factory) : IClassF
                 answer.Dispose();
             }
         }
+        Assert.Empty(watch.Lost);
     }
 
     [Fact]
     public async Task B_A_start_racing_sixteen_sales_either_stops_a_sale_or_counts_after_it()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        using var watch = await DeadlockWatch.StartAsync(world);
         var grease = await world.GreaseAsync();
         const int Sellers = 16;
         const int MaxSalesEach = 40;
@@ -141,6 +144,7 @@ public sealed class CountConcurrencyTests(OtomasyonApiFactory factory) : IClassF
 
         // The race was really run: sales were refused by the lock, not only allowed before it.
         Assert.True(refusedInAll >= Rounds * Sellers, $"Only {refusedInAll} sales were refused.");
+        Assert.Empty(watch.Lost);
     }
 
     [Fact]
@@ -219,6 +223,7 @@ public sealed class CountConcurrencyTests(OtomasyonApiFactory factory) : IClassF
     public async Task E_An_approval_and_a_cancel_at_once_one_wins_and_the_lock_goes_once()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        using var watch = await DeadlockWatch.StartAsync(world);
         var grease = await world.GreaseAsync();
         await world.ReceiveAsync(grease.Id, "AA01", 500);
         var approvedRounds = 0;
@@ -246,12 +251,14 @@ public sealed class CountConcurrencyTests(OtomasyonApiFactory factory) : IClassF
         }
 
         Assert.InRange(approvedRounds, 0, Rounds);
+        Assert.Empty(watch.Lost);
     }
 
     [Fact]
     public async Task F_Lines_added_while_another_counter_finishes_are_all_in_or_refused_never_half()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        using var watch = await DeadlockWatch.StartAsync(world);
         var grease = await world.GreaseAsync();
         var counter = await world.OperatorAsync(CountTestData.Counter);
         await world.ReceiveAsync(grease.Id, "AA01", 100);
@@ -288,5 +295,6 @@ public sealed class CountConcurrencyTests(OtomasyonApiFactory factory) : IClassF
                 answer.Dispose();
             }
         }
+        Assert.Empty(watch.Lost);
     }
 }

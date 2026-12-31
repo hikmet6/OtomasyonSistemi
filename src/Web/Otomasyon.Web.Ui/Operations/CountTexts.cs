@@ -47,14 +47,7 @@ public static class CountTexts
         : "Sayım, belgedeki mal ya da hareketler siz bakarken değişti; ekran yenilendi. Yeniden kontrol edin.";
 
     /// <summary>The state as the chip writes it.</summary>
-    public static string Status(CountStatus status) => status switch
-    {
-        CountStatus.Counting => "Sayılıyor",
-        CountStatus.PendingApproval => "Onay bekliyor",
-        CountStatus.Approved => "Onaylandı",
-        CountStatus.Cancelled => "İptal",
-        _ => status.ToString(),
-    };
+    public static string Status(CountStatus status) => CountStatusTexts.Name(status);
 
     /// <summary>The difference as words, the colour only helps: "Eksik 2", "Fazla 1", "Aynı".</summary>
     public static string Difference(decimal difference) => difference switch
