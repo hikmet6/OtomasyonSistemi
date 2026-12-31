@@ -136,34 +136,22 @@ internal sealed partial class PickListService(
     /// Opens a transfer's list under the transfer's lock, which says whether it is still prepared: what it wants changes with
     /// every return. A number once drawn stays with the form when a deadlock starts it over.
     /// </summary>
-    private async Task<PickOutcome<PickListDetail>> UnderTransferAsync(
-        Guid transferId, Func<bool, Task<PickOutcome<PickListDetail>>> open, CancellationToken cancellationToken)
-    {
-        for (var attempt = 1; attempt <= StockPosting.MaxAttempts; attempt++)
-        {
-            await using (var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken))
+    private Task<PickOutcome<PickListDetail>> UnderTransferAsync(
+        Guid transferId, Func<bool, Task<PickOutcome<PickListDetail>>> open, CancellationToken cancellationToken) =>
+        StepRetry.RunAsync<PickOutcome<PickListDetail>>(
+            db,
+            async () =>
             {
-                try
+                await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken);
+                var outcome = await open(await TransferRules.LockPreparingAsync(db, transferId, cancellationToken));
+                if (outcome.Created)
                 {
-                    var outcome = await open(await TransferRules.LockPreparingAsync(db, transferId, cancellationToken));
-                    if (outcome.Created)
-                    {
-                        await transaction.CommitAsync(cancellationToken);
-                    }
-
-                    return outcome;
+                    await transaction.CommitAsync(cancellationToken);
                 }
-                catch (Exception exception) when (StockPosting.IsDeadlock(exception))
-                {
-                    db.ChangeTracker.Clear();
-                }
-            }
 
-            await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * attempt), cancellationToken);
-        }
-
-        return new OperationProblem(StatusCodes.Status409Conflict, StockPosting.BusyMessage);
-    }
+                return outcome;
+            },
+            new OperationProblem(StatusCodes.Status409Conflict, StockPosting.BusyMessage), cancellationToken);
 
     /// <summary>Steps 2 to 5 of <see cref="OpenAsync(OpenPickListRequest, CancellationToken)"/> for a document that is there.</summary>
     private async Task<PickOutcome<PickListDetail>> OpenAsync(DocumentRef document, PickList list, CancellationToken cancellationToken)
