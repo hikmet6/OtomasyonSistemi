@@ -101,42 +101,23 @@ internal sealed partial class PickListService
     }
 
     /// <summary>One transaction with the shelf's row held; a deadlock starts it over, with the posting engine's limit.</summary>
-    private async Task<OperationProblem?> HeldAsync(Guid binId, Func<CancellationToken, Task<OperationProblem?>> write, CancellationToken cancellationToken)
-    {
-        for (var attempt = 1; attempt <= StockPosting.MaxAttempts; attempt++)
-        {
-            db.ChangeTracker.Clear();
-            await using (var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken))
+    private Task<OperationProblem?> HeldAsync(Guid binId, Func<CancellationToken, Task<OperationProblem?>> write, CancellationToken cancellationToken) =>
+        StepRetry.RunAsync(
+            db,
+            async ct =>
             {
                 try
                 {
-                    await CountTaskStore.HoldShelfAsync(db, binId, cancellationToken);
-                    var refused = await write(cancellationToken);
-                    if (refused is null)
-                    {
-                        await transaction.CommitAsync(cancellationToken);
-                    }
-
-                    db.ChangeTracker.Clear();
-                    return refused;
+                    await CountTaskStore.HoldShelfAsync(db, binId, ct);
+                    return await write(ct);
                 }
                 catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, CountTaskModel.MissPrimaryKey))
                 {
                     // The same key for another shelf at the same moment: that one won.
-                    db.ChangeTracker.Clear();
                     return KeyReused();
                 }
-                catch (Exception exception) when (StockPosting.IsDeadlock(exception))
-                {
-                }
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * attempt), cancellationToken);
-        }
-
-        db.ChangeTracker.Clear();
-        return new OperationProblem(StatusCodes.Status409Conflict, StockPosting.BusyMessage);
-    }
+            },
+            new OperationProblem(StatusCodes.Status409Conflict, StockPosting.BusyMessage), cancellationToken);
 
     /// <summary>The mark and, when the shelf has none, its task, with everything they depend on read under the locks.</summary>
     private async Task<OperationProblem?> WriteMissAsync(PickList list, IReadOnlyList<PickListLine> lines, ShelfMiss miss, BinKind place, CancellationToken cancellationToken)
