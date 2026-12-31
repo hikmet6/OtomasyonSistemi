@@ -15,5 +15,7 @@ public static class CrmPermissions
 
     /// <summary>The quotes with their prices.</summary>
     public const string QuotesView = "Crm.Quotes.View";
+
+    /// <summary>Writes quotes. It includes seeing them: the answer of a save is the whole quote.</summary>
     public const string QuotesManage = "Crm.Quotes.Manage";
 }

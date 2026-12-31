@@ -1,3 +1,5 @@
+using Otomasyon.SharedKernel;
+
 namespace Otomasyon.Modules.Crm.Contracts;
 
 /// <summary>
@@ -26,14 +28,18 @@ public sealed record QuoteLineInfo(
     string? DeliveryNote,
     Guid? OrderProductId,
     bool CardIsPassive,
-    IReadOnlyList<QuoteLineInfo> Alternatives);
+    IReadOnlyList<QuoteLineInfo> Alternatives)
+{
+    private readonly ListValue<QuoteLineInfo> alternatives = new(Alternatives);
+
+    public IReadOnlyList<QuoteLineInfo> Alternatives { get => alternatives.Items; init => alternatives = new(value); }
+}
 
 /// <summary>One revision (R1, R2…) with its lines. A sent one never changes.</summary>
 /// <param name="ValidUntil">Valid through this Istanbul day.</param>
-/// <param name="ContactName">The person's name as it was when chosen.</param>
+/// <param name="ContactName">The person's name as it was when chosen. It belongs to the quote: whoever sees the quote sees it.</param>
 /// <param name="InternalNote">Never printed.</param>
 /// <param name="InfoRateUsd">For the TL equivalent on the screen only; it binds nobody and goes into no order.</param>
-/// <param name="RowVersion">What the editor sends back as the version it opened.</param>
 public sealed record QuoteRevisionInfo(
     Guid QuoteId,
     int No,
@@ -52,7 +58,16 @@ public sealed record QuoteRevisionInfo(
     DateTimeOffset? SentAt,
     string? SentByName,
     IReadOnlyList<QuoteLineInfo> Lines,
-    byte[] RowVersion);
+    byte[]? RowVersion)
+{
+    private readonly ListValue<QuoteLineInfo> lines = new(Lines);
+    private readonly VersionBytes version = new(RowVersion);
+
+    public IReadOnlyList<QuoteLineInfo> Lines { get => lines.Items; init => lines = new(value); }
+
+    /// <summary>What the editor sends back as the version it opened.</summary>
+    public byte[]? RowVersion { get => version.Bytes; init => version = new(value); }
+}
 
 /// <summary>A revision in the list of them; <see cref="SentAt"/> is null for a draft.</summary>
 public sealed record QuoteRevisionHead(int No, DateOnly QuoteDate, DateOnly ValidUntil, DateTimeOffset? SentAt, string? SentByName);
@@ -64,8 +79,7 @@ public sealed record QuoteEventInfo(QuoteEventKind Kind, DateTimeOffset At, stri
 /// </summary>
 /// <param name="Expired">Its days are over while something of it is open; said beside Kısmen siparişe döndü too.</param>
 /// <param name="DraftRevisionNo">The draft open beside a sent revision ("R2 taslağı var"); null when there is none.</param>
-/// <param name="CanChangeParty">Whether the customer may still be changed: no revision was ever sent.</param>
-/// <param name="RowVersion">The version of the quote itself, for closing, reopening and revising; a draft is saved with its revision's.</param>
+/// <param name="CanChangeParty">Whether the customer may still be changed: no revision was ever sent and the quote is not closed.</param>
 public sealed record QuoteDetail(
     Guid Id,
     string Code,
@@ -85,7 +99,19 @@ public sealed record QuoteDetail(
     QuoteRevisionInfo Current,
     IReadOnlyList<QuoteRevisionHead> Revisions,
     IReadOnlyList<QuoteEventInfo> Events,
-    byte[] RowVersion);
+    byte[]? RowVersion)
+{
+    private readonly ListValue<QuoteRevisionHead> revisions = new(Revisions);
+    private readonly ListValue<QuoteEventInfo> events = new(Events);
+    private readonly VersionBytes version = new(RowVersion);
+
+    public IReadOnlyList<QuoteRevisionHead> Revisions { get => revisions.Items; init => revisions = new(value); }
+
+    public IReadOnlyList<QuoteEventInfo> Events { get => events.Items; init => events = new(value); }
+
+    /// <summary>The version of the quote itself, for closing, reopening and revising; a draft is saved with its revision's.</summary>
+    public byte[]? RowVersion { get => version.Bytes; init => version = new(value); }
+}
 
 /// <summary>
 /// A line to save. On a card's line the code and the brand are the card's and what is sent is ignored; on a free-text line they
@@ -125,7 +151,8 @@ public sealed record SaveQuoteAlternative(
 /// <remarks>
 /// <see cref="IdempotencyKey"/> is required when creating: the same key with the same form answers the quote it made before, with
 /// another form it is refused with 409. <see cref="RowVersion"/> is the version of the revision the editor opened; when the draft has
-/// changed since, the save is refused with 409.
+/// changed since, the save is refused with 409. From a caller who may not see the contact persons a null <see cref="ContactId"/>
+/// leaves the person on the draft, unless the customer changes.
 /// </remarks>
 public sealed record SaveQuoteRequest(
     Guid PartyId,

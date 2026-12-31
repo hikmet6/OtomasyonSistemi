@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.SharedKernel;
 
@@ -110,7 +111,7 @@ internal static class QuoteRules
         for (var i = 0; i < lines.Count; i++)
         {
             var line = lines[i];
-            if (CheckQuantity(line.Quantity) is { } wrong)
+            if (StockQuantityRules.Check(line.Quantity) is { } wrong)
             {
                 return new(Line(i, "quantity"), wrong);
             }
@@ -169,12 +170,6 @@ internal static class QuoteRules
             ? new(price.Field, price.Message)
             : null;
     }
-
-    private static string? CheckQuantity(decimal quantity) =>
-        QuoteMath.IsQuantity(quantity) ? null
-        : quantity <= 0 ? "Miktar sıfırdan büyük olmalı."
-        : quantity > QuoteMath.MaxQuantity ? "Miktar çok büyük."
-        : "Miktar en çok üç ondalık olabilir.";
 
     private static CrmProblem? CheckRate(string field, decimal? rate) =>
         rate is { } typed && !QuoteMath.IsRate(typed) ? new(field, "Kur sıfırdan büyük, en çok altı ondalıklı bir sayı olmalı.") : null;

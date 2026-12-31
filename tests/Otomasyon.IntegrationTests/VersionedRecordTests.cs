@@ -31,9 +31,25 @@ public sealed class VersionedRecordTests
         [nameof(ContactInfo)] = v => new ContactInfo(Id, Id, "Ali Veli", null, null, null, null, null, true, v),
         [nameof(ActivityInfo)] = v => new ActivityInfo(
             Id, Id, ActivityKind.Phone, DateTimeOffset.UnixEpoch, null, null, "Arandı", DateTimeOffset.UnixEpoch, null, null, null, v),
+        [nameof(QuoteRevisionInfo)] = v => Revision(v),
+        [nameof(QuoteDetail)] = v => new QuoteDetail(
+            Id, "TK-000001", Id, "Çelik", QuoteStatus.Draft, false, null, true, null, null, null, null, null, DateTimeOffset.UnixEpoch, null,
+            Revision([9]), [new(1, Day, Day, null, null)], [new(QuoteEventKind.Created, DateTimeOffset.UnixEpoch, null, 1, null)], v),
     };
 
+    private static readonly DateOnly Day = new(2027, 1, 1);
+
+    // Its lists are new ones at every reading.
+    private static QuoteRevisionInfo Revision(byte[]? version, string offered = "6205 C3") => new(
+        Id, 1, Day, Day, null, null, null, null, null, null, null, false, null, null, null, null, [Line("6205", [Line(offered, [])])], version);
+
+    private static QuoteLineInfo Line(string text, IReadOnlyList<QuoteLineInfo> alternatives) =>
+        new(Id, null, null, text, null, 1, Id, "Adet", null, null, 1, "TRY", 20, null, null, false, alternatives);
+
     public static TheoryData<string> Records => [.. Reads.Keys];
+
+    [Fact]
+    public void A_revision_with_another_alternative_is_another() => Assert.NotEqual(Revision([1]), Revision([1], offered: "6205 2RS"));
 
     [Theory]
     [MemberData(nameof(Records))]

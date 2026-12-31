@@ -14,6 +14,9 @@ public sealed class QuoteMathTests
     public void The_currencies_are_those_of_a_stock_card_in_the_order_of_the_totals() =>
         Assert.Equal(Currencies.All, QuoteMath.Currencies);
 
+    [Fact]
+    public void The_largest_quantity_is_that_of_the_stock() => Assert.Equal(StockQuantityRules.Max, QuoteMath.MaxQuantity);
+
     [Theory]
     [InlineData("100", "10", "90")]
     [InlineData("100", "0", "100")]
@@ -68,6 +71,16 @@ public sealed class QuoteMathTests
     [InlineData("100", null, "100", null)]
     [InlineData("100", null, "90", "discountPercent")]
     [InlineData("100", "0", "100.0001", "netPrice")]
+    [InlineData("100000", "10", "90004.99", null)] // a percent of two decimals covers 0.01 % of the list price
+    [InlineData("100000", "10", "90005", null)] // 9.995: a half goes up
+    [InlineData("100000", "10", "90005.01", "discountPercent")]
+    [InlineData("100000", "10", "89995.01", null)]
+    [InlineData("100000", "10", "89995", "discountPercent")] // 10.005 is 10.01
+    [InlineData("100000", null, "99995.01", null)]
+    [InlineData("100000", null, "99995", "discountPercent")]
+    [InlineData("1000000", "100", "49", null)]
+    [InlineData("1000000", "100", "50.01", "discountPercent")]
+    [InlineData("999999999.9999", "33.33", "666699999.9999", null)]
     [InlineData("0", "0", "0", null)]
     [InlineData("0", "20", "0", null)]
     [InlineData(null, null, "90", null)]
@@ -88,6 +101,24 @@ public sealed class QuoteMathTests
     [InlineData(null, null, "79228162514264337593543950335", "netPrice")]
     public void A_price_holds_when_either_equation_does(string? list, string? discount, string? net, string? field) =>
         Assert.Equal(field, QuoteMath.CheckPrice(Opt(list), Opt(discount), Opt(net))?.Field);
+
+    /// <summary>What is stored for an empty percent, and that the stored triple is taken when it comes back.</summary>
+    [Theory]
+    [InlineData("100", null, "100", "0")]
+    [InlineData("100000", null, "99995.01", "0")]
+    [InlineData("0", null, "0", "0")]
+    [InlineData("100", null, null, null)]
+    [InlineData(null, null, "90", null)]
+    [InlineData("3", "33.33", "2", "33.33")]
+    [InlineData("100000", "10", "90004.99", "10")]
+    [InlineData("0", "20", "0", "20")]
+    public void The_stored_discount(string? list, string? discount, string? net, string? stored)
+    {
+        var found = QuoteMath.StoredDiscount(Opt(list), Opt(discount), Opt(net));
+
+        Assert.Equal(Opt(stored), found);
+        Assert.Null(QuoteMath.CheckPrice(Opt(list), found, Opt(net)));
+    }
 
     [Theory]
     [InlineData("999999999.999", null, "999999999.9999", "netPrice")]

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Crm.Persistence;
@@ -8,11 +9,21 @@ using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Crm.Quotes;
 
-/// <summary>Reads the quotes of the company as the screens show them.</summary>
-internal sealed class QuoteReader(CrmDbContext db, ICompanyDirectory company, IUserDirectory users, IProductCatalog catalog, TimeProvider clock)
+/// <summary>
+/// Reads the quotes of the company as the screens show them. Each answer is read in one snapshot: a save in between would pair the
+/// customer or the lines of one moment with the version of another, and the next save would write the old ones back unnoticed.
+/// </summary>
+internal sealed class QuoteReader(
+    CrmDbContext db, SnapshotReads<CrmDbContext> snapshot, ICompanyDirectory company, IUserDirectory users, IProductCatalog catalog, TimeProvider clock)
 {
     /// <summary>The quote with its current revision; null when the company has none with this id.</summary>
-    public async Task<QuoteDetail?> FindAsync(Guid id, CancellationToken cancellationToken)
+    public Task<QuoteDetail?> FindAsync(Guid id, CancellationToken cancellationToken) =>
+        snapshot.ReadAsync(() => ReadAsync(id, cancellationToken), cancellationToken);
+
+    public Task<QuoteRevisionInfo?> FindRevisionAsync(Guid id, int no, CancellationToken cancellationToken) =>
+        snapshot.ReadAsync(() => ReadRevisionAsync(id, no, cancellationToken), cancellationToken);
+
+    private async Task<QuoteDetail?> ReadAsync(Guid id, CancellationToken cancellationToken)
     {
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
         if (await db.Quotes.AsNoTracking().SingleOrDefaultAsync(q => q.Id == id && q.CompanyId == companyId, cancellationToken) is not { } quote)
@@ -20,7 +31,6 @@ internal sealed class QuoteReader(CrmDbContext db, ICompanyDirectory company, IU
             return null;
         }
 
-        // The revision before its lines: a save in between makes the version read here an old one, which no save takes.
         var revisions = await db.QuoteRevisions.AsNoTracking().Where(r => r.QuoteId == id).OrderBy(r => r.No).ToListAsync(cancellationToken);
         var events = await db.QuoteEvents.AsNoTracking().Where(e => e.QuoteId == id).OrderBy(e => e.Id).ToListAsync(cancellationToken);
         var names = await NamesAsync([quote.CreatedBy, quote.ClosedBy, .. revisions.Select(r => r.SentBy), .. events.Select(e => e.CreatedBy)], cancellationToken);
@@ -32,7 +42,7 @@ internal sealed class QuoteReader(CrmDbContext db, ICompanyDirectory company, IU
 
         return new QuoteDetail(
             quote.Id, quote.Code, quote.PartyId, quote.PartyTitle, QuoteStatuses.Of(facts, today), QuoteStatuses.IsExpired(facts, today),
-            valid is not null && current.SentAt is null ? current.No : null, valid is null,
+            valid is not null && current.SentAt is null ? current.No : null, valid is null && quote.CloseKind is null,
             quote.CloseKind, quote.LossReason, quote.CloseNote, quote.ClosedAt, NameOf(quote.ClosedBy, names),
             quote.CreatedAt, NameOf(quote.CreatedBy, names),
             await ToInfoAsync(current, names, cancellationToken),
@@ -41,7 +51,7 @@ internal sealed class QuoteReader(CrmDbContext db, ICompanyDirectory company, IU
             quote.RowVersion);
     }
 
-    public async Task<QuoteRevisionInfo?> FindRevisionAsync(Guid id, int no, CancellationToken cancellationToken)
+    private async Task<QuoteRevisionInfo?> ReadRevisionAsync(Guid id, int no, CancellationToken cancellationToken)
     {
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
         var revision = await db.QuoteRevisions.AsNoTracking()

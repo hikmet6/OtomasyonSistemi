@@ -20,7 +20,7 @@ public sealed class QuoteTests(OtomasyonApiFactory factory) : IClassFixture<Otom
         using var admin = await factory.SignedInAsAdministratorAsync();
         var party = await admin.CreatePartyAsync(isSupplier: false);
         var person = await admin.CreateContactAsync(party.Id);
-        var setup = await admin.CreateSetupAsync();
+        var setup = await admin.CreateSetupAsync() with { Unit = await admin.CreateMetreAsync() };
         var (card, other) = (await admin.CreateProductAsync(setup.ProductRequest("6205")), await admin.CreateProductAsync(setup.ProductRequest("6206")));
         var form = Form(
             party.Id,
@@ -93,6 +93,27 @@ public sealed class QuoteTests(OtomasyonApiFactory factory) : IClassFixture<Otom
         Assert.Equal((90m, 1), (Assert.Single(stands.Current.Lines).NetPrice, stands.Events.Count));
     }
 
+    [Fact]
+    public async Task Of_different_forms_sent_at_once_with_one_key_one_is_written_and_the_others_refused()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var unit = (await admin.CreateUnitAsync()).Id;
+        var form = Form(await admin.CreateCustomerAsync(), Text(unit));
+
+        var answers = await Task.WhenAll(Enumerable.Range(1, 6).Select(n => admin.PostAsJsonAsync(Quotes, form with { Lines = [Text(unit, net: n)] }, Ct)));
+
+        var won = Assert.Single(answers, a => a.StatusCode == HttpStatusCode.Created);
+        foreach (var lost in answers.Where(a => a != won))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, lost.StatusCode);
+            Assert.Equal("idempotencyKey", (await StockOperationTestData.ProblemAsync(lost)).GetProperty("field").GetString());
+        }
+
+        var made = (await won.Content.ReadFromJsonAsync<QuoteDetail>(Ct))!;
+        Assert.Equal(made.Current.Lines[0].NetPrice, Assert.Single((await admin.QuoteAsync(made.Id)).Current.Lines).NetPrice);
+        Assert.Equal(1, await ReportingModuleTests.ScalarAsync(factory, $"SELECT COUNT(*) FROM crm.Quotes WHERE PartyId = '{form.PartyId}'"));
+    }
+
     /// <summary>The first form may have been edited since: its key still answers the quote it made, as it is by now.</summary>
     [Fact]
     public async Task A_form_sent_again_after_an_edit_answers_the_quote_as_it_is()
@@ -155,6 +176,46 @@ public sealed class QuoteTests(OtomasyonApiFactory factory) : IClassFixture<Otom
         Assert.All(stands.Lines, l => Assert.Equal(stands.Subject.Replace("Konu", "Satır", StringComparison.Ordinal), l.Description));
     }
 
+    /// <summary>Read in pieces, the customer of before could come with the version of after, and the next save would bring the old one back.</summary>
+    [Fact]
+    public async Task A_quote_read_while_it_is_saved_is_of_one_moment()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var unit = (await admin.CreateUnitAsync()).Id;
+        Guid[] parties = [await admin.CreateCustomerAsync(), await admin.CreateCustomerAsync()];
+        SaveQuoteRequest FormOf(Guid party) => Form(party, Text(unit, party.ToString())) with { Subject = party.ToString() };
+        var quote = await admin.CreateQuoteAsync(FormOf(parties[0]));
+
+        var done = false;
+        async Task<List<QuoteDetail>> ReadAsync()
+        {
+            List<QuoteDetail> read = [];
+            while (!Volatile.Read(ref done))
+            {
+                read.Add(await admin.QuoteAsync(quote.Id));
+            }
+
+            return read;
+        }
+
+        var readers = Enumerable.Range(0, 4).Select(_ => ReadAsync()).ToList();
+        try
+        {
+            for (var i = 1; i <= 60; i++)
+            {
+                quote = await admin.SavedDraftAsync(quote, FormOf(parties[i % 2]));
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref done, true);
+        }
+
+        var all = (await Task.WhenAll(readers)).SelectMany(r => r).ToList();
+        Assert.NotEmpty(all);
+        Assert.All(all, q => Assert.Equal((q.PartyId.ToString(), q.PartyId.ToString()), (q.Current.Subject, Assert.Single(q.Current.Lines).Description)));
+    }
+
     [Fact]
     public async Task Cards_and_units_that_will_not_do_are_refused_at_their_line()
     {
@@ -184,6 +245,59 @@ public sealed class QuoteTests(OtomasyonApiFactory factory) : IClassFixture<Otom
 
         var made = await admin.CreateQuoteAsync(Form(party, Card(boxed.Id, box, Other(boxed.Id)), Card(boxed.Id, setup.Unit.Id, Other(plain.Id))));
         Assert.Equal(new[] { box, setup.Unit.Id }, made.Current.Lines.Select(l => l.UnitId));
+    }
+
+    /// <summary>The rule of an order: what counts is the quantity in the card's base unit, for each card of the group.</summary>
+    [Fact]
+    public async Task A_quantity_must_suit_the_base_unit_of_every_card()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var party = await admin.CreateCustomerAsync();
+        var setup = await admin.CreateSetupAsync();
+        var (box, metre) = ((await admin.CreateUnitAsync()).Id, await admin.CreateMetreAsync());
+        var ten = (await admin.CreateBoxedProductAsync(setup, box, "6205")).Id;
+        var five = (await admin.CreateProductAsync(setup.ProductRequest("6206") with { Units = [new ProductUnit(box, 5)] })).Id;
+        var belt = (await admin.CreateProductAsync((setup with { Unit = metre }).ProductRequest("6207") with { Units = [new ProductUnit(box, 0.3333m)] })).Id;
+        SaveQuoteLine Card(Guid card, decimal quantity, Guid unit, params SaveQuoteAlternative[] others) =>
+            new(card, "Kart", quantity, unit, "TRY", 20, NetPrice: 1, Alternatives: others);
+        SaveQuoteAlternative Other(Guid? card) => new(card, "Başka", "TRY", 20, NetPrice: 1);
+
+        async Task RefusedAsync(string field, string message, SaveQuoteLine line)
+        {
+            using var response = await admin.PostAsJsonAsync(Quotes, Form(party, Text(box), line), Ct);
+            var error = await StockOperationTestData.FieldErrorAsync(response);
+            Assert.Equal(field, error.Field);
+            Assert.EndsWith(message, error.Message, StringComparison.Ordinal);
+        }
+
+        await RefusedAsync("lines[1].quantity", StockQuantityRules.WholeMessage, Card(ten, 1.5m, setup.Unit.Id));
+        await RefusedAsync("lines[1].quantity", StockQuantityRules.WholeMessage, Card(ten, 0.25m, box));
+        await RefusedAsync("lines[1].quantity", StockQuantityRules.ConversionMessage, Card(belt, 1.5m, box));
+        await RefusedAsync("lines[1].quantity", "Miktar çok büyük.", Card(ten, 999_999_999, box));
+        await RefusedAsync("lines[1].alternatives[1].productId", StockQuantityRules.WholeMessage, Card(ten, 0.5m, box, Other(ten), Other(five)));
+        await RefusedAsync("lines[1].alternatives[0].productId", StockQuantityRules.WholeMessage, Text(box, quantity: 0.5m) with { Alternatives = [Other(five)] });
+
+        var made = await admin.CreateQuoteAsync(Form(
+            party, Card(ten, 0.5m, box, Other(ten), Other(null)), Card(belt, 1.234m, metre.Id), Text(setup.Unit.Id, quantity: 1.5m)));
+        Assert.Equal([0.5m, 1.234m, 1.5m], made.Current.Lines.Select(l => l.Quantity));
+    }
+
+    /// <summary>The line then says what the totals say.</summary>
+    [Fact]
+    public async Task An_empty_percent_beside_a_list_price_is_stored_as_the_percent_of_the_two()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var unit = (await admin.CreateUnitAsync()).Id;
+        SaveQuoteLine Priced(decimal? list, decimal? net) => Text(unit, net: net) with { ListPrice = list };
+
+        var made = await admin.CreateQuoteAsync(Form(
+            await admin.CreateCustomerAsync(),
+            Priced(100, 100) with { Alternatives = [new(null, "Başka", "TRY", 20, ListPrice: 50, NetPrice: 50)] },
+            Priced(100, null),
+            Priced(null, 100)));
+
+        Assert.Equal([0m, null, null], made.Current.Lines.Select(l => l.DiscountPercent));
+        Assert.Equal(0m, Assert.Single(made.Current.Lines[0].Alternatives).DiscountPercent);
     }
 
     [Fact]
@@ -221,6 +335,13 @@ public sealed class QuoteTests(OtomasyonApiFactory factory) : IClassFixture<Otom
         await RefusedAsync("lines[0].alternatives[0].discountPercent",
             Form(party, Text(unit) with { Alternatives = [new(null, "Başka", "TRY", 20, 100, 10, 80)] }));
         await RefusedAsync("infoRateUsd", Form(party, Text(unit)) with { InfoRateUsd = decimal.MaxValue });
+
+        // The save of a draft keeps the same limits.
+        var form = Form(party, Text(unit));
+        var draft = await admin.CreateQuoteAsync(form);
+        using var tooMuch = await admin.SaveDraftAsync(draft, form with { Lines = [Text(unit, quantity: decimal.MaxValue)] });
+        Assert.Equal("lines[0].quantity", (await StockOperationTestData.FieldErrorAsync(tooMuch)).Field);
+
         await RefusedAsync("lines", Form(party, [.. Enumerable.Repeat(Text(unit), QuoteLimits.Lines), Text(unit)]));
         await RefusedAsync("lines", Form(party, [.. Enumerable.Repeat(Text(unit), QuoteLimits.Lines - 1), Text(unit) with { Alternatives = [new(null, "Başka", "TRY", 20)] }]));
 
@@ -232,20 +353,36 @@ public sealed class QuoteTests(OtomasyonApiFactory factory) : IClassFixture<Otom
         Assert.Equal((QuoteLimits.Lines, 9_999_999.999m, 4_000_000.9999m), (most.Current.Lines.Count, most.Current.Lines[^1].Quantity, most.Current.Lines[^1].NetPrice));
     }
 
-    /// <summary>Who may be given a quote: an active customer.</summary>
+    /// <summary>Who may be given a quote: an active customer or candidate, on a new quote and when the customer of a draft changes.</summary>
     [Fact]
-    public async Task Only_an_active_customer_is_taken()
+    public async Task Only_an_active_customer_or_candidate_is_taken()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
         var unit = (await admin.CreateUnitAsync()).Id;
         var supplier = (await admin.CreatePartyAsync(isSupplier: true)).Id;
-        var passive = await admin.PostAsync<PartySummary>("/api/parties", new SavePartyRequest(CatalogTestData.NewName("Cari"), PartyKind.Company, IsCustomer: true, IsActive: false));
+        async Task<Guid> PartyAsync(bool customer = false, bool candidate = false, bool supplies = false, bool active = true) => (await admin.PostAsync<PartySummary>(
+            "/api/parties",
+            new SavePartyRequest(CatalogTestData.NewName("Cari"), PartyKind.Company, IsCustomer: customer, IsSupplier: supplies, IsActive: active, IsCandidate: candidate))).Id;
+        var (candidate, supplyingCandidate) = (await PartyAsync(candidate: true), await PartyAsync(candidate: true, supplies: true));
+        var form = Form(await admin.CreateCustomerAsync(), Text(unit));
+        var draft = await admin.CreateQuoteAsync(form);
 
-        foreach (var party in new[] { Guid.Empty, Guid.NewGuid(), supplier, passive.Id })
+        foreach (var (party, message) in new[]
         {
-            using var response = await admin.PostAsJsonAsync(Quotes, Form(party, Text(unit)), Ct);
-            Assert.Equal("partyId", (await StockOperationTestData.FieldErrorAsync(response)).Field);
+            (Guid.Empty, "Cari bulunamadı."), (Guid.NewGuid(), "Cari bulunamadı."),
+            (supplier, "Teklif yalnız müşteriye ya da aday müşteriye verilir; başka bir cari seçin."),
+            (await PartyAsync(customer: true, active: false), "Pasif bir cari seçilemez."),
+            (await PartyAsync(candidate: true, active: false), "Pasif bir cari seçilemez."),
+        })
+        {
+            using var created = await admin.PostAsJsonAsync(Quotes, Form(party, Text(unit)), Ct);
+            using var moved = await admin.SaveDraftAsync(draft, form with { PartyId = party });
+            Assert.Equal(("partyId", message), await StockOperationTestData.FieldErrorAsync(created));
+            Assert.Equal(("partyId", message), await StockOperationTestData.FieldErrorAsync(moved));
         }
+
+        Assert.Equal(supplyingCandidate, (await admin.CreateQuoteAsync(Form(supplyingCandidate, Text(unit)))).PartyId);
+        Assert.Equal(candidate, (await admin.SavedDraftAsync(draft, form with { PartyId = candidate })).PartyId);
     }
 
     [Fact]
@@ -315,7 +452,7 @@ public sealed class QuoteTests(OtomasyonApiFactory factory) : IClassFixture<Otom
         using var toClosed = await admin.SaveDraftAsync(lost, form with { Lines = [] });
 
         Assert.Equal((QuoteStatus.Expired, true, null), (expired.Status, expired.Expired, expired.DraftRevisionNo));
-        Assert.Equal(QuoteStatus.Lost, lost.Status);
+        Assert.Equal((QuoteStatus.Lost, false), (lost.Status, lost.CanChangeParty));
         Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.Conflict), (toSent.StatusCode, toClosed.StatusCode));
         Assert.Single((await admin.QuoteAsync(sent.Id)).Current.Lines);
         Assert.Single((await admin.QuoteAsync(closed.Id)).Current.Lines);
@@ -359,6 +496,29 @@ public sealed class QuoteTests(OtomasyonApiFactory factory) : IClassFixture<Otom
         using var chosen = await writer.PostAsJsonAsync(Quotes, form with { IdempotencyKey = StockOperationTestData.NewKey() }, Ct);
         Assert.Equal("contactId", (await StockOperationTestData.FieldErrorAsync(chosen)).Field);
         Assert.Equal("Ali Veli", (await writer.SavedDraftAsync(made, form)).Current.ContactName);
+    }
+
+    /// <summary>The name belongs to the quote. Who may not see the persons has no list to choose from, so their empty choice removes nobody.</summary>
+    [Fact]
+    public async Task A_save_by_who_may_not_see_the_persons_keeps_the_person_of_the_same_customer()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (party, other) = (await admin.CreateCustomerAsync(), await admin.CreateCustomerAsync());
+        var person = await admin.CreateContactAsync(party);
+        var form = Form(party, Text((await admin.CreateUnitAsync()).Id)) with { ContactId = person.Id };
+        var made = await admin.CreateQuoteAsync(form);
+        using var writer = await SignedInAsync(admin, CrmPermissions.QuotesView, CrmPermissions.QuotesManage);
+
+        Assert.Equal("Ali Veli", (await writer.QuoteAsync(made.Id)).Current.ContactName);
+        var kept = await writer.SavedDraftAsync(made, form with { ContactId = null, Subject = "Yeni" });
+        Assert.Equal((person.Id, "Ali Veli", "Yeni"), (kept.Current.ContactId, kept.Current.ContactName, kept.Current.Subject));
+
+        var removed = await admin.SavedDraftAsync(kept, form with { ContactId = null });
+        Assert.Equal((null, null), (removed.Current.ContactId, removed.Current.ContactName));
+
+        var again = await admin.SavedDraftAsync(removed, form);
+        var moved = await writer.SavedDraftAsync(again, form with { PartyId = other, ContactId = null });
+        Assert.Equal((other, null, null), (moved.PartyId, moved.Current.ContactId, moved.Current.ContactName));
     }
 
     [Fact]

@@ -58,6 +58,13 @@ public static class QuoteMath
         listPrice == 0m ? 0m : Round((listPrice - netPrice) * 100m / listPrice, PercentDecimals);
 
     /// <summary>
+    /// The discount a line is stored with. One left empty beside a list price is the percent of the two prices, so that the line says
+    /// what the totals say. <see cref="CheckPrice"/> takes the triple whichever of its equations held.
+    /// </summary>
+    public static decimal? StoredDiscount(decimal? listPrice, decimal? discountPercent, decimal? netPrice) =>
+        discountPercent ?? (listPrice is { } list && netPrice is { } net ? Discount(list, net) : null);
+
+    /// <summary>
     /// Whether a line may stand with these prices; null when it may. The three must hold in one direction: the discount or the net
     /// price was typed and the other follows. No discount beside a list price is a discount of zero. Without a net price, as in a
     /// draft, each only has to be a number of its kind.
@@ -105,8 +112,6 @@ public static class QuoteMath
         netPrice is { } net && LineAmount(quantity, net) > MaxAmount ? new("netPrice", AmountMessage)
         : listPrice is { } list && LineAmount(quantity, list) > MaxAmount ? new("listPrice", AmountMessage)
         : null;
-
-    public static bool IsQuantity(decimal quantity) => quantity is > 0m and <= MaxQuantity && HasAtMost(quantity, QuantityDecimals);
 
     public static bool IsVatRate(decimal rate) => rate is >= 0m and <= MaxVatRate && HasAtMost(rate, PercentDecimals);
 

@@ -10,6 +10,8 @@ Dövizli, revizyonlu, alternatif kalemli ve tek tıkla siparişe dönen teklif (
 - Fiyatlar KDV hariçtir. Satırda liste fiyatı, iskonto yüzdesi ve net fiyat ayrı saklanır. KDV oranı satırdadır; varsayılanı Teklif Ayarları'ndadır (20), stok kartında KDV alanı yoktur.
 - Hesabın tek yeri `QuoteMath`'tir (`Crm.Contracts`); sunucu, ekran ve PDF onu kullanır.
 - Yuvarlama yarımdan yukarıdır (`AwayFromZero`): net 4 hane, iskonto 2 hane, satır tutarı 2 hane, KDV oranın matrah toplamından 2 hane.
+- Liste fiyatı varken boş bırakılan yüzde, liste ve net fiyattan hesaplanıp saklanır.
+- Kartlı satırın miktarı siparişteki kurala uyar (`StockQuantityRules`, `Catalog.Contracts`): kartın temel birimine çevrilince o birime uymalıdır; alternatif kartlar da.
 - Teklifte bağlayıcı kur yoktur. İsteğe bağlı bilgi kurları yalnız TL karşılığını gösterir; PDF'e ve siparişe geçmez.
 
 ## Revizyon ve kilit

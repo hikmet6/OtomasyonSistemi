@@ -156,12 +156,10 @@ internal sealed class QuoteWriter(
         return new(200, id);
     }
 
-    /// <summary>
-    /// Who may be given a quote. Only this method decides it: candidates (Aday) are let in here once the party reference names them.
-    /// </summary>
+    /// <summary>Who may be given a quote: an active customer or candidate (Aday). Only this method decides it.</summary>
     private static CrmProblem? CheckParty(PartyReference? party) =>
         party is null ? new("partyId", "Cari bulunamadı.")
-        : !party.IsCustomer ? new("partyId", "Müşteri olarak işaretli bir cari seçin.")
+        : !party.IsCustomer && !party.IsCandidate ? new("partyId", "Teklif yalnız müşteriye ya da aday müşteriye verilir; başka bir cari seçin.")
         : !party.IsActive ? new("partyId", "Pasif bir cari seçilemez.")
         : null;
 
@@ -197,14 +195,17 @@ internal sealed class QuoteWriter(
 
     /// <summary>
     /// The head of the revision. The person is looked up only when another one is chosen, so the name written then stays; who may
-    /// not see the persons cannot choose one.
+    /// not see the persons cannot choose one, and an empty choice of theirs leaves the person of the same customer.
     /// </summary>
     private async Task<CrmProblem?> FillAsync(
         QuoteRevision revision, SaveQuoteRequest clean, Guid partyId, bool partyChanged, CancellationToken cancellationToken)
     {
         if (clean.ContactId is not { } chosen)
         {
-            (revision.ContactId, revision.ContactName) = (null, null);
+            if (partyChanged || await access.SeesContactsAsync())
+            {
+                (revision.ContactId, revision.ContactName) = (null, null);
+            }
         }
         else if (chosen != revision.ContactId || partyChanged)
         {
@@ -246,7 +247,11 @@ internal sealed class QuoteWriter(
         var units = await catalog.GetUnitNamesAsync([.. lines.Select(l => l.UnitId).Distinct()], cancellationToken);
         var rows = new List<QuoteLine>();
 
-        bool Uses(ProductInfo product, Guid unit) => unit == product.BaseUnitId || factors.GetValueOrDefault(product.Id)?.ContainsKey(unit) == true;
+        // The base units one of this unit is; null when it is not the card's.
+        decimal? FactorOf(ProductInfo product, Guid unit) =>
+            unit == product.BaseUnitId ? 1m
+            : factors.GetValueOrDefault(product.Id)?.TryGetValue(unit, out var factor) == true ? factor
+            : null;
 
         for (var i = 0; i < lines.Count; i++)
         {
@@ -257,9 +262,17 @@ internal sealed class QuoteWriter(
                 return (null, new(QuoteRules.Line(i, "productId"), "Stok kartı bulunamadı."));
             }
 
-            if (card is not null && !Uses(card, line.UnitId))
+            if (card is not null)
             {
-                return (null, new(QuoteRules.Line(i, "unitId"), "Bu ürün bu birimi kullanmıyor."));
+                if (FactorOf(card, line.UnitId) is not { } factor)
+                {
+                    return (null, new(QuoteRules.Line(i, "unitId"), "Bu ürün bu birimi kullanmıyor."));
+                }
+
+                if (StockQuantityRules.ToBase(line.Quantity, factor, card.BaseUnitAllowsFraction).Problem is { } wrongQuantity)
+                {
+                    return (null, new(QuoteRules.Line(i, "quantity"), wrongQuantity));
+                }
             }
 
             if (!units.TryGetValue(line.UnitId, out var unitName))
@@ -268,7 +281,8 @@ internal sealed class QuoteWriter(
             }
 
             var main = Row(line.ProductId, card, line.Code, line.BrandName, line.Description, line.DeliveryNote, line.Currency);
-            (main.ListPrice, main.DiscountPercent, main.NetPrice, main.VatRate) = (line.ListPrice, line.DiscountPercent, line.NetPrice, line.VatRate);
+            (main.ListPrice, main.DiscountPercent, main.NetPrice, main.VatRate) =
+                (line.ListPrice, QuoteMath.StoredDiscount(line.ListPrice, line.DiscountPercent, line.NetPrice), line.NetPrice, line.VatRate);
 
             for (var j = 0; j < line.Alternatives!.Count; j++)
             {
@@ -279,13 +293,22 @@ internal sealed class QuoteWriter(
                     return (null, new(QuoteRules.Alternative(i, j, "productId"), "Stok kartı bulunamadı."));
                 }
 
-                if (otherCard is not null && !Uses(otherCard, line.UnitId))
+                if (otherCard is not null)
                 {
-                    return (null, new(QuoteRules.Alternative(i, j, "productId"), "Bu kart ana satırın birimini kullanmıyor."));
+                    if (FactorOf(otherCard, line.UnitId) is not { } otherFactor)
+                    {
+                        return (null, new(QuoteRules.Alternative(i, j, "productId"), "Bu kart ana satırın birimini kullanmıyor."));
+                    }
+
+                    if (StockQuantityRules.ToBase(line.Quantity, otherFactor, otherCard.BaseUnitAllowsFraction).Problem is { } wrongForOther)
+                    {
+                        return (null, new(QuoteRules.Alternative(i, j, "productId"), $"Ana satırın miktarı bu karta uymuyor: {wrongForOther}"));
+                    }
                 }
 
                 var row = Row(other.ProductId, otherCard, other.Code, other.BrandName, other.Description, other.DeliveryNote, other.Currency);
-                (row.ListPrice, row.DiscountPercent, row.NetPrice, row.VatRate) = (other.ListPrice, other.DiscountPercent, other.NetPrice, other.VatRate);
+                (row.ListPrice, row.DiscountPercent, row.NetPrice, row.VatRate) =
+                    (other.ListPrice, QuoteMath.StoredDiscount(other.ListPrice, other.DiscountPercent, other.NetPrice), other.NetPrice, other.VatRate);
                 row.MainLineId = main.Id;
             }
 

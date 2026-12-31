@@ -18,7 +18,11 @@ public sealed class QuoteStatusTests
     [InlineData(null, -1, true, true, QuoteStatus.PartlyOrdered, true)] // plus the mark
     [InlineData(null, 5, true, false, QuoteStatus.Ordered, false)]
     [InlineData(null, -1, true, false, QuoteStatus.Ordered, false)]
+    [InlineData(null, 5, false, false, QuoteStatus.Sent, false)] // nothing is open, yet nothing was ordered either
+    [InlineData(null, -1, false, false, QuoteStatus.Expired, true)]
     [InlineData(QuoteCloseKind.Lost, null, false, true, QuoteStatus.Lost, false)]
+    [InlineData(QuoteCloseKind.Lost, 5, true, false, QuoteStatus.Lost, false)] // closed goes before ordered
+    [InlineData(QuoteCloseKind.Lost, -1, true, false, QuoteStatus.Lost, false)]
     [InlineData(QuoteCloseKind.Lost, -1, true, true, QuoteStatus.Lost, false)]
     [InlineData(QuoteCloseKind.Closed, -1, false, true, QuoteStatus.Closed, false)]
     [InlineData(QuoteCloseKind.Closed, 5, true, false, QuoteStatus.Closed, false)]

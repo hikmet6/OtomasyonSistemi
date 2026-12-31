@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Infrastructure.Auditing;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Crm.Persistence;
 using Otomasyon.Modules.Crm.Quotes;
@@ -21,6 +22,7 @@ public static class CrmModule
             .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", CrmDbContext.Schema))
             .AddInterceptors(provider.GetRequiredService<AuditingInterceptor>()));
         services.AddScoped<CrmAccess>();
+        services.AddScoped<SnapshotReads<CrmDbContext>>();
         services.AddScoped<QuoteReader>();
         services.AddScoped<QuoteWriter>();
         services.AddScoped<QuoteSettingsStore>();
@@ -46,7 +48,7 @@ public static class CrmModule
             "Teklifleri fiyatlarıyla görür", sales));
         services.AddSingleton(new PermissionDefinition(
             CrmPermissions.QuotesManage, "CRM", "Teklifler", "Yönet",
-            "Teklif yazar ve taslağını değiştirir", sales));
+            "Teklif yazar ve taslağını değiştirir; teklifleri de görür", sales));
 
         return services;
     }

@@ -40,6 +40,10 @@ internal static class QuoteTestData
 
     public static async Task<Guid> CreateCustomerAsync(this HttpClient client) => (await client.CreatePartyAsync(isSupplier: false)).Id;
 
+    /// <summary>A unit that takes fractions.</summary>
+    public static Task<UnitSummary> CreateMetreAsync(this HttpClient client) =>
+        client.PostAsync<UnitSummary>("/api/units", new SaveUnitRequest(CatalogTestData.NewName("Metre"), "m", AllowsFraction: true));
+
     /// <summary>A card with a second unit of ten.</summary>
     public static Task<ProductSummary> CreateBoxedProductAsync(this HttpClient client, CatalogTestData.Setup setup, Guid box, string designation) =>
         client.CreateProductAsync(setup.ProductRequest(designation) with { Units = [new ProductUnit(box, 10)] });
