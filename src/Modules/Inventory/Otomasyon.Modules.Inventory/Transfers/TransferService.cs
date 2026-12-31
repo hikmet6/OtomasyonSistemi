@@ -244,42 +244,25 @@ internal sealed partial class TransferService(
     /// One transaction of a step without a movement, its notifications (T2-13) last; refused, it writes nothing; a deadlock starts
     /// it over, with the posting engine's limit, and so do notifications others wrote meanwhile, counted apart like its moved stock.
     /// </summary>
-    private async Task<OperationProblem?> WriteAsync(Func<CancellationToken, Task<OperationProblem?>> write, CancellationToken cancellationToken)
-    {
-        var (deadlocks, overtaken) = (0, 0);
-        while (deadlocks < StockPosting.MaxAttempts && overtaken < StockPosting.MaxMovedAttempts)
-        {
-            db.ChangeTracker.Clear();
-            notifications.Clear();
-            await using (var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken))
+    private Task<OperationProblem?> WriteAsync(Func<CancellationToken, Task<OperationProblem?>> write, CancellationToken cancellationToken) =>
+        StepRetry.RunAsync<OperationProblem?>(
+            db,
+            async () =>
             {
-                try
+                db.ChangeTracker.Clear();
+                notifications.Clear();
+                await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+                var refused = await write(cancellationToken);
+                if (refused is null)
                 {
-                    var refused = await write(cancellationToken);
-                    if (refused is null)
-                    {
-                        await notifications.SaveAsync(cancellationToken);
-                        await transaction.CommitAsync(cancellationToken);
-                        notifications.Publish();
-                    }
-
-                    return refused;
+                    await notifications.SaveAsync(cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                    notifications.Publish();
                 }
-                catch (Exception exception) when (StockPosting.IsDeadlock(exception))
-                {
-                    deadlocks++;
-                }
-                catch (Exception exception) when (ArrivalNotifications.StartsOver(exception))
-                {
-                    overtaken++;
-                }
-            }
 
-            await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * Math.Min(deadlocks + overtaken, StockPosting.MaxAttempts)), cancellationToken);
-        }
-
-        return Conflict(StockPosting.BusyMessage);
-    }
+                return refused;
+            },
+            Conflict(StockPosting.BusyMessage), cancellationToken, overtaken: ArrivalNotifications.StartsOver);
 
     internal async Task<OperationProblem?> CheckBranchesAsync(Guid sourceBranchId, Guid targetBranchId, CancellationToken cancellationToken)
     {
