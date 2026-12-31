@@ -436,6 +436,21 @@ public sealed class OrderFetchScreenTests
         Assert.Empty(place.Said);
     }
 
+    /// <summary>Without the locations "Depodan getir" is missing: the page says why, and only then.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_order_says_that_the_locations_could_not_be_read(bool fails)
+    {
+        await using var place = new Place { LocationsFail = fails };
+        await place.OpenOrderAsync();
+
+        var html = await place.HtmlAsync();
+        Assert.Contains("MS-000042", html, StringComparison.Ordinal);
+        Assert.Equal(fails, html.Contains("Lokasyonlar okunamadı: Bağlantı yok.", StringComparison.Ordinal));
+        Assert.Equal(fails ? 0 : 1, place.Screen.Buttons(Fetch).Count);
+    }
+
     [Fact]
     public async Task When_the_stock_cannot_be_read_all_that_waits_is_offered()
     {
@@ -982,7 +997,7 @@ public sealed class OrderFetchScreenTests
                     _ => throw new NotSupportedException(name),
                 })));
                 services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name == nameof(IInventoryClient.GetBinBranchesAsync)
-                    ? ApiResult<IReadOnlyList<BinBranchSummary>>.Success(Seen)
+                    ? LocationsFail ? ApiResult<IReadOnlyList<BinBranchSummary>>.Failed(["Bağlantı yok."]) : ApiResult<IReadOnlyList<BinBranchSummary>>.Success(Seen)
                     : name == nameof(IInventoryClient.GetStorageConditionsAsync) ? ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([])
                     : throw new NotSupportedException(name))));
                 services.AddSingleton(Fake.Of<IStockClient>(async (name, args) =>
@@ -1019,6 +1034,8 @@ public sealed class OrderFetchScreenTests
         /// <summary>The locations the user sees.</summary>
         public IReadOnlyList<BinBranchSummary> Seen { get; set; } =
             [new(Shop, "MGZ", "Mağaza", true, 1, 1), new(Depot, "DEPO", "Depo", false, 1, 1)];
+
+        public bool LocationsFail { get; init; }
 
         /// <summary>What each location has free of a product.</summary>
         public Dictionary<(Guid Branch, Guid Product), decimal> Free { get; init; } = new() { [(Depot, Bearing)] = 9, [(Depot, Belt)] = 9 };

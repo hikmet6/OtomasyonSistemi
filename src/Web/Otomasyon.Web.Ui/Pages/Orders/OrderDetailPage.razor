@@ -21,6 +21,7 @@
 {
     <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
 }
+<ListNotRead Error="@locationsNotRead" />
 @if (lostFetch is not null)
 {
     <LostTransferNotice Text="@lostFetch" OnRefresh="RefreshAsync" />
@@ -393,6 +394,7 @@
 
     /// <summary>The locations the user sees; empty when the list could not be read.</summary>
     private IReadOnlyList<BinBranchSummary> seen = [];
+    private string? locationsNotRead;
 
     /// <summary>Where goods can be fetched from (T2-08): seeing the location is enough, its own people send them.</summary>
     private List<BinBranchSummary> Sources => [.. seen.Where(b => b.BranchId != detail?.Header.BranchId)];
@@ -441,6 +443,7 @@
         (delivered, lostFetch) = (null, null);
         var branches = await Inventory.GetBinBranchesAsync();
         seen = branches.Value ?? [];
+        locationsNotRead = OperationTexts.LocationsNotRead(branches);
         operable = OperableBranches.Of(branches);
         await LoadAsync();
     }
