@@ -49,6 +49,34 @@ public sealed class EquivalenceReadingsEndpointTests(OtomasyonApiFactory factory
         Assert.Null(oneWay.Readings);
     }
 
+    /// <summary>As in the search: a Koşullu exception with a reading's key stands under that reading; an Eşdeğer one is a card exception.</summary>
+    [Fact]
+    public async Task An_exception_that_shares_a_readings_key_is_listed_once()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var bearings = await admin.BearingsAsync();
+        var card = await bearings.CardAsync("ORS", "6082RS");
+        var sameKey = await bearings.CardAsync("SKF", "6082-RS");
+        var nearKey = await bearings.CardAsync("ORS", "608 2RSL");
+        var other = await bearings.CardAsync("ORS", "6314");
+        var equivalent = await bearings.CardAsync("FAG", "608-2RS");
+        foreach (var (id, kind) in new[]
+        {
+            (sameKey.Id, EquivalenceOverrideKind.Conditional), (nearKey.Id, EquivalenceOverrideKind.Conditional),
+            (other.Id, EquivalenceOverrideKind.Conditional), (equivalent.Id, EquivalenceOverrideKind.Equivalent),
+        })
+        {
+            await admin.PostAsync<EquivalenceOverrideSummary>("/api/equivalence/overrides", new SaveEquivalenceOverrideRequest(card.Id, id, kind));
+        }
+
+        var found = (await admin.GetFromJsonAsync<ProductEquivalents>($"/api/products/{card.Id}/equivalents", Ct))!;
+
+        Assert.Equal([sameKey.Id], found.Readings!.SelectMany(r => r.Exact).Select(e => e.Id));
+        Assert.Equal([nearKey.Id], found.Readings!.SelectMany(r => r.Conditional).Select(e => e.Id));
+        Assert.Equal([(equivalent.Id, "Kart istisnası")], found.Exact.Select(e => (e.Id, e.Reason!)));
+        Assert.Equal([(other.Id, "Kart istisnası")], found.Conditional.Select(e => (e.Id, e.Reason!)));
+    }
+
     private static async Task<DesignationPreview> PreviewAsync(HttpClient admin, EquivalenceTestData.Bearings bearings, string designation) =>
         (await admin.GetFromJsonAsync<DesignationPreview>(
             $"/api/equivalence/parse?categoryId={bearings.Setup.Category.Id}&brandId={bearings.Brands["ORS"].Id}&designation={designation}", Ct))!;
