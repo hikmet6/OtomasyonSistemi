@@ -1,3 +1,5 @@
+using Otomasyon.SharedKernel;
+
 namespace Otomasyon.Modules.Catalog.Contracts;
 
 /// <summary>How the stock of a product is followed: not at all, by lot (Parti) or by serial number.</summary>
@@ -108,7 +110,13 @@ public static class Currencies
 }
 
 /// <summary>A unit (Birim). <paramref name="AllowsFraction"/>: stock quantities in it may have up to three decimals (metre, kg); otherwise they are whole.</summary>
-public sealed record UnitSummary(Guid Id, string Name, string Symbol, bool AllowsFraction = false, byte[]? RowVersion = null);
+public sealed record UnitSummary(Guid Id, string Name, string Symbol, bool AllowsFraction = false, byte[]? RowVersion = null)
+{
+    private readonly VersionBytes version = new(RowVersion);
+
+    /// <summary>What an edit window sends back as the version it opened.</summary>
+    public byte[]? RowVersion { get => version.Bytes; init => version = new(value); }
+}
 
 /// <summary>
 /// A unit to save. The request is the whole unit: <paramref name="AllowsFraction"/> left out means false, so a caller that
@@ -117,7 +125,13 @@ public sealed record UnitSummary(Guid Id, string Name, string Symbol, bool Allow
 /// </summary>
 public sealed record SaveUnitRequest(string Name, string Symbol, bool AllowsFraction = false, byte[]? RowVersion = null);
 
-public sealed record BrandSummary(Guid Id, string Name, bool IsActive, byte[]? RowVersion = null);
+public sealed record BrandSummary(Guid Id, string Name, bool IsActive, byte[]? RowVersion = null)
+{
+    private readonly VersionBytes version = new(RowVersion);
+
+    /// <summary>What an edit window sends back as the version it opened.</summary>
+    public byte[]? RowVersion { get => version.Bytes; init => version = new(value); }
+}
 
 /// <summary>Creates or changes a brand. <paramref name="RowVersion"/> is the version the editor opened; when the brand has changed since, the update is refused with 409.</summary>
 public sealed record SaveBrandRequest(string Name, bool IsActive = true, byte[]? RowVersion = null);

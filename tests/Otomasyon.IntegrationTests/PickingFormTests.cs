@@ -171,6 +171,32 @@ public sealed class PickingFormTests
         Assert.Equal(shop.Taken(0), shop.Taken(1));
     }
 
+    /// <summary>The label of the shelf in the box is read once more: each reading brings the shelf's version as an array of its own.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_same_shelf_read_again_keeps_the_tapped_goods_and_what_was_sent(bool lost)
+    {
+        await using var shop = new Shop();
+        await shop.OpenAsync();
+        await shop.Screen.ClickAsync("Topla", first: false);
+        await shop.TapAsync(shop.Rows[1]);
+        await shop.TypeAsync(2);
+        if (lost)
+        {
+            shop.Answer = _ => Refused("Sunucuya ulaşılamadı.") with { NoAnswer = true };
+            await shop.PickAsync();
+            shop.Answer = null;
+        }
+
+        await shop.Screen.RunAsync(() => shop.Screen.Parts<BinPicker>().Single().ResolveAsync(BinLabel.Format("DEPO", "AA01")));
+        await shop.PickAsync();
+
+        Assert.Equal((Listed.Id, 2m, (Guid?)shop.Rows[1].BatchId, (Guid?)Boxed), shop.Taken(shop.Sent.Count - 1));
+        Assert.Equal(lost ? 2 : 1, shop.Sent.Count);
+        Assert.Single(shop.Sent.Select(s => s.IdempotencyKey).Distinct());
+    }
+
     [Fact]
     public async Task What_the_user_changes_after_a_lost_answer_is_another_picking_from_the_shelf_as_it_is()
     {
@@ -867,7 +893,8 @@ public sealed class PickingFormTests
                 {
                     nameof(IInventoryClient.GetStorageConditionsAsync) => ApiResult<IReadOnlyList<StorageConditionInfo>>.Success(
                         [new(Boxed, "Kutulu", 1, true, false, true), new(Open, "Açık", 2, false, false, true)]),
-                    nameof(IInventoryClient.ResolveBinAsync) => ApiResult<BinInfo>.Success(((string)args[0]!).EndsWith("AC05", StringComparison.Ordinal) ? Other : Listed),
+                    nameof(IInventoryClient.ResolveBinAsync) => ApiResult<BinInfo>.Success(
+                        (((string)args[0]!).EndsWith("AC05", StringComparison.Ordinal) ? Other : Listed) with { RowVersion = [1, 2, 3, 4, 5, 6, 7, 8] }),
                     _ => throw new NotSupportedException(name),
                 })));
                 services.AddSingleton(Fake.Of<IStockOperationsClient>((_, _) => Task.FromResult<object>(

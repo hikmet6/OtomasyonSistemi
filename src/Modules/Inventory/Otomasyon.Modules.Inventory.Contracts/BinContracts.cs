@@ -1,3 +1,5 @@
+using Otomasyon.SharedKernel;
+
 namespace Otomasyon.Modules.Inventory.Contracts;
 
 /// <summary>
@@ -42,7 +44,13 @@ public sealed record BinInfo(
     bool Enabled,
     bool CountLocked = false,
     bool EntryLocked = false,
-    byte[]? RowVersion = null);
+    byte[]? RowVersion = null)
+{
+    private readonly VersionBytes version = new(RowVersion);
+
+    /// <summary>What an edit window sends back as the version it opened.</summary>
+    public byte[]? RowVersion { get => version.Bytes; init => version = new(value); }
+}
 
 public sealed record CreateBinRequest(string Code, string? Note = null);
 

@@ -107,6 +107,17 @@ public sealed class PutawayScreenTests
         Assert.False(BinInput.IsNews(null, null));
     }
 
+    /// <summary>Two readings of a shelf nobody changed bring two arrays; a save that changed nothing the form shows is no news either.</summary>
+    [Fact]
+    public void The_same_shelf_read_twice_is_no_news()
+    {
+        var held = new BinInfo(Guid.NewGuid(), Branch, "DEPO", BinKind.Shelf, "AA01", null, true, true, RowVersion: [1, 2, 3, 4, 5, 6, 7, 8]);
+
+        Assert.False(BinInput.IsNews(held, held with { RowVersion = [1, 2, 3, 4, 5, 6, 7, 8] }));
+        Assert.False(BinInput.IsNews(held, held with { RowVersion = [8, 7, 6, 5, 4, 3, 2, 1] }));
+        Assert.True(BinInput.IsNews(held, held with { RowVersion = [1, 2, 3, 4, 5, 6, 7, 8], IsActive = false }));
+    }
+
     [Fact]
     public void The_scan_panel_offers_the_stored_shelf_only_while_it_can_be_used_else_the_first_current_one()
     {

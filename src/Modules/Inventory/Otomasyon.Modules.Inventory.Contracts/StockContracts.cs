@@ -1,3 +1,5 @@
+using Otomasyon.SharedKernel;
+
 namespace Otomasyon.Modules.Inventory.Contracts;
 
 /// <summary>
@@ -127,7 +129,13 @@ public readonly record struct DocumentRef(DocumentKind Kind, Guid Id)
 /// ("Belirtilmemiş") of goods whose category does not track the condition.
 /// </summary>
 public sealed record StorageConditionInfo(
-    Guid Id, string Name, int Priority, bool IsDefault, bool IsUnspecified, bool IsActive, byte[]? RowVersion = null);
+    Guid Id, string Name, int Priority, bool IsDefault, bool IsUnspecified, bool IsActive, byte[]? RowVersion = null)
+{
+    private readonly VersionBytes version = new(RowVersion);
+
+    /// <summary>What an edit window sends back as the version it opened.</summary>
+    public byte[]? RowVersion { get => version.Bytes; init => version = new(value); }
+}
 
 /// <summary>
 /// Creates or changes a storage condition; the default and the unspecified row cannot be made inactive.

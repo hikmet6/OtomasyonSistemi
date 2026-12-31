@@ -1,3 +1,5 @@
+using Otomasyon.SharedKernel;
+
 namespace Otomasyon.Modules.Inventory.Contracts;
 
 /// <summary>
@@ -85,7 +87,13 @@ public enum StockReasonScope
 /// "Diğer: kırık kutu"), so renaming or retiring it later never changes the ledger.
 /// </summary>
 public sealed record StockReasonInfo(
-    Guid Id, string Name, StockReasonScope Scope, bool RequiresNote, int SortOrder, bool IsActive, byte[]? RowVersion = null);
+    Guid Id, string Name, StockReasonScope Scope, bool RequiresNote, int SortOrder, bool IsActive, byte[]? RowVersion = null)
+{
+    private readonly VersionBytes version = new(RowVersion);
+
+    /// <summary>What an edit window sends back as the version it opened.</summary>
+    public byte[]? RowVersion { get => version.Bytes; init => version = new(value); }
+}
 
 /// <summary>
 /// Creates or changes a reason; reasons are never deleted, only made inactive. <see cref="RowVersion"/> is the version the

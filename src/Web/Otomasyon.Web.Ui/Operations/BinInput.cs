@@ -18,9 +18,12 @@ public static class BinInput
 
     /// <summary>
     /// Whether a bin just read is handed to the form: another bin, or the same one in another state (its count ended or
-    /// began, it became passive), so a form never keeps refusing a shelf for what it was when first read.
+    /// began, it became passive), so a form never keeps refusing a shelf for what it was when first read. Its version is not
+    /// asked: a form that takes the same shelf for another drops what it keeps, also a sent picking without an answer.
     /// </summary>
-    public static bool IsNews(BinInfo? held, BinInfo? read) => held != read;
+    public static bool IsNews(BinInfo? held, BinInfo? read) => WithoutVersion(held) != WithoutVersion(read);
+
+    private static BinInfo? WithoutVersion(BinInfo? bin) => bin is null ? null : bin with { RowVersion = null };
 
     /// <summary>The label to resolve, or the message to show; both null for an empty box.</summary>
     public static (string? Label, string? Error) Read(string? text, string? branchCode)

@@ -1,3 +1,5 @@
+using Otomasyon.SharedKernel;
+
 namespace Otomasyon.Modules.Parties.Contracts;
 
 /// <summary>Whether a party (Cari) is a company (Firma) or an individual (Şahıs).</summary>
@@ -26,7 +28,13 @@ public sealed record PartySummary(
     bool IsActive,
     DateTimeOffset CreatedAt,
     DateTimeOffset? UpdatedAt,
-    byte[]? RowVersion = null);
+    byte[]? RowVersion = null)
+{
+    private readonly VersionBytes version = new(RowVersion);
+
+    /// <summary>What an edit window sends back as the version it opened.</summary>
+    public byte[]? RowVersion { get => version.Bytes; init => version = new(value); }
+}
 
 /// <summary>
 /// A party as lists and search suggestions show it. <see cref="TaxNumber"/> and <see cref="Phone"/> are personal
