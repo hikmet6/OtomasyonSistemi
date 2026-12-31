@@ -99,6 +99,7 @@ public sealed class CountStartTests(OtomasyonApiFactory factory) : IClassFixture
     public async Task Sixteen_starts_of_one_shelf_at_once_open_one_count_and_one_lock()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        using var watch = await DeadlockWatch.StartAsync(world);
 
         var answers = await StartLine.RunAsync(16, async _ =>
         {
@@ -112,12 +113,14 @@ public sealed class CountStartTests(OtomasyonApiFactory factory) : IClassFixture
         Assert.Equal(1, answers.Count(a => a == HttpStatusCode.Created));
         Assert.Equal(15, answers.Count(a => a == HttpStatusCode.Conflict));
         Assert.Equal(counts.Single().Id, await LockAsync(world.Bin("AA01").Id));
+        Assert.Empty(watch.Lost);
     }
 
     [Fact]
     public async Task The_same_key_sent_eight_times_at_once_is_one_count()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        using var watch = await DeadlockWatch.StartAsync(world);
         var key = StockOperationTestData.NewKey();
 
         var answers = await StartLine.RunAsync(8, async _ =>
@@ -129,5 +132,6 @@ public sealed class CountStartTests(OtomasyonApiFactory factory) : IClassFixture
         Assert.Single(answers.Select(a => a.Id).Distinct());
         Assert.Equal(1, answers.Count(a => a.StatusCode == HttpStatusCode.Created));
         Assert.Equal(answers[0].Id, await LockAsync(world.Bin("AA01").Id));
+        Assert.Empty(watch.Lost);
     }
 }

@@ -162,6 +162,7 @@ public sealed class CountLineTests(OtomasyonApiFactory factory) : IClassFixture<
     public async Task Two_counters_adding_sixteen_lines_at_once_lose_none()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        using var watch = await DeadlockWatch.StartAsync(world);
         var product = await world.BearingAsync();
         var count = await world.Admin.StartedAsync(world.Bin("AA01").Id);
         var counter = await world.OperatorAsync(CountTestData.Counter);
@@ -175,6 +176,7 @@ public sealed class CountLineTests(OtomasyonApiFactory factory) : IClassFixture<
         var detail = await world.Admin.CountAsync(count.Header.Id);
         Assert.Equal(16, detail.Lines.Count);
         Assert.Equal(Enumerable.Range(1, 16).Sum(), detail.Lines.Sum(l => l.Quantity));
+        Assert.Empty(watch.Lost);
     }
 }
 

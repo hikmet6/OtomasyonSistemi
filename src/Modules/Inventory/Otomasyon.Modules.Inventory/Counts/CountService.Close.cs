@@ -31,66 +31,69 @@ internal sealed partial class CountService
                 return (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.CancelledMessage, "count"));
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        // The shelf first, then the count (the order every count step takes): postings into it finish before the shelf
-        // is compared, and none starts until this commits.
-        await CountTaskStore.HoldShelfAsync(db, count.BinId, cancellationToken);
-        if (!await HoldCountingAsync(id, cancellationToken))
+        return await StepRetry.RunAsync<(SubmitCountResult?, OperationProblem?)>(db, async () =>
         {
-            await transaction.RollbackAsync(cancellationToken);
-            var now = await db.CountSessions.AsNoTracking().Where(c => c.Id == id).Select(c => c.Status).SingleAsync(cancellationToken);
-            return now == CountStatus.Cancelled
-                ? (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.CancelledMessage, "count"))
-                : (new SubmitCountResult(now), null);
-        }
-
-        var isArea = await IsAreaAsync(count.BinId, cancellationToken);
-        var counted = await CountedAsync(db, id, cancellationToken);
-        if (counted.Count == 0 && !request.ConfirmEmpty)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return (null, OperationProblem.Invalid("confirmEmpty", isArea ? CountRules.ConfirmEmptyAreaMessage : CountRules.ConfirmEmptyMessage));
-        }
-
-        var rows = CountDifference.Compute(await SystemAsync(db, count.BinId, cancellationToken), counted);
-        var at = clock.GetUtcNow();
-        if (rows.Any(r => r.Differs))
-        {
-            if (isArea)
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            // The shelf first, then the count (the order every count step takes): postings into it finish before the shelf
+            // is compared, and none starts until this commits.
+            await CountTaskStore.HoldShelfAsync(db, count.BinId, cancellationToken);
+            if (!await HoldCountingAsync(id, cancellationToken))
             {
-                await WriteResultsAsync(db, id, rows, cancellationToken);
-                await ReleaseAsync(db, count.BinId, id, cancellationToken);
+                await transaction.RollbackAsync(cancellationToken);
+                var now = await db.CountSessions.AsNoTracking().Where(c => c.Id == id).Select(c => c.Status).SingleAsync(cancellationToken);
+                return now == CountStatus.Cancelled
+                    ? (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.CancelledMessage, "count"))
+                    : (new SubmitCountResult(now), null);
+            }
+
+            var isArea = await IsAreaAsync(count.BinId, cancellationToken);
+            var counted = await CountedAsync(db, id, cancellationToken);
+            if (counted.Count == 0 && !request.ConfirmEmpty)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return (null, OperationProblem.Invalid("confirmEmpty", isArea ? CountRules.ConfirmEmptyAreaMessage : CountRules.ConfirmEmptyMessage));
+            }
+
+            var rows = CountDifference.Compute(await SystemAsync(db, count.BinId, cancellationToken), counted);
+            var at = clock.GetUtcNow();
+            if (rows.Any(r => r.Differs))
+            {
+                if (isArea)
+                {
+                    await WriteResultsAsync(db, id, rows, cancellationToken);
+                    await ReleaseAsync(db, count.BinId, id, cancellationToken);
+                }
+
+                await db.CountSessions.Where(c => c.Id == id).ExecuteUpdateAsync(
+                    set => set
+                        .SetProperty(c => c.Status, CountStatus.PendingApproval)
+                        .SetProperty(c => c.SubmittedAt, at)
+                        .SetProperty(c => c.SubmittedBy, user.UserId),
+                    cancellationToken);
+                notifications.Clear();
+                await notifications.AddNextAsync(
+                    NotificationKind.CountApproval, count.BranchId, new DocumentRef(DocumentKind.CountSession, id), cancellationToken);
+                await notifications.SaveAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                notifications.Publish();
+                return (new SubmitCountResult(CountStatus.PendingApproval), null);
             }
 
             await db.CountSessions.Where(c => c.Id == id).ExecuteUpdateAsync(
                 set => set
-                    .SetProperty(c => c.Status, CountStatus.PendingApproval)
+                    .SetProperty(c => c.Status, CountStatus.Approved)
                     .SetProperty(c => c.SubmittedAt, at)
-                    .SetProperty(c => c.SubmittedBy, user.UserId),
+                    .SetProperty(c => c.SubmittedBy, user.UserId)
+                    .SetProperty(c => c.ReviewedAt, at)
+                    .SetProperty(c => c.HadDifference, false),
                 cancellationToken);
-            notifications.Clear();
-            await notifications.AddNextAsync(
-                NotificationKind.CountApproval, count.BranchId, new DocumentRef(DocumentKind.CountSession, id), cancellationToken);
-            await notifications.SaveAsync(cancellationToken);
+            await WriteResultsAsync(db, id, rows, cancellationToken);
+            await ReleaseAsync(db, count.BinId, id, cancellationToken);
+            var tasks = await CountTaskStore.CloseAsync(db, count.BinId, CountTaskCloseKind.Counted, id, user.UserId, at, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            notifications.Publish();
-            return (new SubmitCountResult(CountStatus.PendingApproval), null);
-        }
-
-        await db.CountSessions.Where(c => c.Id == id).ExecuteUpdateAsync(
-            set => set
-                .SetProperty(c => c.Status, CountStatus.Approved)
-                .SetProperty(c => c.SubmittedAt, at)
-                .SetProperty(c => c.SubmittedBy, user.UserId)
-                .SetProperty(c => c.ReviewedAt, at)
-                .SetProperty(c => c.HadDifference, false),
-            cancellationToken);
-        await WriteResultsAsync(db, id, rows, cancellationToken);
-        await ReleaseAsync(db, count.BinId, id, cancellationToken);
-        var tasks = await CountTaskStore.CloseAsync(db, count.BinId, CountTaskCloseKind.Counted, id, user.UserId, at, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        TaskClosedAt = tasks > 0 ? count.BranchId : null;
-        return (new SubmitCountResult(CountStatus.Approved), null);
+            TaskClosedAt = tasks > 0 ? count.BranchId : null;
+            return (new SubmitCountResult(CountStatus.Approved), null);
+        }, (null, Busy), cancellationToken);
     }
 
     /// <summary>
@@ -318,17 +321,20 @@ internal sealed partial class CountService
         if (lines.Count == 0)
         {
             // Nothing differs any more (goods came in meanwhile while entries were allowed): close without a movement.
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-            await CountTaskStore.HoldShelfAsync(db, count.BinId, cancellationToken);
-            if (await CloseAsync(db, cancellationToken) is { } refused)
+            return await StepRetry.RunAsync<(ApproveCountResult?, OperationProblem?)>(db, async () =>
             {
-                await transaction.RollbackAsync(cancellationToken);
-                return await ClosedMeanwhileAsync(id, request.IdempotencyKey!, cancellationToken) ?? (null, StockOperations.FromFailure(refused));
-            }
+                await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+                await CountTaskStore.HoldShelfAsync(db, count.BinId, cancellationToken);
+                if (await CloseAsync(db, cancellationToken) is { } refused)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return await ClosedMeanwhileAsync(id, request.IdempotencyKey!, cancellationToken) ?? (null, StockOperations.FromFailure(refused));
+                }
 
-            await transaction.CommitAsync(cancellationToken);
-            TaskClosedAt = tasks > 0 ? count.BranchId : null;
-            return (new ApproveCountResult(null, false, 0, 0), null);
+                await transaction.CommitAsync(cancellationToken);
+                TaskClosedAt = tasks > 0 ? count.BranchId : null;
+                return (new ApproveCountResult(null, false, 0, 0), null);
+            }, (null, Busy), cancellationToken);
         }
 
         var outcome = await posting.PostAsync(
@@ -378,47 +384,52 @@ internal sealed partial class CountService
         }
 
         var isArea = await IsAreaAsync(count!.BinId, cancellationToken);
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await CountTaskStore.HoldShelfAsync(db, count.BinId, cancellationToken);
-        var returned = await db.CountSessions.Where(c => c.Id == id && c.Status == CountStatus.PendingApproval).ExecuteUpdateAsync(
-            set => set
-                .SetProperty(c => c.Status, CountStatus.Counting)
-                .SetProperty(c => c.ReturnNote, note)
-                .SetProperty(c => c.SubmittedAt, (DateTimeOffset?)null)
-                .SetProperty(c => c.SubmittedBy, (Guid?)null)
-                .SetProperty(c => c.ReviewedAt, c => isArea ? clock.GetUtcNow() : c.ReviewedAt)
-                .SetProperty(c => c.UpdatedAt, clock.GetUtcNow())
-                .SetProperty(c => c.UpdatedBy, user.UserId),
-            cancellationToken);
-        if (returned == 1)
+        var refused = await StepRetry.RunAsync<OperationProblem?>(db, async () =>
         {
-            await db.CountResults.Where(r => r.SessionId == id).ExecuteDeleteAsync(cancellationToken);
-            if (isArea)
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await CountTaskStore.HoldShelfAsync(db, count.BinId, cancellationToken);
+            var returned = await db.CountSessions.Where(c => c.Id == id && c.Status == CountStatus.PendingApproval).ExecuteUpdateAsync(
+                set => set
+                    .SetProperty(c => c.Status, CountStatus.Counting)
+                    .SetProperty(c => c.ReturnNote, note)
+                    .SetProperty(c => c.SubmittedAt, (DateTimeOffset?)null)
+                    .SetProperty(c => c.SubmittedBy, (Guid?)null)
+                    .SetProperty(c => c.ReviewedAt, c => isArea ? clock.GetUtcNow() : c.ReviewedAt)
+                    .SetProperty(c => c.UpdatedAt, clock.GetUtcNow())
+                    .SetProperty(c => c.UpdatedBy, user.UserId),
+                cancellationToken);
+            if (returned == 1)
             {
-                await db.CountLines.Where(l => l.SessionId == id).ExecuteDeleteAsync(cancellationToken);
+                await db.CountResults.Where(r => r.SessionId == id).ExecuteDeleteAsync(cancellationToken);
+                if (isArea)
+                {
+                    await db.CountLines.Where(l => l.SessionId == id).ExecuteDeleteAsync(cancellationToken);
+                }
+
+                var locked = await db.Bins.Where(b => b.Id == count.BinId && (b.CountLockId == null || b.CountLockId == id))
+                    .ExecuteUpdateAsync(set => set.SetProperty(b => b.CountLockId, id), cancellationToken);
+                if (locked == 0)
+                {
+                    throw new InvalidOperationException($"Count {id} went back to counting, but another count holds its bin {count.BinId}.");
+                }
+
+                await transaction.CommitAsync(cancellationToken);
+            }
+            else
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                var now = await db.CountSessions.AsNoTracking().Where(c => c.Id == id).Select(c => new { c.Status, c.ReturnNote }).SingleAsync(cancellationToken);
+                // Sent back already with this note (a repeated tap) is answered the same.
+                if (now.Status != CountStatus.Counting || now.ReturnNote != note)
+                {
+                    return OperationProblem.Invalid("count", CountRules.NotPendingMessage);
+                }
             }
 
-            var locked = await db.Bins.Where(b => b.Id == count.BinId && (b.CountLockId == null || b.CountLockId == id))
-                .ExecuteUpdateAsync(set => set.SetProperty(b => b.CountLockId, id), cancellationToken);
-            if (locked == 0)
-            {
-                throw new InvalidOperationException($"Count {id} went back to counting, but another count holds its bin {count.BinId}.");
-            }
+            return null;
+        }, Busy, cancellationToken);
 
-            await transaction.CommitAsync(cancellationToken);
-        }
-        else
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            var now = await db.CountSessions.AsNoTracking().Where(c => c.Id == id).Select(c => new { c.Status, c.ReturnNote }).SingleAsync(cancellationToken);
-            // Sent back already with this note (a repeated tap) is answered the same.
-            if (now.Status != CountStatus.Counting || now.ReturnNote != note)
-            {
-                return (null, OperationProblem.Invalid("count", CountRules.NotPendingMessage));
-            }
-        }
-
-        return (await DetailOfAsync(id, cancellationToken), null);
+        return refused is null ? (await DetailOfAsync(id, cancellationToken), null) : (null, refused);
     }
 
     /// <summary>
@@ -452,8 +463,9 @@ internal sealed partial class CountService
                 return (null, new OperationProblem(StatusCodes.Status403Forbidden, CountRules.NoOperateMessage));
         }
 
-        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
+        var refused = await StepRetry.RunAsync<OperationProblem?>(db, async () =>
         {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             await CountTaskStore.HoldShelfAsync(db, count.BinId, cancellationToken);
             // Only the state it was in when the caller's right was checked: a count that moved on meanwhile is read again.
             var cancelled = await db.CountSessions.Where(c => c.Id == id && c.Status == count.Status).ExecuteUpdateAsync(
@@ -469,16 +481,17 @@ internal sealed partial class CountService
                 var now = await db.CountSessions.AsNoTracking().Where(c => c.Id == id).Select(c => c.Status).SingleAsync(cancellationToken);
                 // Lost to another step: say what the count became (finished, sent back or approved; review 12, M-4).
                 return now == CountStatus.Cancelled
-                    ? (await DetailOfAsync(id, cancellationToken), null)
-                    : (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.MovedOnMessage(now), "count"));
+                    ? null
+                    : new OperationProblem(StatusCodes.Status409Conflict, CountRules.MovedOnMessage(now), "count");
             }
 
             await db.CountResults.Where(r => r.SessionId == id).ExecuteDeleteAsync(cancellationToken);
             await ReleaseAsync(db, count.BinId, id, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-        }
+            return null;
+        }, Busy, cancellationToken);
 
-        return (await DetailOfAsync(id, cancellationToken), null);
+        return refused is null ? (await DetailOfAsync(id, cancellationToken), null) : (null, refused);
     }
 
     /// <summary>

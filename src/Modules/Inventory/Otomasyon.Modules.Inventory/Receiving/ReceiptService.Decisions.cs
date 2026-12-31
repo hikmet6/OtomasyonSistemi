@@ -304,9 +304,7 @@ internal sealed partial class ReceiptService
         }
         else
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-            refusal = await CancelStepAsync(db, cancellationToken);
-            await (refusal is null ? transaction.CommitAsync(cancellationToken) : transaction.RollbackAsync(cancellationToken));
+            refusal = await WithoutMovementAsync(CancelStepAsync, cancellationToken);
         }
 
         // Cancelled by another send meanwhile: that is what this one asked for.
@@ -385,19 +383,20 @@ internal sealed partial class ReceiptService
         Guid id, Guid discrepancyId, DiscrepancyStatus target, Func<InventoryDbContext, CancellationToken, Task<PostingFailure?>> stepAsync,
         CancellationToken cancellationToken)
     {
-        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
-        {
-            if (await stepAsync(db, cancellationToken) is { } failure)
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                return await AnsweredAsync(id, discrepancyId, target, failure, cancellationToken);
-            }
-
-            await transaction.CommitAsync(cancellationToken);
-        }
-
-        return (await DetailOfAsync(id, cancellationToken), null);
+        var refusal = await WithoutMovementAsync(stepAsync, cancellationToken);
+        return await AnsweredAsync(id, discrepancyId, target, refusal, cancellationToken);
     }
+
+    /// <summary>The step in a transaction of its own; a deadlock starts it over, and one that loses every time is refused as the posting engine would.</summary>
+    private Task<PostingFailure?> WithoutMovementAsync(
+        Func<InventoryDbContext, CancellationToken, Task<PostingFailure?>> stepAsync, CancellationToken cancellationToken) =>
+        StepRetry.RunAsync(db, async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            var refusal = await stepAsync(db, cancellationToken);
+            await (refusal is null ? transaction.CommitAsync(cancellationToken) : transaction.RollbackAsync(cancellationToken));
+            return refusal;
+        }, new PostingFailure(PostingFailureCode.Conflict, StockPosting.BusyMessage), cancellationToken);
 
     /// <summary>
     /// The answer of a step: the receipt when it went through, or when a send of the same step won meanwhile (the

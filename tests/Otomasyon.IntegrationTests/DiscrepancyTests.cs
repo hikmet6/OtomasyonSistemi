@@ -117,6 +117,7 @@ public sealed class DiscrepancyTests(OtomasyonApiFactory factory) : IClassFixtur
     public async Task Two_people_deciding_two_discrepancies_of_one_receipt_at_once_both_go_through()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        using var watch = await DeadlockWatch.StartAsync(world);
         var bearing = await world.BearingAsync();
         for (var round = 0; round < 6; round++)
         {
@@ -135,6 +136,7 @@ public sealed class DiscrepancyTests(OtomasyonApiFactory factory) : IClassFixtur
             var after = await world.Admin.ReceiptAsync(receipt.Id);
             Assert.Equal([DiscrepancyStatus.Accepted, DiscrepancyStatus.ReturnPending], after.Discrepancies.Select(d => d.Status));
         }
+        Assert.Empty(watch.Lost);
     }
 
     [Fact]
