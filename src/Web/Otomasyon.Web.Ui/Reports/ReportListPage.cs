@@ -28,7 +28,7 @@ public abstract class ReportListPage<TRow, TList> : ComponentBase, IDisposable
 
     private int read;
     private int generation;
-    private string? written;
+    private FilterAddress? filterAddress;
     private bool disposed;
 
     [Inject]
@@ -95,6 +95,8 @@ public abstract class ReportListPage<TRow, TList> : ComponentBase, IDisposable
 
     /// <summary>The page's own address, without filters.</summary>
     protected abstract string Path { get; }
+
+    private FilterAddress Filters => filterAddress ??= new(Path);
 
     /// <summary>The page's address with the filters of the moment.</summary>
     protected abstract string Address { get; }
@@ -163,14 +165,11 @@ public abstract class ReportListPage<TRow, TList> : ComponentBase, IDisposable
     /// <summary>A link to this page from this page (the menu, the browser's back) reads the filters again.</summary>
     private void AddressChanged(object? sender, LocationChangedEventArgs args)
     {
-        if (ReportTexts.SameAddress(args.Location, written)
-            || !new Uri(args.Location).AbsolutePath.Equals(Path, StringComparison.OrdinalIgnoreCase))
+        if (!Filters.IsNews(args.Location))
         {
             return;
         }
 
-        // Another address was opened over the page's own: coming back to that one is news again.
-        written = null;
         _ = InvokeAsync(async () =>
         {
             await OpenAsync(args.Location);
@@ -230,8 +229,7 @@ public abstract class ReportListPage<TRow, TList> : ComponentBase, IDisposable
 
         if (!Unread.Any(null) && Problem is null)
         {
-            written = Navigation.ToAbsoluteUri(Address).AbsoluteUri;
-            Navigation.NavigateTo(written, replace: true);
+            Filters.Write(Navigation, Address);
         }
 
         await LoadAsync();

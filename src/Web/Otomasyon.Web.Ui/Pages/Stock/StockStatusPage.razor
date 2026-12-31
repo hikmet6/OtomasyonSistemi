@@ -240,7 +240,8 @@ else
     private readonly LiveListReload reload = new(PageSize);
     private LiveRefresher? live;
     private bool disposed;
-    private string? written;
+    private readonly LatestRead opened = new();
+    private readonly FilterAddress filters = new(ReportTexts.StockStatusPath);
 
     private bool mayPickProduct;
     private bool mayPickBin;
@@ -294,8 +295,7 @@ else
         }
 
         Navigation.LocationChanged += AddressChanged;
-        await ReadAddressAsync(Navigation.Uri);
-        await LoadAsync();
+        await OpenAddressAsync(Navigation.Uri);
     }
 
     public void Dispose()
@@ -307,29 +307,43 @@ else
 
     private void AddressChanged(object? sender, LocationChangedEventArgs args)
     {
-        if (ReportTexts.SameAddress(args.Location, written) || !new Uri(args.Location).AbsolutePath.Equals(ReportTexts.StockStatusPath, StringComparison.OrdinalIgnoreCase))
+        if (!filters.IsNews(args.Location))
         {
             return;
         }
 
         _ = InvokeAsync(async () =>
         {
-            await ReadAddressAsync(args.Location);
-            await LoadAsync();
+            await OpenAddressAsync(args.Location);
             StateHasChanged();
         });
     }
 
-    private async Task ReadAddressAsync(string uri)
+    /// <summary>
+    /// Reads the filters from the address and the list with them. Another address opened meanwhile takes over: this one is
+    /// then left where it is. A filter chosen meanwhile stays, and the list is read with it (SOLID-10, E-bug-5).
+    /// </summary>
+    private async Task OpenAddressAsync(string uri)
+    {
+        var mine = opened.Start();
+        generation++;
+        loading = true;
+        await ReadAddressAsync(uri, () => opened.IsLatest(mine));
+        if (opened.IsLatest(mine))
+        {
+            await LoadAsync();
+        }
+    }
+
+    /// <summary>
+    /// The filters an address names, all of them before the first await; a name looked up for a box is taken only while
+    /// <paramref name="current"/> says the address was not overtaken and the box still has that filter.
+    /// </summary>
+    private async Task ReadAddressAsync(string uri, Func<bool> current)
     {
         var address = ReportTexts.ParseQuery(uri);
         var query = ReportTexts.ReadStockAddress(address);
         branchId = query.BranchId is { } wanted && branches.Any(b => b.Id == wanted) ? wanted : null;
-        if (address.Count == 0)
-        {
-            branchId = await Location.InitialAsync([.. branches.Select(b => b.Id)]);
-        }
-
         search.Open(query.Text);
         brandId = query.BrandId;
         categoryId = query.CategoryId;
@@ -339,17 +353,32 @@ else
         receiptFrom = query.ReceiptFrom?.ToDateTime(TimeOnly.MinValue);
         receiptTo = query.ReceiptTo?.ToDateTime(TimeOnly.MinValue);
         documentless = query.Documentless;
+        (productId, product) = (query.ProductId, null);
+        (binId, bin) = (branchId is null ? null : query.BinId, null);
 
-        productId = query.ProductId;
-        product = null;
-        if (productId is { } card && mayPickProduct && await Operations.GetFormAsync(card) is { Succeeded: true } form)
+        if (address.Count == 0)
         {
-            product = form.Value;
+            var initial = await Location.InitialAsync([.. branches.Select(b => b.Id)]);
+            if (!current())
+            {
+                return;
+            }
+
+            branchId = initial;
         }
 
-        binId = branchId is null ? null : query.BinId;
-        bin = null;
-        if (binId is { } shelf && mayPickBin && await Inventory.GetBinsAsync(branchId!.Value) is { Succeeded: true } bins)
+        if (productId is { } card && mayPickProduct)
+        {
+            var form = await Operations.GetFormAsync(card);
+            if (!current())
+            {
+                return;
+            }
+
+            product = productId == card ? form.Value : product;
+        }
+
+        if (binId is { } shelf && mayPickBin && await Inventory.GetBinsAsync(branchId!.Value) is { Succeeded: true } bins && current() && binId == shelf)
         {
             bin = bins.Value!.FirstOrDefault(b => b.Id == shelf);
             binId = bin?.Id;
@@ -472,8 +501,7 @@ else
 
     private async Task ApplyAsync()
     {
-        written = Navigation.ToAbsoluteUri(ReportTexts.StockAddress(ReportTexts.StockStatusPath, Query)).AbsoluteUri;
-        Navigation.NavigateTo(written, replace: true);
+        filters.Write(Navigation, ReportTexts.StockAddress(ReportTexts.StockStatusPath, Query));
         await LoadAsync();
     }
 

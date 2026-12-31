@@ -248,7 +248,8 @@ else
     private readonly LiveListReload reload = new(PageSize);
     private LiveRefresher? live;
     private bool disposed;
-    private string? written;
+    private readonly LatestRead opened = new();
+    private readonly FilterAddress filters = new(ReportTexts.MovementsPath);
 
     private bool mayPickProduct;
     private bool mayPickBin;
@@ -297,8 +298,7 @@ else
         }
 
         Navigation.LocationChanged += AddressChanged;
-        await ReadAddressAsync(Navigation.Uri);
-        await LoadAsync();
+        await OpenAddressAsync(Navigation.Uri);
     }
 
     public void Dispose()
@@ -311,33 +311,44 @@ else
     /// <summary>A link to this page from this page (the menu, "Hareketleri gör") re-reads the filters.</summary>
     private void AddressChanged(object? sender, LocationChangedEventArgs args)
     {
-        if (ReportTexts.SameAddress(args.Location, written) || !new Uri(args.Location).AbsolutePath.Equals(ReportTexts.MovementsPath, StringComparison.OrdinalIgnoreCase))
+        if (!filters.IsNews(args.Location))
         {
             return;
         }
 
         _ = InvokeAsync(async () =>
         {
-            await ReadAddressAsync(args.Location);
-            await LoadAsync();
+            await OpenAddressAsync(args.Location);
             StateHasChanged();
         });
     }
 
     /// <summary>
-    /// The filters an address names. With none, the location is the remembered one (as on the other screens); with any,
-    /// the address's alone, so a document's link is not cut down to another location.
+    /// Reads the filters from the address and the list with them. Another address opened meanwhile takes over: this one is
+    /// then left where it is. A filter chosen meanwhile stays, and the list is read with it (SOLID-10, E-bug-5).
     /// </summary>
-    private async Task ReadAddressAsync(string uri)
+    private async Task OpenAddressAsync(string uri)
+    {
+        var mine = opened.Start();
+        generation++;
+        loading = true;
+        await ReadAddressAsync(uri, () => opened.IsLatest(mine));
+        if (opened.IsLatest(mine))
+        {
+            await LoadAsync();
+        }
+    }
+
+    /// <summary>
+    /// The filters an address names, all of them before the first await; a name looked up for a box is taken only while
+    /// <paramref name="current"/> says the address was not overtaken and the box still has that filter. With none, the location is the remembered one (as on the
+    /// other screens); with any, the address's alone, so a document's link is not cut down to another location.
+    /// </summary>
+    private async Task ReadAddressAsync(string uri, Func<bool> current)
     {
         var address = ReportTexts.ParseQuery(uri);
         var query = ReportTexts.ReadMovementAddress(address);
         branchId = query.BranchId is { } wanted && branches.Any(b => b.Id == wanted) ? wanted : null;
-        if (address.Count == 0)
-        {
-            branchId = await Location.InitialAsync([.. branches.Select(b => b.Id)]);
-        }
-
         from = query.From?.ToDateTime(TimeOnly.MinValue);
         to = query.To?.ToDateTime(TimeOnly.MinValue);
         kind = query.Kind;
@@ -345,24 +356,44 @@ else
         document = query.Document;
         documentKind = query.DocumentKind;
         documentId = query.DocumentId;
+        (productId, product) = (query.ProductId, null);
+        (binId, bin) = (branchId is null ? null : query.BinId, null);
+        (partyId, party) = (query.PartyId, null);
 
-        productId = query.ProductId;
-        product = null;
-        if (productId is { } card && mayPickProduct && await Operations.GetFormAsync(card) is { Succeeded: true } form)
+        if (address.Count == 0)
         {
-            product = form.Value;
+            var initial = await Location.InitialAsync([.. branches.Select(b => b.Id)]);
+            if (!current())
+            {
+                return;
+            }
+
+            branchId = initial;
         }
 
-        binId = branchId is null ? null : query.BinId;
-        bin = null;
-        if (binId is { } shelf && mayPickBin && await Inventory.GetBinsAsync(branchId!.Value) is { Succeeded: true } bins)
+        if (productId is { } card && mayPickProduct)
         {
-            bin = bins.Value!.FirstOrDefault(b => b.Id == shelf);
+            var form = await Operations.GetFormAsync(card);
+            if (!current())
+            {
+                return;
+            }
+
+            product = productId == card ? form.Value : product;
         }
 
-        partyId = query.PartyId;
-        party = null;
-        if (partyId is { } id && mayPickParty && await Parties.GetAsync(id) is { Succeeded: true, Value: { } card2 })
+        if (binId is { } shelf && mayPickBin)
+        {
+            var bins = await Inventory.GetBinsAsync(branchId!.Value);
+            if (!current())
+            {
+                return;
+            }
+
+            bin = binId == shelf ? bins.Value?.FirstOrDefault(b => b.Id == shelf) : bin;
+        }
+
+        if (partyId is { } id && mayPickParty && await Parties.GetAsync(id) is { Succeeded: true, Value: { } card2 } && current() && partyId == id)
         {
             party = new PartyListItem(card2.Id, card2.Code, card2.Title, card2.Kind, card2.IsCustomer, card2.IsSupplier, card2.IsActive);
         }
@@ -474,8 +505,7 @@ else
     /// <summary>Writes the filters into the address (no new history entry) and reloads the list.</summary>
     private async Task ApplyAsync()
     {
-        written = Navigation.ToAbsoluteUri(ReportTexts.MovementAddress(Query)).AbsoluteUri;
-        Navigation.NavigateTo(written, replace: true);
+        filters.Write(Navigation, ReportTexts.MovementAddress(Query));
         await LoadAsync();
     }
 

@@ -132,7 +132,8 @@
     private readonly LiveListReload reload = new(PageSize);
     private LiveRefresher? live;
     private bool disposed;
-    private string? written;
+    private readonly LatestRead opened = new();
+    private readonly FilterAddress filters = new(ReportTexts.BinContentsPath);
     private bool mayPickBin;
     private bool mayOpenMovements;
     private System.Security.Claims.ClaimsPrincipal viewer = new();
@@ -164,8 +165,7 @@
         }
 
         Navigation.LocationChanged += AddressChanged;
-        await ReadAddressAsync(Navigation.Uri);
-        await LoadAsync();
+        await OpenAddressAsync(Navigation.Uri);
     }
 
     public void Dispose()
@@ -177,31 +177,61 @@
 
     private void AddressChanged(object? sender, LocationChangedEventArgs args)
     {
-        if (ReportTexts.SameAddress(args.Location, written) || !new Uri(args.Location).AbsolutePath.Equals(ReportTexts.BinContentsPath, StringComparison.OrdinalIgnoreCase))
+        if (!filters.IsNews(args.Location))
         {
             return;
         }
 
         _ = InvokeAsync(async () =>
         {
-            await ReadAddressAsync(args.Location);
-            await LoadAsync();
+            await OpenAddressAsync(args.Location);
             StateHasChanged();
         });
     }
 
-    /// <summary>The location is required here: the address's, else the remembered one, else the first the user may see.</summary>
-    private async Task ReadAddressAsync(string uri)
+    /// <summary>
+    /// Reads the filters from the address and the list with them. Another address opened meanwhile takes over: this one is
+    /// then left where it is. A filter chosen meanwhile stays, and the list is read with it (SOLID-10, E-bug-5).
+    /// </summary>
+    private async Task OpenAddressAsync(string uri)
+    {
+        var mine = opened.Start();
+        generation++;
+        loading = true;
+        await ReadAddressAsync(uri, () => opened.IsLatest(mine));
+        if (opened.IsLatest(mine))
+        {
+            await LoadAsync();
+        }
+    }
+
+    /// <summary>
+    /// The location is required here: the address's, else the remembered one, else the first the user may see. What is looked up is
+    /// taken only while <paramref name="current"/> says the address was not overtaken.
+    /// </summary>
+    private async Task ReadAddressAsync(string uri, Func<bool> current)
     {
         var query = ReportTexts.ReadStockAddress(ReportTexts.ParseQuery(uri));
-        branchId = query.BranchId is { } wanted && branches.Any(b => b.Id == wanted)
-            ? wanted
-            : await Location.InitialAsync([.. branches.Select(b => b.Id)], allowAll: false) ?? branches.FirstOrDefault()?.Id;
         prefix = query.Prefix;
         binKind = query.BinKind;
+        (binId, bin) = (null, null);
+        if (query.BranchId is { } wanted && branches.Any(b => b.Id == wanted))
+        {
+            branchId = wanted;
+        }
+        else
+        {
+            var initial = await Location.InitialAsync([.. branches.Select(b => b.Id)], allowAll: false) ?? branches.FirstOrDefault()?.Id;
+            if (!current())
+            {
+                return;
+            }
+
+            branchId = initial;
+        }
+
         binId = branchId is null ? null : query.BinId;
-        bin = null;
-        if (binId is { } shelf && mayPickBin && await Inventory.GetBinsAsync(branchId!.Value) is { Succeeded: true } bins)
+        if (binId is { } shelf && mayPickBin && await Inventory.GetBinsAsync(branchId!.Value) is { Succeeded: true } bins && current() && binId == shelf)
         {
             bin = bins.Value!.FirstOrDefault(b => b.Id == shelf);
             binId = bin?.Id;
@@ -247,8 +277,7 @@
 
     private async Task ApplyAsync()
     {
-        written = Navigation.ToAbsoluteUri(ReportTexts.StockAddress(ReportTexts.BinContentsPath, Query)).AbsoluteUri;
-        Navigation.NavigateTo(written, replace: true);
+        filters.Write(Navigation, ReportTexts.StockAddress(ReportTexts.BinContentsPath, Query));
         await LoadAsync();
     }
 
