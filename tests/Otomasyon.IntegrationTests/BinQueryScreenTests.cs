@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
+using MudBlazor.Extensions;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -40,6 +41,98 @@ public sealed class BinQueryScreenTests
         Assert.Null(asked);
         Assert.Equal(said is not null, html.Contains("mud-alert", StringComparison.Ordinal));
         Assert.Contains(said ?? "Raf Sorgula", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The menu opens the page without a label: it starts again, so that the address always names the shelf that is shown (SOLID-11 web-d).
+    /// The same shelf asked for again gets its address, and the way back shows it.
+    /// </summary>
+    [Fact]
+    public async Task Opened_again_from_the_menu_it_starts_empty()
+    {
+        var navigation = new TransferScreenTests.Navigation();
+        navigation.NavigateTo("/raf-sorgula?etiket=B:DEPO:AB01");
+        await using var screen = Screen(navigation, () => Task.CompletedTask);
+        var root = await screen.ShowAsync<BinQueryPage>([]);
+        Assert.Equal((true, "B:DEPO:AB01"), await ShownAsync());
+
+        await GoAsync("/raf-sorgula");
+        Assert.Equal((false, string.Empty), await ShownAsync());
+
+        await screen.TypeAsync("Raf kodu ya da etiket", "ab01");
+        await SearchAsync(screen);
+        Assert.Equal((true, "B:DEPO:AB01"), await ShownAsync());
+        Assert.Equal("/raf-sorgula?etiket=B%3ADEPO%3AAB01", new Uri(navigation.Uri).PathAndQuery);
+
+        await GoAsync("/raf-sorgula");
+        await GoAsync("/raf-sorgula?etiket=B:DEPO:AB01");
+        Assert.Equal((true, "B:DEPO:AB01"), await ShownAsync());
+
+        Task GoAsync(string address) => screen.RunAsync(() =>
+        {
+            navigation.NavigateTo(address);
+            return Task.CompletedTask;
+        });
+
+        async Task<(bool Shelf, string? Typed)> ShownAsync() =>
+            ((await screen.HtmlAsync(root)).Contains("Depo (DEPO) · AB01", StringComparison.Ordinal), Box(screen).GetState(b => b.Value));
+    }
+
+    /// <summary>A shelf still being read when the menu is pressed does not come up afterwards.</summary>
+    [Fact]
+    public async Task A_shelf_still_being_read_is_given_up_with_its_address()
+    {
+        var navigation = new TransferScreenTests.Navigation();
+        navigation.NavigateTo("/raf-sorgula?etiket=B:DEPO:AB01");
+        var answers = new TaskCompletionSource();
+        await using var screen = Screen(navigation, () => answers.Task);
+        var root = await screen.BeginAsync<BinQueryPage>();
+        Assert.Contains("mud-progress-linear", await screen.HtmlAsync(root), StringComparison.Ordinal);
+
+        await screen.RunAsync(() =>
+        {
+            navigation.NavigateTo("/raf-sorgula");
+            return Task.CompletedTask;
+        });
+        Assert.DoesNotContain("mud-progress-linear", await screen.HtmlAsync(root), StringComparison.Ordinal);
+
+        answers.SetResult();
+        await root.QuiescenceTask;
+        Assert.DoesNotContain("AB01", await screen.HtmlAsync(root), StringComparison.Ordinal);
+    }
+
+    private static MudTextField<string> Box(ComponentRenderer screen) => screen.Parts<MudTextField<string>>().Single();
+
+    private static Task SearchAsync(ComponentRenderer screen) => screen.RunAsync(() => Box(screen).OnAdornmentClick.InvokeAsync(new MouseEventArgs()));
+
+    /// <summary>The page over an address that names its shelf; every shelf is AB01 of the one location, read once <paramref name="answers"/> is done.</summary>
+    private static ComponentRenderer Screen(NavigationManager navigation, Func<Task> answers)
+    {
+        var depot = new BinBranchSummary(Guid.NewGuid(), "DEPO", "Depo", true, 2, 2);
+        var shelf = new BinInfo(Guid.NewGuid(), depot.BranchId, "DEPO", BinKind.Shelf, "AB01", null, true, true);
+        return ComponentRenderer.CreateFor([InventoryPermissions.BinsView, InventoryPermissions.StockView], services =>
+        {
+            services.AddSingleton(navigation);
+            services.AddSupplyValueFromQueryProvider();
+            services.AddSingleton(Fake.Of<IInventoryClient>(async (name, _) =>
+            {
+                switch (name)
+                {
+                    case nameof(IInventoryClient.GetBinBranchesAsync):
+                        return ApiResult<IReadOnlyList<BinBranchSummary>>.Success([depot]);
+                    case nameof(IInventoryClient.GetStorageConditionsAsync):
+                        return ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([]);
+                    case nameof(IInventoryClient.ResolveBinAsync):
+                        await answers();
+                        return ApiResult<BinInfo>.Success(shelf);
+                    default:
+                        throw new NotSupportedException(name);
+                }
+            }));
+            services.AddSingleton(Fake.Of<ICatalogClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<UnitSummary>>.Success([]))));
+            services.AddSingleton(Fake.Of<IStockClient>((_, _) => Task.FromResult<object>(ApiResult<BinContents>.Success(new BinContents(shelf, 0, [])))));
+            services.AddSingleton(Fake.Of<ISearchClient>((_, _) => Task.FromResult<object>(ApiResult<CurrentDeviceResponse>.Failed(["Aygıt yok."]))));
+        });
     }
 
     /// <summary>Types into the box and searches: the label the page went to, and the page.</summary>

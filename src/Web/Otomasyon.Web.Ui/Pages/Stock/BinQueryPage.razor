@@ -188,7 +188,16 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (Etiket is { Length: > 0 } label && label != shownLabel)
+        if (Etiket is not { Length: > 0 } label)
+        {
+            if (shownLabel is not null)
+            {
+                // Opened again from the menu: the shelf shown is always the one the address names, so none is.
+                (shownLabel, code, error) = (null, string.Empty, null);
+                query.Clear();
+            }
+        }
+        else if (label != shownLabel)
         {
             shownLabel = label;
             code = label;
