@@ -27,7 +27,24 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         "inventory.CountTasks", "inventory.ShelfMisses",
         "inventory.Reservations", "inventory.CustomerOrderLines", "inventory.CustomerOrderEvents", "inventory.ProductAllocations",
         "inventory.PickLists", "inventory.PickListLines", "inventory.PickListPicks", "inventory.PutawayLists", "inventory.PutawayListLines",
-        "catalog.Products",
+        "catalog.Products", "parties.Parties",
+    ];
+
+    /// <summary>No record of stock, sales, purchases or counts: the catalog's lists, people and rights, places, the jobs themselves and the migrations.</summary>
+    private static readonly string[] Others =
+    [
+        "catalog.AffixDefinitions", "catalog.AttributeDefinitions", "catalog.BaseCodeAliases", "catalog.BaseCodeRules", "catalog.BaseCodes",
+        "catalog.BaseCodeValues", "catalog.BeltProfileEquivalences", "catalog.BeltProfiles", "catalog.BeltSpecs", "catalog.Brands",
+        "catalog.Categories", "catalog.CategoryCounters", "catalog.EquivalenceClassRelations", "catalog.EquivalenceGroups",
+        "catalog.EquivalenceOverrides", "catalog.EquivalenceReaches", "catalog.EquivalenceStates", "catalog.ProductAffixes",
+        "catalog.ProductAltCode", "catalog.ProductBarcode", "catalog.ProductLocationLevel", "catalog.ProductUnitLink", "catalog.Units",
+        "identity.AspNetRoleClaims", "identity.AspNetRoles", "identity.AspNetUserClaims", "identity.AspNetUserLogins", "identity.AspNetUserRoles",
+        "identity.AspNetUsers", "identity.AspNetUserTokens", "identity.BranchAccess", "identity.Permissions", "identity.RegisteredDevices",
+        "identity.RegisteredDeviceUsers", "identity.RolePermissions", "identity.UserFavorites", "identity.UserPermissions",
+        "inventory.Bins", "inventory.StockReasons", "inventory.StorageConditions", "org.Branches", "org.Companies",
+        "jobs.JobRuns", "jobs.JobSchedules",
+        "catalog.__EFMigrationsHistory", "identity.__EFMigrationsHistory", "inventory.__EFMigrationsHistory", "jobs.__EFMigrationsHistory",
+        "org.__EFMigrationsHistory", "parties.__EFMigrationsHistory", "reporting.__EFMigrationsHistory",
     ];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -75,6 +92,21 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         });
     }
 
+    /// <summary>A new table is on neither list: whoever adds it decides here whether a job may ever empty it.</summary>
+    [Fact]
+    public async Task Every_table_is_classified()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        string[] classified = [.. Protected, .. Others, .. scope.ServiceProvider.GetServices<IScheduledJob>().SelectMany(job => job.Definition.EmptiedTables)];
+        var tables = (await CountsAsync()).Keys;
+
+        var unknown = tables.Except(classified).Order(StringComparer.Ordinal).ToList();
+        Assert.True(unknown.Count == 0,
+            $"Classify {string.Join(", ", unknown)}: a record of stock, sales, purchases or counts belongs in Protected, anything else in Others.");
+        Assert.Empty(classified.Except(tables));
+        Assert.Empty(Others.Intersect(classified.Except(Others)));
+    }
+
     /// <summary>
     /// Old records of every protected kind, every job with its shortest period: only the tables a job declares lose rows, and the
     /// contents of the protected ones stay as they are.
@@ -87,8 +119,8 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         Assert.All(Protected, table => Assert.True(start[table] > 0, $"{table} has no record: the test proves nothing about it."));
         var records = await ContentsAsync();
 
-        // Every record is now older than the shortest period. Nothing is asked over HTTP from here on.
-        factory.Clock.Offset = TimeSpan.FromDays(400);
+        // Every record is now older than any shortest period. Nothing is asked over HTTP from here on.
+        factory.Clock.Offset = TimeSpan.FromDays(20 * 366);
         var deleted = new Dictionary<string, int>();
         await using var scope = factory.Services.CreateAsyncScope();
         foreach (var job in scope.ServiceProvider.GetServices<IScheduledJob>())
@@ -106,6 +138,8 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
                 .Except(job.Definition.EmptiedTables));
         }
 
+        Assert.All(scope.ServiceProvider.GetServices<IScheduledJob>().Select(job => job.Definition.Key), key => Assert.True(
+            deleted.GetValueOrDefault(key) > 0, $"{key} deleted nothing: the test proves nothing about it; give it old records in FillAsync."));
         Assert.Equal(records, await ContentsAsync());
         Assert.Equal(1, deleted[ClosedDistributionListsJob.Key]);
         Assert.Equal(start["inventory.Notifications"], deleted[OldNotificationsJob.Key]);
