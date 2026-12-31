@@ -36,6 +36,32 @@ public sealed class SaleScreenTests
 
     private static PartyListItem Customer(string title) => new(Guid.NewGuid(), "C-" + title[..1], title, PartyKind.Company, true, false, true);
 
+    /// <summary>Every quick action by name: one that is added is missing here and is never posted as another.</summary>
+    [Fact]
+    public void Every_quick_action_has_its_own_operation_and_permission() =>
+        Assert.Equal(
+            [
+                (QuickOperationPage.QuickAction.Sale, StockOperationKind.Sale, InventoryPermissions.StockExitSell),
+                (QuickOperationPage.QuickAction.Waste, StockOperationKind.Waste, InventoryPermissions.StockExitWaste),
+                (QuickOperationPage.QuickAction.InternalUse, StockOperationKind.InternalUse, InventoryPermissions.StockExitInternalUse),
+                (QuickOperationPage.QuickAction.Damage, StockOperationKind.Damage, InventoryPermissions.DamagedMark),
+                (QuickOperationPage.QuickAction.Move, StockOperationKind.Move, InventoryPermissions.StockMoveMove),
+                (QuickOperationPage.QuickAction.Reserve, (StockOperationKind?)null, InventoryPermissions.ReservationsCreate),
+            ],
+            Enum.GetValues<QuickOperationPage.QuickAction>().Select(a => (a, QuickOperationPage.KindOf(a), QuickOperationPage.PermissionOf(a))));
+
+    /// <summary>The same for the tabs of Stok Çıkış.</summary>
+    [Fact]
+    public void Every_tab_of_the_exit_page_has_its_own_operation_and_permission() =>
+        Assert.Equal(
+            [
+                (StockExitPage.ExitTab.Sale, StockOperationKind.Sale, InventoryPermissions.StockExitSell),
+                (StockExitPage.ExitTab.Reserve, (StockOperationKind?)null, InventoryPermissions.ReservationsCreate),
+                (StockExitPage.ExitTab.Waste, StockOperationKind.Waste, InventoryPermissions.StockExitWaste),
+                (StockExitPage.ExitTab.InternalUse, StockOperationKind.InternalUse, InventoryPermissions.StockExitInternalUse),
+            ],
+            Enum.GetValues<StockExitPage.ExitTab>().Select(t => (t, StockExitPage.KindOf(t), StockExitPage.PermissionOf(t))));
+
     [Fact]
     public async Task A_quick_sale_that_was_written_leaves_nothing_for_the_next_one()
     {

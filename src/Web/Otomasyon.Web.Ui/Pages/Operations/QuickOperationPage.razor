@@ -201,7 +201,7 @@ else
     private StockOperationResult? written;
     private bool busy;
 
-    private enum QuickAction
+    public enum QuickAction
     {
         Sale,
         Waste,
@@ -221,15 +221,20 @@ else
         _ => "Ayır",
     };
 
-    private static string PermissionOf(QuickAction action) => action switch
+    /// <summary>The operation an action posts; null for Ayır, which opens a reservation. A new action must be named here: none is posted as another.</summary>
+    public static StockOperationKind? KindOf(QuickAction action) => action switch
     {
-        QuickAction.Sale => InventoryPermissions.StockExitSell,
-        QuickAction.Waste => InventoryPermissions.StockExitWaste,
-        QuickAction.InternalUse => InventoryPermissions.StockExitInternalUse,
-        QuickAction.Damage => InventoryPermissions.DamagedMark,
-        QuickAction.Move => InventoryPermissions.StockMoveMove,
-        _ => InventoryPermissions.ReservationsCreate,
+        QuickAction.Sale => StockOperationKind.Sale,
+        QuickAction.Waste => StockOperationKind.Waste,
+        QuickAction.InternalUse => StockOperationKind.InternalUse,
+        QuickAction.Damage => StockOperationKind.Damage,
+        QuickAction.Move => StockOperationKind.Move,
+        QuickAction.Reserve => null,
+        _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
     };
+
+    public static string PermissionOf(QuickAction action) =>
+        KindOf(action) is { } kind ? StockOperationRoutes.PermissionOf(kind) : InventoryPermissions.ReservationsCreate;
 
     protected override async Task OnInitializedAsync()
     {
@@ -501,7 +506,7 @@ else
             ToBinId: action == QuickAction.Move ? line.ToBin?.Id : null);
         busy = true;
         (failure, saved, written) = (null, null, null);
-        if (action == QuickAction.Reserve)
+        if (KindOf(action) is not { } kind)
         {
             var request = new CreateOrderRequest(null, bin.BranchId, customer?.Id ?? Guid.Empty, null, null, [source]);
             request = request with { OverrideAllocation = past.For(request, pastAllocation) };
@@ -512,14 +517,6 @@ else
         }
         else
         {
-            var kind = action switch
-            {
-                QuickAction.Sale => StockOperationKind.Sale,
-                QuickAction.Waste => StockOperationKind.Waste,
-                QuickAction.InternalUse => StockOperationKind.InternalUse,
-                QuickAction.Damage => StockOperationKind.Damage,
-                _ => StockOperationKind.Move,
-            };
             var request = new StockOperationRequest(
                 null, [line.Priced(source, canPrice && action == QuickAction.Sale)], bin.BranchId,
                 PartyId: action == QuickAction.Sale ? customer?.Id : null,

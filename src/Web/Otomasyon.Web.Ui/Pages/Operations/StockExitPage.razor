@@ -180,7 +180,7 @@ else
     private string? searchText;
     private bool busy;
 
-    private enum ExitTab
+    public enum ExitTab
     {
         Sale,
         Reserve,
@@ -205,20 +205,18 @@ else
         _ => "İç kullanım",
     };
 
-    private static string PermissionOf(ExitTab tab) => tab switch
-    {
-        ExitTab.Sale => InventoryPermissions.StockExitSell,
-        ExitTab.Reserve => InventoryPermissions.ReservationsCreate,
-        ExitTab.Waste => InventoryPermissions.StockExitWaste,
-        _ => InventoryPermissions.StockExitInternalUse,
-    };
-
-    private static StockOperationKind KindOf(ExitTab tab) => tab switch
+    /// <summary>The operation a tab posts; null for Müşteri için ayır, which opens a reservation. A new tab must be named here: none is posted as another.</summary>
+    public static StockOperationKind? KindOf(ExitTab tab) => tab switch
     {
         ExitTab.Sale => StockOperationKind.Sale,
         ExitTab.Waste => StockOperationKind.Waste,
-        _ => StockOperationKind.InternalUse,
+        ExitTab.InternalUse => StockOperationKind.InternalUse,
+        ExitTab.Reserve => null,
+        _ => throw new ArgumentOutOfRangeException(nameof(tab), tab, null),
     };
+
+    public static string PermissionOf(ExitTab tab) =>
+        KindOf(tab) is { } kind ? StockOperationRoutes.PermissionOf(kind) : InventoryPermissions.ReservationsCreate;
 
     protected override async Task OnInitializedAsync()
     {
@@ -377,7 +375,7 @@ else
         busy = true;
         failure = null;
         var trimmed = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
-        if (tab == ExitTab.Reserve)
+        if (KindOf(tab) is not { } kind)
         {
             var request = new CreateOrderRequest(
                 null, branch.BranchId, customer?.Id ?? Guid.Empty, expiresAt is { } day ? DateOnly.FromDateTime(day) : null, trimmed,
@@ -398,7 +396,6 @@ else
             return;
         }
 
-        var kind = KindOf(tab);
         var operation = new StockOperationRequest(
             null,
             [.. lines.Select(l => l.ToLine(kind, canPrice))],
