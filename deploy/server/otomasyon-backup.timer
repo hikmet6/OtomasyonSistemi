@@ -1,0 +1,10 @@
+[Unit]
+Description=Otomasyon nightly backup at 02:00, before the scheduled jobs at 03:00 (ADR 0027)
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+# A night the server was off is made up for after it starts.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Otomasyon nightly backup
+After=network-online.target mssql-server.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/otomasyon-backup
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
