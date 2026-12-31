@@ -118,7 +118,7 @@ public sealed class OrderReadTests(OtomasyonApiFactory factory) : IClassFixture<
         await world.ReceiveAsync(b.Id, BinAreas.IncomingCode, 1);
         await world.MoveDeliveryAsync(both, OrderTestData.Today.AddDays(-1));
 
-        Assert.Equal(new OrderSummary(3, 0, 1, 1, ToPick: 1), await SummaryAsync());
+        Assert.Equal(new OrderSummary(3, 0, 1, 1, ToPick: 1, Repeated: 1), await SummaryAsync());
         await world.Admin.ActedAsync(both, "cancel", new CancelOrderRequest(StockOperationTestData.NewKey(), (await world.Admin.ReservationAsync(both)).Header.Version));
         Assert.Equal(new OrderSummary(2, 0, 0, 0, ToPick: 1), await SummaryAsync());
     }

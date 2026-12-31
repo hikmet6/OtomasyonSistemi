@@ -73,7 +73,7 @@ public sealed class TransferWorkTests(OtomasyonApiFactory factory) : IClassFixtu
         route = route.For(await route.OpenedAsync(new TransferProduct(product, 10)));
         await IsAsync(new(1, 0, 0, 0), nothing);
         await route.PickedAsync(product, 4);
-        await IsAsync(new(1, 1, 0, 0), nothing);
+        await IsAsync(new(1, 1, 0, 0, Repeated: 1), nothing);
         await route.PickedAsync(product, 6);
         await IsAsync(new(0, 1, 0, 0), nothing);
 

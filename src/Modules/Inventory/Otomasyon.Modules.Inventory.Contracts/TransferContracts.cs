@@ -357,9 +357,10 @@ public sealed record DispatchSlipLine(
 /// The transfers that wait for someone where the caller has İşlem access (Bekleyen İşler, T2-06): <paramref name="ToPick"/>,
 /// <paramref name="AwaitingVehicle"/> (a half-picked one is in both) and <paramref name="Differences"/> (goods that did not come
 /// with the rest, a report of surplus goods without an answer) at the sender, <paramref name="Incoming"/> (a vehicle nothing
-/// was taken over from yet) at the receiver.
+/// was taken over from yet) at the receiver. <paramref name="Repeated"/> (T2-13) is how many are both to pick and waiting for the
+/// vehicle when the caller sees both rows: it is taken off the badge, no other number is less for it.
 /// </summary>
-public sealed record TransferSummary(int ToPick, int AwaitingVehicle, int Incoming, int Differences);
+public sealed record TransferSummary(int ToPick, int AwaitingVehicle, int Incoming, int Differences, int Repeated = 0);
 
 /// <summary>A product and condition of a transfer in Gidecekler, in base units.</summary>
 public sealed record OutgoingTransferLine(

@@ -37,8 +37,17 @@ internal sealed partial class TransferService
         }
 
         Task<int> CountAsync(string state) => InState(db.Transfers.AsNoTracking(), state, working).CountAsync(cancellationToken);
+        Task<List<Guid>> IdsAsync(string state) => InState(db.Transfers.AsNoTracking(), state, working).Select(t => t.Id).ToListAsync(cancellationToken);
+        var (toPick, awaiting) = (await IdsAsync(ToPickState), await IdsAsync(AwaitingVehicleState));
         return (new TransferSummary(
-            await CountAsync(ToPickState), await CountAsync(AwaitingVehicleState), await CountAsync(IncomingState), await CountAsync(DifferenceState)), null);
+            toPick.Count, awaiting.Count, await CountAsync(IncomingState), await CountAsync(DifferenceState), await RepeatedAsync(toPick, awaiting)), null);
+    }
+
+    /// <summary>The half-picked transfers, one job in two rows, when the caller sees both rows (T2-13, R9).</summary>
+    private async Task<int> RepeatedAsync(List<Guid> toPick, List<Guid> awaiting)
+    {
+        var both = toPick.Intersect(awaiting).Count();
+        return both > 0 && await PendingRows.TransfersToPick.IsShownAsync(operations) && await PendingRows.TransfersAwaitingVehicle.IsShownAsync(operations) ? both : 0;
     }
 
     /// <summary>The locations the caller may see, or the one asked for; 403 when that is not among them.</summary>

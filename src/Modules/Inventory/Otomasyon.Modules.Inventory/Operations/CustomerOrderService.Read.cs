@@ -191,24 +191,50 @@ internal sealed partial class CustomerOrderService
                 Expired = g.Count(r => r.Type == CustomerOrderType.Reservation && r.ExpiresAt < today),
             })
             .SingleOrDefaultAsync(cancellationToken);
-        var arrived = counts is null ? [] : await OrderWaiting.ReadAsync(db, open, arrivedOnly: true, cancellationToken);
-        return (new OrderSummary(
-            counts?.Open ?? 0, counts?.Expired ?? 0,
-            counts is null ? 0 : (await OrderStanding.ReadAsync(db, open, today, cancellationToken)).Overdue.Count,
-            arrived.Select(w => w.OrderId).Distinct().Count(),
-            counts is null ? 0 : await ToPick(open).CountAsync(cancellationToken),
-            counts is null ? 0 : await AwaitingDeliveryAsync(open, cancellationToken)), null);
+        if (counts is null)
+        {
+            return (new OrderSummary(0, 0), null);
+        }
+
+        var arrived = (await OrderWaiting.ReadAsync(db, open, arrivedOnly: true, cancellationToken)).Select(w => w.OrderId).ToHashSet();
+        var overdue = (await OrderStanding.ReadAsync(db, open, today, cancellationToken)).Overdue;
+        var toPick = (await ToPick(open).Select(o => o.Id).ToListAsync(cancellationToken)).ToHashSet();
+        var awaiting = await AwaitingDeliveryAsync(open, cancellationToken);
+
+        // Only orders are overdue, arrived or to be picked, so an expired reservation can repeat in the last row alone (no operation
+        // brings its goods there today).
+        var expired = awaiting.Where(o => o.Type == CustomerOrderType.Reservation && o.ExpiresAt < today).Select(o => o.Id).ToHashSet();
+        return (new OrderSummary(counts.Open, counts.Expired, overdue.Count, arrived.Count, toPick.Count, awaiting.Count,
+            await RepeatedAsync(expired, overdue, arrived, toPick, awaiting.Select(o => o.Id).ToHashSet())), null);
     }
 
     /// <summary>
-    /// How many of the documents of <paramref name="open"/> have goods in Gidecekler that the customer still gets (T2-09, K4); those
+    /// How often the documents repeat over the rows the caller sees (T2-13, R9). Picking and delivering are one job of getting the
+    /// document out; being late is the same job, or the allocation of goods that came. Allocating and picking are two.
+    /// </summary>
+    private async Task<int> RepeatedAsync(
+        IReadOnlySet<Guid> expired, IReadOnlySet<Guid> overdue, IReadOnlySet<Guid> arrived, IReadOnlySet<Guid> toPick, IReadOnlySet<Guid> awaiting)
+    {
+        async Task<IReadOnlySet<Guid>> ShownAsync(PendingRowRule row, IReadOnlySet<Guid> ids) =>
+            ids.Count > 0 && await row.IsShownAsync(operations) ? ids : new HashSet<Guid>();
+        var picking = await ShownAsync(PendingRows.ToPick, toPick);
+        var delivering = await ShownAsync(PendingRows.AwaitingDelivery, awaiting);
+        var worked = (await ShownAsync(PendingRows.ArrivedOrders, arrived)).Union(picking).Union(delivering).ToHashSet();
+        return delivering.Count(picking.Contains)
+            + (await ShownAsync(PendingRows.OverdueOrders, overdue)).Count(worked.Contains)
+            + (await ShownAsync(PendingRows.ExpiredReservations, expired)).Count(worked.Contains);
+    }
+
+    /// <summary>
+    /// The documents of <paramref name="open"/> that have goods in Gidecekler that the customer still gets (T2-09, K4); those
     /// of a cancelled or lowered order wait for a shelf.
     /// </summary>
-    private async Task<int> AwaitingDeliveryAsync(IQueryable<CustomerOrder> open, CancellationToken cancellationToken)
+    private async Task<List<CustomerOrder>> AwaitingDeliveryAsync(IQueryable<CustomerOrder> open, CancellationToken cancellationToken)
     {
         var waiting = await WithGoodsWaiting(open.Where(o => o.CancelledAt == null), includeReserved: false).ToListAsync(cancellationToken);
-        return (await OrderPutBack.ReadAsync(db, waiting, cancellationToken))
-            .Where(g => g.Value is { InOutgoing: > 0, Deliverable: > 0 }).Select(g => g.Key.OrderId).Distinct().Count();
+        var deliverable = (await OrderPutBack.ReadAsync(db, waiting, cancellationToken))
+            .Where(g => g.Value is { InOutgoing: > 0, Deliverable: > 0 }).Select(g => g.Key.OrderId).ToHashSet();
+        return [.. waiting.Where(o => deliverable.Contains(o.Id))];
     }
 
     /// <summary>The orders of <paramref name="open"/> with something allocated: goods to be picked (T2-04, K23).</summary>
