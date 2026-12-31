@@ -197,6 +197,7 @@
     private bool mayPerform;
     private bool mayApprove;
     private CountStarter starter = null!;
+    private CountRoute route = null!;
     private SubmitCountResult? finished;
 
     // Decided here: an approver who sent it back goes on to the next one that waits, though this one is counted again.
@@ -273,6 +274,7 @@
     protected override async Task OnInitializedAsync()
     {
         starter = new CountStarter(Counts, Dialogs);
+        route = new CountRoute(Counts, Rounds);
         // This count changed on another device (a line, sent, approved, returned, cancelled): the sheet merges the answer
         // by turn and line id, so the boxes being typed in stay as they are (issue 17, K12).
         live = new LiveRefresher(
@@ -645,7 +647,7 @@
 
         busy = true;
         var asked = Id;
-        var (next, round, failure) = await FindWaitingAsync(header);
+        var (next, round, failure) = await route.FindWaitingAsync(header, Id, openRound);
         busy = false;
         if (Left(asked))
         {
@@ -654,30 +656,13 @@
 
         if (next is { } id)
         {
-            Navigation.NavigateTo(CountRoundScreen.CountAddress(id, round, CountRoundScreen.FilterOf(Durum)));
+            Navigation.NavigateTo(CountRoundScreen.CountAddress(id, round ?? InRound, CountRoundScreen.FilterOf(Durum)));
             return;
         }
 
         Snackbar.Add(
             failure ?? (detail is { Header.Status: CountStatus.PendingApproval } ? "Onay bekleyen başka sayım yok." : "Onay bekleyen sayım kalmadı."),
             failure is null ? Severity.Info : Severity.Error);
-    }
-
-    private async Task<(Guid? Next, Guid? Round, string? Failure)> FindWaitingAsync(CountListItem header)
-    {
-        var (open, failure) = await OpenRoundAsync(header.BranchId);
-        if (failure is not null)
-        {
-            return (null, null, failure);
-        }
-
-        if (open is not null)
-        {
-            return (CountRoundScreen.NextWaiting(open.Places, header.BinId, Id)?.CountId, open.Header.Id, null);
-        }
-
-        var waiting = await Counts.ListAsync(new CountListQuery(CountState.Pending, header.BranchId, Take: 200));
-        return waiting.Value is { } list ? (CountFlow.NextWaiting(list.Items, header)?.Id, InRound, null) : (null, null, waiting.ErrorText);
     }
 
     /// <summary>
@@ -698,7 +683,8 @@
 
         busy = true;
         var asked = Id;
-        var (next, round, none, failed) = await FindNextAsync(shown.Header);
+        var (next, round, none, failed) = await route.FindNextAsync(shown.Header, openRound, declined);
+        round ??= InRound; // as it stands now, before the question
         if (Left(asked))
         {
             busy = false;
@@ -732,57 +718,5 @@
         {
             declined = (place.BinId, place.Code);
         }
-    }
-
-    /// <summary>The place "Sonraki raf" goes to, and the full count it is of; without a place, why not.</summary>
-    private async Task<((Guid BinId, string Code, BinKind Kind)? Place, Guid? Round, string None, bool Failed)> FindNextAsync(CountListItem header)
-    {
-        var (open, failure) = await OpenRoundAsync(header.BranchId);
-        if (failure is not null)
-        {
-            return (null, null, failure, true);
-        }
-
-        if (open is not null)
-        {
-            return CountRoundScreen.NextPlace(open.Places, declined?.BinId ?? header.BinId) is { } place
-                ? ((place.BinId, place.BinCode, place.Kind), open.Header.Id, string.Empty, false)
-                : (null, null, CountRoundScreen.NoneLeft, false);
-        }
-
-        var shelves = await Counts.GetUncountedAsync(new UncountedQuery(header.BranchId));
-        if (shelves.Value is not { } list)
-        {
-            return (null, null, shelves.ErrorText, true);
-        }
-
-        var next = CountFlow.NextShelf(list.Items, declined?.Code ?? (PlaceKind == BinKind.Shelf ? header.BinCode : null))
-            // Nothing but the shelf the user would not begin.
-            ?? list.Items.FirstOrDefault(s => s.BinId == declined?.BinId && s.OpenCountCode is null);
-        return next is { } shelf ? ((shelf.BinId, shelf.Code, BinKind.Shelf), InRound, string.Empty, false)
-            : (null, null, "Sayılmamış stoklu raf kalmadı.", false);
-    }
-
-    /// <summary>The full count that goes on at the location, with its places as they stand now; null without one.</summary>
-    private async Task<(CountRoundDetail? Round, string? Failure)> OpenRoundAsync(Guid branchId)
-    {
-        if (openRound is { } known)
-        {
-            var same = await Rounds.GetAsync(known.Id);
-            if (same.Value is not { Header.IsOpen: false })
-            {
-                return (same.Value, same.Succeeded ? null : same.ErrorText);
-            }
-        }
-
-        // The open one comes first in the list.
-        var rounds = await Rounds.ListAsync(new CountRoundQuery(branchId, Take: 1));
-        if (rounds.Value?.Items.FirstOrDefault() is not { IsOpen: true } open)
-        {
-            return (null, rounds.Succeeded ? null : rounds.ErrorText);
-        }
-
-        var round = await Rounds.GetAsync(open.Id);
-        return (round.Value, round.Succeeded ? null : round.ErrorText);
     }
 }
