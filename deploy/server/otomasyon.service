@@ -4,6 +4,8 @@ After=network.target mssql-server.service
 Wants=mssql-server.service
 # After a reboot SQL Server may need longer than the application waits: keep trying.
 StartLimitIntervalSec=0
+# Before the first release there is nothing to start; without this it would fail every ten seconds.
+ConditionPathExists=/opt/otomasyon/current/Otomasyon.Api.dll
 
 [Service]
 Type=exec

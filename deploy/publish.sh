@@ -5,7 +5,8 @@
 #
 # The address can be kept in deploy/publish.env instead (OTOMASYON_SSH="user@server"); *.env files never
 # enter git. Refuses a working tree that is dirty (--allow-dirty) or has commits GitHub does not have
-# (--allow-unpushed), so that what runs on the server can always be found again.
+# (--allow-unpushed), so that what runs on the server can always be found again. --wait SECONDS is for a release
+# whose migrations need longer than the 300 seconds the server waits for its answer.
 set -Eeuo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,10 +22,16 @@ die() {
 ALLOW_DIRTY=0
 ALLOW_UNPUSHED=0
 TARGET=""
+WAIT=""
 while (($#)); do
   case "$1" in
     --allow-dirty) ALLOW_DIRTY=1 ;;
     --allow-unpushed) ALLOW_UNPUSHED=1 ;;
+    --wait)
+      WAIT="${2:-}"
+      [[ "$WAIT" =~ ^[1-9][0-9]{0,4}$ ]] || die "--wait saniye ister, ör. --wait 1200"
+      shift
+      ;;
     -*) die "Bilinmeyen seçenek: $1" ;;
     *) TARGET="$1" ;;
   esac
@@ -78,13 +85,13 @@ scp "$WORK_DIR/$ARCHIVE" "$TARGET:$ARCHIVE"
 
 say "Sunucuda devreye alınıyor (uygulama bu sırada kısa süre kapanır)..."
 STATUS=0
-ssh -t "$TARGET" "sudo otomasyon-release '$ARCHIVE' '$STAMP' '$DIGEST'" || STATUS=$?
+ssh -t "$TARGET" "sudo otomasyon-release '$ARCHIVE' '$STAMP' '$DIGEST'${WAIT:+ $WAIT}" || STATUS=$?
 case "$STATUS" in
   0)
     say "YAYIN BAŞARILI: $STAMP"
     say "Açık ekranlar 'Yeni sürüm hazır' şeridindeki Yenile düğmesine basılınca yeni sürüme geçer."
     ;;
-  2) die "Yeni sürüm çalışmadı; sunucuda ESKİ SÜRÜM ÇALIŞIYOR. Neden, yukarıdaki günlükte." ;;
-  255) die "Bağlantı koptu. Sunucudaki iş sürüyor olabilir; bir dakika sonra siteyi açıp bakın." ;;
+  42) die "Yeni sürüm çalışmadı; sunucuda ESKİ SÜRÜM ÇALIŞIYOR. Neden, yukarıdaki günlükte." ;;
+  255) die "Bağlantı koptu. Sunucudaki iş sürüyor olabilir; birkaç dakika sonra siteyi açıp bakın. Site açılmıyorsa yeniden yayınlayın." ;;
   *) die "YAYIN BAŞARISIZ. Yapılacaklar yukarıda, sunucunun son satırlarında yazıyor." ;;
 esac
