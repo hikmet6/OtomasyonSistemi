@@ -265,12 +265,14 @@
         {
             error = null; // the tab before had it; this one says its own
             var tabSummary = await Counts.GetSummaryAsync(branchId);
-            if (mine == generation)
+            if (mine != generation)
             {
-                summary = tabSummary.Value;
-                starter.LocksEntry = summary?.LocksEntry ?? true;
+                // Another tab is being read by now, and ends its own loading (SOLID-10 E-bug-2).
+                return;
             }
 
+            summary = tabSummary.Value;
+            starter.LocksEntry = summary?.LocksEntry ?? true;
             loading = false;
             return;
         }

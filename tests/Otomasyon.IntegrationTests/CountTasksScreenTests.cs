@@ -176,9 +176,37 @@ public sealed class CountTasksScreenTests
         Assert.DoesNotContain("Sayımlar okunamadı.", await office.HtmlAsync(), StringComparison.Ordinal);
     }
 
+    /// <summary>The counts of a tab left meanwhile come late: the list opened since is still being read, and says so (SOLID-10 E-bug-2).</summary>
+    [Fact]
+    public async Task A_late_answer_of_the_tab_before_does_not_end_the_reading_of_the_list()
+    {
+        await using var office = new Office();
+        await office.OpenAsync();
+        var before = office.Hold();
+        await office.GoToAsync("/sayim?sekme=tam");
+        var list = office.Hold();
+        await office.GoToAsync("/sayim?sekme=acik");
+        bool Reads() => office.Screen.Parts<MudTable<CountListItem>>().Single().Loading;
+        Assert.True(Reads());
+
+        before.SetResult();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await office.HtmlAsync();
+        Assert.True(Reads());
+
+        list.SetResult();
+        for (var i = 0; i < 60 && Reads(); i++)
+        {
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+
+        Assert.False(Reads());
+    }
+
     private sealed class Office : IAsyncDisposable
     {
         private Microsoft.AspNetCore.Components.Web.HtmlRendering.HtmlRootComponent root;
+        private Task answers = Task.CompletedTask;
 
         public Office(bool canCount = true)
         {
@@ -190,14 +218,18 @@ public sealed class CountTasksScreenTests
                 services.AddSupplyValueFromQueryProvider();
                 services.AddSingleton(Fake.Of<IFileDownloader>((name, _) => throw new NotSupportedException(name)));
                 services.AddSingleton(Fake.Of<IExcelClient>((name, _) => throw new NotSupportedException(name)));
-                services.AddSingleton(Fake.Of<ICountsClient>((name, args) => Task.FromResult(name switch
+                services.AddSingleton(Fake.Of<ICountsClient>(async (name, args) =>
                 {
-                    nameof(ICountsClient.GetSummaryAsync) => ApiResult<CountSummary>.Success(new(1, 0, 0, LocksEntry: false, OpenTasks: Tasks.Count, TasksToCount: Tasks.Count(t => t.OpenCountId is null), OpenRounds: OpenRounds)),
-                    nameof(ICountsClient.GetTasksAsync) => Page((CountTaskQuery)args[0]!),
-                    nameof(ICountsClient.ListAsync) => ListFails ? ApiResult<CountList>.Failed(["Sayımlar okunamadı."]) : ApiResult<CountList>.Success(new(0, [])),
-                    nameof(ICountsClient.StartAsync) => Start((StartCountRequest)args[0]!),
-                    _ => throw new NotSupportedException(name),
-                })));
+                    await answers;
+                    return name switch
+                    {
+                        nameof(ICountsClient.GetSummaryAsync) => ApiResult<CountSummary>.Success(new(1, 0, 0, LocksEntry: false, OpenTasks: Tasks.Count, TasksToCount: Tasks.Count(t => t.OpenCountId is null), OpenRounds: OpenRounds)),
+                        nameof(ICountsClient.GetTasksAsync) => Page((CountTaskQuery)args[0]!),
+                        nameof(ICountsClient.ListAsync) => ListFails ? ApiResult<CountList>.Failed(["Sayımlar okunamadı."]) : ApiResult<CountList>.Success(new(0, [])),
+                        nameof(ICountsClient.StartAsync) => Start((StartCountRequest)args[0]!),
+                        _ => throw new NotSupportedException(name),
+                    };
+                }));
                 services.AddSingleton(Fake.Of<ICountRoundsClient>((_, _) => Task.FromResult<object>(ApiResult<CountRoundPage>.Success(new(1,
                     [new CountRoundItem(Guid.NewGuid(), "TS-000004", Depo, "DEPO", default, "Ayşe", null, null, null, 210, 124)])))));
                 services.AddSingleton(Fake.Of<IInventoryClient>((_, _) => Task.FromResult<object>(
@@ -230,6 +262,14 @@ public sealed class CountTasksScreenTests
         public List<StartCountRequest> Started { get; } = [];
 
         public Guid Count { get; } = Guid.NewGuid();
+
+        /// <summary>What is asked of the counts from now on is answered when the test says.</summary>
+        public TaskCompletionSource Hold()
+        {
+            var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            answers = held.Task;
+            return held;
+        }
 
         private object Page(CountTaskQuery query) => TasksFail ? ApiResult<CountTaskList>.Failed(["Sunucuya ulaşılamadı."]) : ApiResult<CountTaskList>.Success(new(Tasks.Count, [.. Tasks.Skip(query.Skip).Take(query.Take)]));
 
