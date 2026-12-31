@@ -21,3 +21,4 @@ Blocked by: 01
 - [ ] Cari kaydetme ve içe aktarım adaylığı kendiliğinden silmez.
 - [ ] İçe aktarım: sütun ya da boş hücre durumu korur; Müşteri=Evet adayı müşteri yapar; ikisi de Evet satır hatasıdır; Müşteri=Hayır adayı aday bırakır; sütunsuz eski dosya yüklenir.
 - [ ] Dışa aktarılan dosya değişmeden geri yüklenince satırlar "Aynı" çıkar.
+- [ ] `MakeCustomerAsync` yinelenebilir ve başka alan değiştirmez.
