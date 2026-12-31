@@ -1140,6 +1140,30 @@ public sealed class TransferScreenTests
         Assert.DoesNotContain(TransferTexts.LostSending, await shop.HtmlAsync(), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// The list was asked for and its answer lost, then the same goods were refused for the depot, since the list has them: the form keeps its
+    /// quantities, so "Listeyi aç" asks for the same list and not for a second one.
+    /// </summary>
+    [Fact]
+    public async Task A_lost_list_is_asked_for_again_as_it_was_after_a_refused_sending()
+    {
+        await using var shop = new Shop(PutawayPermissions.Perform, TransferPermissions.Create) { Incoming = [InIncoming(Bearing, 7), InIncoming(Grease, 5)] };
+        await shop.ShowAsync<Otomasyon.Web.Ui.Pages.Putaway.NewPutawayPage>();
+        await shop.Screen.ClickAsync("Listeyi aç");
+        await shop.WindowOfAsync("Depoya gönder");
+        shop.Answer = new ApiResult { Errors = ["Gelenler'de 1 var, 5 istendi."] };
+        await shop.ConfirmAsync("Depoya gönder");
+        shop.Incoming = [InIncoming(Bearing, 7), InIncoming(Grease, 1)];
+        await shop.Screen.ClickAsync("Vazgeç");
+        await shop.QuietlyClosedAsync();
+        await shop.Screen.ClickAsync("Listeyi aç");
+
+        var asked = shop.Sent.OfType<OpenPutawayRequest>().ToList();
+        Assert.Equal(2, asked.Count);
+        Assert.Equal(asked[0].IdempotencyKey, asked[1].IdempotencyKey);
+        Assert.Equal(asked[0].Lines!, asked[1].Lines!);
+    }
+
     /// <summary>S-1: the same for the form of a new transfer: a lost opening or sending given up leaves no quantity to send again.</summary>
     [Theory]
     [InlineData("Transferi aç", "Formu değiştir")]
@@ -1362,8 +1386,9 @@ public sealed class TransferScreenTests
                     }));
                     services.AddSingleton(Fake.Of<IOrdersClient>((_, _) => Task.FromResult<object>(ApiResult<OutgoingOrderPage>.Success(new OutgoingOrderPage(0, [])))));
                     services.AddSupplyValueFromQueryProvider();
-                    services.AddSingleton(Fake.Of<IPutawayClient>((name, _) => Task.FromResult<object>(name == nameof(IPutawayClient.GetIncomingAsync)
+                    services.AddSingleton(Fake.Of<IPutawayClient>((name, args) => Task.FromResult<object>(name == nameof(IPutawayClient.GetIncomingAsync)
                         ? ReadIncoming()
+                        : name == nameof(IPutawayClient.OpenAsync) ? LoseList((OpenPutawayRequest)args[0]!)
                         : throw new NotSupportedException(name))));
                     services.AddSingleton(Fake.Of<IDistributionListsClient>((name, _) => throw new NotSupportedException(name)));
                     services.AddSingleton(Fake.Of<IPartiesClient>((name, _) => throw new NotSupportedException(name)));
@@ -1383,6 +1408,13 @@ public sealed class TransferScreenTests
                         ? ApiResult<Otomasyon.Modules.Identity.Contracts.CurrentDeviceResponse>.Failed(["Cihaz yok."])
                         : throw new NotSupportedException(name))));
                 });
+        }
+
+        /// <summary>A putaway list is asked for; its answer is lost.</summary>
+        private ApiResult<PutawayDetail> LoseList(OpenPutawayRequest request)
+        {
+            Sent.Add(request);
+            return new() { Errors = ["Sunucuya ulaşılamadı."], NoAnswer = true };
         }
 
         public ComponentRenderer Screen { get; }

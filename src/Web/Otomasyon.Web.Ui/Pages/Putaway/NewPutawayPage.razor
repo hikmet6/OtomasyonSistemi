@@ -128,6 +128,7 @@ else if (rows.Count > 0)
     private ApiResult? failure;
     private bool loading = true;
     private bool busy;
+    private readonly LatestRead goodsRead = new();
 
     /// <summary>A "Depoya gönder" was given up without its answer: its goods may be on a transfer already.</summary>
     private bool lostSending;
@@ -186,7 +187,9 @@ else if (rows.Count > 0)
 
     private async Task BranchChangedAsync(Guid? value)
     {
-        branchId = value;
+        // The goods of the location before must not be sent as this one's while it is remembered and read.
+        (branchId, loading) = (value, true);
+        goodsRead.Start();
         await Location.RememberAsync(value);
         await LoadAsync();
     }
@@ -194,6 +197,7 @@ else if (rows.Count > 0)
     private async Task LoadAsync()
     {
         failure = null;
+        var asked = goodsRead.Start();
         if (branchId is not { } branch)
         {
             loading = false;
@@ -204,6 +208,11 @@ else if (rows.Count > 0)
 
         loading = true;
         var result = await Putaway.GetIncomingAsync(branch, source);
+        if (!goodsRead.IsLatest(asked))
+        {
+            return; // Another location was chosen meanwhile: these are not its goods.
+        }
+
         loading = false;
         error = result.Succeeded ? null : result.ErrorText;
         rows = result.Succeeded ? [.. result.Value!.Items.Select(i => new Row(i))] : [];
@@ -234,7 +243,7 @@ else if (rows.Count > 0)
             return;
         }
 
-        List<Row> going = [.. rows.Where(r => r.Picked && r.Quantity > 0)];
+        var going = Chosen;
         var outcome = await Dialogs.SendIncomingAsync(TransferTexts.SendIncoming, branch, [.. going.Select(r => new GoodsToSend(
             new TransferIncomingLine(r.Item.ProductId, r.Quantity!.Value, ConditionId: r.Item.ConditionId),
             $"{SearchNames.Number(r.Quantity!.Value)} {r.Item.BaseUnitName} · {r.Item.Designation} {r.Item.InternalCode} · {r.Item.ConditionName}"))], source: source.IsNone ? null : source);
@@ -252,8 +261,9 @@ else if (rows.Count > 0)
             lostSending = true;
             await ReadAgainAsync(going);
         }
-        else if (outcome.Refused)
+        else if (outcome.Refused && !keys.Holds(Request()))
         {
+            // Not while "Listeyi aç" waits for its answer: with the quantities cut to what is there now it would go again as another list.
             await ReadAgainAsync([]);
         }
     }
@@ -285,6 +295,12 @@ else if (rows.Count > 0)
         }
     }
 
+    private List<Row> Chosen => [.. rows.Where(r => r.Picked && r.Quantity > 0)];
+
+    private OpenPutawayRequest Request() => new(
+        null, branchId ?? Guid.Empty, source.IsNone ? null : source, string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
+        [.. Chosen.Select(r => new PutawayLineRequest(r.Item.ProductId, r.Item.ConditionId, r.Quantity ?? 0))]);
+
     private async Task OpenAsync()
     {
         if (await Unread.StopAsync(null))
@@ -292,19 +308,18 @@ else if (rows.Count > 0)
             return;
         }
 
-        if (busy || branchId is not { } branch)
+        if (busy || branchId is null)
         {
             return;
         }
 
-        sent = [.. rows.Where(r => r.Picked && r.Quantity > 0)];
-        var request = new OpenPutawayRequest(
-            null, branch, source.IsNone ? null : source, string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
-            [.. sent.Select(r => new PutawayLineRequest(r.Item.ProductId, r.Item.ConditionId, r.Quantity ?? 0))]);
+        sent = Chosen;
+        var request = Request();
         busy = true;
         failure = null;
         var result = await Putaway.OpenAsync(request with { IdempotencyKey = keys.KeyFor(request) });
         busy = false;
+        keys.Answered(result);
         if (disposed)
         {
             return;

@@ -77,11 +77,11 @@
             <AuthorizeView Policy="@(PermissionPolicy.Prefix + PutawayPermissions.Perform)">
                 <MudPaper Outlined="true" Class="pa-3 mb-3 putaway-scan">
                     <MudText Typo="Typo.h6" Class="mb-2">Rafla</MudText>
-                    <BinPicker Value="bin" ValueChanged="BinChosen" BranchId="header.BranchId" BranchCode="@header.BranchCode" Kinds="shelves"
+                    <BinPicker @ref="picker" Value="bin" ValueChanged="BinChosen" BranchId="header.BranchId" BranchCode="@header.BranchCode" Kinds="shelves"
                                Label="Raf" Placeholder="Raf etiketini okutun ya da kodu yazın" Error="@(PutawayScreen.ShelfProblem(bin) ?? OperationTexts.FieldError(failure, "toBinId"))" />
                     @if (bin is null && PutawayScreen.ShelfToOffer(current) is { } suggested)
                     {
-                        <MudButton Variant="Variant.Text" Size="Size.Small" Class="mb-2" OnClick="() => UseShelfAsync(suggested)" Disabled="busy">
+                        <MudButton Variant="Variant.Text" Size="Size.Small" Class="mb-2" OnClick="() => picker!.ResolveAsync(suggested)" Disabled="busy">
                             Önerilen raf: @suggested · kullan
                         </MudButton>
                     }
@@ -222,6 +222,9 @@
     private readonly DocumentAnswers answers = new();
 
     private readonly IdempotencyKeyHolder keys = new();
+
+    /// <summary>"Önerilen raf · kullan" is read in it as if typed: a shelf scanned after the tap is the later word, also when the tap's answer comes last.</summary>
+    private BinPicker? picker;
     private BinInfo? bin;
     private ProductStockForm? product;
     private List<PutawayLine> candidates = [];
@@ -337,26 +340,6 @@
     {
         bin = value;
         failure = null;
-    }
-
-    /// <summary>"Önerilen raf · kullan": the suggestion is written only after this tap, resolved like a typed shelf code.</summary>
-    private async Task UseShelfAsync(string code)
-    {
-        if (detail is not { } shown)
-        {
-            return;
-        }
-
-        var (label, problem) = BinInput.Read(code, shown.Header.BranchCode);
-        var found = label is null ? null : await Inventory.ResolveBinAsync(label);
-        if (found is { Succeeded: true, Value: { Kind: BinKind.Shelf, IsActive: true, CountLocked: false } resolved })
-        {
-            bin = resolved;
-        }
-        else
-        {
-            Snackbar.Add(found?.ErrorText is { Length: > 0 } text ? text : PutawayScreen.ShelfProblem(found?.Value) ?? problem ?? "Önerilen raf kullanılamıyor; rafı okutun.", Severity.Warning);
-        }
     }
 
     /// <summary>A product read: its line on the list (several conditions: the one with goods left first); not on the list: a plain message.</summary>
