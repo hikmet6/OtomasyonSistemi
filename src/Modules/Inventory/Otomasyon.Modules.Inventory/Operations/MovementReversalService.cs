@@ -33,45 +33,50 @@ internal sealed class MovementReversalService(
     public const string ReceiptMessage = "Mal kabul hareketi belge ekranından geri alınır.";
 
     /// <summary>
-    /// The reversal, or why nothing was written; neither when nobody is signed in. The signals are what the screens of the
-    /// repaired document have to hear, in the order to publish them; the engine sent the stock part with the posting.
+    /// The reversal, or why nothing was written; neither when nobody is signed in. <paramref name="publish"/> gets each
+    /// signal the screens of the repaired document have to hear as it arises, not all of them at the end: a later read that
+    /// fails must not lose the earlier ones. The engine sent the stock part with the posting.
     /// </summary>
-    public async Task<(ReverseMovementResult? Value, OperationProblem? Problem, IReadOnlyList<LiveSignal> Signals)> ReverseAsync(
-        Guid id, ReverseMovementRequest request, CancellationToken cancellationToken)
+    public async Task<(ReverseMovementResult? Value, OperationProblem? Problem)> ReverseAsync(
+        Guid id, ReverseMovementRequest request, Action<LiveSignal> publish, CancellationToken cancellationToken)
     {
         // A goods receipt keeps its discrepancies and state in step with its movements: they are undone from its screen (T2-01, K9).
         if (await db.StockMovements.AsNoTracking().AnyAsync(m => m.Id == id && m.DocumentKind == DocumentKind.GoodsReceipt, cancellationToken))
         {
-            return (null, OperationProblem.Invalid("movementId", ReceiptMessage), []);
+            return (null, OperationProblem.Invalid("movementId", ReceiptMessage));
         }
 
         if (request.ReasonId is not { } reasonId)
         {
-            return (null, OperationProblem.Invalid("reasonId", ReasonRequiredMessage), []);
+            return (null, OperationProblem.Invalid("reasonId", ReasonRequiredMessage));
         }
 
         var reason = await db.StockReasons.AsNoTracking()
             .SingleOrDefaultAsync(r => r.Id == reasonId && r.IsActive && r.Scope == StockReasonScope.Reversal, cancellationToken);
         if (reason is null)
         {
-            return (null, OperationProblem.Invalid("reasonId", StockOperations.ReasonNotFoundMessage), []);
+            return (null, OperationProblem.Invalid("reasonId", StockOperations.ReasonNotFoundMessage));
         }
 
         if (StockReasonRules.CheckNote(reason.RequiresNote, reason.Name, request.Note) is { } note)
         {
-            return (null, OperationProblem.Invalid(note), []);
+            return (null, OperationProblem.Invalid(note));
         }
 
         // Never stamp an empty author on the ledger (as issue 14 refuses a null user before it writes).
         if (user.UserId is not { } userId)
         {
-            return (null, null, []);
+            return (null, null);
         }
 
         var outcome = await posting.ReverseAsync(id, StockReasonRules.Text(reason.Name, request.Note), new PostingActor(userId), cancellationToken);
-        return outcome.Posted is { } posted
-            ? (new ReverseMovementResult(posted.MovementId), null, await RepairAsync(id, cancellationToken))
-            : (null, Refused(outcome.Failure!), []);
+        if (outcome.Posted is not { } posted)
+        {
+            return (null, Refused(outcome.Failure!));
+        }
+
+        await RepairAsync(id, publish, cancellationToken);
+        return (new ReverseMovementResult(posted.MovementId), null);
     }
 
     /// <summary>
@@ -86,10 +91,9 @@ internal sealed class MovementReversalService(
                 ? new OperationProblem(StatusCodes.Status409Conflict, failure.Message)
                 : StockOperations.FromFailure(failure);
 
-    /// <summary>Puts the document of an undone movement right, and says what its screens have to hear.</summary>
-    private async Task<IReadOnlyList<LiveSignal>> RepairAsync(Guid id, CancellationToken cancellationToken)
+    /// <summary>Puts the document of an undone movement right, and tells its screens.</summary>
+    private async Task RepairAsync(Guid id, Action<LiveSignal> publish, CancellationToken cancellationToken)
     {
-        var signals = new List<LiveSignal>();
         var document = await db.StockMovements.AsNoTracking()
             .Where(m => m.Id == id)
             .Select(m => new { m.DocumentKind, m.DocumentId })
@@ -101,8 +105,8 @@ internal sealed class MovementReversalService(
 
             // The repair may reopen or close the reservation and changes its totals: its screens read it again (issue 17,
             // review 17 engine I-1). The stock part went out with the posting.
-            signals.Add(new LiveSignal(LiveTopic.Reservations, [], [], [], document.DocumentId));
-            signals.Add(new LiveSignal(LiveTopic.Picking, [], [], [], document.DocumentId));
+            publish(new LiveSignal(LiveTopic.Reservations, [], [], [], document.DocumentId));
+            publish(new LiveSignal(LiveTopic.Picking, [], [], [], document.DocumentId));
 
             // An order that is open again waits for what is prepared for it at another location, whose screens said it does not (T2-08).
             foreach (var fetch in await db.Transfers.AsNoTracking()
@@ -110,8 +114,8 @@ internal sealed class MovementReversalService(
                 .Select(t => new { t.Id, t.SourceBranchId, t.TargetBranchId })
                 .ToListAsync(cancellationToken))
             {
-                signals.Add(new LiveSignal(LiveTopic.Transfers, [], [], [fetch.SourceBranchId, fetch.TargetBranchId], fetch.Id));
-                signals.Add(new LiveSignal(LiveTopic.Picking, [], [], [fetch.SourceBranchId], fetch.Id));
+                publish(new LiveSignal(LiveTopic.Transfers, [], [], [fetch.SourceBranchId, fetch.TargetBranchId], fetch.Id));
+                publish(new LiveSignal(LiveTopic.Picking, [], [], [fetch.SourceBranchId], fetch.Id));
             }
         }
         else if (document.DocumentKind == DocumentKind.Transfer)
@@ -123,8 +127,8 @@ internal sealed class MovementReversalService(
                 .SingleOrDefaultAsync(cancellationToken);
             if (ends is not null)
             {
-                signals.Add(new LiveSignal(LiveTopic.Transfers, [], [], [ends.SourceBranchId, ends.TargetBranchId], document.DocumentId));
-                signals.Add(new LiveSignal(LiveTopic.Picking, [], [], [ends.SourceBranchId], document.DocumentId));
+                publish(new LiveSignal(LiveTopic.Transfers, [], [], [ends.SourceBranchId, ends.TargetBranchId], document.DocumentId));
+                publish(new LiveSignal(LiveTopic.Picking, [], [], [ends.SourceBranchId], document.DocumentId));
             }
         }
         else if (document.DocumentKind == DocumentKind.PutawayList)
@@ -132,9 +136,7 @@ internal sealed class MovementReversalService(
             await putaway.RepairListAsync(document.DocumentId, cancellationToken);
 
             // A completed list may be open again, and its receipt is no longer "Raflandı" on the list of receipts (T2-02, K7).
-            signals.Add(new LiveSignal(LiveTopic.Putaway, [], [], [], document.DocumentId));
+            publish(new LiveSignal(LiveTopic.Putaway, [], [], [], document.DocumentId));
         }
-
-        return signals;
     }
 }

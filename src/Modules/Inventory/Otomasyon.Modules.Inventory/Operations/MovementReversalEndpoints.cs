@@ -16,12 +16,7 @@ internal static class MovementReversalEndpoints
     private static async Task<IResult> ReverseAsync(
         Guid id, ReverseMovementRequest request, MovementReversalService reversals, HttpContext http, CancellationToken cancellationToken)
     {
-        var (value, problem, signals) = await reversals.ReverseAsync(id, request, cancellationToken);
-        foreach (var signal in signals)
-        {
-            LiveFilters.Publish(http, signal);
-        }
-
+        var (value, problem) = await reversals.ReverseAsync(id, request, signal => LiveFilters.Publish(http, signal), cancellationToken);
         return problem is not null ? problem.ToHttp()
             : value is not null ? Results.Ok(value)
             : Results.Unauthorized();
