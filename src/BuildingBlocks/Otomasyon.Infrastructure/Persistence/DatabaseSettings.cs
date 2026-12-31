@@ -12,11 +12,9 @@ public static class DatabaseSettings
     /// <summary>What SQL Server's client gives an error when no server answered; what a server refuses has a lower class.</summary>
     private const byte NoServer = 20;
 
-    private const int DatabaseMissing = 4060;
-
     /// <summary>
     /// Waits for a server that does not answer yet, <paramref name="atMost"/> so long; then its error is thrown as ever. Whatever a
-    /// server says no to (a wrong password, no such database) is not waited for.
+    /// server says no to (a wrong password) is not waited for.
     /// </summary>
     public static async Task WaitForServerAsync(string connectionString, TimeSpan atMost, Action<string> waiting, CancellationToken cancellationToken)
     {
@@ -25,7 +23,7 @@ public static class DatabaseSettings
         {
             try
             {
-                await using var connection = await OpenAsync(connectionString, cancellationToken);
+                await using var connection = await OpenServerAsync(connectionString, cancellationToken);
                 return;
             }
             catch (SqlException exception) when (exception.Class < NoServer)
@@ -43,40 +41,43 @@ public static class DatabaseSettings
     /// <summary>The migrations the database holds, of every module; none when there is no database yet.</summary>
     public static async Task<IReadOnlyList<string>> AppliedMigrationsAsync(string connectionString, CancellationToken cancellationToken)
     {
-        SqlConnection connection;
-        try
+        var database = new SqlConnectionStringBuilder(connectionString).InitialCatalog;
+        await using var connection = await OpenServerAsync(connectionString, cancellationToken);
+        await using (var look = connection.CreateCommand())
         {
-            connection = await OpenAsync(connectionString, cancellationToken);
-        }
-        catch (SqlException exception) when (exception.Number == DatabaseMissing)
-        {
-            return [];
-        }
-
-        await using (connection)
-        {
-            await using var command = connection.CreateCommand();
-            command.CommandText = """
-                DECLARE @histories nvarchar(max) = (
-                    SELECT STRING_AGG(CAST(N'SELECT [MigrationId] FROM ' + QUOTENAME(SCHEMA_NAME(schema_id)) + N'.' + QUOTENAME(name) AS nvarchar(max)), N' UNION ')
-                    FROM sys.tables WHERE name = N'__EFMigrationsHistory');
-                IF @histories IS NOT NULL EXEC sp_executesql @histories;
-                """;
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            List<string> applied = [];
-            while (await reader.ReadAsync(cancellationToken))
+            look.CommandText = "SELECT DB_ID(@database)";
+            look.Parameters.AddWithValue("@database", database);
+            if (await look.ExecuteScalarAsync(cancellationToken) is null or DBNull)
             {
-                applied.Add(reader.GetString(0));
+                return [];
             }
-
-            return applied;
         }
+
+        await connection.ChangeDatabaseAsync(database, cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            DECLARE @histories nvarchar(max) = (
+                SELECT STRING_AGG(CAST(N'SELECT [MigrationId] FROM ' + QUOTENAME(SCHEMA_NAME(schema_id)) + N'.' + QUOTENAME(name) AS nvarchar(max)), N' UNION ')
+                FROM sys.tables WHERE name = N'__EFMigrationsHistory');
+            IF @histories IS NOT NULL EXEC sp_executesql @histories;
+            """;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        List<string> applied = [];
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            applied.Add(reader.GetString(0));
+        }
+
+        return applied;
     }
 
-    /// <summary>Outside the pool, which would remember a failure for the ones that come next.</summary>
-    private static async Task<SqlConnection> OpenAsync(string connectionString, CancellationToken cancellationToken)
+    /// <summary>
+    /// In master: a database that is not there would refuse the sign-in, and that is not always told apart from a server that is
+    /// gone. Outside the pool, which would remember a failure for the ones that come next.
+    /// </summary>
+    private static async Task<SqlConnection> OpenServerAsync(string connectionString, CancellationToken cancellationToken)
     {
-        var connection = new SqlConnection(new SqlConnectionStringBuilder(connectionString) { Pooling = false }.ConnectionString);
+        var connection = new SqlConnection(new SqlConnectionStringBuilder(connectionString) { InitialCatalog = "master", Pooling = false }.ConnectionString);
         try
         {
             await connection.OpenAsync(cancellationToken);

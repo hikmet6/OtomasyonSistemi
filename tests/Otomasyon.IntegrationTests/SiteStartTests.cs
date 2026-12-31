@@ -82,7 +82,10 @@ public sealed class SiteStartTests
         await DatabaseSettings.WaitForServerAsync(missing, TimeSpan.FromMinutes(1), waited.Add, Ct);
 
         Assert.Empty(waited);
-        Assert.Empty(await DatabaseSettings.AppliedMigrationsAsync(missing, Ct));
+
+        // Often and at once: signing in to a database that is not there now and then ends in a connection hung up, without a reason.
+        var looks = await Task.WhenAll(Enumerable.Range(0, 50).Select(_ => DatabaseSettings.AppliedMigrationsAsync(missing, Ct)));
+        Assert.All(looks, Assert.Empty);
     }
 
     [Fact]
