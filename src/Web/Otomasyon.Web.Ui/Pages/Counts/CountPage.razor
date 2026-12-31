@@ -84,7 +84,7 @@
         <MudPaper Outlined="true" Class="pa-2 mb-2 op-line count-entry">
             <MudGrid Spacing="2">
                 <MudItem xs="12" md="5">
-                    <ProductPicker @key="pickerTurn" @ref="picker" Value="product" ValueChanged="ProductChosen" TextChanged="ProductTyped" AutoFocus="true" Error="@entryError" />
+                    <ProductPicker @key="pickerTurn" @ref="picker" Value="product" ValueChanged="ProductChosen" TextChanged="ProductTyped" AutoFocus="true" />
                 </MudItem>
                 @if (product is { TracksStorageCondition: true })
                 {
@@ -222,7 +222,6 @@
     private decimal? quantity;
     private Guid? unitId;
     private int pickerTurn;
-    private string? entryError;
     private string? error;
     private bool busy;
     private Guid loaded;
@@ -448,7 +447,6 @@
     {
         product = form;
         unitId = null;
-        entryError = null;
         notAdded = false;
         conditionId = form is { TracksStorageCondition: true } ? CountFlow.DefaultCondition(conditions) : null;
     }
