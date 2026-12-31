@@ -14,8 +14,6 @@ internal sealed partial class CustomerOrderService
 
     public const string NoAccessMessage = "Bu lokasyonun siparişlerine erişiminiz yok.";
 
-    public const string NoChangeMessage = "Bu lokasyonda sipariş değiştirme yetkiniz yok.";
-
     private static readonly string[] States = ["open", "expired", "overdue", "arrived", "topick", "closed", "all"];
 
     /// <summary>
@@ -335,6 +333,46 @@ internal sealed partial class CustomerOrderService
             Fetches = isOrder ? await FetchesAsync(order.Id, cancellationToken) : [],
             Held = held,
         };
+    }
+
+    /// <summary>An entry about a price is a header change that names a product; its note is only for who may see prices.</summary>
+    private static bool IsPriceNote(CustomerOrderEvent entry) => entry is { Kind: OrderEventKind.HeaderChanged, ProductId: not null };
+
+    /// <summary>The transfers bound to the order, the newest first, with what each is still to bring.</summary>
+    private async Task<List<OrderFetch>> FetchesAsync(Guid orderId, CancellationToken cancellationToken)
+    {
+        var transfers = await db.Transfers.AsNoTracking().Where(t => t.OrderId == orderId)
+            .OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.Code).ToListAsync(cancellationToken);
+        if (transfers.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = transfers.Select(t => t.Id).ToList();
+        var lines = (await db.TransferLines.AsNoTracking().Where(l => ids.Contains(l.TransferId)).OrderBy(l => l.LineNo).ToListAsync(cancellationToken))
+            .ToLookup(l => l.TransferId);
+        var coming = (await OrderGoods.ComingAsync(db, [orderId], cancellationToken)).ToLookup(c => (c.TransferId, c.ProductId), c => c.Quantity);
+        var picked = await db.StockQuants.AsNoTracking()
+            .Where(q => q.DocumentKind == DocumentKind.Transfer && ids.Contains(q.DocumentId) && q.Quantity > 0 && q.BinKind == BinKind.Outgoing)
+            .Select(q => q.DocumentId).ToHashSetAsync(cancellationToken);
+        var arrived = await (
+            from l in db.StockMovementLines.AsNoTracking()
+            join m in db.StockMovements on l.MovementId equals m.Id
+            where m.DocumentKind == DocumentKind.Transfer && ids.Contains(m.DocumentId) && m.Kind == MovementKind.TransferReceipt
+            group l.Quantity by new { m.DocumentId, l.ProductId } into g
+            select new { g.Key.DocumentId, g.Key.ProductId, Quantity = g.Sum() })
+            .ToDictionaryAsync(g => (g.DocumentId, g.ProductId), g => g.Quantity, cancellationToken);
+        var codes = (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Id, b => b.Code);
+        return [.. transfers.Select(t => new OrderFetch(
+            t.Id, t.Code, t.SourceBranchId, codes.GetValueOrDefault(t.SourceBranchId) ?? string.Empty, t.Status, t.CreatedAt,
+            [.. lines[t.Id].Select(l => new OrderFetchLine(l.ProductId, l.Quantity, coming[(t.Id, l.ProductId)].Sum())
+            {
+                Arrived = arrived.GetValueOrDefault((t.Id, l.ProductId)),
+            })])
+        {
+            AnyPicked = picked.Contains(t.Id),
+            AllPicked = picked.Contains(t.Id) && lines[t.Id].All(l => l.AllocatedQuantity == 0),
+        })];
     }
 
     /// <summary>The list rows of these documents (their state repaired already); a fixed number of queries for any count.</summary>

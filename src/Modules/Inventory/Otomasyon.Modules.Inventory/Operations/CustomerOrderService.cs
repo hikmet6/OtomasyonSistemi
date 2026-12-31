@@ -52,6 +52,8 @@ internal sealed partial class CustomerOrderService(
     TimeProvider clock,
     ILogger<CustomerOrderService> logger)
 {
+    public const string NoChangeMessage = "Bu lokasyonda sipariş değiştirme yetkiniz yok.";
+
     /// <summary>
     /// Opens a reservation: (1) its id from the key; (2) the form and the right to operate at the location checked before
     /// anything is written or a code is taken; (3) the Reserve posting into Ayrılanlar under the document, the engine adding

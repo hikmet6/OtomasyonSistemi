@@ -89,9 +89,6 @@ internal sealed partial class CustomerOrderService
     private static LinePrice? PriceOf(CustomerOrderLine line) =>
         line.UnitPrice is { } price ? new LinePrice(price, CurrencyRules.Normalize(line.Currency), line.Rate) : null;
 
-    /// <summary>An entry about a price is a header change that names a product; its note is only for who may see prices.</summary>
-    private static bool IsPriceNote(CustomerOrderEvent entry) => entry is { Kind: OrderEventKind.HeaderChanged, ProductId: not null };
-
     private static string PriceNote(LinePrice? before, LinePrice? after) => $"Fiyat: {PriceText(before)} → {PriceText(after)}";
 
     private static string PriceText(LinePrice? price) => price is null
