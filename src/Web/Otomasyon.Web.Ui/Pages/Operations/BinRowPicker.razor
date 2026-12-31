@@ -49,9 +49,6 @@
 }
 
 @code {
-    /// <summary>The page size read; a shelf rarely holds more distinct rows (Raf Sorgula pages by 100).</summary>
-    private const int Take = 200;
-
     private List<BinContentRow> all = [];
     private Guid? loadedBin;
     private readonly LatestRead read = new();
@@ -112,7 +109,7 @@
         }
 
         loading = true;
-        var page = await Stock.GetBinContentsAsync(bin.Id, 0, Take);
+        var page = await Stock.GetWholeBinAsync(bin.Id);
         if (!read.IsLatest(asked))
         {
             return;
@@ -143,7 +140,7 @@
         }
 
         var asked = read.Start();
-        var page = await Stock.GetBinContentsAsync(bin.Id, 0, Take);
+        var page = await Stock.GetWholeBinAsync(bin.Id);
         if (!read.IsLatest(asked) || !page.Succeeded || Held)
         {
             return;

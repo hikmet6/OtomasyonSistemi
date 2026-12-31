@@ -166,8 +166,6 @@ else
 
     private static readonly string[] actionFields = ["quantity", "toBinId"];
 
-    private const int Take = 200;
-
     private static readonly string[] shownElsewhere = ["reasonId", "note"];
 
     [CascadingParameter]
@@ -250,7 +248,7 @@ else
         }
 
         loadingArea = true;
-        var page = await Stock.GetBinContentsAsync(area.Id, 0, Take);
+        var page = await Stock.GetWholeBinAsync(area.Id);
         loadingArea = false;
         areaRows = page.Succeeded ? [.. page.Value!.Rows] : [];
     }

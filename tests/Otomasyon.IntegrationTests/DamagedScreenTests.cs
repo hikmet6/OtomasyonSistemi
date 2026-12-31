@@ -94,6 +94,16 @@ public sealed class DamagedScreenTests
         Assert.Equal(givesUp ? [] : [Shelf.Id], place.Sent.Select(s => s.Line.ToBinId!.Value));
     }
 
+    /// <summary>Hasarlı with more rows than one page of the API: the last ones are there to be put back too.</summary>
+    [Fact]
+    public async Task Every_row_of_the_damaged_area_is_shown()
+    {
+        await using var place = new Place { Rows = 501 };
+        await place.OpenAsync();
+
+        Assert.Equal(501, place.Screen.Buttons(Restore).Count);
+    }
+
     private sealed class Place : IAsyncDisposable
     {
         public Place() => Screen = ComponentRenderer.CreateFor([InventoryPermissions.DamagedMark, InventoryPermissions.DamagedRestore], services =>
@@ -115,8 +125,9 @@ public sealed class DamagedScreenTests
                         throw new NotSupportedException(name);
                 }
             }));
-            services.AddSingleton(Fake.Of<IStockClient>((name, _) => Task.FromResult<object>(name == nameof(IStockClient.GetBinContentsAsync)
-                ? Of(new BinContents(Area, 1, [new BinContentRow(Bearing, "RLM-1", "6205 ZZ", Piece, Guid.NewGuid(), new DateOnly(2026, 12, 1), Guid.NewGuid(), 3, default)]))
+            services.AddSingleton(Fake.Of<IStockClient>((name, args) => Task.FromResult<object>(name == nameof(IStockClient.GetBinContentsAsync)
+                ? Of(new BinContents(Area, Rows, [.. Enumerable.Range(0, Rows).Skip((int)args[1]!).Take((int)args[2]!).Select(_ =>
+                    new BinContentRow(Bearing, "RLM-1", "6205 ZZ", Piece, Guid.NewGuid(), new DateOnly(2026, 12, 1), Guid.NewGuid(), 3, default))]))
                 : throw new NotSupportedException(name))));
             services.AddSingleton(Fake.Of<IStockOperationsClient>((name, args) =>
             {
@@ -138,6 +149,9 @@ public sealed class DamagedScreenTests
         });
 
         public ComponentRenderer Screen { get; }
+
+        /// <summary>How many rows Hasarlı holds.</summary>
+        public int Rows { get; init; } = 1;
 
         /// <summary>A shelf is answered once this is done.</summary>
         public Task Lookup { get; set; } = Task.CompletedTask;

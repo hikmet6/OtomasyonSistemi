@@ -158,8 +158,6 @@ else
     /// <summary>The line fields this form shows under a box; any other line message goes to the band (review 11, M1).</summary>
     private static readonly string[] lineFields = ["productId", "quantity", "toBinId", "unitPrice", "rate"];
 
-    private const int Take = 100;
-
     private static readonly string[] shownElsewhere = ["partyId", "reasonId", "note", "receivedBy"];
 
     private static readonly Dictionary<string, object?> binAttributes = new()
@@ -338,7 +336,7 @@ else
         }
 
         var turn = shelfRead.Start();
-        var page = await Stock.GetBinContentsAsync(bin.Id, 0, Take);
+        var page = await Stock.GetWholeBinAsync(bin.Id);
         if (!shelfRead.IsLatest(turn))
         {
             return;
@@ -362,7 +360,7 @@ else
         // Dropped when the screen read the shelf itself meanwhile (after a save): its answer is the newer one (review 17
         // platform M-5).
         var turn = shelfRead.Current;
-        var page = await Stock.GetBinContentsAsync(shown.Id, 0, Take);
+        var page = await Stock.GetWholeBinAsync(shown.Id);
         if (!page.Succeeded || bin?.Id != shown.Id || !shelfRead.IsLatest(turn))
         {
             return;
