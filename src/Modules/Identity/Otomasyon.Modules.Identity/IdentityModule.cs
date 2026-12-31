@@ -1,4 +1,6 @@
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -28,6 +30,7 @@ public static class IdentityModule
 
         var lockoutMinutes = configuration.GetValue("Identity:LockoutMinutes", 15);
         var sessionHours = configuration.GetValue("Identity:SessionHours", 10);
+        var signInsPerMinute = configuration.GetValue("Identity:SignInsPerMinute", 30);
 
         services
             .AddIdentityCore<AppUser>(options =>
@@ -46,6 +49,18 @@ public static class IdentityModule
             .AddEntityFrameworkStores<IdentityModuleDbContext>()
             .AddSignInManager()
             .AddDefaultTokenProviders();
+
+        // One person's guessing and the work of hashing are bounded per address; a whole shop behind one address stays far below it.
+        services.AddSingleton<StrangerAttempts>();
+        services.AddRateLimiter(options =>
+        {
+            options.AddPolicy(AuthEndpoints.RateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
+                ClientNetwork.Of(http.Connection.RemoteIpAddress),
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = signInsPerMinute, Window = TimeSpan.FromMinutes(1) }));
+            options.OnRejected = (rejected, _) => new ValueTask(Results.Problem(
+                statusCode: StatusCodes.Status429TooManyRequests,
+                title: "Bu bağlantıdan çok fazla giriş denemesi yapıldı. Bir dakika sonra tekrar deneyin.").ExecuteAsync(rejected.HttpContext));
+        });
 
         services
             .AddAuthentication(IdentityConstants.ApplicationScheme)

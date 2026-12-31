@@ -293,7 +293,8 @@ internal static class UserEndpoints
             return result.Succeeded ? Results.Ok((await ToSummariesAsync([user], db, cancellationToken))[0]) : ApiProblems.From(result);
         });
 
-    private static Task<IResult> ResetPasswordAsync(Guid id, ResetPasswordRequest request, UserManager<AppUser> users, EscalationGuard guard) =>
+    private static Task<IResult> ResetPasswordAsync(
+        Guid id, ResetPasswordRequest request, UserManager<AppUser> users, EscalationGuard guard, StrangerAttempts strangers) =>
         WithUserAsync(id, users, async user =>
         {
             if (await guard.ProtectAdministratorAsync(user) is { } refused)
@@ -302,7 +303,13 @@ internal static class UserEndpoints
             }
 
             var result = await PasswordReset.RunAsync(users, user, request.NewPassword);
-            return result.Succeeded ? Results.NoContent() : ApiProblems.From(result);
+            if (!result.Succeeded)
+            {
+                return ApiProblems.From(result);
+            }
+
+            strangers.Forget(user.NormalizedUserName!);
+            return Results.NoContent();
         });
 
     /// <summary>As <see cref="WithUserAsync"/>, with the user's row held: two edits of one user follow each other (<see cref="AccessEdits"/>).</summary>

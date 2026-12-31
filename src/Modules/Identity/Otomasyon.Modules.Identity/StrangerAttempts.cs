@@ -1,0 +1,86 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
+
+namespace Otomasyon.Modules.Identity;
+
+/// <summary>
+/// Passwords tried from a browser that is no approved device of the user (T1-18). They are counted here and not on the user, so
+/// somebody on the internet who knows a name cannot lock its owner out of the approved devices; those keep the lock of the
+/// account. Counted per name and place, and per name over all places for whoever has many addresses, also for a name nobody has,
+/// so the answer does not tell which names exist. Kept in memory: a restart forgets it, and it needs no write a stranger can cause.
+/// </summary>
+internal sealed class StrangerAttempts(TimeProvider clock, IOptions<IdentityOptions> identity)
+{
+    /// <summary>Wrong ones for one name over all places; keeps guessing with many addresses slow and only new browsers can feel it.</summary>
+    public const int PerName = 50;
+
+    private readonly Lock gate = new();
+    private readonly Dictionary<(string Name, string? Network), (int Count, DateTimeOffset Ends)> counted = [];
+    private DateTimeOffset nextClean = clock.GetUtcNow() + identity.Value.Lockout.DefaultLockoutTimeSpan;
+
+    /// <summary>
+    /// How many more may follow this attempt, or null when it may not be made. It counts before the password is looked at, so many
+    /// sent at once are no way around the limit; <see cref="Succeeded"/> takes it back.
+    /// </summary>
+    public int? Start(string name, string network)
+    {
+        lock (gate)
+        {
+            var now = clock.GetUtcNow();
+            Clean(now);
+            var left = Math.Min(identity.Value.Lockout.MaxFailedAccessAttempts - CountOf((name, network), now), PerName - CountOf((name, null), now)) - 1;
+            if (left < 0)
+            {
+                return null;
+            }
+
+            Add((name, network), 1, now);
+            Add((name, null), 1, now);
+            return left;
+        }
+    }
+
+    /// <summary>The password was right: whoever knows it is no guesser, however often they come back to see whether the device is approved.</summary>
+    public void Succeeded(string name, string network)
+    {
+        lock (gate)
+        {
+            counted.Remove((name, network));
+            Add((name, null), -1, clock.GetUtcNow());
+        }
+    }
+
+    /// <summary>For a user who was given a new password.</summary>
+    public void Forget(string name)
+    {
+        lock (gate)
+        {
+            foreach (var key in counted.Keys.Where(k => k.Name == name).ToList())
+            {
+                counted.Remove(key);
+            }
+        }
+    }
+
+    private int CountOf((string, string?) key, DateTimeOffset now) => counted.TryGetValue(key, out var seen) && seen.Ends > now ? seen.Count : 0;
+
+    /// <summary>The time runs from the first attempt, so going on does not make it longer.</summary>
+    private void Add((string, string?) key, int change, DateTimeOffset now) =>
+        counted[key] = counted.TryGetValue(key, out var seen) && seen.Ends > now
+            ? (seen.Count + change, seen.Ends)
+            : (Math.Max(change, 0), now + identity.Value.Lockout.DefaultLockoutTimeSpan);
+
+    private void Clean(DateTimeOffset now)
+    {
+        if (now < nextClean)
+        {
+            return;
+        }
+
+        nextClean = now + identity.Value.Lockout.DefaultLockoutTimeSpan;
+        foreach (var key in counted.Where(c => c.Value.Ends <= now).Select(c => c.Key).ToList())
+        {
+            counted.Remove(key);
+        }
+    }
+}

@@ -45,6 +45,7 @@ internal sealed class CookieAuthenticationStateProvider(HttpClient http) : Authe
                 HttpStatusCode.OK => LoginOutcome.Succeeded,
                 HttpStatusCode.Unauthorized => LoginOutcome.InvalidCredentials,
                 HttpStatusCode.Locked => LoginOutcome.LockedOut,
+                HttpStatusCode.TooManyRequests => LoginOutcome.TooManyAttempts,
                 HttpStatusCode.Forbidden => await DeviceOutcomeAsync(response),
                 _ => LoginOutcome.Failed,
             };

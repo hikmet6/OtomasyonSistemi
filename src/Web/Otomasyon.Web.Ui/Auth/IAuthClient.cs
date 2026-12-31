@@ -4,7 +4,12 @@ public enum LoginOutcome
 {
     Succeeded,
     InvalidCredentials,
+
+    /// <summary>Too many wrong passwords for this user, on the account or from this browser's address.</summary>
     LockedOut,
+
+    /// <summary>Too many sign-ins from this address within a minute, whoever they were for.</summary>
+    TooManyAttempts,
 
     /// <summary>The password is right but this device waits for an administrator's approval.</summary>
     DevicePending,

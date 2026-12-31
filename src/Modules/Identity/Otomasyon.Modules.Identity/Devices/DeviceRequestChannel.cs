@@ -35,7 +35,12 @@ internal sealed class DeviceRequestChannel(DeviceCookie cookie, IdentityModuleDb
 
         var channel = device is null ? Channels.None : ChannelOf(device.Status, device.Kind, device.AllowAllUsers, device.Listed);
 
-        _known[(deviceId, userId)] = channel;
+        // None is asked again: signing in on the first device approves it within the request.
+        if (channel != Channels.None)
+        {
+            _known[(deviceId, userId)] = channel;
+        }
+
         return channel;
     }
 

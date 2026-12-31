@@ -45,6 +45,9 @@ var app = builder.Build();
 
 app.UseSite();
 
+// After the proxy's headers are read: the sign-in limit counts by the visitor's address.
+app.UseRateLimiter();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();

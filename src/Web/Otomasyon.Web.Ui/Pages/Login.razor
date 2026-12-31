@@ -88,7 +88,8 @@ else
         {
             LoginOutcome.Succeeded => null,
             LoginOutcome.InvalidCredentials => "Kullanıcı adı veya şifre hatalı.",
-            LoginOutcome.LockedOut => "Hesap kilitlendi. Bir süre sonra tekrar deneyin ya da yöneticinize başvurun.",
+            LoginOutcome.LockedOut => "Çok fazla hatalı deneme yapıldı. Bir süre sonra tekrar deneyin ya da yöneticinize başvurun.",
+            LoginOutcome.TooManyAttempts => "Bu bağlantıdan çok fazla giriş denemesi yapıldı. Bir dakika sonra tekrar deneyin.",
             LoginOutcome.DeviceRevoked => "Bu cihazın kaydı iptal edildi. Yöneticinize başvurun.",
             LoginOutcome.NotAllowedOnDevice => "Bu cihazdan giriş yetkiniz yok. Yöneticinize başvurun.",
             _ => "Giriş yapılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
