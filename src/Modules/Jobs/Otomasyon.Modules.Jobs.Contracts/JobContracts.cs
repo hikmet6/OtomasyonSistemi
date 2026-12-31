@@ -69,13 +69,16 @@ public sealed record JobRunItem(
 /// <summary>A page of the history, newest first; <paramref name="Next"/> is what to ask the next page with, null on the last.</summary>
 public sealed record JobRunPage(IReadOnlyList<JobRunItem> Items, long? Next);
 
-/// <summary>A schedule to save; the time is Istanbul time, <paramref name="RowVersion"/> the one the screen read.</summary>
+/// <summary>
+/// A schedule to save; <paramref name="Time"/> is Istanbul time (null, a time not given, is refused),
+/// <paramref name="RowVersion"/> the one the screen read.
+/// </summary>
 public sealed record SaveJobRequest(
     bool Enabled,
     JobFrequency Frequency,
     DayOfWeek? Weekday,
     int? DayOfMonth,
-    TimeOnly Time,
+    TimeOnly? Time,
     int? Setting,
     byte[]? RowVersion);
 
