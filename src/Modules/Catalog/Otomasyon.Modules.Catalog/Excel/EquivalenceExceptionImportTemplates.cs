@@ -14,7 +14,8 @@ namespace Otomasyon.Modules.Catalog.Excel;
 /// in either order; the rules are <see cref="EquivalenceExceptionRules.ApplyOverride"/>. As on the screen, an exception
 /// is read when a card's equivalents are asked for, so it raises no equivalence version.
 /// </summary>
-internal sealed class EquivalenceOverrideImportTemplate(CatalogDbContext db, ProductWriter writer, ICompanyDirectory company, ICatalogChangeFeed feed) : IImportTemplate
+internal sealed class EquivalenceOverrideImportTemplate(
+    CatalogDbContext db, ProductWriter writer, CardLookup lookup, ICompanyDirectory company, ICatalogChangeFeed feed) : IImportTemplate
 {
     public const string AInternalCodeColumn = "Kart A İç kod";
     public const string ABrandColumn = "Kart A Marka";
@@ -76,12 +77,12 @@ internal sealed class EquivalenceOverrideImportTemplate(CatalogDbContext db, Pro
 
     private async Task<IReadOnlyList<ImportOutcome>> RunAsync(IReadOnlyList<ExcelRow> part, ImportContext context, bool write, CancellationToken cancellationToken)
     {
-        var cards = new ExcelCards(db, writer, await CatalogNames.LoadAsync(db, cancellationToken));
+        var cards = new ExcelCards(db, writer, lookup);
         await cards.LoadAsync(part.SelectMany(r => new[]
         {
             (r[AInternalCodeColumn], r[ABrandColumn], r[ADesignationColumn]),
             (r[BInternalCodeColumn], r[BBrandColumn], r[BDesignationColumn]),
-        }), cancellationToken);
+        }), write, cancellationToken);
         var pairs = write ? db.EquivalenceOverrides : db.EquivalenceOverrides.AsNoTracking();
         var existing = (await pairs.ToListAsync(cancellationToken)).ToDictionary(o => (o.ProductAId, o.ProductBId));
         var companyId = await company.GetCompanyIdAsync(cancellationToken);

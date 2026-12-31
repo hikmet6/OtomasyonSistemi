@@ -15,7 +15,7 @@ namespace Otomasyon.Modules.Catalog.Excel;
 /// (fix round, engine M-3). A card's rows are grouped into one update (one part never
 /// splits a card). A blank Min or Maks keeps the current value; removing a level is done on the screen.
 /// </summary>
-internal sealed class MinMaxImportTemplate(CatalogDbContext db, ProductWriter writer, IBranchDirectory branches) : IImportTemplate
+internal sealed class MinMaxImportTemplate(CatalogDbContext db, ProductWriter writer, CardLookup lookup, IBranchDirectory branches) : IImportTemplate
 {
     public const string InternalCodeColumn = "İç kod";
     public const string BrandColumn = "Marka";
@@ -34,7 +34,6 @@ internal sealed class MinMaxImportTemplate(CatalogDbContext db, ProductWriter wr
         new(MaxColumn, ExcelColumnKind.Number, Description: "En çok stok; boşsa mevcut değer kalır.", Example: "20"),
     ];
 
-    private CatalogNames? names;
     private Dictionary<string, BranchInfo>? locations;
 
     public string Key => "min-maks";
@@ -81,14 +80,14 @@ internal sealed class MinMaxImportTemplate(CatalogDbContext db, ProductWriter wr
 
     public async Task<IReadOnlyList<ImportOutcome>> ValidateAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken)
     {
-        var (outcomes, cards) = await PlanAsync(part, context, cancellationToken);
+        var (outcomes, cards) = await PlanAsync(part, context, writing: false, cancellationToken);
         var results = await writer.LevelsManyAsync([.. cards.Select(c => (c.ProductId, c.Levels))], write: false, cancellationToken);
         return Merge(part, outcomes, cards, results);
     }
 
     public async Task<IReadOnlyList<ImportOutcome>> ApplyAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken)
     {
-        var (outcomes, cards) = await PlanAsync(part, context, cancellationToken);
+        var (outcomes, cards) = await PlanAsync(part, context, writing: true, cancellationToken);
         if (outcomes.Values.Any(o => o.IsInvalid))
         {
             // Changed since the check: the part writes nothing and the engine stops (fix round, engine M-1).
@@ -120,12 +119,11 @@ internal sealed class MinMaxImportTemplate(CatalogDbContext db, ProductWriter wr
     }
 
     private async Task<(Dictionary<int, ImportOutcome> Outcomes, List<CardPlan> Cards)> PlanAsync(
-        IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken)
+        IReadOnlyList<ExcelRow> part, ImportContext context, bool writing, CancellationToken cancellationToken)
     {
-        names ??= await CatalogNames.LoadAsync(db, cancellationToken);
         locations ??= (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Code.ToUpperInvariant(), StringComparer.Ordinal);
-        var known = new ExcelCards(db, writer, names);
-        await known.LoadAsync(part.Select(r => (r[InternalCodeColumn], r[BrandColumn], r[DesignationColumn])), cancellationToken);
+        var known = new ExcelCards(db, writer, lookup);
+        await known.LoadAsync(part.Select(r => (r[InternalCodeColumn], r[BrandColumn], r[DesignationColumn])), writing, cancellationToken);
 
         var outcomes = new Dictionary<int, ImportOutcome>();
         var wanted = new Dictionary<Guid, List<(ExcelRow Row, Guid BranchId, decimal? Min, decimal? Max)>>();
