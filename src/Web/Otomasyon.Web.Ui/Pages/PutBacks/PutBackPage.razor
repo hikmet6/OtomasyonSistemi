@@ -34,6 +34,7 @@
         <MudSelectItem T="Guid?" Value="@((Guid?)branch.BranchId)">@branch.Name (@branch.Code)</MudSelectItem>
     }
 </MudSelect>
+<ListNotRead Error="@locationsNotRead" />
 
 @if (loading)
 {
@@ -89,6 +90,7 @@ else if (!loading && cards.Count == 0)
 
     private bool refused;
     private List<BinBranchSummary> branches = [];
+    private string? locationsNotRead;
     private IReadOnlyList<StorageConditionInfo> conditions = [];
     private string? conditionsNotRead;
     private Guid? branchId;
@@ -153,7 +155,9 @@ else if (!loading && cards.Count == 0)
         live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Transfers, LiveTopic.Stock, LiveTopic.Picking, LiveTopic.Counts],
             s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(() => ReadAsync(live: true)));
         var (places, states) = (Inventory.GetBinBranchesAsync(), Inventory.GetStorageConditionsAsync());
-        branches = [.. (await places).Value?.Where(b => b.CanOperate) ?? []];
+        var seen = await places;
+        branches = [.. seen.Value?.Where(b => b.CanOperate) ?? []];
+        locationsNotRead = OperationTexts.LocationsNotRead(seen);
         var read = await states;
         conditions = read.Value ?? [];
         conditionsNotRead = OperationTexts.ConditionsNotRead(read);

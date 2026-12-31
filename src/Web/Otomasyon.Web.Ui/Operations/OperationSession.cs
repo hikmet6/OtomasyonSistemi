@@ -15,6 +15,9 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
     private readonly Dictionary<StockReasonScope, IReadOnlyList<StockReasonInfo>> reasons = [];
     private readonly Dictionary<StockReasonScope, string?> reasonsNotRead = [];
 
+    // How many times a location was chosen on the screen: a read under way since before that does not put its own in its place.
+    private int choices;
+
     /// <summary>Every location whose bins the user may see; the ones they may operate at are <see cref="Branches"/>.</summary>
     public IReadOnlyList<BinBranchSummary> Visible { get; private set; } = [];
 
@@ -34,7 +37,11 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
 
     public bool Loading { get; private set; } = true;
 
-    public string? Error { get; private set; }
+    /// <summary>Why <see cref="Visible"/> is empty, when the locations could not be read: the user may well have one.</summary>
+    public string? LocationsNotRead { get; private set; }
+
+    /// <summary>What the server said when <see cref="Bins"/> of the chosen location could not be read.</summary>
+    public string? BinsError { get; private set; }
 
     /// <summary>The conditions a form offers: the active ones, by priority.</summary>
     public IEnumerable<StorageConditionInfo> ActiveConditions => Conditions.Where(c => c.IsActive).OrderBy(c => c.Priority);
@@ -44,8 +51,11 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
 
     public BinInfo? Area(BinKind kind) => Bins.Values.FirstOrDefault(b => b.Kind == kind);
 
-    /// <summary>Whether the chosen location keeps reservations (its Ayrılanlar area is enabled).</summary>
-    public bool ReservedAreaOpen => Area(BinKind.Reserved) is { Enabled: true };
+    /// <summary>Whether the chosen location keeps reservations (its Ayrılanlar area is enabled); not known without its bins, the server decides then.</summary>
+    public bool ReservedAreaOpen => BinsError is not null || Area(BinKind.Reserved) is { Enabled: true };
+
+    /// <summary>The shelf a form was given before its location was known, if it may stay there; null for one of another location.</summary>
+    public BinInfo? Here(BinInfo? bin) => Branch is null || bin?.BranchId == Branch.BranchId ? bin : null;
 
     public string? BinCode(Guid id) => Bins.TryGetValue(id, out var bin) ? OperationTexts.BinName(bin) : null;
 
@@ -53,27 +63,39 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
 
     public async Task LoadAsync()
     {
+        var before = choices;
         var branchCall = inventory.GetBinBranchesAsync();
-        var conditionCall = inventory.GetStorageConditionsAsync();
-        await Task.WhenAll(branchCall, conditionCall);
-        var (branchList, conditions) = (branchCall.Result, conditionCall.Result);
+        // Read again for the locations' sake, the conditions already there stay.
+        var conditionCall = Conditions.Count == 0 ? inventory.GetStorageConditionsAsync() : null;
+        await Task.WhenAll(branchCall, conditionCall ?? Task.CompletedTask);
+        var branchList = branchCall.Result;
         Visible = branchList.Succeeded ? branchList.Value! : [];
         Branches = [.. Visible.Where(b => b.CanOperate)];
-        Error = branchList.Succeeded ? null : branchList.ErrorText;
-        Conditions = conditions.Succeeded ? conditions.Value! : [];
-        ConditionsNotRead = OperationTexts.ConditionsNotRead(conditions);
+        LocationsNotRead = OperationTexts.LocationsNotRead(branchList);
+        if (conditionCall?.Result is { } conditions)
+        {
+            Conditions = conditions.Succeeded ? conditions.Value! : [];
+            ConditionsNotRead = OperationTexts.ConditionsNotRead(conditions);
+        }
+
         Lookups = new StockLookups(
             Visible.ToDictionary(b => b.BranchId, b => new StockBranchSummary(b.BranchId, b.Code, b.Name)),
             Conditions.ToDictionary(c => c.Id),
             new Dictionary<Guid, UnitSummary>());
         var initial = await location.InitialAsync([.. Branches.Select(b => b.BranchId)], allowAll: false) ?? (Branches.Count == 1 ? Branches[0].BranchId : null);
-        await SetBranchAsync(initial);
+        if (choices == before)
+        {
+            // Otherwise the form is the chosen location's by now, and may have been sent for it.
+            await SetBranchAsync(initial);
+        }
+
         Loading = false;
     }
 
     /// <summary>A location chosen on a screen: remembered for the next screen, its bins read.</summary>
     public async Task ChooseAsync(Guid? branchId)
     {
+        choices++;
         await location.RememberAsync(branchId);
         await SetBranchAsync(branchId);
     }
@@ -94,8 +116,8 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
     /// <summary>Why the reasons of a scope are empty, when they were asked for and could not be read.</summary>
     public string? ReasonsNotRead(StockReasonScope scope) => reasonsNotRead.GetValueOrDefault(scope);
 
-    /// <summary>The bins again, after something may have changed them (a Hasarlı list, a shelf made passive).</summary>
-    public Task RefreshBinsAsync() => SetBranchAsync(Branch?.BranchId);
+    /// <summary>What could not be read, once more: the locations, else the bins of the chosen one.</summary>
+    public Task ReadAgainAsync() => LocationsNotRead is not null ? LoadAsync() : SetBranchAsync(Branch?.BranchId);
 
     private async Task SetBranchAsync(Guid? branchId)
     {
@@ -103,6 +125,7 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
         if (Branch is null)
         {
             Bins = new Dictionary<Guid, BinInfo>();
+            BinsError = null;
             return;
         }
 
@@ -113,6 +136,6 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
         }
 
         Bins = bins.Succeeded ? bins.Value!.ToDictionary(b => b.Id) : new Dictionary<Guid, BinInfo>();
-        Error = bins.Succeeded ? Error : bins.ErrorText;
+        BinsError = bins.Succeeded ? null : bins.ErrorText;
     }
 }

@@ -34,6 +34,7 @@
                           Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
         </MudItem>
     </MudGrid>
+    <ListNotRead Error="@locationsNotRead" />
 
     <FacetChips T="PickListState" Selected="state" SelectedChanged="StateChangedAsync" Class="mb-2">
         <FacetChip T="PickListState" Value="PickListState.Open">Açık</FacetChip>
@@ -157,6 +158,7 @@
     private const int PageSize = 50;
 
     private List<BinBranchSummary> branches = [];
+    private string? locationsNotRead;
     private Guid? branchId;
     private string? code;
     private PickListState state = PickListState.Open;
@@ -185,6 +187,7 @@
         live = new LiveRefresher(Live, [LiveTopic.Picking, LiveTopic.Reservations], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(ReloadSilentlyAsync));
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
+        locationsNotRead = OperationTexts.LocationsNotRead(list);
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
         await LoadAsync();
     }

@@ -18,6 +18,7 @@
 <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/transferler" Class="mb-2 touch-target">@TransferTexts.Title</MudButton>
 <MudText Typo="Typo.h4" Class="mb-3">Yeni Transfer</MudText>
 
+<ListNotRead Error="@locationsNotRead" OnAgain="ReadLocationsAsync" Disabled="@(Held || reading)" />
 @if (error is not null)
 {
     <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
@@ -96,6 +97,8 @@
     private List<Row> sent = [];
     private string? note;
     private string? productError;
+    private string? locationsNotRead;
+    private bool reading;
     private string? error;
     private ApiResult? failure;
     private string? lostSaid;
@@ -134,14 +137,21 @@
 
     private bool Complete => sourceId is not null && targetId is not null && targetId != sourceId && rows.Count > 0 && rows.All(r => r.Quantity > 0);
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => ReadLocationsAsync();
+
+    /// <summary>Where goods can go from and to; once more when either could not be read. What was chosen and typed meanwhile stays.</summary>
+    private async Task ReadLocationsAsync()
     {
+        reading = true;
         var (seen, all) = (await Inventory.GetBinBranchesAsync(), await Organization.GetBranchesAsync());
-        sources = [.. (seen.Value ?? []).Where(b => b.CanOperate)];
-        places = all.Value ?? [];
-        sourceId = await Location.InitialAsync([.. sources.Select(b => b.BranchId)], allowAll: false) ?? (sources.Count > 0 ? sources[0].BranchId : null);
+        sources = seen.Succeeded ? [.. seen.Value!.Where(b => b.CanOperate)] : sources;
+        places = all.Value ?? places;
+        var start = await Location.InitialAsync([.. sources.Select(b => b.BranchId)], allowAll: false) ?? (sources.Count > 0 ? sources[0].BranchId : null);
+        sourceId ??= start;
         OnlyTarget();
-        error = !seen.Succeeded ? seen.ErrorText : !all.Succeeded ? all.ErrorText : sources.Count == 0 ? "Transfer yapabileceğiniz bir lokasyon yok." : null;
+        locationsNotRead = OperationTexts.LocationsNotRead(seen) ?? OperationTexts.LocationsNotRead(all);
+        error = locationsNotRead is null && sources.Count == 0 ? "Transfer yapabileceğiniz bir lokasyon yok." : null;
+        reading = false;
     }
 
     /// <summary>With two locations the other one is the only place the goods can go.</summary>

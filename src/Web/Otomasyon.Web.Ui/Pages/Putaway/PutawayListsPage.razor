@@ -46,6 +46,7 @@
                           Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
         </MudItem>
     </MudGrid>
+    <ListNotRead Error="@locationsNotRead" />
 
     <FacetChips T="PutawayState" Selected="state" SelectedChanged="StateChangedAsync" Class="mb-2">
         <FacetChip T="PutawayState" Value="PutawayState.Open">Açık</FacetChip>
@@ -133,6 +134,7 @@
     private const int MaxRead = 200;
 
     private List<BinBranchSummary> branches = [];
+    private string? locationsNotRead;
     private Guid? branchId;
     private ProductStockForm? product;
     private string? code;
@@ -163,6 +165,7 @@
         live = new LiveRefresher(Live, [LiveTopic.Putaway, LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(ReloadSilentlyAsync));
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
+        locationsNotRead = OperationTexts.LocationsNotRead(list);
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
         await LoadAsync();
     }

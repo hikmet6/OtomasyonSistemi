@@ -47,6 +47,8 @@
     </MudGrid>
 </ReportFilters>
 
+<ListNotRead Error="@conditionsNotRead" />
+
 <HiddenFilters Filters="@([
     ("Muhafaza süzgeci", conditionId is not null && conditions.All(c => c.Id != conditionId), () => ConditionChangedAsync(null)),
     ("Marka süzgeci", brandId is not null && Brands.All(b => b.Id != brandId), () => BrandChangedAsync(null)),
@@ -97,6 +99,7 @@
 
     /// <summary>The conditions the report is about: not the default, not "Belirtilmemiş"; one that is not in use any more may still have goods.</summary>
     private IReadOnlyList<StorageConditionInfo> conditions = [];
+    private string? conditionsNotRead;
 
     private readonly ListSearch search = new();
     private Guid? conditionId;
@@ -116,6 +119,7 @@
     {
         var list = await Inventory.GetStorageConditionsAsync();
         conditions = list.Succeeded ? [.. list.Value!.Where(c => !c.IsDefault && !c.IsUnspecified).OrderBy(c => c.Priority)] : [];
+        conditionsNotRead = OperationTexts.ConditionsNotRead(list);
     }
 
     protected override Task ReadFiltersAsync(IReadOnlyDictionary<string, string> address, bool defaults, Func<bool> current)

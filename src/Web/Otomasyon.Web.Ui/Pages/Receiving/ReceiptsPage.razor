@@ -54,6 +54,7 @@
             <ProductPicker Value="product" ValueChanged="ProductChangedAsync" Placeholder="Ürün (isteğe bağlı)" />
         </MudItem>
     </MudGrid>
+    <ListNotRead Error="@locationsNotRead" />
 
     <FacetChips T="ReceiptState" Selected="state" SelectedChanged="StateChangedAsync" Class="mb-2">
         <FacetChip T="ReceiptState" Value="ReceiptState.Open">Açık</FacetChip>
@@ -149,6 +150,7 @@
     private const int PageSize = 50;
 
     private List<BinBranchSummary> branches = [];
+    private string? locationsNotRead;
     private Guid? branchId;
     private PartyListItem? supplier;
     private DateTime? from;
@@ -189,6 +191,7 @@
         appliedDurum = Durum;
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
+        locationsNotRead = OperationTexts.LocationsNotRead(list);
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
         await LoadAsync();
         initialized = true;

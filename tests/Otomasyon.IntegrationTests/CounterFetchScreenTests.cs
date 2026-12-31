@@ -573,6 +573,20 @@ public sealed class CounterFetchScreenTests
         }
     }
 
+    /// <summary>Without the locations the window cannot offer "Depodan getir": it says why, to a user who has the right.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task The_window_of_a_product_says_that_the_locations_could_not_be_read(bool mayAsk, bool fails)
+    {
+        await using var place = new Place(mayAsk ? Seller : [InventoryPermissions.StockExitSell]) { LocationsFail = fails };
+        await place.OpenProductAsync(Bearing);
+
+        Assert.Equal(mayAsk && fails, (await place.HtmlAsync()).Contains("Lokasyonlar okunamadı: Bağlantı yok.", StringComparison.Ordinal));
+        Assert.Equal(mayAsk && !fails ? 1 : 0, place.Screen.Buttons("Depodan getir").Count);
+    }
+
     private sealed class Place : IAsyncDisposable
     {
         public static readonly BinBranchSummary[] Two = [new(Shop, "MGZ", "Mağaza", true, 1, 1), new(Depot, "DEPO", "Depo", false, 1, 1)];
@@ -594,7 +608,7 @@ public sealed class CounterFetchScreenTests
             }));
             services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name switch
             {
-                nameof(IInventoryClient.GetBinBranchesAsync) => Of(Seen),
+                nameof(IInventoryClient.GetBinBranchesAsync) => LocationsFail ? ApiResult<IReadOnlyList<BinBranchSummary>>.Failed(["Bağlantı yok."]) : Of(Seen),
                 nameof(IInventoryClient.GetStorageConditionsAsync) => Of<IReadOnlyList<StorageConditionInfo>>([]),
                 nameof(IInventoryClient.GetBinsAsync) => Of<IReadOnlyList<BinInfo>>([]),
                 _ => throw new NotSupportedException(name),
@@ -633,6 +647,8 @@ public sealed class CounterFetchScreenTests
         public IReadOnlyList<BinBranchSummary> Seen { get; init; } = Two;
 
         public Dictionary<(Guid Branch, Guid Product), decimal> Free { get; } = new() { [(Depot, Bearing)] = 9, [(Depot, Belt)] = 9 };
+
+        public bool LocationsFail { get; init; }
 
         public bool CardFails { get; init; }
 

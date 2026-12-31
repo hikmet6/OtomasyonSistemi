@@ -23,7 +23,7 @@
 else
 {
     <MudStack Spacing="2" Class="op-quick">
-        <OperationLocationSelect Session="session" OnChanged="LocationChanged" Disabled="busy" />
+        <OperationLocationSelect Session="session" OnChanged="LocationChanged" OnReadAgain="LocationFoundAsync" Disabled="busy" />
         <ListNotRead Error="@session.ConditionsNotRead" />
 
         <MudText Typo="Typo.h6">1) Raf</MudText>
@@ -47,10 +47,10 @@ else
 
         @if (bin is { } shelf)
         {
-            <MudText Typo="Typo.subtitle1"><b>@session.Lookups.BranchCode(shelf.BranchId) · @OperationTexts.BinName(shelf)</b> · @rows.Count kalem</MudText>
+            <MudText Typo="Typo.subtitle1"><b>@session.Lookups.BranchCode(shelf.BranchId) · @OperationTexts.BinName(shelf)</b>@(rows.Count == 0 && binError is not null ? null : $" · {rows.Count} kalem")</MudText>
 
             <MudText Typo="Typo.h6">2) Ürün</MudText>
-            @if (rows.Count == 0)
+            @if (rows.Count == 0 && binError is null)
             {
                 <MudText Typo="Typo.body2">Bu rafta stok yok</MudText>
             }
@@ -195,6 +195,9 @@ else
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     private OperationSession session = null!;
+
+    /// <summary>The first read of the locations: which shelf the user may work at is not judged before its end.</summary>
+    private Task located = Task.CompletedTask;
     private readonly IdempotencyKeyHolder keys = new();
     private readonly AllocationOverride past = new();
     private List<QuickAction> actions = [];
@@ -267,7 +270,8 @@ else
         var user = (await AuthState).User;
         canPrice = user.HasPermission(InventoryPermissions.PriceView);
         actions = [.. Enum.GetValues<QuickAction>().Where(a => user.HasPermission(PermissionOf(a)))];
-        await session.LoadAsync();
+        located = session.LoadAsync();
+        await located;
         wasteReasons = actions.Contains(QuickAction.Waste) ? await session.ReasonsAsync(StockReasonScope.Waste) : [];
     }
 
@@ -300,12 +304,23 @@ else
 
         var asked = binRead.Start();
         (saved, written) = (null, null);
-        var (label, error) = BinInput.Read(binText, session.Branch?.Code);
-        if (error == BinInput.OtherLocation && BinLabel.TryParse(binText, out var branchCode, out _)
+        var text = binText;
+        if (!located.IsCompleted)
+        {
+            loadingBin = true;
+            await located;
+            if (!binRead.IsLatest(asked))
+            {
+                return;
+            }
+        }
+
+        var (label, error) = BinInput.Read(text, session.Branch?.Code);
+        if (error == BinInput.OtherLocation && BinLabel.TryParse(text, out var branchCode, out _)
             && session.Branches.FirstOrDefault(b => b.Code == branchCode) is { } other)
         {
             await session.ChooseAsync(other.BranchId);
-            (label, error) = BinInput.Read(binText, other.Code);
+            (label, error) = BinInput.Read(text, other.Code);
         }
 
         if (label is null)
@@ -337,7 +352,8 @@ else
             if (session.Branches.FirstOrDefault(b => b.BranchId == found.Value.BranchId) is null)
             {
                 loadingBin = false;
-                binError = "Bu lokasyonda işlem yetkiniz yok.";
+                // Without the locations nobody knows it yet.
+                binError = session.LocationsNotRead ?? "Bu lokasyonda işlem yetkiniz yok.";
                 ResetBin();
                 return;
             }
@@ -417,6 +433,9 @@ else
         (binText, binError, saved, written) = (string.Empty, null, null, null);
         ResetBin();
     }
+
+    /// <summary>A shelf that was refused for want of the locations is looked up now.</summary>
+    private Task LocationFoundAsync() => bin is null && binError is not null ? LoadBinAsync() : Task.CompletedTask;
 
     private void ResetBin()
     {

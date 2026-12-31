@@ -31,6 +31,7 @@
         @if (StockVisible)
         {
             <MudText Typo="Typo.subtitle1" Class="mt-3">Stok</MudText>
+            <ListNotRead Error="@locationsNotRead" />
             @if (stockError is not null)
             {
                 <MudAlert Severity="Severity.Error" Dense="true">@stockError</MudAlert>
@@ -161,6 +162,9 @@
 
     /// <summary>Where the user works, as the stock forms choose it; null when that is still to be chosen.</summary>
     private Guid? shop;
+
+    /// <summary>Why the user is not offered to ask for goods, when their locations could not be read.</summary>
+    private string? locationsNotRead;
     private ProductStockDetail? detail;
     private ProductSummary? product;
     private string? stockError;
@@ -194,7 +198,9 @@
             return;
         }
 
-        List<Guid> places = [.. ((await Inventory.GetBinBranchesAsync()).Value ?? []).Where(b => b.CanOperate).Select(b => b.BranchId)];
+        var list = await Inventory.GetBinBranchesAsync();
+        locationsNotRead = OperationTexts.LocationsNotRead(list);
+        List<Guid> places = [.. (list.Value ?? []).Where(b => b.CanOperate).Select(b => b.BranchId)];
         if (places.Count > 0)
         {
             shop = await Location.InitialAsync(places, allowAll: false) ?? (places is [var only] ? only : null);

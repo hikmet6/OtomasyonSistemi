@@ -1,5 +1,6 @@
 @page "/raf-sorgula"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.BinsView)]
+@using Otomasyon.Web.Ui.Operations
 @implements IDisposable
 @inject IInventoryClient Inventory
 @inject IStockClient Stock
@@ -37,10 +38,16 @@
             </MudItem>
         </MudGrid>
 
-        @if (branches.Count == 0 && !loading)
+        @if (locationsNotRead is not null)
+        {
+            <ListNotRead Error="@locationsNotRead" OnAgain="ReadLocationsAsync" Disabled="loading" />
+        }
+        else if (branches.Count == 0 && !loading)
         {
             <MudAlert Severity="Severity.Info" Class="mb-2">Raflarını görebileceğiniz bir lokasyon yok. Lokasyon erişimini yöneticiden isteyin.</MudAlert>
         }
+
+        <ListNotRead Error="@conditionsNotRead" />
 
         @if (query.Busy)
         {
@@ -64,7 +71,10 @@
                 {
                     <MudChip T="string" Size="Size.Small" Color="Color.Warning">Sayımda</MudChip>
                 }
-                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@query.Total kalem</MudChip>
+                @if (query.Rows.Count > 0 || query.Error is null)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@query.Total kalem</MudChip>
+                }
                 @* The way on to the report (issue 15's hand-over, 16b Çelişki 5); the page already needs the stock view. *@
                 <MudLink Href="@ReportTexts.StockAddress(ReportTexts.BinContentsPath, new StockReportQuery(BranchId: bin.BranchId, BinId: bin.Id))"
                          Typo="Typo.body2" Class="ml-2">Raf içeriği raporu</MudLink>
@@ -80,7 +90,7 @@
             }
 
             <LiveStaleBar Visible="query.Stale" OnRefresh="RefreshAsync" />
-            @if (query.Rows.Count == 0 && !query.Busy)
+            @if (query.Rows.Count == 0 && !query.Busy && query.Error is null)
             {
                 <MudText Typo="Typo.body1">Bu rafta stok yok</MudText>
             }
@@ -143,6 +153,8 @@
     private BinQuery query = null!;
     private LiveRefresher? live;
     private bool loading = true;
+    private string? locationsNotRead;
+    private string? conditionsNotRead;
     private string? error;
 
     protected override async Task OnInitializedAsync()
@@ -154,24 +166,44 @@
         live = new LiveRefresher(Live, [LiveTopic.Stock], query.Concerns, () => InvokeAsync(ReloadSilentlyAsync));
 
         // The three lookups at once (review 08 platform M6).
+        await ReadLocationsAsync();
+    }
+
+    /// <summary>The locations with the names the rows show; once more when the locations could not be read.</summary>
+    private async Task ReadLocationsAsync()
+    {
+        loading = true;
         var branchCall = Inventory.GetBinBranchesAsync();
         var conditionCall = Inventory.GetStorageConditionsAsync();
         var unitCall = Catalog.GetUnitsAsync();
         await Task.WhenAll(branchCall, conditionCall, unitCall);
         var (branchList, conditions, units) = (branchCall.Result, conditionCall.Result, unitCall.Result);
         branches = branchList.Succeeded ? [.. branchList.Value!] : [];
-        error = branchList.Succeeded ? null : branchList.ErrorText;
+        locationsNotRead = OperationTexts.LocationsNotRead(branchList);
+        conditionsNotRead = OperationTexts.ConditionsNotRead(conditions);
         lookups = new StockLookups(
             branches.ToDictionary(b => b.BranchId, b => new StockBranchSummary(b.BranchId, b.Code, b.Name)),
             conditions.Succeeded ? conditions.Value!.ToDictionary(c => c.Id) : new Dictionary<Guid, StorageConditionInfo>(),
             units.Succeeded ? units.Value!.ToDictionary(u => u.Id) : new Dictionary<Guid, UnitSummary>());
-        branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]) ?? (branches.Count == 1 ? branches[0].BranchId : null);
+        var start = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]) ?? (branches.Count == 1 ? branches[0].BranchId : null);
+
+        // One chosen meanwhile stays; with a shelf on the screen it is the shelf's, as after every search (LoadAsync).
+        branchId ??= branches.FirstOrDefault(b => b.BranchId == query.Bin?.BranchId)?.BranchId ?? start;
         loading = false;
     }
 
     protected override async Task OnParametersSetAsync()
     {
-        if (Etiket is { Length: > 0 } label && label != shownLabel)
+        if (Etiket is not { Length: > 0 } label)
+        {
+            if (shownLabel is not null)
+            {
+                // Opened again from the menu: the shelf shown is always the one the address names, so none is.
+                (shownLabel, code, error) = (null, string.Empty, null);
+                query.Clear();
+            }
+        }
+        else if (label != shownLabel)
         {
             shownLabel = label;
             code = label;

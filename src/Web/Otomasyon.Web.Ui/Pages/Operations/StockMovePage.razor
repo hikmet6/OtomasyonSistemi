@@ -17,7 +17,7 @@ else
 {
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4">
-            <OperationLocationSelect Session="session" OnChanged="NewForm" Disabled="busy" />
+            <OperationLocationSelect Session="session" OnChanged="NewForm" OnReadAgain="LocationFound" Disabled="busy" />
         </MudItem>
     </MudGrid>
 
@@ -56,7 +56,8 @@ else
                                Error="@OperationTexts.LineError(failure, 0, "toBinId")" />
                 </MudItem>
                 <MudItem xs="12">
-                    <BinRowPicker Bin="line.FromBin" ProductId="line.Product?.ProductId" Value="row" ValueChanged="RowChosenAsync" Lookups="session.Lookups" />
+                    <BinRowPicker Bin="line.FromBin" ProductId="line.Product?.ProductId" Value="row" ValueChanged="RowChosenAsync" Lookups="session.Lookups"
+                              Held="@(busy || failure is { NoAnswer: true })" />
                 </MudItem>
                 <MudItem xs="12" sm="6" md="4">
                     <QuantityField @key="line" Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId"
@@ -199,6 +200,15 @@ else
         cardError = null;
         line.FromBatchId = value?.BatchId;
         line.FromConditionId = value?.ConditionId;
+    }
+
+    private void LocationFound()
+    {
+        line.ToBin = session.Here(line.ToBin);
+        if (session.Here(line.FromBin) is null)
+        {
+            FromChosen(null);
+        }
     }
 
     private void NewForm()

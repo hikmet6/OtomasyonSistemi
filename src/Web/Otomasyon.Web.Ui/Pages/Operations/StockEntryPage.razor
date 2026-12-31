@@ -17,7 +17,7 @@ else
 {
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4">
-            <OperationLocationSelect Session="session" OnChanged="LocationChanged" Disabled="busy" />
+            <OperationLocationSelect Session="session" OnChanged="LocationChanged" OnReadAgain="LocationFound" Disabled="busy" />
         </MudItem>
     </MudGrid>
 
@@ -205,6 +205,7 @@ else
         kind = kinds.FirstOrDefault();
         NewForm();
         await session.LoadAsync();
+        FillConditions();
         reasons = kinds.Contains(StockOperationKind.Adjustment) ? await session.ReasonsAsync(StockReasonScope.Adjustment) : [];
     }
 
@@ -224,6 +225,25 @@ else
         }
 
         failure = null;
+        FillConditions();
+    }
+
+    private void LocationFound()
+    {
+        lines.ForEach(l => l.ToBin = session.Here(l.ToBin));
+        FillConditions();
+    }
+
+    /// <summary>
+    /// The condition <see cref="ProductChosen"/> gives, for a product chosen before the conditions were read. The box cannot be emptied: an empty
+    /// one was never chosen in.
+    /// </summary>
+    private void FillConditions()
+    {
+        foreach (var line in lines.Where(l => l.Product is { TracksStorageCondition: true }))
+        {
+            line.ToConditionId ??= session.DefaultConditionId;
+        }
     }
 
     private void ProductChosen(OperationLineModel line, ProductStockForm? form)
@@ -258,6 +278,8 @@ else
             return;
         }
 
+        // The conditions are there before the location is, the shelves after it: a line filled only then would go again as another entry.
+        FillConditions();
         var request = new StockOperationRequest(
             null,
             [.. lines.Select(l => l.ToLine(kind, canCost))],

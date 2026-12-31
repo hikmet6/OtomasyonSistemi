@@ -40,6 +40,7 @@
 {
     <LostTransferNotice Text="@TransferTexts.LostSending" OnRefresh="@(() => ReadAgainAsync([]))" />
 }
+<ListNotRead Error="@locationsNotRead" OnAgain="ReadLocationsAsync" Disabled="loading" />
 @if (error is not null)
 {
     <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
@@ -48,7 +49,7 @@
 {
     <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
 }
-else if (rows.Count == 0 && error is null)
+else if (rows.Count == 0 && error is null && locationsNotRead is null)
 {
     <MudAlert Severity="Severity.Info" Class="mb-2">Gelenler'de raflanacak mal yok.</MudAlert>
 }
@@ -122,6 +123,7 @@ else if (rows.Count > 0)
     private List<Row> rows = [];
     private List<Row> sent = [];
     private string? note;
+    private string? locationsNotRead;
     private string? error;
     private ApiResult? failure;
     private bool loading = true;
@@ -160,13 +162,26 @@ else if (rows.Count > 0)
             source = new DocumentRef((DocumentKind)kind, id);
         }
 
+        await ReadLocationsAsync();
+    }
+
+    /// <summary>The locations, and the goods of the one the form starts at; once more when they could not be read.</summary>
+    private async Task ReadLocationsAsync()
+    {
+        loading = true;
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!.Where(b => b.CanOperate)] : [];
         List<Guid>? operable = list.Succeeded ? [.. branches.Select(b => b.BranchId)] : null;
         var remembered = Lokasyon is null && operable is not null ? await Location.InitialAsync(operable, allowAll: false) : null;
+        locationsNotRead = OperationTexts.LocationsNotRead(list);
+        if (branchId is not null)
+        {
+            return; // Chosen meanwhile: its goods are read, and may be typed already.
+        }
+
         (branchId, var problem) = PutawayScreen.StartAt(Lokasyon, operable, remembered, list.ErrorText);
         await LoadAsync();
-        error = problem ?? error;
+        error = list.Succeeded ? problem ?? error : null;
     }
 
     private async Task BranchChangedAsync(Guid? value)

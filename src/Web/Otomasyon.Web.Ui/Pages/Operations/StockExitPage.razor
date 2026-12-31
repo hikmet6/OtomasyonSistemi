@@ -20,7 +20,7 @@ else
 {
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4">
-            <OperationLocationSelect Session="session" OnChanged="LocationChangedAsync" Disabled="busy" />
+            <OperationLocationSelect Session="session" OnChanged="LocationChangedAsync" OnReadAgain="LocationFoundAsync" Disabled="busy" />
         </MudItem>
     </MudGrid>
 
@@ -246,13 +246,26 @@ else
         await LastPricesAsync();
     }
 
+    // What asks for each line in turn goes through a copy: a line may be added or deleted while an answer is awaited.
     private async Task LocationChangedAsync()
     {
         failure = null;
-        foreach (var line in lines)
+        foreach (var line in lines.ToList())
         {
             line.FromBin = null;
             await SuggestAsync(line);
+        }
+    }
+
+    private async Task LocationFoundAsync()
+    {
+        foreach (var line in lines.ToList())
+        {
+            line.FromBin = session.Here(line.FromBin);
+            if (line.Suggestions.Count == 0)
+            {
+                await SuggestAsync(line);
+            }
         }
     }
 
@@ -338,7 +351,7 @@ else
 
     private async Task LastPricesAsync()
     {
-        foreach (var line in lines)
+        foreach (var line in lines.ToList())
         {
             await LastPriceAsync(line);
         }
@@ -436,7 +449,7 @@ else
         failure = result;
         if (result.Available is not null)
         {
-            foreach (var line in lines)
+            foreach (var line in lines.ToList())
             {
                 await SuggestAsync(line);
             }

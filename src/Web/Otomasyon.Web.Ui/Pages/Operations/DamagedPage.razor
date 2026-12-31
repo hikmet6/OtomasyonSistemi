@@ -18,7 +18,7 @@ else
 {
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4">
-            <OperationLocationSelect Session="session" OnChanged="LocationChangedAsync" Disabled="busy" />
+            <OperationLocationSelect Session="session" OnChanged="LocationChangedAsync" OnReadAgain="LocationFoundAsync" Disabled="busy" />
         </MudItem>
     </MudGrid>
 
@@ -240,13 +240,23 @@ else
         await session.LoadAsync();
         damageReasons = canMark ? await session.ReasonsAsync(StockReasonScope.Damage) : [];
         wasteReasons = canWaste ? await session.ReasonsAsync(StockReasonScope.Waste) : [];
-        await LoadAreaAsync();
+        if (areaRead.Current == 0)
+        {
+            // Otherwise a location was chosen meanwhile and its area read: a form opened under a row, and perhaps sent, stays.
+            await LoadAreaAsync();
+        }
     }
 
     private async Task LocationChangedAsync()
     {
         NewMark();
         await LoadAreaAsync();
+    }
+
+    private Task LocationFoundAsync()
+    {
+        mark.FromBin = session.Here(mark.FromBin);
+        return LoadAreaAsync();
     }
 
     /// <summary>Reads Hasarlı of the location; an answer about the location before it is dropped, however late it comes.</summary>
@@ -259,8 +269,7 @@ else
         loadingArea = false;
         if (session.Area(BinKind.Damaged) is not { } area)
         {
-            // Every location has the area: without any bin they were not read.
-            areaError = session.Branch is not null && session.Bins.Count == 0 ? session.Error : null;
+            areaError = session.BinsError;
             return;
         }
 

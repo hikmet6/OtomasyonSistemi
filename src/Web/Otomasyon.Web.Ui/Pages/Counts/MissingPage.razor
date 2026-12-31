@@ -57,6 +57,7 @@
         }
     </MudItem>
 </MudGrid>
+<ListNotRead Error="@locationsNotRead" />
 
 @if (paged.Error is not null)
 {
@@ -124,6 +125,7 @@
     private static readonly BinKind[] places = [BinKind.Shelf, BinKind.Incoming];
 
     private List<BinBranchSummary> branches = [];
+    private string? locationsNotRead;
     private Guid? branchId;
     private DateTime? from;
     private DateTime? to;
@@ -148,6 +150,7 @@
         mayOpenCounts = user.HasPermission(InventoryPermissions.CountsView);
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
+        locationsNotRead = OperationTexts.LocationsNotRead(list);
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
         await paged.LoadAsync();
     }

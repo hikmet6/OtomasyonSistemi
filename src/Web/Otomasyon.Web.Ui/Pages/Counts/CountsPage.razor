@@ -49,6 +49,7 @@
         }
     </MudGrid>
 
+    <ReportProblem BranchError="@branchError" />
     @if (summary is { Stale: > 0 } stale)
     {
         <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@stale.Stale sayım 24 saatten uzun süredir açık; sayılan yer kilitli kalabilir. Bitirin ya da iptal edin.</MudAlert>
@@ -155,6 +156,7 @@
 
     private CountStarter starter = null!;
     private List<BinBranchSummary> branches = [];
+    private string? branchError;
     private Guid? branchId;
     private CountTab tab = CountTab.Open;
     private List<CountListItem> items = [];
@@ -188,6 +190,7 @@
         appliedSekme = Sekme;
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
+        branchError = list.Succeeded ? null : list.ErrorText;
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
         await LoadAsync();
         initialized = true;

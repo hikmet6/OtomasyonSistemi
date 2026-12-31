@@ -40,6 +40,7 @@
                           Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
         </MudItem>
     </MudGrid>
+    <ListNotRead Error="@locationsNotRead" />
 
     <FacetChips T="TransferDirection" Selected="direction" SelectedChanged="DirectionChangedAsync">
         <FacetChip T="TransferDirection" Value="TransferDirection.All">Giden ve gelen</FacetChip>
@@ -126,6 +127,7 @@
     private const int PageSize = 50;
 
     private List<BinBranchSummary> branches = [];
+    private string? locationsNotRead;
     private Guid? branchId;
     private string? code;
     private TransferDirection direction = TransferDirection.All;
@@ -146,6 +148,7 @@
         live = new LiveRefresher(Live, [LiveTopic.Transfers], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(paged.ReloadSilentlyAsync));
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
+        locationsNotRead = OperationTexts.LocationsNotRead(list);
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
         await paged.LoadAsync();
         initialized = true;

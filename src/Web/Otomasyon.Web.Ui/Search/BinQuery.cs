@@ -47,7 +47,17 @@ public sealed class BinQuery(
     /// The page is gone (review 08 fix round R7): the call in flight is cancelled and its answer dropped like that of a
     /// superseded load; nothing more is asked.
     /// </summary>
-    public void Dispose()
+    public void Dispose() => GiveUp();
+
+    /// <summary>Shows no bin, as before the first load; an answer still on its way is dropped.</summary>
+    public void Clear()
+    {
+        GiveUp();
+        reload.Loading();
+        (Bin, Rows, Total, Busy, Error, Stale) = (null, [], 0, false, null, false);
+    }
+
+    private void GiveUp()
     {
         generation++;
         if (running is { } source)

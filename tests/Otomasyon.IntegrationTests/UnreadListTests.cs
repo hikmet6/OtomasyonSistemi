@@ -3,8 +3,10 @@ using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using MudBlazor.Extensions;
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Reporting.Contracts;
 using Otomasyon.Web.Ui.Catalog;
 using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
@@ -14,7 +16,9 @@ using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Pages.Counts;
 using Otomasyon.Web.Ui.Pages.Operations;
 using Otomasyon.Web.Ui.Pages.Receiving;
+using Otomasyon.Web.Ui.Pages.Stock;
 using Otomasyon.Web.Ui.Parties;
+using Otomasyon.Web.Ui.Reports;
 using Otomasyon.Web.Ui.Scanning;
 using Otomasyon.Web.Ui.Search;
 
@@ -55,6 +59,22 @@ public sealed class UnreadListTests
         Assert.Equal(1, Times(Reasons, await OpenedAsync<StockExitPage>(InventoryPermissions.StockExitWaste)));
         Assert.Equal(1, Times(Reasons, await OpenedAsync<DamagedPage>(InventoryPermissions.DamagedMark)));
     }
+
+    /// <summary>The pages that only read stock name, color or filter by the conditions.</summary>
+    [Fact]
+    public async Task Every_stock_page_that_shows_conditions_says_that_they_could_not_be_read()
+    {
+        string[] sees = [InventoryPermissions.StockView, InventoryPermissions.BinsView];
+        Assert.Equal(1, Times(Conditions, await OpenedAsync<BinQueryPage>(sees)));
+        Assert.Equal(1, Times(Conditions, await OpenedAsync<ProductSearchPage>(sees)));
+        Assert.Equal(1, Times(Conditions, await OpenedAsync<StockStatusPage>(sees)));
+        Assert.Equal(1, Times(Conditions, await OpenedAsync<OpenPackagingPage>(sees)));
+    }
+
+    /// <summary>Who may not see stock is never given the conditions, and finds no stock in the results: nothing went wrong.</summary>
+    [Fact]
+    public async Task The_product_search_without_stock_does_not_speak_of_conditions() =>
+        Assert.DoesNotContain("Muhafaza", await OpenedAsync<ProductSearchPage>(CatalogPermissions.ProductsView), StringComparison.Ordinal);
 
     /// <summary>A form without a reason box is not held up by a list it does not show.</summary>
     [Fact]
@@ -210,6 +230,7 @@ public sealed class UnreadListTests
         }));
         services.AddSingleton(Fake.Of<IStockClient>((name, args) => name switch
         {
+            nameof(IStockClient.GetStockBranchesAsync) => Of<IReadOnlyList<StockBranchSummary>>([]),
             nameof(IStockClient.GetBinContentsAsync) => Of(new BinContents(Damaged, 1,
                 [new BinContentRow(Tracked.ProductId, "RLM-1", "6205", Tracked.BaseUnitId, Guid.NewGuid(), new DateOnly(2026, 1, 1), Open, 5, DocumentRef.None)])),
             _ => throw new NotSupportedException(name),
@@ -246,7 +267,18 @@ public sealed class UnreadListTests
             _ => throw new NotSupportedException(name),
         }));
         services.AddSingleton(Fake.Of<ISearchClient>((_, _) => Task.FromResult<object>(ApiResult<CurrentDeviceResponse>.Failed(["Cihaz yok."]))));
-        services.AddSingleton(Fake.Of<ICatalogClient>((name, _) => throw new NotSupportedException(name)));
+        services.AddSingleton(Fake.Of<ICatalogClient>((name, _) => name switch
+        {
+            nameof(ICatalogClient.GetUnitsAsync) => Of<IReadOnlyList<UnitSummary>>([]),
+            _ => throw new NotSupportedException(name),
+        }));
+        services.AddSingleton(Fake.Of<IReportsClient>((name, _) => name switch
+        {
+            nameof(IReportsClient.GetBranchesAsync) => Of<IReadOnlyList<ReportBranchInfo>>([]),
+            nameof(IReportsClient.GetStockStatusAsync) => Of(new StockStatusList([], 0)),
+            nameof(IReportsClient.GetOpenPackagingAsync) => Of(new OpenPackagingList([], 0)),
+            _ => throw new NotSupportedException(name),
+        }));
         services.AddSingleton(Fake.Of<IOrdersClient>((name, _) => throw new NotSupportedException(name)));
         services.AddSingleton(Fake.Of<IPartiesClient>((name, _) => throw new NotSupportedException(name)));
         services.AddSingleton(Fake.Of<IExcelClient>((name, _) => throw new NotSupportedException(name)));
