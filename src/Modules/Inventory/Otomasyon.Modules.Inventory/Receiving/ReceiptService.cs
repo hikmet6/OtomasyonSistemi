@@ -173,7 +173,7 @@ internal sealed partial class ReceiptService(
 
         if (receipt!.Status == ReceiptStatus.Cancelled)
         {
-            return (null, new OperationProblem(StatusCodes.Status409Conflict, "Mal kabul zaten iptal edildi.", "receipt"));
+            return (null, AlreadyCancelled);
         }
 
         if (receipt.Status != ReceiptStatus.AwaitingControl)
@@ -202,12 +202,20 @@ internal sealed partial class ReceiptService(
                     .SetProperty(r => r.UpdatedAt, clock.GetUtcNow())
                     .SetProperty(r => r.UpdatedBy, user.UserId),
                 cancellationToken), null, cancellationToken);
-        return cancelled switch
+        if (cancelled is null)
         {
-            null => (null, Busy),
-            0 => (null, NotAwaiting),
-            _ => (await DetailOfAsync(id, cancellationToken), null),
-        };
+            return (null, Busy);
+        }
+
+        if (cancelled == 1)
+        {
+            return (await DetailOfAsync(id, cancellationToken), null);
+        }
+
+        // Cancelled by another send since it was read above: said as to one sent later. Or its control was finished.
+        return await db.GoodsReceipts.AsNoTracking().AnyAsync(r => r.Id == id && r.Status == ReceiptStatus.Cancelled, cancellationToken)
+            ? (null, AlreadyCancelled)
+            : (null, NotAwaiting);
     }
 
     /// <summary>The reason text of a reversal-list reason and its note ("Yanlış girildi: çift açıldı").</summary>
@@ -331,6 +339,8 @@ internal sealed partial class ReceiptService(
         await db.GoodsReceipts.Where(r => r.Id == id && r.Status == ReceiptStatus.AwaitingControl).ExecuteUpdateAsync(
             set => set.SetProperty(r => r.UpdatedAt, clock.GetUtcNow()).SetProperty(r => r.UpdatedBy, user.UserId),
             cancellationToken) == 1;
+
+    private static OperationProblem AlreadyCancelled => new(StatusCodes.Status409Conflict, "Mal kabul zaten iptal edildi.", "receipt");
 
     private static OperationProblem NotAwaiting => new(StatusCodes.Status409Conflict, ReceiptRules.NotAwaitingMessage, "receipt");
 
