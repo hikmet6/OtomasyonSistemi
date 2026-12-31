@@ -16,8 +16,6 @@ internal sealed partial class CustomerOrderService
 
     public const string NoChangeMessage = "Bu lokasyonda sipariş değiştirme yetkiniz yok.";
 
-    public const string NotFoundMessage = "Sipariş ya da ayırma bulunamadı.";
-
     private static readonly string[] States = ["open", "expired", "overdue", "arrived", "topick", "closed", "all"];
 
     /// <summary>
@@ -148,7 +146,7 @@ internal sealed partial class CustomerOrderService
         var reservation = await db.CustomerOrders.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
         if (reservation is null)
         {
-            return (null, new OperationProblem(404, NotFoundMessage));
+            return (null, new OperationProblem(404, OrderRules.NotFoundMessage));
         }
 
         if (!await access.CanViewAsync(reservation.BranchId, cancellationToken))

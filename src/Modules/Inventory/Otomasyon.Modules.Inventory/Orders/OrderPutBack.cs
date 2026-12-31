@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
-using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 
@@ -52,7 +51,7 @@ internal static class OrderPutBack
     public static async Task<PostingFailure?> CheckAsync(
         InventoryDbContext db, Guid orderId, IEnumerable<(Guid ProductId, decimal Quantity)> returned, CancellationToken cancellationToken)
     {
-        var changed = new PostingFailure(PostingFailureCode.Conflict, CustomerOrderService.PutBackChangedMessage);
+        var changed = new PostingFailure(PostingFailureCode.Conflict, OrderRules.PutBackChangedMessage);
         if (await AllocationStore.LockOrderAsync(db, orderId, cancellationToken) is not { Type: CustomerOrderType.Order } order)
         {
             return changed;

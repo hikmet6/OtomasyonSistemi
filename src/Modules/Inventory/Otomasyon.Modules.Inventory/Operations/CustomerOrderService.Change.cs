@@ -16,8 +16,6 @@ internal sealed partial class CustomerOrderService
 
     public const string CancelInsteadMessage = "Siparişte ürün kalmıyor; bunun yerine siparişi iptal edin.";
 
-    public const string NotInOrderMessage = "Bu ürün bu siparişte yok.";
-
     public const string RaiseForbiddenMessage = OrderTexts.RaiseForbidden;
 
     public const string LowerForbiddenMessage = OrderTexts.LowerForbidden;
@@ -58,7 +56,7 @@ internal sealed partial class CustomerOrderService
         {
             if (work.Lines.GetValueOrDefault(product.Id) is not { Quantity: { } before } line)
             {
-                return OperationProblem.Invalid($"lines[{index}].productId", NotInOrderMessage);
+                return OperationProblem.Invalid($"lines[{index}].productId", OrderRules.NotInOrderMessage);
             }
 
             if (quantity == before)
@@ -128,7 +126,7 @@ internal sealed partial class CustomerOrderService
             var (productId, quantity) = lines[i];
             if (!products.TryGetValue(productId, out var product))
             {
-                return (null, OperationProblem.Invalid($"lines[{i}].productId", NotInOrderMessage));
+                return (null, OperationProblem.Invalid($"lines[{i}].productId", OrderRules.NotInOrderMessage));
             }
 
             // Zero takes the product off the order; anything else is a stock quantity in the base unit.

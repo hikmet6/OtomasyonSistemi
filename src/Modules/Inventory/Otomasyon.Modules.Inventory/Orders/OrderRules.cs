@@ -10,6 +10,16 @@ namespace Otomasyon.Modules.Inventory.Orders;
 /// </summary>
 internal static class OrderRules
 {
+    public const string NotFoundMessage = "Sipariş ya da ayırma bulunamadı.";
+
+    public const string OrderClosedMessage = "Bu sipariş kapandı.";
+
+    public const string OrdersOnlyMessage = "Bu işlem yalnız siparişte yapılır; ayırmayı önce siparişe dönüştürün.";
+
+    public const string NotInOrderMessage = "Bu ürün bu siparişte yok.";
+
+    public const string PutBackChangedMessage = "Sipariş değişti; liste yenilendi, miktara yeniden bakın.";
+
     public const string PastDeliveryMessage = "Teslim tarihi geçmiş bir gün olamaz.";
 
     public const string FarDeliveryMessage = "Teslim tarihi en çok bir yıl sonrası olabilir.";

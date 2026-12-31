@@ -20,10 +20,6 @@ internal sealed partial class CustomerOrderService
 
     public const string PriceChangeForbiddenMessage = "Yazılmış fiyatı değiştirme yetkiniz yok.";
 
-    public const string OrderClosedMessage = "Bu sipariş kapandı.";
-
-    public const string OrdersOnlyMessage = "Bu işlem yalnız siparişte yapılır; ayırmayı önce siparişe dönüştürün.";
-
     public const string NoShelfMessage = "Siparişte raf, parti ya da muhafaza seçilmez; mal toplanırken seçilir.";
 
     public const string DeliveryOnReservationMessage = "Teslim tarihi yalnız siparişte olur; ayırmanın son günü vardır.";
@@ -561,7 +557,7 @@ internal sealed partial class CustomerOrderService
 
             if (order!.CancelledAt is not null)
             {
-                return OperationProblem.Invalid("reservation", OrderClosedMessage);
+                return OperationProblem.Invalid("reservation", OrderRules.OrderClosedMessage);
             }
 
             if (!await access.CanOperateAsync(order.BranchId, cancellationToken))
@@ -581,7 +577,7 @@ internal sealed partial class CustomerOrderService
 
             if (ordersOnly && order.Type != CustomerOrderType.Order)
             {
-                return OperationProblem.Invalid("reservation", OrdersOnlyMessage);
+                return OperationProblem.Invalid("reservation", OrderRules.OrdersOnlyMessage);
             }
 
             return await write(order, new OrderForm(user.UserId ?? Guid.Empty, clock.GetUtcNow(), key!, hash));

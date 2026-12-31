@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Orders;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -36,7 +37,7 @@ public sealed class OrderCancelTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal((8m, 0m, 0m, 0m, 0m, 5m), cancelled.Order.State());
         Assert.Equal([5m], await world.AssertAllocationsAsync(product.Id));
         Assert.True(again.Replayed);
-        Assert.Equal(("reservation", CustomerOrderService.OrderClosedMessage), await StockOperationTestData.FieldErrorAsync(twice));
+        Assert.Equal(("reservation", OrderRules.OrderClosedMessage), await StockOperationTestData.FieldErrorAsync(twice));
         Assert.Equal([OrderEventKind.AllocationReleased, OrderEventKind.Cancelled], cancelled.Order.History.Take(2).Select(h => h.Kind));
     }
 
@@ -93,7 +94,7 @@ public sealed class OrderCancelTests(OtomasyonApiFactory factory) : IClassFixtur
         await world.Admin.ActedAsync(order.Header.Id, "cancel", new CancelOrderRequest(Key, order.Header.Version));
         var closed = await world.Admin.GetFromJsonAsync<OrderList>($"/api/orders?state=closed&branchId={world.Branch.Id}", Ct);
 
-        Assert.Equal(("reservation", CustomerOrderService.OrdersOnlyMessage), await StockOperationTestData.FieldErrorAsync(refused));
+        Assert.Equal(("reservation", OrderRules.OrdersOnlyMessage), await StockOperationTestData.FieldErrorAsync(refused));
         Assert.Equal([order.Header.Id], closed!.Items.Select(o => o.Id));
     }
 }

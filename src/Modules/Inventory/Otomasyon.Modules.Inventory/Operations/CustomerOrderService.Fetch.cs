@@ -67,7 +67,7 @@ internal sealed partial class CustomerOrderService
                     {
                         if (work.Lines.GetValueOrDefault(product.Id) is not { Quantity: > 0 })
                         {
-                            return OperationProblem.Invalid($"lines[{index}].productId", NotInOrderMessage);
+                            return OperationProblem.Invalid($"lines[{index}].productId", OrderRules.NotInOrderMessage);
                         }
 
                         if (work.Waiting(product.Id) is var waiting && quantity > waiting)

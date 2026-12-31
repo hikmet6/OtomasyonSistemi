@@ -5,6 +5,7 @@ using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Inventory.Transfers;
@@ -226,7 +227,7 @@ internal sealed partial class PickListService(
     private async Task<(DocumentRef Document, OperationProblem? Problem)> OrderAsync(Guid id, CancellationToken cancellationToken)
     {
         var order = await db.CustomerOrders.AsNoTracking().SingleOrDefaultAsync(o => o.Id == id, cancellationToken);
-        return order is null ? (default, new OperationProblem(StatusCodes.Status404NotFound, CustomerOrderService.NotFoundMessage))
+        return order is null ? (default, new OperationProblem(StatusCodes.Status404NotFound, OrderRules.NotFoundMessage))
             : !await access.CanOperateAsync(order.BranchId, cancellationToken) ? (default, new OperationProblem(StatusCodes.Status403Forbidden, NoOperateMessage))
             : order.Type != CustomerOrderType.Order ? (default, OperationProblem.Invalid("orderId", OrdersOnlyMessage))
             : (order.Document, null);

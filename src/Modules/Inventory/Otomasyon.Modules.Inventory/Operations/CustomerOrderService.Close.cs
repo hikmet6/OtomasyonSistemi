@@ -17,8 +17,6 @@ internal sealed partial class CustomerOrderService
 
     public const string NothingHeldMessage = "Bu siparişin Ayrılanlar'da ya da Gidecekler'de malı yok.";
 
-    public const string PutBackChangedMessage = "Sipariş değişti; liste yenilendi, miktara yeniden bakın.";
-
     public const string NothingToDeliverMessage = "Bu siparişte teslim edilecek mal yok; hazırdaki mal rafa geri alınacak.";
 
     public const string ShelfOnListMessage = "Dağıtım listesinden teslimde mal raftan verilmez.";
@@ -307,7 +305,7 @@ internal sealed partial class CustomerOrderService
 
             if (!left.TryGetValue(productId, out var line))
             {
-                return OperationProblem.Invalid($"lines[{i}].productId", isOrder ? NotInOrderMessage : NotInReservationMessage);
+                return OperationProblem.Invalid($"lines[{i}].productId", isOrder ? OrderRules.NotInOrderMessage : NotInReservationMessage);
             }
 
             var remaining = line.Remaining;

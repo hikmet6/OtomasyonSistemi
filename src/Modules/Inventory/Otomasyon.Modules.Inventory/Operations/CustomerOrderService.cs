@@ -260,7 +260,7 @@ internal sealed partial class CustomerOrderService(
         var reservation = await db.CustomerOrders.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
         if (reservation is null)
         {
-            return (null, new OperationProblem(StatusCodes.Status404NotFound, NotFoundMessage));
+            return (null, new OperationProblem(StatusCodes.Status404NotFound, OrderRules.NotFoundMessage));
         }
 
         if (!await access.CanViewAsync(reservation.BranchId, cancellationToken))
@@ -269,7 +269,7 @@ internal sealed partial class CustomerOrderService(
         }
 
         reservation = await RepairedAsync(id, cancellationToken);
-        return reservation!.ClosedAt is null || !mustBeOpen ? (reservation, null) : (null, OperationProblem.Invalid("reservation", reservation.Type == CustomerOrderType.Order ? OrderClosedMessage : ReservationRules.ClosedMessage));
+        return reservation!.ClosedAt is null || !mustBeOpen ? (reservation, null) : (null, OperationProblem.Invalid("reservation", reservation.Type == CustomerOrderType.Order ? OrderRules.OrderClosedMessage : ReservationRules.ClosedMessage));
     }
 
     private async Task<OrderOutcome> AnsweredAsync(

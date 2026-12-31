@@ -1,6 +1,6 @@
 using System.Net;
 using Otomasyon.Modules.Inventory.Contracts;
-using Otomasyon.Modules.Inventory.Operations;
+using Otomasyon.Modules.Inventory.Orders;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -112,19 +112,19 @@ public sealed class PutBackMoveTests(OtomasyonApiFactory factory) : IClassFixtur
 
         using (var above = await world.Admin.OrderActionAsync(order, "return", Unwanted(new ReturnLine(product, 4, world.Bin("A-01").Id))))
         {
-            Assert.Equal((HttpStatusCode.Conflict, CustomerOrderService.PutBackChangedMessage), await RefusalAsync(above));
+            Assert.Equal((HttpStatusCode.Conflict, OrderRules.PutBackChangedMessage), await RefusalAsync(above));
         }
 
         // Two lines of one product count together.
         using (var together = await world.Admin.OrderActionAsync(order, "return", Unwanted(
             new ReturnLine(product, 2, world.Bin("A-01").Id), new ReturnLine(product, 2, world.Bin("A-02").Id))))
         {
-            Assert.Equal((HttpStatusCode.Conflict, CustomerOrderService.PutBackChangedMessage), await RefusalAsync(together));
+            Assert.Equal((HttpStatusCode.Conflict, OrderRules.PutBackChangedMessage), await RefusalAsync(together));
         }
 
         await world.QuantitySetAsync(order, product, 5);
         using var raised = await world.Admin.OrderActionAsync(order, "return", Unwanted(new ReturnLine(product, 3, world.Bin("A-01").Id)));
-        Assert.Equal((HttpStatusCode.Conflict, CustomerOrderService.PutBackChangedMessage), await RefusalAsync(raised));
+        Assert.Equal((HttpStatusCode.Conflict, OrderRules.PutBackChangedMessage), await RefusalAsync(raised));
         Assert.Equal((5m, 0m, 5m), (await world.Admin.ReservationAsync(order)).Unwanted(product));
 
         // The order page takes back what is still wanted: it says so by leaving the mark out.
@@ -142,7 +142,7 @@ public sealed class PutBackMoveTests(OtomasyonApiFactory factory) : IClassFixtur
 
         using var refused = await world.Admin.OrderActionAsync(id, "return", Unwanted(new ReturnLine(product, 1, world.Bin("A-01").Id)));
 
-        Assert.Equal((HttpStatusCode.Conflict, CustomerOrderService.PutBackChangedMessage), await RefusalAsync(refused));
+        Assert.Equal((HttpStatusCode.Conflict, OrderRules.PutBackChangedMessage), await RefusalAsync(refused));
     }
 
     /// <summary>F-12: sent again under its key, also when the order is closed or wants the goods by then, it is one movement.</summary>
