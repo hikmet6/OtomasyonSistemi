@@ -19,6 +19,72 @@ public sealed class SiteStartTests
     public async Task Without_the_public_address_it_does_not_start(string? origin) =>
         await RefusesAsync(new Factory(_ => [("Site:Origin", origin)]), "Site:Origin");
 
+    [Theory]
+    [InlineData(null)] // the application's own settings then say "*"
+    [InlineData("")]
+    [InlineData("*")]
+    [InlineData("stok.example.com.tr;*")]
+    [InlineData("baska.example.com")]
+    public async Task Without_the_sites_own_name_as_the_only_host_it_does_not_start(string? hosts) =>
+        await RefusesAsync(new Factory(_ => [("AllowedHosts", hosts)]), "AllowedHosts");
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task Without_a_database_in_the_settings_it_does_not_start(string connection) =>
+        await RefusesAsync(new Factory(_ => [("ConnectionStrings:Otomasyon", connection)]), "ConnectionStrings__Otomasyon");
+
+    /// <summary>An old release on the database a newer one has updated (ADR 0017).</summary>
+    [Fact]
+    public async Task On_a_database_of_a_newer_version_it_does_not_start()
+    {
+        await using var first = new OtomasyonApiFactory();
+        using (var client = first.CreateClient())
+        {
+            using var health = await client.GetAsync("/api/health", Ct);
+        }
+
+        var known = await DatabaseSettings.AppliedMigrationsAsync(first.DatabaseConnection, Ct);
+        await using (var same = new Factory(_ => [("ConnectionStrings:Otomasyon", first.DatabaseConnection)]))
+        {
+            Assert.NotNull(same.Address); // the same version starts
+        }
+
+        foreach (var schema in new[] { "inventory", "reporting" })
+        {
+            await ExecuteAsync(first.DatabaseConnection,
+                $"INSERT INTO [{schema}].[__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES ('29990101000000_New_{schema}', '10.0.0')");
+        }
+
+        Assert.True(known.Count > 20, $"{known.Count}");
+        await RefusesAsync(new Factory(_ => [("ConnectionStrings:Otomasyon", first.DatabaseConnection)]), "29990101000000_New_inventory, 29990101000000_New_reporting");
+    }
+
+    [Fact]
+    public async Task It_waits_a_while_for_a_server_that_does_not_answer_and_then_says_why()
+    {
+        const string nobody = "Server=127.0.0.1,1;Database=Otomasyon;User Id=x;Password=y;Connect Timeout=3;TrustServerCertificate=True";
+        List<string> waited = [];
+
+        await Assert.ThrowsAsync<SqlException>(() => DatabaseSettings.WaitForServerAsync(nobody, TimeSpan.FromSeconds(4), waited.Add, Ct));
+
+        Assert.NotEmpty(waited);
+        Assert.All(waited, w => Assert.DoesNotContain("Password", w, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task It_does_not_wait_for_what_the_server_refuses()
+    {
+        await using var neverStarted = new OtomasyonApiFactory();
+        var missing = neverStarted.DatabaseConnection;
+        List<string> waited = [];
+
+        await DatabaseSettings.WaitForServerAsync(missing, TimeSpan.FromMinutes(1), waited.Add, Ct);
+
+        Assert.Empty(waited);
+        Assert.Empty(await DatabaseSettings.AppliedMigrationsAsync(missing, Ct));
+    }
+
     [Fact]
     public async Task Without_a_folder_for_the_keys_it_does_not_start()
     {

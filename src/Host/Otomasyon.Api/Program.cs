@@ -88,6 +88,7 @@ app.MapFallbackToFile("index.html", new StaticFileOptions
     OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
 });
 
+await app.CheckDatabaseVersionAsync();
 await app.Services.InitializeOrganizationModuleAsync();
 await app.Services.InitializePartiesModuleAsync();
 await app.Services.InitializeCatalogModuleAsync();

@@ -1,8 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.SharedKernel.Live;
 
@@ -53,7 +57,32 @@ public sealed class SiteHostingTests(SiteApiFactory factory) : IClassFixture<Sit
 
         using var login = await client.SendAsync(request, Ct);
 
-        Assert.NotEqual(HttpStatusCode.OK, login.StatusCode);
+        // Neither its address nor its "https" is believed, so it is sent to the public address like any plain request.
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, login.StatusCode);
+        Assert.Equal($"{SiteApiFactory.Origin}/api/auth/login", login.Headers.Location?.OriginalString);
+    }
+
+    /// <summary>As it goes over the wire: a client library would write two values of a header into one line.</summary>
+    [Theory]
+    [InlineData("203.0.113.20", "85.99.1.2", "403")]
+    [InlineData("85.99.1.2", "203.0.113.20", "200")]
+    public async Task Of_two_header_lines_the_last_one_counts(string visitors, string proxys, string status)
+    {
+        var user = await RestrictedUserAsync();
+        var body = JsonSerializer.Serialize(new LoginRequest(user, TestUsers.Password));
+        using var socket = new TcpClient();
+        await socket.ConnectAsync(factory.Address.Host, factory.Address.Port, Ct);
+        await using var stream = socket.GetStream();
+
+        await stream.WriteAsync(Encoding.UTF8.GetBytes(string.Join(
+            "\r\n",
+            "POST /api/auth/login HTTP/1.1", $"Host: {SiteApiFactory.Host}", "X-Forwarded-Proto: https", $"X-Forwarded-For: {visitors}", $"X-Forwarded-For: {proxys}",
+            "Content-Type: application/json", $"Content-Length: {Encoding.UTF8.GetByteCount(body)}", "Connection: close", string.Empty, body)), Ct);
+        using var reader = new StreamReader(stream);
+        var answer = await reader.ReadToEndAsync(Ct);
+
+        Assert.StartsWith($"HTTP/1.1 {status} ", answer, StringComparison.Ordinal);
+        Assert.Equal(status == "403", answer.Contains(OnlyFromWork, StringComparison.Ordinal));
     }
 
     [Fact]

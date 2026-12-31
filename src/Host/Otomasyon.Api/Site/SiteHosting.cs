@@ -9,8 +9,10 @@ namespace Otomasyon.Api.Site;
 /// The application on the internet (T1-18): behind a reverse proxy on the same computer that ends https and speaks plain http to
 /// it. Outside Development the settings are required and https is insisted on; Development runs without any of it.
 /// </summary>
-internal static class SiteHosting
+internal static partial class SiteHosting
 {
+    private static readonly TimeSpan DatabaseWait = TimeSpan.FromSeconds(30);
+
     private const string HealthPath = "/api/health";
 
     /// <summary>Another name makes every cookie in use unreadable: everybody is signed out and every registered device is unknown.</summary>
@@ -73,6 +75,28 @@ internal static class SiteHosting
         // The check on the server itself asks over plain http.
         app.UseWhen(context => !context.Request.Path.Equals(HealthPath, StringComparison.OrdinalIgnoreCase), branch => branch.UseHttpsRedirection());
     }
+
+    /// <summary>
+    /// Before the migrations, on the server: SQL Server may still be starting after a restart of the computer, and an old release
+    /// must not work on the database of a newer one.
+    /// </summary>
+    public static async Task CheckDatabaseVersionAsync(this WebApplication app)
+    {
+        if (app.Environment.IsDevelopment())
+        {
+            return;
+        }
+
+        var connection = app.Configuration.GetConnectionString("Otomasyon")!;
+        await DatabaseSettings.WaitForServerAsync(connection, DatabaseWait, reason => WaitingForDatabase(app.Logger, reason), app.Lifetime.ApplicationStopping);
+        if (await DatabaseVersion.ProblemAsync(connection, app.Lifetime.ApplicationStopping) is { } newer)
+        {
+            throw new InvalidOperationException($"Otomasyon başlatılmadı. {newer}");
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Veritabanı sunucusu henüz yanıt vermiyor, bekleniyor: {Reason}")]
+    private static partial void WaitingForDatabase(ILogger logger, string reason);
 
     /// <summary>After the migrations, which make the database when there is none.</summary>
     public static async Task CheckDatabaseAsync(this WebApplication app)
