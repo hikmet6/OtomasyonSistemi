@@ -50,3 +50,23 @@ internal sealed class Branch : IAuditable
 
     public Guid? UpdatedBy { get; set; }
 }
+
+/// <summary>A general rate (Genel Kur) somebody entered; only ever added: a wrong one is followed by a new one (ADR 0032).</summary>
+internal sealed class GeneralRate
+{
+    /// <summary>Counts up with the writing: the highest of a currency is the rate that counts.</summary>
+    public long Id { get; set; }
+
+    public Guid CompanyId { get; set; }
+
+    public string Currency { get; set; } = string.Empty;
+
+    /// <summary>How many lira one unit of the currency is.</summary>
+    public decimal Rate { get; set; }
+
+    public DateTimeOffset EnteredAt { get; set; }
+
+    public Guid? EnteredBy { get; set; }
+
+    public string IdempotencyKey { get; set; } = string.Empty;
+}

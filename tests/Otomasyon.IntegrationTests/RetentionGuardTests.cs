@@ -7,6 +7,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Retention;
 using Otomasyon.Modules.Jobs.Contracts;
+using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -27,7 +28,7 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         "inventory.CountTasks", "inventory.ShelfMisses",
         "inventory.Reservations", "inventory.CustomerOrderLines", "inventory.CustomerOrderEvents", "inventory.ProductAllocations",
         "inventory.PickLists", "inventory.PickListLines", "inventory.PickListPicks", "inventory.PutawayLists", "inventory.PutawayListLines",
-        "catalog.Products", "parties.Parties",
+        "catalog.Products", "parties.Parties", "org.GeneralRates",
     ];
 
     /// <summary>No record of stock, sales, purchases or counts: the catalog's lists, people and rights, places, the jobs themselves and the migrations.</summary>
@@ -165,6 +166,8 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         var world = await StockWorld.CreateAsync(factory, true, "A-01", "A-02", "A-03");
         await PricesAsync(world);
         await SurplusAsync();
+        using var rate = await admin.PostAsJsonAsync("/api/general-rates", new EnterGeneralRateRequest(Key, "USD", 41.2m), Ct);
+        rate.EnsureSuccessStatusCode();
         await ShelvesAsync(world);
 
         var (_, first, _) = await world.PickedOrderAsync(2, 2);

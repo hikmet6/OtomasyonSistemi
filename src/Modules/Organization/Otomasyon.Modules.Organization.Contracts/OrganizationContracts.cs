@@ -71,6 +71,9 @@ public static class OrganizationPermissions
 {
     public const string BranchesView = "Organization.Branches.View";
     public const string BranchesManage = "Organization.Branches.Manage";
+
+    /// <summary>Enters the general rates and sees who entered which; the newest ones are open to every signed-in user.</summary>
+    public const string RatesManage = "Organization.Rates.Manage";
 }
 
 /// <summary>

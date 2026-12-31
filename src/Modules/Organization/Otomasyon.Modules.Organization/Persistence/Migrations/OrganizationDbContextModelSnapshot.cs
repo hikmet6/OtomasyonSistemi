@@ -106,7 +106,67 @@ namespace Otomasyon.Modules.Organization.Persistence.Migrations
                     b.ToTable("Companies", "org");
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Organization.Persistence.GeneralRate", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .IsUnicode(false)
+                        .HasColumnType("char(3)")
+                        .IsFixedLength();
+
+                    b.Property<DateTimeOffset>("EnteredAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("EnteredBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<decimal>("Rate")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_GeneralRates_CompanyId_IdempotencyKey");
+
+                    b.HasIndex("Currency", "Id");
+
+                    b.ToTable("GeneralRates", "org", t =>
+                        {
+                            t.HasTrigger("TR_GeneralRates_Immutable");
+
+                            t.HasCheckConstraint("CK_GeneralRates_Values", "[Rate] > 0 AND [Currency] <> 'TRY'");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Organization.Persistence.Branch", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Organization.Persistence.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Organization.Persistence.GeneralRate", b =>
                 {
                     b.HasOne("Otomasyon.Modules.Organization.Persistence.Company", null)
                         .WithMany()

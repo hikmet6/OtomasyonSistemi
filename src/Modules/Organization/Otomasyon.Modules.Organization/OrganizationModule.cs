@@ -23,6 +23,7 @@ public static class OrganizationModule
         services.AddScoped<BranchDirectory>();
         services.AddScoped<IBranchDirectory>(provider => provider.GetRequiredService<BranchDirectory>());
         services.AddScoped<ICompanyDirectory>(provider => provider.GetRequiredService<BranchDirectory>());
+        services.AddScoped<IGeneralRateDirectory, GeneralRateDirectory>();
 
         services.AddSingleton(new PermissionDefinition(
             OrganizationPermissions.BranchesView, "Organizasyon", "Lokasyonlar", "Görüntüle",
@@ -30,6 +31,9 @@ public static class OrganizationModule
         services.AddSingleton(new PermissionDefinition(
             OrganizationPermissions.BranchesManage, "Organizasyon", "Lokasyonlar", "Yönet",
             "Lokasyon ekler ve düzenler; izinli IP aralıklarını ve Ayrılanlar alanını belirler"));
+        services.AddSingleton(new PermissionDefinition(
+            OrganizationPermissions.RatesManage, "Organizasyon", "Genel Kur", "Yönet",
+            "Formlarda önerilen genel döviz kurunu girer ve geçmişini görür"));
 
         return services;
     }
@@ -38,6 +42,7 @@ public static class OrganizationModule
     public static IEndpointRouteBuilder MapOrganizationEndpoints(this IEndpointRouteBuilder api)
     {
         BranchEndpoints.Map(api);
+        GeneralRateEndpoints.Map(api);
         return api;
     }
 
