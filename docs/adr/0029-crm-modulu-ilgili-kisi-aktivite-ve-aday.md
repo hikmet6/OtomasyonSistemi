@@ -19,7 +19,8 @@ CRM için firma kartında ilgili kişiler, elle girilen aktiviteler ve kaydı ol
 
 - Aday, Parties'teki cari kartında `IsCandidate` durumudur; `IsCandidate` ve `IsCustomer` birlikte olamaz.
 - Aday müşteri olmadığı için müşteri seçicileri ve sipariş denetimi onu kendiliğinden reddeder.
-- Müşteri olmak adaylığı kaldırır: elle, "Müşteriye çevir" ile ya da tekliften açılan ilk siparişle (`IPartyConversion.MakeCustomerAsync`). Müşteri yeniden aday olmaz.
+- Müşteri olmak adaylığı kaldırır: elle, "Müşteriye çevir" ile ya da tekliften açılan ilk siparişle (`IPartyConversion.MakeCustomerAsync`). Aday da müşteri de olmayan kart çevrilmez; çağıran bunu sonuçtan ayırır.
+- Müşteri olmuş kart, müşteriliği kaldırılsa da bir daha aday olmaz. Kartta iki kalıcı bilgi durur: `WasCustomer` ve `WasSupplier`; rol ilk kaydedildiğinde yazılır, hiç silinmez. Var olan kartlarda göç, o günkü rollerden doldurur; rolü daha önce kaldırılmış kart bilinemez.
 
 ## Considered Options
 
@@ -30,5 +31,5 @@ CRM için firma kartında ilgili kişiler, elle girilen aktiviteler ve kaydı ol
 ## Consequences
 
 - **Kalıcı biçimler:** `LiveTopic.PartyCrm = 14`; aktivite türleri Telefon=1, Ziyaret=2, E-posta=3, Not=4.
-- Rolü olmayan cari seçicileri yalnız aday olan kartı ayrıca dışarıda bırakır.
+- Rolü olmayan cari seçicileri, hiç tedarikçi olmamış adayı ayrıca dışarıda bırakır.
 - Aktivite metni serbesttir; kişisel veri izni onu kapsamaz. Alanın altında hassas veri yazılmaması ipucu durur.

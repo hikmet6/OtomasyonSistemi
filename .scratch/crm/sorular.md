@@ -90,7 +90,7 @@ Sahip isterse sonradan değiştirilebilir.
 ### Aday
 
 - Aday aynı zamanda tedarikçi olabilir. Perakende aday olamaz.
-- Müşteri yeniden aday yapılamaz.
+- Müşteri olmuş cari, müşteriliği kaldırılsa da yeniden aday yapılamaz.
 - Excel'e "Aday" sütunu gelir; sütunsuz eski dosya yine yüklenir.
 
 ### Teklif
