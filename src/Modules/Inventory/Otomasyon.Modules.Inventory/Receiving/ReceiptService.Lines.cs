@@ -14,9 +14,7 @@ internal sealed partial class ReceiptService
 
     /// <summary>A line checked against its card: lot normalized, condition resolved, the price as sent (when kept).</summary>
     private sealed record CheckedLine(
-        Guid ProductId, Guid ConditionId, string? LotNo, decimal DocumentQuantity, decimal? CountedSound, decimal? CountedDamaged, Price? Price);
-
-    private sealed record Price(decimal UnitPrice, string Currency, decimal? Rate);
+        Guid ProductId, Guid ConditionId, string? LotNo, decimal DocumentQuantity, decimal? CountedSound, decimal? CountedDamaged, ReceiptPrice? Price);
 
     /// <summary>
     /// Adds or changes one line (K3) while the receipt waits for its control. The client makes the line id: the same body sent
@@ -73,35 +71,19 @@ internal sealed partial class ReceiptService
                 return (null, OperationProblem.Invalid("productId", ReceiptRules.DuplicateLineMessage(twin.LineNo)));
             }
 
-            var lotPrice = others.Where(o => o.LotNo == line!.LotNo && o.UnitPrice is not null)
-                .Select(o => new Price(o.UnitPrice!.Value, o.Currency!, o.Rate)).FirstOrDefault();
-
-            // Emptied on purpose, by who may write it. In another lot than it was read in, the line only leaves its own price.
-            var cleared = mayCost && request.ClearPrice && line!.Price is null && stored?.UnitPrice is not null;
-            var empties = cleared && stored!.LotNo == line!.LotNo;
-            Price? price;
-            if (mayCost && line!.Price is { } sent)
+            var lotPrice = ReceiptLotPrice.Decide(
+                line!.Price,
+                request.ClearPrice,
+                mayCost,
+                stored is null ? null : ReceiptPrice.Of(stored.UnitPrice, stored.Currency, stored.Rate),
+                sameLot: stored?.LotNo == line.LotNo,
+                others.Where(o => o.LotNo == line.LotNo).Select(o => ReceiptPrice.Of(o.UnitPrice, o.Currency, o.Rate)).ToList());
+            if (lotPrice.Refusal is { } refusal)
             {
-                if (lotPrice is not null && lotPrice != sent)
-                {
-                    return (null, OperationProblem.Invalid("unitPrice", ReceiptRules.OtherPriceMessage));
-                }
-
-                price = sent;
-            }
-            else
-            {
-                // No price sent (or no permission to send one): a line keeps its own price, or takes its lot's. A line moved
-                // into a lot priced otherwise is refused: one batch price per product and lot holds on every save (K3).
-                var kept = !cleared && stored is { UnitPrice: { } own } ? new Price(own, stored.Currency!, stored.Rate) : null;
-                if (kept is not null && lotPrice is not null && kept != lotPrice)
-                {
-                    return (null, OperationProblem.Invalid("lotNo", ReceiptRules.OnePriceMessage));
-                }
-
-                price = kept ?? (empties ? null : lotPrice);
+                return (null, OperationProblem.Invalid(refusal));
             }
 
+            var price = lotPrice.Price;
             var now = clock.GetUtcNow();
             if (stored is null)
             {
@@ -167,8 +149,7 @@ internal sealed partial class ReceiptService
             }
 
             // The line's price fills the lot's other lines that have none: one batch price per product and lot.
-            var fills = price is not null && others.Any(o => o.LotNo == line!.LotNo && o.UnitPrice is null);
-            if (fills && price is { } written)
+            if (lotPrice.Fills && price is { } written)
             {
                 await db.GoodsReceiptLines
                     .Where(l => l.ReceiptId == id && l.Id != lineId && l.ProductId == line!.ProductId && l.LotNo == line.LotNo && l.UnitPrice == null)
@@ -183,7 +164,7 @@ internal sealed partial class ReceiptService
             }
 
             // An emptied price empties the lot's other lines too, or they would still carry the one price of the lot.
-            if (empties)
+            if (lotPrice.Empties)
             {
                 await db.GoodsReceiptLines
                     .Where(l => l.ReceiptId == id && l.Id != lineId && l.ProductId == line!.ProductId && l.LotNo == line.LotNo && l.UnitPrice != null)
@@ -199,7 +180,7 @@ internal sealed partial class ReceiptService
 
             // The same line sent again changes nothing: the receipt's version stays, so another device's control still goes
             // through (review T2-01 engine M-6); leaving the transaction uncommitted rolls the hold back.
-            if (stored is null || !Same(stored, line!, price) || fills)
+            if (stored is null || !Same(stored, line!, price) || lotPrice.Fills)
             {
                 await transaction.CommitAsync(cancellationToken);
             }
@@ -285,7 +266,7 @@ internal sealed partial class ReceiptService
             return (null, OperationProblem.Invalid("conditionId", conditionProblem));
         }
 
-        Price? price = null;
+        ReceiptPrice? price = null;
         if (mayCost && request.UnitPrice is { } unitPrice)
         {
             if (CurrencyRules.Check(unitPrice, request.Currency, request.Rate) is { } priceProblem)
@@ -293,13 +274,13 @@ internal sealed partial class ReceiptService
                 return (null, OperationProblem.Invalid(priceProblem));
             }
 
-            price = new Price(unitPrice, CurrencyRules.Normalize(request.Currency), request.Rate);
+            price = new ReceiptPrice(unitPrice, CurrencyRules.Normalize(request.Currency), request.Rate);
         }
 
         return (new CheckedLine(product.Id, condition.Id!.Value, lot, request.DocumentQuantity, request.CountedSound, request.CountedDamaged, price), null);
     }
 
-    private static bool Same(GoodsReceiptLine stored, CheckedLine line, Price? price) =>
+    private static bool Same(GoodsReceiptLine stored, CheckedLine line, ReceiptPrice? price) =>
         stored.ConditionId == line.ConditionId && stored.LotNo == line.LotNo && stored.DocumentQuantity == line.DocumentQuantity
         && stored.CountedSound == line.CountedSound && stored.CountedDamaged == line.CountedDamaged
         && stored.UnitPrice == price?.UnitPrice && stored.Currency == price?.Currency && stored.Rate == price?.Rate;
