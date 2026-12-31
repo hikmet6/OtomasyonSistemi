@@ -27,14 +27,9 @@ internal sealed partial class PutawayService
     /// </summary>
     public async Task<PutawayOutcome<ShelveResult>> ShelveAsync(Guid id, Guid lineId, ShelveRequest request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
-            return OperationProblem.Invalid("idempotencyKey", PutawayRules.KeyRequiredMessage);
-        }
-
-        if (request.IdempotencyKey.Length > MovementRules.KeyLength)
-        {
-            return OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir.");
+            return wrongKey;
         }
 
         var (list, problem) = await VisibleAsync(id, cancellationToken);

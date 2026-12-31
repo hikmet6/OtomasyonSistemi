@@ -67,14 +67,9 @@ internal sealed partial class PutawayService(
     /// </summary>
     public async Task<PutawayOutcome<PutawayDetail>> OpenAsync(OpenPutawayRequest request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
-            return OperationProblem.Invalid("idempotencyKey", PutawayRules.KeyRequiredMessage);
-        }
-
-        if (request.IdempotencyKey.Length > MovementRules.KeyLength)
-        {
-            return OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir.");
+            return wrongKey;
         }
 
         var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
@@ -84,7 +79,7 @@ internal sealed partial class PutawayService(
         }
 
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
-        var id = PutawayRules.IdFor(companyId, request.IdempotencyKey);
+        var id = PutawayRules.IdFor(companyId, request.IdempotencyKey!);
         var source = request.SourceDocument ?? DocumentRef.None;
         if (await ExistingAsync(id, request.BranchId, source, cancellationToken) is { } existing)
         {

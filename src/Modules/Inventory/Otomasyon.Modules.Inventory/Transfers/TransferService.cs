@@ -104,7 +104,7 @@ internal sealed partial class TransferService(
     /// </summary>
     public async Task<TransferOutcome> OpenAsync(OpenTransferRequest request, CancellationToken cancellationToken)
     {
-        if (PickListService.CheckKey(request.IdempotencyKey) is { } wrongKey)
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
             return wrongKey;
         }

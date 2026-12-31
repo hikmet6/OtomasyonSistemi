@@ -177,14 +177,9 @@ internal sealed partial class CountService
     /// </summary>
     public async Task<(ApproveCountResult? Value, OperationProblem? Problem)> ApproveAsync(Guid id, ApproveCountRequest request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
-            return (null, OperationProblem.Invalid("idempotencyKey", CountRules.KeyRequiredMessage));
-        }
-
-        if (request.IdempotencyKey.Length > MovementRules.KeyLength)
-        {
-            return (null, OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir."));
+            return (null, wrongKey);
         }
 
         var (count, problem) = await OperableAsync(id, cancellationToken);
@@ -238,7 +233,7 @@ internal sealed partial class CountService
         var seen = isArea ? (await AroundAsync(count, rows, stamp, cancellationToken)).Stamp : stamp;
         if (!string.Equals(seen, request.Stamp, StringComparison.OrdinalIgnoreCase))
         {
-            return await ClosedMeanwhileAsync(id, request.IdempotencyKey, cancellationToken)
+            return await ClosedMeanwhileAsync(id, request.IdempotencyKey!, cancellationToken)
                 ?? (null, new OperationProblem(StatusCodes.Status409Conflict, CountRules.StampMessageOf(isArea), "stamp"));
         }
 
@@ -328,7 +323,7 @@ internal sealed partial class CountService
             if (await CloseAsync(db, cancellationToken) is { } refused)
             {
                 await transaction.RollbackAsync(cancellationToken);
-                return await ClosedMeanwhileAsync(id, request.IdempotencyKey, cancellationToken) ?? (null, StockOperations.FromFailure(refused));
+                return await ClosedMeanwhileAsync(id, request.IdempotencyKey!, cancellationToken) ?? (null, StockOperations.FromFailure(refused));
             }
 
             await transaction.CommitAsync(cancellationToken);
@@ -343,7 +338,7 @@ internal sealed partial class CountService
             cancellationToken);
         if (outcome.Failure is { } failure)
         {
-            if (await ClosedMeanwhileAsync(id, request.IdempotencyKey, cancellationToken) is { } closed)
+            if (await ClosedMeanwhileAsync(id, request.IdempotencyKey!, cancellationToken) is { } closed)
             {
                 return closed;
             }

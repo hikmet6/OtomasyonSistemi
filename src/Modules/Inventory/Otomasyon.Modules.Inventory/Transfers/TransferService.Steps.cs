@@ -236,7 +236,7 @@ internal sealed partial class TransferService
     {
         if (string.IsNullOrWhiteSpace(key))
         {
-            return (false, OperationProblem.Invalid("idempotencyKey", PickRules.KeyRequiredMessage));
+            return (false, OperationProblem.Invalid("idempotencyKey", FormRules.KeyRequiredMessage));
         }
 
         if (lines is not { Count: > 0 } || lines.Any(l => l is null))

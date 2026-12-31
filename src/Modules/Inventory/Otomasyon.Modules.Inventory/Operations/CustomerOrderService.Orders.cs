@@ -484,11 +484,6 @@ internal sealed partial class CustomerOrderService
             ? new object?[] { null }
             : [l.ProductId, l.Quantity, l.UnitId, l.FromBinId, l.ToBinId, l.UnitPrice, l.Currency, l.Rate]);
 
-    private static OperationProblem? CheckKey(string? key) =>
-        string.IsNullOrWhiteSpace(key) ? OperationProblem.Invalid("idempotencyKey", ReservationRules.KeyRequiredMessage)
-        : key.Length > MovementRules.KeyLength ? OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir.")
-        : null;
-
     private async Task<bool> IsEventKeyAsync(string? key, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(key))
@@ -537,7 +532,7 @@ internal sealed partial class CustomerOrderService
         Guid id, string operation, string? key, byte[]? version, IEnumerable<object?> body, bool ordersOnly,
         Func<CustomerOrder, OrderForm, Task<OperationProblem?>> write, CancellationToken cancellationToken, bool deliveredToo = false)
     {
-        if (CheckKey(key) is { } wrongKey)
+        if (FormRules.CheckKey(key) is { } wrongKey)
         {
             return wrongKey;
         }

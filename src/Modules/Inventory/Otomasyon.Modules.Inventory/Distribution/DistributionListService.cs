@@ -6,7 +6,6 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
-using Otomasyon.Modules.Inventory.Picking;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
@@ -73,7 +72,7 @@ internal sealed partial class DistributionListService(
     /// <summary>Makes a list; the same form sent again gets the list it made, as it stands.</summary>
     public async Task<DistributionListOutcome> CreateAsync(CreateDistributionListRequest request, CancellationToken cancellationToken)
     {
-        if (PickListService.CheckKey(request.IdempotencyKey) is { } wrongKey)
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
             return wrongKey;
         }

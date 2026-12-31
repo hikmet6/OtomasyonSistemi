@@ -1,7 +1,6 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
 
 namespace Otomasyon.Modules.Inventory.Putaway;
 
@@ -35,7 +34,7 @@ internal static class PutawayRules
     /// <summary>How many current shelves a line's detail offers besides the stored suggestion.</summary>
     public const int MaxAlternatives = 3;
 
-    public const string KeyRequiredMessage = "İşlem anahtarı gerekli.";
+    public const string KeyRequiredMessage = FormRules.KeyRequiredMessage;
 
     public const string OverMessage = "Planlanandan fazlası raflanamaz. Fazlası için yeni liste açın.";
 
@@ -49,11 +48,7 @@ internal static class PutawayRules
     /// The list id of a form's key: the first 16 bytes of SHA-256("putaway:" + company + ":" + key), so the same form sent
     /// again finds the same list.
     /// </summary>
-    public static Guid IdFor(Guid companyId, string key)
-    {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"putaway:{companyId:D}:{key}"));
-        return new Guid(hash.AsSpan(0, 16));
-    }
+    public static Guid IdFor(Guid companyId, string key) => FormRules.IdOf("putaway", companyId, key);
 
     public static string CodeFor(long number) => string.Create(CultureInfo.InvariantCulture, $"RL-{number:D6}");
 

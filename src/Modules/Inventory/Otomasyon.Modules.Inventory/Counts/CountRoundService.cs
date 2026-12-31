@@ -4,7 +4,6 @@ using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
-using Otomasyon.Modules.Inventory.Picking;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.SharedKernel;
@@ -42,7 +41,7 @@ internal sealed partial class CountRoundService(
     /// <summary>Begins one; the same form sent again gets the one it began, as it stands.</summary>
     public async Task<CountRoundOutcome> StartAsync(StartCountRoundRequest request, CancellationToken cancellationToken)
     {
-        if (PickListService.CheckKey(request.IdempotencyKey) is { } wrongKey)
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
             return wrongKey;
         }

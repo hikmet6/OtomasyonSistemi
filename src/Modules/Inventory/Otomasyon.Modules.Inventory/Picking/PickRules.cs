@@ -1,7 +1,6 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
 
 namespace Otomasyon.Modules.Inventory.Picking;
 
@@ -29,7 +28,7 @@ internal static class PickRules
 
     public const int ReasonLength = 500;
 
-    public const string KeyRequiredMessage = "İşlem anahtarı gerekli.";
+    public const string KeyRequiredMessage = FormRules.KeyRequiredMessage;
 
     public const string ReasonRequiredMessage = "Listeyi kapatma gerekçesini yazın.";
 
@@ -45,16 +44,10 @@ internal static class PickRules
     /// The list id of a form's key: the first 16 bytes of SHA-256("picklist:" + company + ":" + key), so the same form sent
     /// again finds the same list.
     /// </summary>
-    public static Guid IdFor(Guid companyId, string key) => Hashed($"picklist:{companyId:D}:{key}");
+    public static Guid IdFor(Guid companyId, string key) => FormRules.IdOf("picklist", companyId, key);
 
     /// <summary>The id of the list "Depodan getir" at the counter opens with its order, made from the form's key in the same way (T2-08, K10).</summary>
-    public static Guid FetchIdFor(Guid companyId, string key) => Hashed($"picklist-order:{companyId:D}:{key}");
-
-    private static Guid Hashed(string text)
-    {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(text));
-        return new Guid(hash.AsSpan(0, 16));
-    }
+    public static Guid FetchIdFor(Guid companyId, string key) => FormRules.IdOf("picklist-order", companyId, key);
 
     public static string CodeFor(long number) => string.Create(CultureInfo.InvariantCulture, $"TL-{number:D6}");
 

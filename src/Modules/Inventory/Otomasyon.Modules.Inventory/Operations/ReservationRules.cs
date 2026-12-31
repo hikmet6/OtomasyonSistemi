@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.Modules.Inventory.Operations;
@@ -30,17 +28,13 @@ internal static class ReservationRules
 
     public const string ClosedAreaMessage = "Bu lokasyonda Ayrılanlar alanı kapalı.";
 
-    public const string KeyRequiredMessage = "İşlem anahtarı gerekli.";
+    public const string KeyRequiredMessage = FormRules.KeyRequiredMessage;
 
     /// <summary>
     /// The document id of a form's key: the first 16 bytes of SHA-256("reservation:" + company + ":" + key). Not a Guid v7:
     /// the same key must give the same document, so the posting's request hash (which names the document) stays the same.
     /// </summary>
-    public static Guid IdFor(Guid companyId, string key)
-    {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"reservation:{companyId:D}:{key}"));
-        return new Guid(hash.AsSpan(0, 16));
-    }
+    public static Guid IdFor(Guid companyId, string key) => FormRules.IdOf("reservation", companyId, key);
 
     public static DateOnly DefaultExpiry(DateOnly today) => today.AddDays(DefaultDays);
 

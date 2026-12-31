@@ -117,7 +117,7 @@ internal sealed partial class CustomerOrderService
     /// </summary>
     private async Task<OrderOutcome> AnsweredOnceAsync(string? key, Func<Task<OrderOutcome>> attempt, CancellationToken cancellationToken)
     {
-        if (CheckKey(key) is { } wrongKey)
+        if (FormRules.CheckKey(key) is { } wrongKey)
         {
             return wrongKey;
         }

@@ -45,18 +45,13 @@ internal sealed partial class CountService(
     /// </summary>
     public async Task<(CountDetail? Value, OperationProblem? Problem, bool Created)> StartAsync(StartCountRequest request, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(request.IdempotencyKey))
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
-            return (null, OperationProblem.Invalid("idempotencyKey", CountRules.KeyRequiredMessage), false);
-        }
-
-        if (request.IdempotencyKey.Length > MovementRules.KeyLength)
-        {
-            return (null, OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir."), false);
+            return (null, wrongKey, false);
         }
 
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
-        var id = CountRules.IdFor(companyId, request.IdempotencyKey);
+        var id = CountRules.IdFor(companyId, request.IdempotencyKey!);
         if (await ReplayAsync(id, request.BinId, cancellationToken) is { } replayed)
         {
             return replayed;

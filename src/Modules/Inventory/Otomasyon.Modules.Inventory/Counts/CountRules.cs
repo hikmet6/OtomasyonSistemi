@@ -1,7 +1,6 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Operations;
 
 namespace Otomasyon.Modules.Inventory.Counts;
 
@@ -20,7 +19,7 @@ internal static class CountRules
 
     public const string NoOperateMessage = "Bu lokasyonda sayım yetkiniz yok.";
 
-    public const string KeyRequiredMessage = "İşlem anahtarı gerekli.";
+    public const string KeyRequiredMessage = FormRules.KeyRequiredMessage;
 
     public const string NotCountableMessage = "Yalnız raflar, Gelenler ve Hasarlı sayılır.";
 
@@ -117,11 +116,7 @@ internal static class CountRules
     /// The count id of a form's key: the first 16 bytes of SHA-256("count:" + company + ":" + key). Not a Guid v7: the same
     /// key must give the same count (and so the same lock).
     /// </summary>
-    public static Guid IdFor(Guid companyId, string key)
-    {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"count:{companyId:D}:{key}"));
-        return new Guid(hash.AsSpan(0, 16));
-    }
+    public static Guid IdFor(Guid companyId, string key) => FormRules.IdOf("count", companyId, key);
 
     public static string CodeFor(long number) => string.Create(CultureInfo.InvariantCulture, $"SAY-{number:D6}");
 

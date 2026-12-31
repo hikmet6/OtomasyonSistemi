@@ -76,7 +76,7 @@ internal sealed partial class PickListService(
     /// </summary>
     public async Task<PickOutcome<PickListDetail>> OpenAsync(OpenPickListRequest request, CancellationToken cancellationToken)
     {
-        if (CheckKey(request.IdempotencyKey) is { } wrongKey)
+        if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
             return wrongKey;
         }
@@ -334,11 +334,6 @@ internal sealed partial class PickListService(
 
         return PickRules.Plan(wants);
     }
-
-    internal static OperationProblem? CheckKey(string? key) =>
-        string.IsNullOrWhiteSpace(key) ? OperationProblem.Invalid("idempotencyKey", PickRules.KeyRequiredMessage)
-        : key.Length > MovementRules.KeyLength ? OperationProblem.Invalid("idempotencyKey", $"İşlem anahtarı en çok {MovementRules.KeyLength} karakter olabilir.")
-        : null;
 
     /// <summary>
     /// The list a key already opened, answered as it stands (403 at a location the caller may not see); 409 when the form
