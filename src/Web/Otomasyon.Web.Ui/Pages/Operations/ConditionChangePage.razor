@@ -11,7 +11,7 @@
 
 <MudGrid Spacing="2" Class="mb-1">
     <MudItem xs="12" sm="4">
-        <OperationLocationSelect Session="session" OnChanged="NewForm" OnReadAgain="LocationFound" Disabled="busy" />
+        <OperationLocationSelect Session="session" OnChanged="LocationChanged" OnReadAgain="LocationFound" Disabled="busy" />
     </MudItem>
 </MudGrid>
 
@@ -32,12 +32,12 @@ else
                 }
             </MudItem>
             <MudItem xs="12" sm="6" md="6" lg="3">
-                <BinPicker Value="line.FromBin" ValueChanged="BinChosen" BranchId="session.Branch?.BranchId" BranchCode="@session.Branch?.Code" Label="Raf"
+                <BinPicker @key="line" Value="line.FromBin" ValueChanged="BinChosen" BranchId="session.Branch?.BranchId" BranchCode="@session.Branch?.Code" Label="Raf"
                            Kinds="kinds" AllowInactive="true" Error="@OperationTexts.LineError(failure, 0, "fromBinId")" />
             </MudItem>
             <MudItem xs="12">
                 <BinRowPicker Bin="line.FromBin" ProductId="line.Product?.ProductId" Value="row" ValueChanged="RowChosenAsync" Lookups="session.Lookups"
-                              Held="@(busy || failure is { NoAnswer: true })" />
+                              Held="() => Held" />
             </MudItem>
             <MudItem xs="12" sm="6" md="3">
                 <MudTextField T="string" Value="@(row is null ? string.Empty : session.Lookups.ConditionName(row.ConditionId))" Label="Mevcut durum" ReadOnly="true"
@@ -95,8 +95,15 @@ else
     private string? note;
     private ApiResult? failure;
     private StockOperationResult? saved;
+    private Guid? savedAt;
     private string summary = string.Empty;
     private bool busy;
+
+    /// <summary>
+    /// The form as it stands was sent and its answer is not known. The card of a tapped row alone does not ask: a form sent before it came
+    /// had no product, and that is always refused.
+    /// </summary>
+    private bool Held => keys.Holds(Request());
 
     protected override async Task OnInitializedAsync()
     {
@@ -156,9 +163,20 @@ else
         }
     }
 
+    /// <summary>
+    /// Raised once the shelves of the location are there: by then the form may have been filled and sent for it, and may be written.
+    /// </summary>
+    private void LocationChanged()
+    {
+        if (!Held && (saved is null || savedAt != session.Branch?.BranchId))
+        {
+            NewForm();
+        }
+    }
+
     private void LocationFound()
     {
-        if (session.Here(line.FromBin) is null)
+        if (!Held && session.Here(line.FromBin) is null)
         {
             BinChosen(null);
         }
@@ -174,6 +192,10 @@ else
         saved = null;
     }
 
+    private StockOperationRequest Request() => new(
+        null, [line.ToLine(StockOperationKind.ConditionChange, mayPrice: false)], session.Branch?.BranchId ?? Guid.Empty,
+        Note: string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+
     private async Task SaveAsync()
     {
         if (await Unread.StopAsync(null))
@@ -181,17 +203,17 @@ else
             return;
         }
 
-        if (busy || session.Branch is not { } branch)
+        if (busy || session.Branch is null)
         {
             return;
         }
 
-        var request = new StockOperationRequest(
-            null, [line.ToLine(StockOperationKind.ConditionChange, mayPrice: false)], branch.BranchId, Note: string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        var request = Request();
         busy = true;
         failure = null;
         var result = await Operations.PostAsync(StockOperationKind.ConditionChange, request with { IdempotencyKey = keys.KeyFor(request) });
         busy = false;
+        keys.Answered(result);
         if (!result.Succeeded)
         {
             failure = result;
@@ -199,7 +221,7 @@ else
         }
 
         keys.Succeeded();
-        saved = result.Value!;
+        (saved, savedAt) = (result.Value!, session.Branch?.BranchId);
         var from = row is null ? string.Empty : session.Lookups.ConditionName(row.ConditionId) + " → ";
         summary = from + OperationTexts.Summary(saved, session.BinCode, session.Lookups, _ => line.BaseUnitName);
     }

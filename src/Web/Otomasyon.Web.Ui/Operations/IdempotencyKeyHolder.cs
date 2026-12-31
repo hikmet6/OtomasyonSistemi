@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Otomasyon.Web.Ui.Identity;
 
 namespace Otomasyon.Web.Ui.Operations;
 
@@ -12,6 +13,9 @@ public sealed class IdempotencyKeyHolder
     private string? fingerprint;
     private string key = NewKey();
 
+    // The body of the key is on its way, or its answer was lost.
+    private bool waiting;
+
     /// <summary>The key for this body: the one before when the body did not change since, a new one when it did.</summary>
     public string KeyFor(string bodyFingerprint)
     {
@@ -21,15 +25,29 @@ public sealed class IdempotencyKeyHolder
             key = NewKey();
         }
 
+        waiting = true;
         return key;
     }
 
     /// <summary>The key for a request, fingerprinted without its key (<see cref="Fingerprint"/>).</summary>
     public string KeyFor<T>(T requestWithoutKey) => KeyFor(Fingerprint(requestWithoutKey));
 
+    /// <summary>
+    /// Whether the form, as it stands now, is the one that was sent and of which nobody knows yet what became: it is on its way, or its
+    /// answer was lost. Nothing but the user may change such a form: changed by an answer that came late (a default, the only row of a
+    /// shelf, the shelves of a location), it would go again under another key and be written twice. Asked of the body itself at the moment
+    /// of the change, so it needs no drawing, and a form the user changed since is free by itself. A page that asks says what the server
+    /// answered with <see cref="Answered"/>.
+    /// </summary>
+    public bool Holds<T>(T requestWithoutKey) => waiting && Fingerprint(requestWithoutKey) == fingerprint;
+
+    /// <summary>What came back for the body sent: a refusal wrote nothing, so the form is free again; its key stays.</summary>
+    public void Answered(ApiResult result) => waiting = result.NoAnswer;
+
     /// <summary>The form was written: whatever is sent next is another operation, even if it looks the same.</summary>
     public void Succeeded()
     {
+        waiting = false;
         fingerprint = null;
         key = NewKey();
     }

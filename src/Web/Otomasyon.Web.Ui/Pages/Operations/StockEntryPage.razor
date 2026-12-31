@@ -194,6 +194,9 @@ else
     private string? searchText;
     private bool busy;
 
+    /// <summary>The form as it stands was sent and its answer is not known: only the user changes it now.</summary>
+    private bool Held => keys.Holds(Request());
+
     private bool NoteRequired => reasons.FirstOrDefault(r => r.Id == reasonId)?.RequiresNote == true;
 
     protected override async Task OnInitializedAsync()
@@ -218,18 +221,23 @@ else
 
     private void LocationChanged()
     {
-        // A shelf belongs to one location: the lines start their shelves again.
-        foreach (var line in lines)
+        if (Held)
         {
-            line.ToBin = null;
+            return;
         }
 
         failure = null;
-        FillConditions();
+        LocationFound();
     }
 
     private void LocationFound()
     {
+        if (Held)
+        {
+            return;
+        }
+
+        // A shelf belongs to one location: the lines of another one start their shelves again.
         lines.ForEach(l => l.ToBin = session.Here(l.ToBin));
         FillConditions();
     }
@@ -240,6 +248,11 @@ else
     /// </summary>
     private void FillConditions()
     {
+        if (Held)
+        {
+            return;
+        }
+
         foreach (var line in lines.Where(l => l.Product is { TracksStorageCondition: true }))
         {
             line.ToConditionId ??= session.DefaultConditionId;
@@ -266,6 +279,14 @@ else
         saved = null;
     }
 
+    private StockOperationRequest Request() => new(
+        null,
+        [.. lines.Select(l => l.ToLine(kind, canCost))],
+        session.Branch?.BranchId ?? Guid.Empty,
+        SupplierId: kind == StockOperationKind.Entry ? supplier?.Id : null,
+        ReasonId: kind == StockOperationKind.Adjustment ? reasonId : null,
+        Note: string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+
     private async Task SaveAsync()
     {
         if (await Unread.StopAsync(null))
@@ -273,24 +294,19 @@ else
             return;
         }
 
-        if (busy || session.Branch is not { } branch)
+        if (busy || session.Branch is null)
         {
             return;
         }
 
         // The conditions are there before the location is, the shelves after it: a line filled only then would go again as another entry.
         FillConditions();
-        var request = new StockOperationRequest(
-            null,
-            [.. lines.Select(l => l.ToLine(kind, canCost))],
-            branch.BranchId,
-            SupplierId: kind == StockOperationKind.Entry ? supplier?.Id : null,
-            ReasonId: kind == StockOperationKind.Adjustment ? reasonId : null,
-            Note: string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        var request = Request();
         busy = true;
         failure = null;
         var result = await Operations.PostAsync(kind, request with { IdempotencyKey = keys.KeyFor(request) });
         busy = false;
+        keys.Answered(result);
         if (!result.Succeeded)
         {
             failure = result;

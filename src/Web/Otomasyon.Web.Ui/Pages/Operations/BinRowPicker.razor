@@ -58,10 +58,11 @@
 
     /// <summary>
     /// What was chosen here is on its way to the server, or its answer was lost: the rows stay as they are, so what the screen
-    /// shows is what goes out again (T2-04, P-22). The page reads the bin again when that is over.
+    /// shows is what goes out again (T2-04, P-22). The page reads the bin again when that is over. Asked when an answer comes, since a page
+    /// may have sent its form without being drawn since. A row the user taps is chosen all the same.
     /// </summary>
     [Parameter]
-    public bool Held { get; set; }
+    public Func<bool>? Held { get; set; }
 
     [Parameter]
     public BinInfo? Bin { get; set; }
@@ -90,6 +91,8 @@
     [Parameter]
     public Func<IReadOnlyList<BinContentRow>, BinContentRow?>? Suggest { get; set; }
 
+    private bool IsHeld => Held?.Invoke() == true;
+
     private List<BinContentRow> Rows => [.. all.Where(r => (ProductId is null || r.ProductId == ProductId) && (!FreeOnly || r.Document.IsNone))];
 
     protected override async Task OnParametersSetAsync()
@@ -108,7 +111,6 @@
             return;
         }
 
-        var before = Held;
         loading = true;
         var page = await Stock.GetWholeBinAsync(bin.Id);
         if (!read.IsLatest(asked))
@@ -119,11 +121,7 @@
         loading = false;
         all = page.Succeeded ? [.. page.Value!.Rows] : [];
         error = page.Succeeded ? null : page.ErrorText;
-        if (before || !Held)
-        {
-            // Otherwise the line was sent while its rows were read: one put into it now would send it again as another.
-            await SuggestAsync();
-        }
+        await SuggestAsync();
     }
 
     /// <summary>A shelf that is no longer on the screen chooses nothing any more, also when its answer is still on the way (T2-04, P-25).</summary>
@@ -139,14 +137,14 @@
     /// </summary>
     public async Task ReloadAsync()
     {
-        if (Bin is not { } bin || loading || disposed || Held)
+        if (Bin is not { } bin || loading || disposed || IsHeld)
         {
             return;
         }
 
         var asked = read.Start();
         var page = await Stock.GetWholeBinAsync(bin.Id);
-        if (!read.IsLatest(asked) || !page.Succeeded || Held)
+        if (!read.IsLatest(asked) || !page.Succeeded || IsHeld)
         {
             return;
         }
@@ -162,9 +160,10 @@
         StateHasChanged();
     }
 
+    /// <summary>One row put into a line that was sent while its rows were read would send it again as another.</summary>
     private async Task SuggestAsync()
     {
-        if (Value is null && (Rows.Count == 1 ? Rows[0] : Suggest?.Invoke(Rows)) is { } ready)
+        if (Value is null && !IsHeld && (Rows.Count == 1 ? Rows[0] : Suggest?.Invoke(Rows)) is { } ready)
         {
             await ValueChanged.InvokeAsync(ready);
         }

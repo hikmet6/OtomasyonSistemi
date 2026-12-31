@@ -131,7 +131,7 @@
                 @if (bin is not null)
                 {
                     <BinRowPicker @ref="shelf" @key="(bin.Id, chosen.Id, shelfTurn)" Bin="bin" ProductId="chosen.ProductId" Value="goods" ValueChanged="GoodsShown" OnTapped="TappedAsync" Lookups="lookups"
-                                  Held="@(busy || unanswered is not null)"
+                                  Held="() => busy || unanswered is not null"
                                   Suggest="rows => PickingScreen.RowFor(rows, PickingScreen.StopAt(chosen, bin.Id))" />
                 }
                 <QuantityField @key="(chosen.Id, productTurn)" Form="product" Quantity="quantity" QuantityChanged="TypedAsync" UnitId="unitId" UnitIdChanged="UnitTypedAsync" Large="true" OnEnter="() => PickAsync(false)"

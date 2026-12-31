@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Operations;
 
 namespace Otomasyon.IntegrationTests;
@@ -49,5 +50,42 @@ public sealed class IdempotencyKeyHolderTests
 
         Assert.NotEqual(written, next);
         Assert.Equal(next, holder.KeyFor(Form(3)));
+    }
+
+    /// <summary>Held is the very form that was sent, from its sending until its answer: not one the user changed since, nor one that was refused.</summary>
+    [Fact]
+    public void A_form_is_held_while_nobody_knows_what_became_of_it()
+    {
+        var holder = new IdempotencyKeyHolder();
+        Assert.False(holder.Holds(Form(3)));
+
+        var key = holder.KeyFor(Form(3));
+        Assert.True(holder.Holds(Form(3)));
+        Assert.False(holder.Holds(Form(4)));
+
+        holder.Answered(new ApiResult { Errors = ["bağlantı"], NoAnswer = true });
+        Assert.True(holder.Holds(Form(3)));
+        Assert.Equal(key, holder.KeyFor(Form(3)));
+
+        holder.Answered(new ApiResult { Errors = ["Yeterli stok yok."] });
+        Assert.False(holder.Holds(Form(3)));
+        Assert.Equal(key, holder.KeyFor(Form(3)));
+
+        holder.Succeeded();
+        Assert.False(holder.Holds(Form(3)));
+    }
+
+    /// <summary>Asking whether a form carries the user's confirmation neither gives nor takes it.</summary>
+    [Fact]
+    public void Asking_for_the_confirmation_changes_nothing()
+    {
+        var past = new AllocationOverride();
+        past.Refused(Form(3), new ApiResult { Errors = ["tahsisli"], Orders = [new AllocatedOrder(Guid.NewGuid(), "MS-000001", 5)] });
+        Assert.False(past.Carries(Form(3)));
+        Assert.True(past.For(Form(3), pressed: true));
+
+        Assert.False(past.Carries(Form(4)));
+        Assert.True(past.Carries(Form(3)));
+        Assert.True(past.For(Form(3), pressed: false));
     }
 }

@@ -190,6 +190,12 @@ else
         InternalUse,
     }
 
+    /// <summary>
+    /// The form as it stands was sent and its answer is not known: only the user changes it now. The suggested shelves and the last prices
+    /// are shown but not sent, so they are read for it as ever.
+    /// </summary>
+    private bool Held => KindOf(tab) is { } kind ? keys.Holds(Marked(OperationOf(kind))) : keys.Holds(Marked(Reservation()));
+
     private bool ReserveOpen => session.Branch is null || session.ReservedAreaOpen;
 
     private bool NoteRequired => tab == ExitTab.Waste && wasteReasons.FirstOrDefault(r => r.Id == reasonId)?.RequiresNote == true;
@@ -249,19 +255,28 @@ else
     // What asks for each line in turn goes through a copy: a line may be added or deleted while an answer is awaited.
     private async Task LocationChangedAsync()
     {
-        failure = null;
+        failure = Held ? failure : null;
+        DropForeignShelves();
         foreach (var line in lines.ToList())
         {
-            line.FromBin = null;
             await SuggestAsync(line);
+        }
+    }
+
+    /// <summary>The shelves of another location go from every line before anything is asked: one chosen, or sent, meanwhile is of this one.</summary>
+    private void DropForeignShelves()
+    {
+        if (!Held)
+        {
+            lines.ForEach(l => l.FromBin = session.Here(l.FromBin));
         }
     }
 
     private async Task LocationFoundAsync()
     {
+        DropForeignShelves();
         foreach (var line in lines.ToList())
         {
-            line.FromBin = session.Here(line.FromBin);
             if (line.Suggestions.Count == 0)
             {
                 await SuggestAsync(line);
@@ -375,6 +390,28 @@ else
         reservationId = null;
     }
 
+    private string? Note => string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+
+    private CreateOrderRequest Reservation() => new(
+        null, session.Branch?.BranchId ?? Guid.Empty, customer?.Id ?? Guid.Empty, expiresAt is { } day ? DateOnly.FromDateTime(day) : null, Note,
+        [.. lines.Select(l => l.ToOrderLine(canPrice))]);
+
+    private StockOperationRequest OperationOf(StockOperationKind kind) => new(
+        null,
+        [.. lines.Select(l => l.ToLine(kind, canPrice))],
+        session.Branch?.BranchId ?? Guid.Empty,
+        PartyId: tab == ExitTab.Sale ? customer?.Id : null,
+        ReasonId: tab == ExitTab.Waste ? reasonId : null,
+        Note: Note)
+    {
+        ReceivedBy = tab == ExitTab.Sale && !string.IsNullOrWhiteSpace(receivedBy) ? receivedBy.Trim() : null,
+    };
+
+    /// <summary>The request with the flag it went out with, if the user had confirmed it.</summary>
+    private CreateOrderRequest Marked(CreateOrderRequest request) => request with { OverrideAllocation = past.Carries(request) };
+
+    private StockOperationRequest Marked(StockOperationRequest request) => request with { OverrideAllocation = past.Carries(request) };
+
     private async Task SaveAsync(bool pastAllocation)
     {
         if (await Unread.StopAsync(null))
@@ -382,22 +419,20 @@ else
             return;
         }
 
-        if (busy || session.Branch is not { } branch)
+        if (busy || session.Branch is null)
         {
             return;
         }
 
         busy = true;
         failure = null;
-        var trimmed = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         if (KindOf(tab) is not { } kind)
         {
-            var request = new CreateOrderRequest(
-                null, branch.BranchId, customer?.Id ?? Guid.Empty, expiresAt is { } day ? DateOnly.FromDateTime(day) : null, trimmed,
-                [.. lines.Select(l => l.ToOrderLine(canPrice))]);
+            var request = Reservation();
             request = request with { OverrideAllocation = past.For(request, pastAllocation) };
             var result = await Orders.CreateAsync(request with { IdempotencyKey = keys.KeyFor(request) });
             busy = false;
+            keys.Answered(result);
             if (!result.Succeeded)
             {
                 past.Refused(request with { OverrideAllocation = false }, result);
@@ -411,19 +446,11 @@ else
             return;
         }
 
-        var operation = new StockOperationRequest(
-            null,
-            [.. lines.Select(l => l.ToLine(kind, canPrice))],
-            branch.BranchId,
-            PartyId: tab == ExitTab.Sale ? customer?.Id : null,
-            ReasonId: tab == ExitTab.Waste ? reasonId : null,
-            Note: trimmed)
-        {
-            ReceivedBy = tab == ExitTab.Sale && !string.IsNullOrWhiteSpace(receivedBy) ? receivedBy.Trim() : null,
-        };
+        var operation = OperationOf(kind);
         operation = operation with { OverrideAllocation = past.For(operation, pastAllocation) };
         var written = await Operations.PostAsync(kind, operation with { IdempotencyKey = keys.KeyFor(operation) });
         busy = false;
+        keys.Answered(written);
         if (!written.Succeeded)
         {
             past.Refused(operation with { OverrideAllocation = false }, written);

@@ -206,6 +206,9 @@ else
     private string? binError;
     private bool loadingBin;
     private BinInfo? bin;
+
+    /// <summary>The shelf was scanned while the shelves of a location just chosen were still read, so <see cref="LocationChanged"/> is yet to come.</summary>
+    private bool binAhead;
     private List<BinContentRow> rows = [];
     private BinContentRow? chosenRow;
     private bool chosenRowChanged;
@@ -366,7 +369,7 @@ else
             ResetBin();
         }
 
-        bin = found.Value;
+        (bin, binAhead) = (found.Value, session.ReadingBins);
         binText = OperationTexts.BinName(bin);
         await LoadRowsAsync();
         loadingBin = !binRead.IsLatest(asked);
@@ -426,8 +429,18 @@ else
 
     public void Dispose() => live?.Dispose();
 
+    /// <summary>
+    /// Raised once the shelves of the location are there: a shelf of it scanned meanwhile stays, with what was chosen, sent or written on it.
+    /// </summary>
     private void LocationChanged()
     {
+        var ahead = binAhead && bin is not null && bin.BranchId == session.Branch?.BranchId;
+        binAhead = false;
+        if (ahead)
+        {
+            return;
+        }
+
         binRead.Start();
         loadingBin = false;
         (binText, binError, saved, written) = (string.Empty, null, null, null);

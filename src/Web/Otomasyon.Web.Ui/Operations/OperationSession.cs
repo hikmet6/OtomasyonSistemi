@@ -40,6 +40,9 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
     /// <summary>Why <see cref="Visible"/> is empty, when the locations could not be read: the user may well have one.</summary>
     public string? LocationsNotRead { get; private set; }
 
+    /// <summary>The bins of the chosen location are on their way: what it has, and what lies there, is not known yet.</summary>
+    public bool ReadingBins { get; private set; }
+
     /// <summary>What the server said when <see cref="Bins"/> of the chosen location could not be read.</summary>
     public string? BinsError { get; private set; }
 
@@ -126,15 +129,18 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
         {
             Bins = new Dictionary<Guid, BinInfo>();
             BinsError = null;
+            ReadingBins = false;
             return;
         }
 
+        ReadingBins = true;
         var bins = await inventory.GetBinsAsync(Branch.BranchId);
         if (Branch?.BranchId != branchId)
         {
             return; // Another location was chosen meanwhile: these are not its bins.
         }
 
+        ReadingBins = false;
         Bins = bins.Succeeded ? bins.Value!.ToDictionary(b => b.Id) : new Dictionary<Guid, BinInfo>();
         BinsError = bins.Succeeded ? null : bins.ErrorText;
     }

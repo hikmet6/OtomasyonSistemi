@@ -29,6 +29,9 @@ public sealed class AllocationOverride
         return confirmed is not null;
     }
 
+    /// <summary>Whether this request, sent again without a new confirmation, would carry the flag; changes nothing.</summary>
+    public bool Carries<T>(T request) => confirmed is not null && confirmed == IdempotencyKeyHolder.Fingerprint(request);
+
     /// <summary>What the API answered this request; only a refusal that named orders can be gone past; without the permission (403) the flag is dropped.</summary>
     public void Refused<T>(T request, ApiResult result)
     {

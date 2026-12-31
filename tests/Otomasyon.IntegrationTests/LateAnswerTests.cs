@@ -32,6 +32,7 @@ public sealed class LateAnswerTests
     private static readonly Guid Depot = Guid.NewGuid();
     private static readonly Guid Shop = Guid.NewGuid();
     private static readonly StorageConditionInfo Boxed = new(Guid.NewGuid(), "Kutulu", 1, true, false, true);
+    private static readonly Guid Batch = Guid.NewGuid();
     private static readonly StorageConditionInfo Open = new(Guid.NewGuid(), "Açık", 2, false, false, true);
     private static readonly BinInfo DepotShelf = new(Guid.NewGuid(), Depot, "DEPO", BinKind.Shelf, "AA01", null, true, true);
     private static readonly BinInfo OtherDepotShelf = new(Guid.NewGuid(), Depot, "DEPO", BinKind.Shelf, "AA02", null, true, true);
@@ -144,6 +145,267 @@ public sealed class LateAnswerTests
         reasons.SetResult();
         await root.QuiescenceTask;
         await desk.Screen.ClickAsync("Fire yaz", first: false);
+        SentTheSame(desk);
+    }
+
+    /// <summary>
+    /// The press comes in the same movement of the hand as the shelf: it waits for the lookup and goes on by itself, with the rows of the
+    /// shelf still on their way. The form is not drawn in between, and yet it may not take the only row.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof(StockMovePage), "Kaynak raf", "Taşı")]
+    [InlineData(typeof(ConditionChangePage), "Raf", "Durumu değiştir")]
+    public async Task Goods_sent_while_the_shelf_was_looked_up_are_sent_again_as_they_were(Type page, string box, string save)
+    {
+        await using var desk = new Desk();
+        await desk.OpenAsync(page);
+        await desk.ChooseProductAsync(Tracked);
+        var (lookup, rows, answer) = (new TaskCompletionSource(), new TaskCompletionSource(), new TaskCompletionSource());
+        (desk.Lookup, desk.Rows, desk.Written) = (lookup.Task, rows.Task, answer.Task);
+        var reading = desk.Screen.RunAsync(() => desk.Picker(box).ResolveAsync("AA01"));
+        var press = desk.Screen.ClickAsync(save);
+        lookup.SetResult();
+        await desk.UntilAsync(() => desk.Sent.Count == 1);
+        rows.SetResult();
+        await reading;
+        answer.SetResult();
+        await press;
+        await desk.Screen.ClickAsync(save);
+
+        SentTheSame(desk);
+        Assert.Null(desk.Sent[0].Lines[0].FromBatchId);
+
+        // The user's own tap is another matter: these are other goods.
+        await desk.Screen.TapAsync("6205");
+        await desk.Screen.ClickAsync(save);
+        Assert.NotNull(desk.Sent[2].Lines[0].FromBatchId);
+        Assert.NotEqual(desk.Sent[0].IdempotencyKey, desk.Sent[2].IdempotencyKey);
+    }
+
+    /// <summary>Lost once, another shelf chosen and sent before its rows came, and lost again.</summary>
+    [Theory]
+    [InlineData(typeof(StockMovePage), "Kaynak raf", "Taşı")]
+    [InlineData(typeof(ConditionChangePage), "Raf", "Durumu değiştir")]
+    public async Task Another_shelf_sent_after_a_lost_answer_is_sent_again_as_it_was(Type page, string box, string save)
+    {
+        await using var desk = new Desk();
+        await desk.OpenAsync(page);
+        await desk.ChooseProductAsync(Tracked);
+        await desk.Screen.RunAsync(() => desk.Picker(box).ResolveAsync("AA01"));
+        await desk.Screen.ClickAsync(save);
+        var rows = new TaskCompletionSource();
+        desk.Rows = rows.Task;
+        var reading = desk.Screen.RunAsync(() => desk.Picker(box).ResolveAsync("AA02"));
+        await desk.UntilAsync(() => desk.Picker(box).Value?.Id == OtherDepotShelf.Id);
+        await desk.Screen.ClickAsync(save);
+        rows.SetResult();
+        await reading;
+        await desk.Screen.ClickAsync(save);
+
+        Assert.NotEqual(desk.Sent[0].IdempotencyKey, desk.Sent[1].IdempotencyKey);
+        desk.Sent.RemoveAt(0);
+        SentTheSame(desk);
+        Assert.Null(desk.Sent[0].Lines[0].FromBatchId);
+    }
+
+    /// <summary>The shelves of a chosen location come after the form was sent for it: what the page then does for the change is too late.</summary>
+    [Theory]
+    [InlineData(typeof(StockEntryPage), "Raf", "Kaydet")]
+    [InlineData(typeof(StockExitPage), "Kaynak raf", "Kaydet")]
+    [InlineData(typeof(StockMovePage), "Kaynak raf", "Taşı")]
+    [InlineData(typeof(ConditionChangePage), "Raf", "Durumu değiştir")]
+    [InlineData(typeof(DamagedPage), "Kaynak raf", "Hasarlıya al")]
+    public async Task A_form_sent_before_the_shelves_of_its_new_location_came_is_sent_again_as_it_was(Type page, string box, string save)
+    {
+        await using var desk = new Desk();
+        await desk.OpenAsync(page);
+        var shelves = new TaskCompletionSource();
+        (desk.Shelves, desk.SlowAt) = (shelves.Task, Shop);
+        var moving = desk.ChooseLocationAsync(Shop);
+        await desk.ChooseProductAsync(Tracked);
+        await desk.Screen.TypeAsync("Miktar", "3");
+        if (page == typeof(StockExitPage))
+        {
+            await desk.Screen.ClickAsync("Raf seç");
+        }
+
+        await desk.Screen.RunAsync(() => desk.Picker(box).ResolveAsync("B:MGZ:AA01"));
+        Assert.Equal(ShopShelf.Id, desk.Picker(box).Value?.Id);
+        await desk.Screen.ClickAsync(save);
+        shelves.SetResult();
+        await moving;
+        await desk.Screen.ClickAsync(save);
+
+        SentTheSame(desk);
+        Assert.Equal(Shop, desk.Sent[0].BranchId);
+
+        // Another location chosen by the user is a change of the form as ever.
+        await desk.ChooseLocationAsync(Depot);
+        Assert.All(desk.Screen.Parts<BinPicker>(), p => Assert.Null(p.Value));
+    }
+
+    /// <summary>Written before the shelves of its new location came: the word that it was written stays, or the user would enter it again.</summary>
+    [Theory]
+    [InlineData(typeof(StockEntryPage), "Raf", "Kaydet")]
+    [InlineData(typeof(StockExitPage), "Kaynak raf", "Kaydet")]
+    [InlineData(typeof(StockMovePage), "Kaynak raf", "Taşı")]
+    [InlineData(typeof(ConditionChangePage), "Raf", "Durumu değiştir")]
+    [InlineData(typeof(DamagedPage), "Kaynak raf", "Hasarlıya al")]
+    public async Task What_was_written_before_the_shelves_of_its_new_location_came_stays_said(Type page, string box, string save)
+    {
+        await using var desk = new Desk { Succeeds = true };
+        await desk.OpenAsync(page);
+        var shelves = new TaskCompletionSource();
+        (desk.Shelves, desk.SlowAt) = (shelves.Task, Shop);
+        var moving = desk.ChooseLocationAsync(Shop);
+        await desk.ChooseProductAsync(Tracked);
+        await desk.Screen.TypeAsync("Miktar", "3");
+        if (page != typeof(StockExitPage))
+        {
+            await desk.Screen.RunAsync(() => desk.Picker(box).ResolveAsync("B:MGZ:AA01"));
+        }
+
+        await desk.Screen.ClickAsync(save);
+        shelves.SetResult();
+        await moving;
+        Assert.Single(desk.Screen.Parts<OperationResultPanel>());
+
+        if (page == typeof(StockMovePage) || page == typeof(ConditionChangePage) || page == typeof(DamagedPage))
+        {
+            await desk.ChooseLocationAsync(Depot);
+            Assert.Empty(desk.Screen.Parts<OperationResultPanel>()); // a form for the next location, as ever
+        }
+    }
+
+    /// <summary>Hızlı İşlem: a shelf of the new location scanned before its shelves came is not taken out of the form again.</summary>
+    [Fact]
+    public async Task A_shelf_scanned_before_the_shelves_of_its_new_location_came_stays()
+    {
+        await using var desk = new Desk();
+        await desk.OpenAsync(typeof(QuickOperationPage));
+        var shelves = new TaskCompletionSource();
+        (desk.Shelves, desk.SlowAt) = (shelves.Task, Shop);
+        var moving = desk.ChooseLocationAsync(Shop);
+        await ScanAsync(desk, "B:MGZ:AA01");
+        shelves.SetResult();
+        await moving;
+        Assert.Equal((Shop, "AA01"), (desk.Location, desk.Scanned));
+        Assert.Contains("1 kalem", await desk.HtmlAsync(), StringComparison.Ordinal);
+
+        await desk.ChooseLocationAsync(Depot);
+        Assert.Equal((Depot, string.Empty), (desk.Location, desk.Scanned));
+    }
+
+    /// <summary>Stok Çıkış drops the shelves of the location before at once: one chosen while it asks for the lines in turn stays, sent or not.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_shelf_chosen_while_an_exit_asks_for_its_lines_stays(bool sent)
+    {
+        await using var desk = new Desk();
+        await desk.OpenAsync(typeof(StockExitPage));
+        await desk.ChooseProductAsync(Tracked);
+        await desk.Screen.TypeAsync("Miktar", "3");
+        await desk.Screen.ClickAsync("Satır ekle");
+        await desk.Screen.RunAsync(() => desk.Screen.Parts<ProductPicker>()[1].ValueChanged.InvokeAsync(Tracked));
+        await desk.Screen.TypeAsync("Miktar", "2", 1);
+        await desk.Screen.ClickAsync("Raf seç", first: false);
+        await desk.Screen.RunAsync(() => desk.Picker("Kaynak raf").ResolveAsync("AA01"));
+        var answer = new TaskCompletionSource();
+        desk.PerLine = answer.Task;
+        var moving = desk.ChooseLocationAsync(Shop);
+        await desk.UntilAsync(() => desk.Waiting == 1);
+        Assert.Null(desk.Picker("Kaynak raf").Value);
+        await desk.Screen.RunAsync(() => desk.Picker("Kaynak raf").ResolveAsync("AA01"));
+        if (sent)
+        {
+            await desk.Screen.ClickAsync("Kaydet");
+        }
+
+        answer.SetResult();
+        await moving;
+        Assert.Equal(ShopShelf.Id, desk.Picker("Kaynak raf").Value?.Id);
+        if (sent)
+        {
+            await desk.Screen.ClickAsync("Kaydet");
+            SentTheSame(desk);
+        }
+    }
+
+    /// <summary>Goods marked before the shelves of the location came lie in Hasarlı, which nobody has read yet.</summary>
+    [Fact]
+    public async Task Hasarli_is_not_called_empty_after_a_mark_before_the_shelves_came()
+    {
+        await using var desk = new Desk { Succeeds = true };
+        var shelves = new TaskCompletionSource();
+        desk.Shelves = shelves.Task;
+        var root = await desk.BeginAsync<DamagedPage>();
+        await desk.ChooseProductAsync(Tracked);
+        await desk.UntilAsync(() => !desk.Screen.Button("Hasarlıya al").Disabled);
+        await desk.Screen.TypeAsync("Miktar", "3");
+        await desk.Screen.ClickAsync("Hasarlıya al");
+        Assert.Single(desk.Sent);
+        Assert.DoesNotContain("alanı boş", await desk.HtmlAsync(), StringComparison.Ordinal);
+
+        shelves.SetResult();
+        await root.QuiescenceTask;
+        Assert.DoesNotContain("alanı boş", await desk.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Single(desk.Screen.Buttons("Fire yaz"));
+    }
+
+    /// <summary>A form under a row, sent without an answer, stays while Hasarlı is read again for another reason: opened anew it had another key.</summary>
+    [Fact]
+    public async Task A_lost_form_under_a_damaged_row_stays_when_the_area_is_read_again()
+    {
+        await using var desk = new Desk();
+        await desk.OpenAsync(typeof(DamagedPage));
+        await desk.Screen.ClickAsync("Fire yaz");
+        await desk.Screen.ClickAsync("Fire yaz", first: false);
+        var lost = Assert.Single(desk.Sent);
+
+        desk.Succeeds = true;
+        await desk.ChooseProductAsync(Tracked);
+        await desk.Screen.TypeAsync("Miktar", "1");
+        await desk.Screen.ClickAsync("Hasarlıya al");
+        await desk.Screen.ClickAsync("Fire yaz", first: false);
+
+        Assert.Equal(3, desk.Sent.Count);
+        Assert.Equal(IdempotencyKeyHolder.Fingerprint(lost), IdempotencyKeyHolder.Fingerprint(desk.Sent[2]));
+        Assert.Single(desk.Screen.Buttons("Fire yaz")); // written: the form is gone
+    }
+
+    /// <summary>The same button of the row does not open the sent form anew; the other one, and "Vazgeç", are the user's word.</summary>
+    [Fact]
+    public async Task A_lost_form_under_a_damaged_row_is_not_opened_anew()
+    {
+        await using var desk = new Desk();
+        await desk.OpenAsync(typeof(DamagedPage));
+        await desk.Screen.ClickAsync("Fire yaz");
+        await desk.Screen.ClickAsync("Fire yaz", first: false);
+        await desk.Screen.ClickAsync("Fire yaz");
+        await desk.Screen.ClickAsync("Fire yaz", first: false);
+        SentTheSame(desk);
+
+        await desk.Screen.ClickAsync("Vazgeç");
+        Assert.Single(desk.Screen.Buttons("Fire yaz"));
+    }
+
+    /// <summary>Two taps on a row: the slower card does not put a new form in the place of the one that was filled and sent meanwhile.</summary>
+    [Fact]
+    public async Task A_form_under_a_damaged_row_is_not_replaced_by_an_earlier_tap()
+    {
+        await using var desk = new Desk();
+        await desk.OpenAsync(typeof(DamagedPage));
+        var card = new TaskCompletionSource();
+        desk.Card = card.Task;
+        var slow = desk.Screen.ClickAsync("Fire yaz");
+        desk.Card = Task.CompletedTask;
+        await desk.Screen.ClickAsync("Fire yaz");
+        await desk.Screen.ClickAsync("Fire yaz", first: false);
+        card.SetResult();
+        await slow;
+        await desk.Screen.ClickAsync("Fire yaz", first: false);
+
         SentTheSame(desk);
     }
 
@@ -421,7 +683,16 @@ public sealed class LateAnswerTests
 
         public Guid? DeviceIsAt { get; init; } = Depot;
 
+        /// <summary>The lookup of one shelf.</summary>
+        public Task Lookup { get; set; } = Task.CompletedTask;
+
         public Task Rows { get; set; } = Task.CompletedTask;
+
+        /// <summary>The card of a tapped row.</summary>
+        public Task Card { get; set; } = Task.CompletedTask;
+
+        /// <summary>A post is written and answered.</summary>
+        public bool Succeeds { get; set; }
 
         public Task Reasons { get; set; } = Task.CompletedTask;
 
@@ -493,6 +764,7 @@ public sealed class LateAnswerTests
                     return ShelvesFail ? Unread<IReadOnlyList<BinInfo>>()
                         : Of<IReadOnlyList<BinInfo>>((Guid)args[0]! == Depot ? [DepotShelf, OtherDepotShelf, DepotDamaged] : [ShopShelf, ShopDamaged]);
                 case nameof(IInventoryClient.ResolveBinAsync):
+                    await Lookup;
                     return new[] { DepotShelf, OtherDepotShelf, ShopShelf }.FirstOrDefault(b => BinLabel.Format(b.BranchCode, b.Code) == (string)args[0]!) is { } found
                         ? Of(found) : ApiResult<BinInfo>.Failed(["Raf bulunamadı."]);
                 default:
@@ -505,6 +777,7 @@ public sealed class LateAnswerTests
             switch (name)
             {
                 case nameof(IStockOperationsClient.GetFormAsync):
+                    await Card;
                     return Of(Tracked);
                 case nameof(IStockOperationsClient.GetReasonsAsync):
                     await Reasons;
@@ -518,7 +791,8 @@ public sealed class LateAnswerTests
                 case nameof(IStockOperationsClient.PostAsync):
                     Sent.Add((StockOperationRequest)args[1]!);
                     await Written;
-                    return Available is { } left ? new ApiResult<StockOperationResult> { Errors = ["Yeterli stok yok."], Available = left }
+                    return Succeeds ? Of(new StockOperationResult(Guid.NewGuid(), false, []))
+                        : Available is { } left ? new ApiResult<StockOperationResult> { Errors = ["Yeterli stok yok."], Available = left }
                         : new ApiResult<StockOperationResult> { Errors = ["Sunucu yanıt vermedi."], NoAnswer = true };
                 default:
                     throw new NotSupportedException(name);
@@ -545,7 +819,7 @@ public sealed class LateAnswerTests
 
             await Rows;
             return RowsFail ? Unread<BinContents>() : Empty ? Of(new BinContents(DepotShelf, 0, [])) : Of(new BinContents(DepotShelf, 1,
-                [new BinContentRow(Tracked.ProductId, "RLM-1", "6205", Tracked.BaseUnitId, Guid.NewGuid(), new DateOnly(2026, 1, 1), Open.Id, 5, DocumentRef.None)]));
+                [new BinContentRow(Tracked.ProductId, "RLM-1", "6205", Tracked.BaseUnitId, Batch, new DateOnly(2026, 1, 1), Open.Id, 5, DocumentRef.None)]));
         }
 
         private static ApiResult<T> Of<T>(T value) => ApiResult<T>.Success(value);

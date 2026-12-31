@@ -39,7 +39,7 @@ else
                     <ProductPicker @bind-Value="mark.Product" BranchId="session.Branch?.BranchId" Error="@OperationTexts.LineError(markFailure, 0, "productId")" />
                 </MudItem>
                 <MudItem xs="12" sm="6" md="6" lg="3">
-                    <BinPicker @bind-Value="mark.FromBin" BranchId="session.Branch?.BranchId" BranchCode="@session.Branch?.Code" Label="Kaynak raf"
+                    <BinPicker @key="mark" @bind-Value="mark.FromBin" BranchId="session.Branch?.BranchId" BranchCode="@session.Branch?.Code" Label="Kaynak raf"
                                AllowInactive="true" HelperText="Boş bırakılırsa önerilen raftan alınır" Error="@OperationTexts.LineError(markFailure, 0, "fromBinId")" />
                 </MudItem>
                 <MudItem xs="12" sm="6" md="3">
@@ -69,7 +69,7 @@ else
     }
 
     <MudText Typo="Typo.h6" Class="mb-1">Hasarlı alanındaki mal</MudText>
-    @if (loadingArea)
+    @if (loadingArea || (session.ReadingBins && areaRows.Count == 0))
     {
         <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
     }
@@ -83,7 +83,7 @@ else
     }
     @foreach (var row in areaRows)
     {
-        var open = active?.Row == row;
+        var open = active is not null && Same(active.Row, row);
         <MudPaper Outlined="true" Class="pa-2 mb-1">
             <div class="search-row">
                 <div class="search-row-main">
@@ -199,8 +199,13 @@ else
     private bool loadingArea;
     private string? areaError;
     private readonly LatestRead areaRead = new();
+
+    /// <summary>Hasarlı was asked for by its id: a read begun before the shelves of the location were there asked nothing.</summary>
+    private bool areaAsked;
+    private readonly LatestRead cardRead = new();
     private RowAction? active;
     private StockOperationResult? done;
+    private Guid? doneAt;
     private string summary = string.Empty;
     private string? searchText;
     private bool busy;
@@ -240,30 +245,52 @@ else
         await session.LoadAsync();
         damageReasons = canMark ? await session.ReasonsAsync(StockReasonScope.Damage) : [];
         wasteReasons = canWaste ? await session.ReasonsAsync(StockReasonScope.Waste) : [];
-        if (areaRead.Current == 0)
+        if (!areaAsked)
         {
             // Otherwise a location was chosen meanwhile and its area read: a form opened under a row, and perhaps sent, stays.
             await LoadAreaAsync();
         }
     }
 
+    /// <summary>The mark as it stands was sent and its answer is not known: only the user changes it now.</summary>
+    private bool MarkHeld => markKeys.Holds(MarkRequest());
+
+    /// <summary>The same of a form under a row.</summary>
+    private bool IsHeld(RowAction action) => action.Keys.Holds(RowRequest(action));
+
+    /// <summary>Raised once the shelves of the location are there: by then a mark may have been sent for it, and may be written.</summary>
     private async Task LocationChangedAsync()
     {
-        NewMark();
+        if (!MarkHeld && (done is null || doneAt != session.Branch?.BranchId))
+        {
+            NewMark();
+        }
+
         await LoadAreaAsync();
     }
 
     private Task LocationFoundAsync()
     {
-        mark.FromBin = session.Here(mark.FromBin);
+        if (!MarkHeld)
+        {
+            mark.FromBin = session.Here(mark.FromBin);
+        }
+
         return LoadAreaAsync();
     }
 
-    /// <summary>Reads Hasarlı of the location; an answer about the location before it is dropped, however late it comes.</summary>
+    private static bool Same(BinContentRow row, BinContentRow other) =>
+        (row.ProductId, row.BatchId, row.ConditionId, row.Document) == (other.ProductId, other.BatchId, other.ConditionId, other.Document);
+
+    /// <summary>
+    /// Reads Hasarlı of the location; an answer about the location before it is dropped, however late it comes. The form under a row goes,
+    /// but not one that waits for its answer: opened anew it would write the same goods under another key.
+    /// </summary>
     private async Task LoadAreaAsync()
     {
         var turn = areaRead.Start();
-        active = null;
+        cardRead.Start();
+        active = active is { } sent && IsHeld(sent) ? sent : null;
         areaRows = [];
         areaError = null;
         loadingArea = false;
@@ -273,6 +300,7 @@ else
             return;
         }
 
+        areaAsked = true;
         loadingArea = true;
         var page = await Stock.GetWholeBinAsync(area.Id);
         if (!areaRead.IsLatest(turn))
@@ -285,9 +313,22 @@ else
         areaError = page.Succeeded ? null : page.ErrorText;
     }
 
+    /// <summary>The form of the latest tap; it does not take the place of one sent while its card was read, nor of the same one sent before.</summary>
     private async Task OpenAsync(BinContentRow row, AreaAction kind)
     {
+        var asked = cardRead.Start();
+        var held = active is { } waiting && IsHeld(waiting) ? waiting : null;
+        if (held is not null && held.Kind == kind && Same(held.Row, row))
+        {
+            return;
+        }
+
         var form = await Operations.GetFormAsync(row.ProductId);
+        if (!cardRead.IsLatest(asked) || (active is { } now && now != held && IsHeld(now)))
+        {
+            return;
+        }
+
         var line = new OperationLineModel
         {
             Product = form.Value,
@@ -308,6 +349,10 @@ else
         done = null;
     }
 
+    private StockOperationRequest MarkRequest() => new(
+        null, [mark.ToLine(StockOperationKind.Damage, mayPrice: false)], session.Branch?.BranchId ?? Guid.Empty,
+        ReasonId: markReasonId, Note: string.IsNullOrWhiteSpace(markNote) ? null : markNote.Trim());
+
     private async Task MarkAsync()
     {
         if (await Unread.StopAsync(null, markForm))
@@ -315,18 +360,17 @@ else
             return;
         }
 
-        if (busy || session.Branch is not { } branch)
+        if (busy || session.Branch is null)
         {
             return;
         }
 
-        var request = new StockOperationRequest(
-            null, [mark.ToLine(StockOperationKind.Damage, mayPrice: false)], branch.BranchId,
-            ReasonId: markReasonId, Note: string.IsNullOrWhiteSpace(markNote) ? null : markNote.Trim());
+        var request = MarkRequest();
         busy = true;
         markFailure = null;
         var result = await Operations.PostAsync(StockOperationKind.Damage, request with { IdempotencyKey = markKeys.KeyFor(request) });
         busy = false;
+        markKeys.Answered(result);
         if (!result.Succeeded)
         {
             markFailure = result;
@@ -339,6 +383,18 @@ else
     }
 
     /// <summary>Fire yaz takes the row's batch and condition out of Hasarlı; Rafa geri al puts them on a shelf.</summary>
+    private StockOperationRequest RowRequest(RowAction action)
+    {
+        var (line, branch) = (action.Line, session.Branch?.BranchId ?? Guid.Empty);
+        return action.Kind == AreaAction.Waste
+            ? new StockOperationRequest(
+                null,
+                [new OperationLine(line.Product?.ProductId ?? action.Row.ProductId, line.Quantity ?? 0, line.UnitId,
+                    FromBinId: session.Area(BinKind.Damaged)?.Id, FromBatchId: line.FromBatchId, FromConditionId: line.FromConditionId)],
+                branch, ReasonId: action.ReasonId, Note: string.IsNullOrWhiteSpace(action.Note) ? null : action.Note.Trim())
+            : new StockOperationRequest(null, [line.ToLine(StockOperationKind.Restore, mayPrice: false)], branch);
+    }
+
     private async Task RunAsync()
     {
         if (active is not { } action || await Unread.StopAsync(null, action))
@@ -346,46 +402,31 @@ else
             return;
         }
 
-        if (busy || session.Branch is not { } branch || session.Area(BinKind.Damaged) is not { } area)
+        if (busy || session.Branch is null || session.Area(BinKind.Damaged) is null)
         {
             return;
         }
 
-        var line = action.Line;
-        StockOperationKind kind;
-        StockOperationRequest request;
-        if (action.Kind == AreaAction.Waste)
-        {
-            kind = StockOperationKind.Waste;
-            request = new StockOperationRequest(
-                null,
-                [new OperationLine(line.Product?.ProductId ?? action.Row.ProductId, line.Quantity ?? 0, line.UnitId,
-                    FromBinId: area.Id, FromBatchId: line.FromBatchId, FromConditionId: line.FromConditionId)],
-                branch.BranchId, ReasonId: action.ReasonId, Note: string.IsNullOrWhiteSpace(action.Note) ? null : action.Note.Trim());
-        }
-        else
-        {
-            kind = StockOperationKind.Restore;
-            request = new StockOperationRequest(null, [line.ToLine(StockOperationKind.Restore, mayPrice: false)], branch.BranchId);
-        }
-
+        var request = RowRequest(action);
         busy = true;
         action.Failure = null;
-        var result = await Operations.PostAsync(kind, request with { IdempotencyKey = action.Keys.KeyFor(request) });
+        var result = await Operations.PostAsync(action.Kind == AreaAction.Waste ? StockOperationKind.Waste : StockOperationKind.Restore, request with { IdempotencyKey = action.Keys.KeyFor(request) });
         busy = false;
+        action.Keys.Answered(result);
         if (!result.Succeeded)
         {
             action.Failure = result;
             return;
         }
 
-        Done(result.Value!, line);
+        action.Keys.Succeeded();
+        Done(result.Value!, action.Line);
         await LoadAreaAsync();
     }
 
     private void Done(StockOperationResult result, OperationLineModel line)
     {
-        done = result;
+        (done, doneAt) = (result, session.Branch?.BranchId);
         summary = OperationTexts.Summary(result, session.BinCode, session.Lookups, _ => line.BaseUnitName);
         searchText = line.Product?.InternalCode;
     }
