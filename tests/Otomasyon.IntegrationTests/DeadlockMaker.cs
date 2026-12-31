@@ -20,19 +20,23 @@ internal sealed class DeadlockMaker(Func<string> connectionString) : DbCommandIn
     private string verb = string.Empty;
     private string table = string.Empty;
     private int left;
+    private Func<Task>? meanwhile;
     private Task other = Task.CompletedTask;
 
     /// <summary>How many deadlocks were made since <see cref="ArmAsync"/>.</summary>
     public int Made { get; private set; }
 
-    /// <summary>The next <paramref name="times"/> commands with this verb on this inventory table lose.</summary>
-    public async Task ArmAsync(string onVerb, string onTable, int times)
+    /// <summary>
+    /// The next <paramref name="times"/> commands with this verb on this inventory table lose. <paramref name="doneMeanwhile"/> is
+    /// what somebody else does before the last of them loses, after the step has read what it decides on.
+    /// </summary>
+    public async Task ArmAsync(string onVerb, string onTable, int times, Func<Task>? doneMeanwhile = null)
     {
         await using var connection = new SqlConnection(connectionString());
         await connection.OpenAsync();
         await RunAsync(connection, null,
             "IF OBJECT_ID('dbo.DeadlockBait') IS NULL BEGIN CREATE TABLE dbo.DeadlockBait (Id int PRIMARY KEY, N int NOT NULL); INSERT dbo.DeadlockBait VALUES (1, 0), (2, 0); END");
-        (verb, table, left, Made) = (onVerb + " ", $"[inventory].[{onTable}]", times, 0);
+        (verb, table, left, Made, meanwhile) = (onVerb + " ", $"[inventory].[{onTable}]", times, 0, doneMeanwhile);
     }
 
     public void Disarm() => left = 0;
@@ -61,6 +65,11 @@ internal sealed class DeadlockMaker(Func<string> connectionString) : DbCommandIn
 
         left--;
         Made++;
+        if (left == 0 && meanwhile is not null)
+        {
+            await meanwhile();
+        }
+
         await other;
         var connection = new SqlConnection(connectionString());
         await connection.OpenAsync();

@@ -283,7 +283,7 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
     /// <summary>Deletes an empty shelf bin that never held stock; null when it is gone.</summary>
     public Task<WriteError?> DeleteAsync(Guid id, CancellationToken cancellationToken)
     {
-        var seen = false;
+        byte[]? seen = null;
         return Stock.StepRetry.RunAsync<WriteError?>(db, DeleteOnceAsync, WriteError.Conflict(BusyMessage), cancellationToken);
 
         async Task<WriteError?> DeleteOnceAsync()
@@ -292,10 +292,17 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
             if (bin is null)
             {
                 // Deleted by someone else while this one started over: gone, as below.
-                return seen ? null : WriteError.NotFound;
+                return seen is null ? WriteError.NotFound : null;
             }
 
-            seen = true;
+            // The request carries no version, so the shelf meant is the one the first attempt read: an edit since then is answered
+            // as one that comes between the read and the delete of a single attempt.
+            if (seen is not null && !seen.AsSpan().SequenceEqual(bin.RowVersion))
+            {
+                return WriteError.Conflict(ChangedWhileDeletingMessage);
+            }
+
+            seen = bin.RowVersion;
             return await DeleteAsync(bin, cancellationToken);
         }
     }

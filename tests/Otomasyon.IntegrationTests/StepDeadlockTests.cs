@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Inventory;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
@@ -67,6 +68,95 @@ public sealed class StepDeadlockTests(DeadlockApiFactory factory) : IClassFixtur
         Assert.True(answer.IsSuccessStatusCode, $"{(int)answer.StatusCode}: {await answer.Content.ReadAsStringAsync(Ct)}");
         await step.StandsAsync();
     }
+
+    [Fact]
+    public async Task A_shelf_changed_while_its_delete_starts_over_is_not_deleted()
+    {
+        var (world, url) = await ShelfAsync();
+        await factory.Deadlocks.ArmAsync("DELETE", "Bins", times: 1, async () =>
+        {
+            using var edit = await world.Admin.PutAsJsonAsync(url, new UpdateBinRequest("AA01", "Ayrıldı", IsActive: true), Ct);
+            Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
+        });
+
+        using var answer = await world.Admin.DeleteAsync(url, Ct);
+
+        Assert.Equal(1, factory.Deadlocks.Made);
+        Assert.Equal(HttpStatusCode.Conflict, answer.StatusCode);
+        Assert.Equal(BinWriter.ChangedWhileDeletingMessage, (await StockOperationTestData.ProblemAsync(answer)).GetProperty("detail").GetString());
+        Assert.Equal(["AA01"], await CodesAsync(world));
+    }
+
+    [Fact]
+    public async Task A_shelf_deleted_by_somebody_else_while_its_delete_starts_over_is_gone_as_asked()
+    {
+        var (world, url) = await ShelfAsync();
+        await factory.Deadlocks.ArmAsync("DELETE", "Bins", times: 1, async () =>
+        {
+            using var first = await world.Admin.DeleteAsync(url, Ct);
+            Assert.Equal(HttpStatusCode.NoContent, first.StatusCode);
+        });
+
+        using var answer = await world.Admin.DeleteAsync(url, Ct);
+
+        Assert.Equal((1, HttpStatusCode.NoContent), (factory.Deadlocks.Made, answer.StatusCode));
+        Assert.Empty(await CodesAsync(world));
+    }
+
+    [Fact]
+    public async Task A_shelf_whose_code_is_taken_while_its_opening_starts_over_is_refused()
+    {
+        var (world, _) = await ShelfAsync();
+        var bins = $"/api/branches/{world.Branch.Id}/bins";
+        await factory.Deadlocks.ArmAsync("INSERT", "Bins", times: 1, async () =>
+        {
+            using var other = await world.Admin.PostAsJsonAsync(bins, new CreateBinRequest("AA02", "Önce"), Ct);
+            Assert.True(other.IsSuccessStatusCode);
+        });
+
+        using var answer = await world.Admin.PostAsJsonAsync(bins, new CreateBinRequest("AA02", "Sonra"), Ct);
+
+        Assert.Equal((1, HttpStatusCode.BadRequest), (factory.Deadlocks.Made, answer.StatusCode));
+        Assert.Contains(BinWriter.DuplicateMessage, (await StockOperationTestData.ProblemAsync(answer)).GetProperty("errors").GetProperty("code").EnumerateArray().Select(m => m.GetString()));
+        Assert.Equal(["AA01", "AA02"], await CodesAsync(world));
+    }
+
+    /// <summary>The two files that open shelves: one lost deadlock is not seen, one lost every time stops the import with its reason.</summary>
+    [Theory]
+    [InlineData("raflar")]
+    [InlineData("acilis-stogu")]
+    public async Task A_file_whose_shelves_lose_a_deadlock_opens_them_once(string template)
+    {
+        var (world, _) = await ShelfAsync();
+        var file = template == "raflar"
+            ? ExcelTestData.Xlsx(["Lokasyon kodu", "Raf kodu", "Not"], [world.Branch.Code, "AA02", ""])
+            : ExcelTestData.Xlsx(
+                ["Marka", "Kategori", "Tam kod", "Miktar", "Birim", "Raf kodu", "Lokasyon kodu"],
+                [world.Brand.Name, world.Bearings.CodePrefix, "6204", "1", world.Piece.Name, "AA02", world.Branch.Code]);
+
+        await factory.Deadlocks.ArmAsync("INSERT", "Bins", times: int.MaxValue);
+        var stopped = await world.Admin.ImportAsync(template, file);
+        factory.Deadlocks.Disarm();
+        Assert.Equal((StockPosting.MaxAttempts, 0), (factory.Deadlocks.Made, stopped.Written));
+        Assert.Contains("Raf şu an değişiyor, tekrar deneyin.", stopped.Stopped + stopped.Describe(), StringComparison.Ordinal);
+        Assert.Equal(["AA01"], await CodesAsync(world));
+
+        await factory.Deadlocks.ArmAsync("INSERT", "Bins", times: 1);
+        var written = await world.Admin.ImportAsync(template, file);
+        Assert.Equal(1, factory.Deadlocks.Made);
+        Assert.True(written is { Committed: true, Stopped: null, Written: 1 }, written.Stopped + written.Describe());
+        Assert.Equal(["AA01", "AA02"], await CodesAsync(world));
+    }
+
+    private async Task<(StockWorld World, string Url)> ShelfAsync()
+    {
+        factory.Deadlocks.Disarm();
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        return (world, $"/api/bins/{world.Bin("AA01").Id}");
+    }
+
+    private static Task<List<string>> CodesAsync(StockWorld world) =>
+        world.InventoryAsync(db => db.Bins.Where(b => b.BranchId == world.Branch.Id && b.Kind == BinKind.Shelf).OrderBy(b => b.Code).Select(b => b.Code).ToListAsync(Ct));
 
     private async Task<Step> StepAsync(string name)
     {
