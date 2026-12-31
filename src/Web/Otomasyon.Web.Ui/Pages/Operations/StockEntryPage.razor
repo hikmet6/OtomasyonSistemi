@@ -272,6 +272,8 @@ else
             return;
         }
 
+        // The conditions are there before the location is, the shelves after it: a line filled only then would go again as another entry.
+        FillConditions();
         var request = new StockOperationRequest(
             null,
             [.. lines.Select(l => l.ToLine(kind, canCost))],

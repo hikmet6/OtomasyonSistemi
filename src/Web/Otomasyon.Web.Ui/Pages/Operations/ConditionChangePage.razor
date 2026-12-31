@@ -36,7 +36,8 @@ else
                            Kinds="kinds" AllowInactive="true" Error="@OperationTexts.LineError(failure, 0, "fromBinId")" />
             </MudItem>
             <MudItem xs="12">
-                <BinRowPicker Bin="line.FromBin" ProductId="line.Product?.ProductId" Value="row" ValueChanged="RowChosenAsync" Lookups="session.Lookups" />
+                <BinRowPicker Bin="line.FromBin" ProductId="line.Product?.ProductId" Value="row" ValueChanged="RowChosenAsync" Lookups="session.Lookups"
+                              Held="@(busy || failure is { NoAnswer: true })" />
             </MudItem>
             <MudItem xs="12" sm="6" md="3">
                 <MudTextField T="string" Value="@(row is null ? string.Empty : session.Lookups.ConditionName(row.ConditionId))" Label="Mevcut durum" ReadOnly="true"

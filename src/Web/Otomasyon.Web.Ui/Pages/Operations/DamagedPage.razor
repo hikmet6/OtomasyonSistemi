@@ -240,7 +240,11 @@ else
         await session.LoadAsync();
         damageReasons = canMark ? await session.ReasonsAsync(StockReasonScope.Damage) : [];
         wasteReasons = canWaste ? await session.ReasonsAsync(StockReasonScope.Waste) : [];
-        await LoadAreaAsync();
+        if (areaRead.Current == 0)
+        {
+            // Otherwise a location was chosen meanwhile and its area read: a form opened under a row, and perhaps sent, stays.
+            await LoadAreaAsync();
+        }
     }
 
     private async Task LocationChangedAsync()

@@ -15,6 +15,9 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
     private readonly Dictionary<StockReasonScope, IReadOnlyList<StockReasonInfo>> reasons = [];
     private readonly Dictionary<StockReasonScope, string?> reasonsNotRead = [];
 
+    // How many times a location was chosen on the screen: a read under way since before that does not put its own in its place.
+    private int choices;
+
     /// <summary>Every location whose bins the user may see; the ones they may operate at are <see cref="Branches"/>.</summary>
     public IReadOnlyList<BinBranchSummary> Visible { get; private set; } = [];
 
@@ -57,6 +60,7 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
 
     public async Task LoadAsync()
     {
+        var before = choices;
         var branchCall = inventory.GetBinBranchesAsync();
         // Read again for the locations' sake, the conditions already there stay.
         var conditionCall = Conditions.Count == 0 ? inventory.GetStorageConditionsAsync() : null;
@@ -76,13 +80,19 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
             Conditions.ToDictionary(c => c.Id),
             new Dictionary<Guid, UnitSummary>());
         var initial = await location.InitialAsync([.. Branches.Select(b => b.BranchId)], allowAll: false) ?? (Branches.Count == 1 ? Branches[0].BranchId : null);
-        await SetBranchAsync(initial);
+        if (choices == before)
+        {
+            // Otherwise the form is the chosen location's by now, and may have been sent for it.
+            await SetBranchAsync(initial);
+        }
+
         Loading = false;
     }
 
     /// <summary>A location chosen on a screen: remembered for the next screen, its bins read.</summary>
     public async Task ChooseAsync(Guid? branchId)
     {
+        choices++;
         await location.RememberAsync(branchId);
         await SetBranchAsync(branchId);
     }
