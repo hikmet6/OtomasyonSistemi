@@ -9,68 +9,6 @@ using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Catalog.Excel;
 
-/// <summary>Finds the cards a file names, by İç kod or by Marka and Tam kod; loaded once per part.</summary>
-internal sealed class ExcelCards(CatalogDbContext db, ProductWriter writer, CatalogNames names)
-{
-    private Dictionary<string, Guid> byInternalCode = new(StringComparer.Ordinal);
-    private IReadOnlyDictionary<(Guid BrandId, string Normalized), Guid> byKey = new Dictionary<(Guid, string), Guid>();
-
-    public async Task LoadAsync(IEnumerable<(string InternalCode, string Brand, string Designation)> references, CancellationToken cancellationToken)
-    {
-        var list = references.ToList();
-        var codes = list.Where(r => r.InternalCode.Length > 0).Select(r => ExcelValue.Upper(r.InternalCode)).Distinct().ToList();
-        byInternalCode = new(StringComparer.Ordinal);
-        foreach (var chunk in codes.Chunk(1000))
-        {
-            foreach (var (code, id) in await db.Products.AsNoTracking().Where(p => chunk.Contains(p.InternalCode))
-                .Select(p => new { p.InternalCode, p.Id }).ToDictionaryAsync(p => p.InternalCode, p => p.Id, cancellationToken))
-            {
-                byInternalCode[code] = id;
-            }
-        }
-
-        var keys = list.Where(r => r.InternalCode.Length == 0 && names.Brand(r.Brand).Brand is not null)
-            .Select(r => (names.Brand(r.Brand).Brand!.Id, CodeNormalizer.Normalize(r.Designation)));
-        byKey = await writer.FindByKeysAsync(keys, cancellationToken);
-    }
-
-    /// <summary>The card the three cells name, or null with the issue added.</summary>
-    public Guid? Find(ExcelRow row, string internalCodeColumn, string brandColumn, string designationColumn, List<ExcelCellIssue> issues)
-    {
-        if (row.Has(internalCodeColumn))
-        {
-            if (byInternalCode.TryGetValue(ExcelValue.Upper(row[internalCodeColumn]), out var id))
-            {
-                return id;
-            }
-
-            issues.Add(new(internalCodeColumn, $"Kart bulunamadı: '{row[internalCodeColumn]}'."));
-            return null;
-        }
-
-        if (!row.Has(brandColumn) || !row.Has(designationColumn))
-        {
-            issues.Add(new(internalCodeColumn, $"Kart için {internalCodeColumn} ya da {brandColumn} ve {designationColumn} yazın."));
-            return null;
-        }
-
-        var (brand, problem) = names.Brand(row[brandColumn]);
-        if (brand is null)
-        {
-            issues.Add(new(brandColumn, problem ?? CatalogNames.NotFound("Marka", row[brandColumn], "Tanımlar › Markalar'a")));
-            return null;
-        }
-
-        if (byKey.TryGetValue((brand.Id, CodeNormalizer.Normalize(row[designationColumn])), out var found))
-        {
-            return found;
-        }
-
-        issues.Add(new(designationColumn, $"Kart bulunamadı: {row[brandColumn]} {row[designationColumn]}."));
-        return null;
-    }
-}
-
 /// <summary>
 /// The "Kart istisnaları" Excel template (issue 13). Each card by İç kod or by Marka + Tam kod; natural key the two cards
 /// in either order; the rules are <see cref="EquivalenceExceptionRules.ApplyOverride"/>. As on the screen, an exception
@@ -87,11 +25,7 @@ internal sealed class EquivalenceOverrideImportTemplate(CatalogDbContext db, Pro
     public const string KindColumn = "Tür";
     public const string NoteColumn = "Not";
 
-    public string Key => "kart-istisnalari";
-
-    public string Title => "Kart istisnaları";
-
-    public IReadOnlyList<ExcelColumn> Columns { get; } =
+    public static readonly IReadOnlyList<ExcelColumn> AllColumns =
     [
         new(AInternalCodeColumn, ExcelColumnKind.Code, IsKey: true, Description: "Birinci kartın iç kodu; boşsa Marka + Tam kod.", Example: "RUL-000001"),
         new(ABrandColumn, IsKey: true, Description: "Birinci kartın markası (iç kod boşsa).", Example: ""),
@@ -102,6 +36,12 @@ internal sealed class EquivalenceOverrideImportTemplate(CatalogDbContext db, Pro
         new(KindColumn, Description: "Eş yap, Eş yapma ya da Koşullu; yeni kayıtta zorunlu.", Example: "Eş yap"),
         new(NoteColumn, Description: "Not.", Example: ""),
     ];
+
+    public string Key => "kart-istisnalari";
+
+    public string Title => "Kart istisnaları";
+
+    public IReadOnlyList<ExcelColumn> Columns => AllColumns;
 
     public string ImportPermission => CatalogPermissions.EquivalenceExceptionsImport;
 
@@ -163,14 +103,14 @@ internal sealed class EquivalenceOverrideImportTemplate(CatalogDbContext db, Pro
                 continue;
             }
 
-            var key = EquivalenceExceptionRules.Ordered(a!.Value, b!.Value);
+            var key = SqlGuidOrder.Ordered(a!.Value, b!.Value);
             if (a == b)
             {
                 outcomes.Add(ImportOutcome.Invalid(BInternalCodeColumn, "Bir kart kendisiyle istisna olamaz."));
                 continue;
             }
 
-            if (!context.TryClaim($"{key.A}|{key.B}", row.Number, out var firstRow))
+            if (!context.TryClaim($"{key.Low}|{key.High}", row.Number, out var firstRow))
             {
                 outcomes.Add(ImportOutcome.Invalid(BInternalCodeColumn, ImportContext.SameAs(firstRow)));
                 continue;
@@ -218,7 +158,7 @@ internal sealed class EquivalenceOverrideImportTemplate(CatalogDbContext db, Pro
             return outcomes;
         }
 
-        var failure = await EquivalenceImport.SaveAsync(db, null!, [], cancellationToken);
+        var failure = await EquivalenceImport.SaveAsync(db, cancellationToken);
         return failure is null ? outcomes : [.. outcomes.Select(_ => ImportOutcome.Invalid(BInternalCodeColumn, failure))];
     }
 }
@@ -239,16 +179,18 @@ internal sealed class EquivalenceGroupImportTemplate(CatalogDbContext db, Equiva
 
     private const string MovedMeanwhile = "Kartlardan biri denemeden sonra başka bir gruba alındı; yeniden deneyin.";
 
-    public string Key => "esdeger-gruplari";
-
-    public string Title => "Eşdeğer grupları";
-
-    public IReadOnlyList<ExcelColumn> Columns { get; } =
+    public static readonly IReadOnlyList<ExcelColumn> AllColumns =
     [
         new(GroupColumn, Required: true, IsKey: true, Description: "Grup adı; yoksa açılır.", Example: "Pompa keçeleri"),
         new(MemberColumn, ExcelColumnKind.Code, Required: true, IsKey: true, Description: "Gruba girecek kartın iç kodu (Elle kategorideki bir kart).", Example: "KEC-000001"),
         new(NoteColumn, Description: "Grubun notu; grubun ilk dolu Not hücresi kullanılır.", Example: ""),
     ];
+
+    public string Key => "esdeger-gruplari";
+
+    public string Title => "Eşdeğer grupları";
+
+    public IReadOnlyList<ExcelColumn> Columns => AllColumns;
 
     public string ImportPermission => CatalogPermissions.EquivalenceExceptionsImport;
 
@@ -385,7 +327,7 @@ internal sealed class EquivalenceGroupImportTemplate(CatalogDbContext db, Equiva
 
             if (plan.MemberCount >= EquivalenceRules.ListCount)
             {
-                outcomes.Add(ImportOutcome.Invalid(MemberColumn, $"Bir grupta en çok {EquivalenceRules.ListCount} kart olabilir."));
+                outcomes.Add(ImportOutcome.Invalid(MemberColumn, EquivalenceGroupMembers.LimitMessage));
                 continue;
             }
 
@@ -405,7 +347,7 @@ internal sealed class EquivalenceGroupImportTemplate(CatalogDbContext db, Equiva
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
             foreach (var id in plans.Values.Where(p => !p.IsNew).Select(p => p.Group.Id).Order())
             {
-                if (!await EquivalenceExceptionEndpoints.HoldGroupAsync(id, db, cancellationToken))
+                if (!await EquivalenceGroupMembers.HoldAsync(db, id, cancellationToken))
                 {
                     return [.. outcomes.Select(_ => ImportOutcome.Invalid(GroupColumn, GroupsMeanwhile))];
                 }
@@ -419,15 +361,7 @@ internal sealed class EquivalenceGroupImportTemplate(CatalogDbContext db, Equiva
             await db.SaveChangesAsync(cancellationToken);
             foreach (var plan in plans.Values.Where(p => p.Joining.Count > 0))
             {
-                var id = plan.Group.Id;
-                var affected = 0;
-                foreach (var chunk in plan.Joining.Chunk(1000))
-                {
-                    affected += await db.Products.Where(p => chunk.Contains(p.Id) && (p.EquivalenceGroupId == null || p.EquivalenceGroupId == id))
-                        .ExecuteUpdateAsync(s => s.SetProperty(p => p.EquivalenceGroupId, id), cancellationToken);
-                }
-
-                if (affected != plan.Joining.Count)
+                if (!await EquivalenceGroupMembers.JoinAsync(db, plan.Group.Id, plan.Joining, cancellationToken))
                 {
                     // A card joined another group since the check: nothing is written, the transaction is not committed
                     // (fix round, engine M-5).

@@ -53,32 +53,35 @@ internal static class EquivalenceImport
     /// <summary>Saves; a unique index broken since the dry run fails every row of the part with the reason.</summary>
     public static async Task<string?> SaveAsync(CatalogDbContext db, EquivalenceVersions versions, IReadOnlyList<EquivalenceScope> scope, CancellationToken cancellationToken)
     {
-        string? failure = null;
-        async Task<string?> Save()
+        if (scope.Count == 0)
         {
-            try
-            {
-                await db.SaveChangesAsync(cancellationToken);
-                return null;
-            }
-            catch (DbUpdateException)
-            {
-                failure = "Kayıtlardan biri denemeden sonra başka biri tarafından eklendi ya da değiştirildi; yeniden deneyin.";
-                return failure;
-            }
+            return await SaveAsync(db, cancellationToken);
         }
 
-        if (scope.Count > 0)
-        {
-            await versions.SaveAndRaiseAsync(Save, scope, cancellationToken);
-        }
-        else
-        {
-            await Save();
-        }
-
+        var failure = await versions.SaveAndRaiseAsync(() => TrySaveAsync(db, cancellationToken), scope, cancellationToken);
         db.ChangeTracker.Clear();
         return failure;
+    }
+
+    /// <summary>The same for a file that changes no key, so raises no version.</summary>
+    public static async Task<string?> SaveAsync(CatalogDbContext db, CancellationToken cancellationToken)
+    {
+        var failure = await TrySaveAsync(db, cancellationToken);
+        db.ChangeTracker.Clear();
+        return failure;
+    }
+
+    private static async Task<string?> TrySaveAsync(CatalogDbContext db, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return null;
+        }
+        catch (DbUpdateException)
+        {
+            return "Kayıtlardan biri denemeden sonra başka biri tarafından eklendi ya da değiştirildi; yeniden deneyin.";
+        }
     }
 }
 
@@ -100,13 +103,7 @@ internal sealed class AffixImportTemplate(CatalogDbContext db, EquivalenceVersio
     public const string SourceColumn = "Kaynak";
     public const string NoteColumn = "Not";
 
-    private CatalogNames? names;
-
-    public string Key => "ek-kod-sozlugu";
-
-    public string Title => "Ek kod sözlüğü";
-
-    public IReadOnlyList<ExcelColumn> Columns { get; } =
+    public static readonly IReadOnlyList<ExcelColumn> AllColumns =
     [
         new(CategoryColumn, Required: true, IsKey: true, Description: "Kategori adı ya da kod öneki.", Example: "Rulman"),
         new(PositionColumn, Required: true, IsKey: true, Description: "Sonek, Önek ya da Seri.", Example: "Sonek"),
@@ -119,6 +116,14 @@ internal sealed class AffixImportTemplate(CatalogDbContext db, EquivalenceVersio
         new(SourceColumn, Description: "Bilgi amaçlı; yazılmaz (içe aktarılan kayıt Excel kaynaklıdır).", Example: ""),
         new(NoteColumn, Description: "Bilgi amaçlı; yazılmaz.", Example: ""),
     ];
+
+    private CatalogNames? names;
+
+    public string Key => "ek-kod-sozlugu";
+
+    public string Title => "Ek kod sözlüğü";
+
+    public IReadOnlyList<ExcelColumn> Columns => AllColumns;
 
     public string ImportPermission => CatalogPermissions.EquivalenceImport;
 
@@ -282,16 +287,18 @@ internal sealed class ClassRelationImportTemplate(CatalogDbContext db, ICompanyD
     public const string ClassBColumn = "Sınıf B";
     public const string NoteColumn = "Not";
 
-    public string Key => "sinif-iliskileri";
-
-    public string Title => "Sınıf ilişkileri";
-
-    public IReadOnlyList<ExcelColumn> Columns { get; } =
+    public static readonly IReadOnlyList<ExcelColumn> AllColumns =
     [
         new(ClassAColumn, ExcelColumnKind.Code, Required: true, IsKey: true, Description: "Sözlükte geçen bir sınıf kodu.", Example: "MUHUR-2"),
         new(ClassBColumn, ExcelColumnKind.Code, Required: true, IsKey: true, Description: "Koşullu eşi olan sınıf kodu.", Example: "MUHUR-2-TEMASSIZ"),
         new(NoteColumn, Description: "Not.", Example: ""),
     ];
+
+    public string Key => "sinif-iliskileri";
+
+    public string Title => "Sınıf ilişkileri";
+
+    public IReadOnlyList<ExcelColumn> Columns => AllColumns;
 
     public string ImportPermission => CatalogPermissions.EquivalenceImport;
 
@@ -358,7 +365,7 @@ internal sealed class ClassRelationImportTemplate(CatalogDbContext db, ICompanyD
             return outcomes;
         }
 
-        var failure = await EquivalenceImport.SaveAsync(db, null!, [], cancellationToken);
+        var failure = await EquivalenceImport.SaveAsync(db, cancellationToken);
         return failure is null ? outcomes : [.. outcomes.Select(_ => ImportOutcome.Invalid(ClassBColumn, failure))];
     }
 }
@@ -376,13 +383,7 @@ internal sealed class BaseCodeAliasImportTemplate(CatalogDbContext db, Equivalen
     public const string KindColumn = "Tür";
     public const string NoteColumn = "Not";
 
-    private CatalogNames? names;
-
-    public string Key => "ana-kod-esleri";
-
-    public string Title => "Ana kod eşleri";
-
-    public IReadOnlyList<ExcelColumn> Columns { get; } =
+    public static readonly IReadOnlyList<ExcelColumn> AllColumns =
     [
         new(CategoryColumn, Required: true, IsKey: true, Description: "Kategori adı ya da kod öneki.", Example: "Rulman"),
         new(FromColumn, ExcelColumnKind.Code, Required: true, IsKey: true, Description: "Okunan ana kod.", Example: "3206"),
@@ -390,6 +391,14 @@ internal sealed class BaseCodeAliasImportTemplate(CatalogDbContext db, Equivalen
         new(KindColumn, Description: "Tam ya da Koşullu; yeni kayıtta zorunlu.", Example: "Koşullu"),
         new(NoteColumn, Description: "Not.", Example: ""),
     ];
+
+    private CatalogNames? names;
+
+    public string Key => "ana-kod-esleri";
+
+    public string Title => "Ana kod eşleri";
+
+    public IReadOnlyList<ExcelColumn> Columns => AllColumns;
 
     public string ImportPermission => CatalogPermissions.EquivalenceImport;
 

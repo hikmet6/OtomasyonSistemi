@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Infrastructure.Persistence;
@@ -14,7 +13,7 @@ namespace Otomasyon.Modules.Catalog.Excel;
 
 /// <summary>
 /// "Excel'e aktar" for the catalog lists (issue 13). Each source reads with its list screen's own query (the endpoints'
-/// <c>QueryAsync</c> / <c>*RowsAsync</c>, the same filters as the screen's query string) and writes the columns of the
+/// <c>QueryAsync</c> / <c>*RowsAsync</c> / <c>Read*Async</c>, the same filters as the screen's query string) and writes the columns of the
 /// list's import template, so an exported file imports back as "Aynı". The sources that are read page by page read all their
 /// pages in one SNAPSHOT transaction (ADR 0013): a card written meanwhile moves no row to another page.
 /// </summary>
@@ -22,9 +21,6 @@ internal static class CatalogExport
 {
     /// <summary>No list cap: the export engine stops at 100,000 rows.</summary>
     public const int All = ExcelLimits.MaxRows + 1;
-
-    /// <summary>The value an endpoint handler answered with (the screen's own list), for the sources that call it.</summary>
-    public static T Value<T>(IResult result) => (T)((IValueHttpResult)result).Value!;
 }
 
 internal sealed class ProductExportSource(
@@ -100,7 +96,7 @@ internal sealed class MinMaxExportSource(
     public string ViewPermission => CatalogPermissions.ProductsView;
 
     public Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<ExportColumn>>([.. new MinMaxImportTemplate(db, null!, branches).Columns.Select(c => new ExportColumn(c))]);
+        Task.FromResult<IReadOnlyList<ExportColumn>>([.. MinMaxImportTemplate.AllColumns.Select(c => new ExportColumn(c))]);
 
     public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
         snapshot.PageAsync(take, () => RowsAsync(context, skip, take, cancellationToken), cancellationToken);
@@ -142,7 +138,7 @@ internal sealed class BaseCodeExportSource(
     public string ViewPermission => CatalogPermissions.ProductsView;
 
     public async Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
-        [.. (await AttributesAsync(context, cancellationToken)).Columns.Select(c => new ExportColumn(c))];
+        [.. BaseCodeImportTemplate.ColumnsFor(await CategoryAsync(context, cancellationToken)).Select(c => new ExportColumn(c))];
 
     public Task<IReadOnlyList<IReadOnlyList<object?>>> ReadPageAsync(ExportContext context, int skip, int take, CancellationToken cancellationToken) =>
         snapshot.PageAsync(take, () => RowsAsync(context, skip, take, cancellationToken), cancellationToken);
@@ -158,7 +154,8 @@ internal sealed class BaseCodeExportSource(
 
         var page = await query.Skip(skip).Take(take).ToListAsync(cancellationToken);
         var names = loadedNames ??= await CatalogNames.LoadAsync(db, cancellationToken);
-        var (_, attributes) = await AttributesAsync(context, cancellationToken);
+        var category = await CategoryAsync(context, cancellationToken);
+        var attributes = category is null ? [] : BaseCodeImportTemplate.AttributesOf(category);
         return [.. page.Select(b =>
         {
             var values = b.Values.ToDictionary(v => v.AttributeId);
@@ -168,19 +165,11 @@ internal sealed class BaseCodeExportSource(
         })];
     }
 
-    private async Task<(IReadOnlyList<ExcelColumn> Columns, IReadOnlyList<AttributeDefinition> Attributes)> AttributesAsync(
-        ExportContext context, CancellationToken cancellationToken)
-    {
-        var template = new BaseCodeImportTemplate(db, null!, null!);
-        if (context.Id("categoryId") is not { } id
-            || await db.Categories.AsNoTracking().Include(c => c.Attributes).SingleOrDefaultAsync(c => c.Id == id, cancellationToken) is not { } category)
-        {
-            return (template.Columns, []);
-        }
-
-        var columns = await template.ColumnsAsync(context.Parameters, cancellationToken);
-        return (columns, category.CodeScheme == CodeScheme.Belt ? [] : [.. category.Attributes.OrderBy(a => a.SortOrder)]);
-    }
+    /// <summary>The category the list is filtered to with its attributes; null without the filter, or when there is no such category.</summary>
+    private async Task<Category?> CategoryAsync(ExportContext context, CancellationToken cancellationToken) =>
+        context.Id("categoryId") is { } id
+            ? await db.Categories.AsNoTracking().Include(c => c.Attributes).SingleOrDefaultAsync(c => c.Id == id, cancellationToken)
+            : null;
 }
 
 internal sealed class CategoryExportSource(CatalogDbContext db) : ListExportSource
@@ -203,7 +192,7 @@ internal sealed class CategoryExportSource(CatalogDbContext db) : ListExportSour
 
     protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken)
     {
-        var list = CatalogExport.Value<List<CategorySummary>>(await CategoryEndpoints.ListAsync(context.Text("q"), db, cancellationToken));
+        var list = await CategoryEndpoints.ReadAsync(context.Text("q"), db, cancellationToken);
         var all = (await db.Categories.AsNoTracking().Select(c => new { c.Id, c.Name }).ToListAsync(cancellationToken)).ToDictionary(c => c.Id, c => c.Name);
         return [.. list.Select(c => (IReadOnlyList<object?>)
         [
@@ -211,7 +200,7 @@ internal sealed class CategoryExportSource(CatalogDbContext db) : ListExportSour
             c.CodeScheme == CodeScheme.Belt ? "Kayış" : "Standart",
             c.EquivalenceMode == EquivalenceMode.Manual ? "Elle" : "Otomatik",
             c.TracksStorageCondition, c.TargetMonths, c.AllowsLotNumber,
-            string.Join(";", c.Attributes.Select(a => a.Unit is { Length: > 0 } unit ? $"{a.Name} ({unit})" : a.Name)),
+            string.Join(";", c.Attributes.Select(a => BaseCodeImportTemplate.HeaderOf(a.Name, a.Unit))),
         ])];
     }
 }
@@ -230,7 +219,7 @@ internal sealed class BrandExportSource(CatalogDbContext db) : ListExportSource
         Task.FromResult<IReadOnlyList<ExportColumn>>([new ExcelColumn("Ad"), new ExcelColumn("Aktif", ExcelColumnKind.Boolean)]);
 
     protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken) =>
-        [.. CatalogExport.Value<List<BrandSummary>>(await DefinitionEndpoints.ListBrandsAsync(context.Text("q"), db, cancellationToken))
+        [.. (await DefinitionEndpoints.ReadBrandsAsync(context.Text("q"), db, cancellationToken))
             .Select(b => (IReadOnlyList<object?>)[b.Name, b.IsActive])];
 }
 
@@ -248,7 +237,7 @@ internal sealed class UnitExportSource(CatalogDbContext db) : ListExportSource
         Task.FromResult<IReadOnlyList<ExportColumn>>([new ExcelColumn("Ad"), new ExcelColumn("Kısaltma"), new ExcelColumn("Kesirli", ExcelColumnKind.Boolean)]);
 
     protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken) =>
-        [.. CatalogExport.Value<List<UnitSummary>>(await DefinitionEndpoints.ListUnitsAsync(context.Text("q"), db, cancellationToken))
+        [.. (await DefinitionEndpoints.ReadUnitsAsync(context.Text("q"), db, cancellationToken))
             .Select(u => (IReadOnlyList<object?>)[u.Name, u.Symbol, u.AllowsFraction])];
 }
 
@@ -269,10 +258,10 @@ internal sealed class BeltProfileExportSource(CatalogDbContext db) : ListExportS
     {
         var profiles = await BeltProfileEndpoints.ListQuery(db).ToListAsync(cancellationToken);
         var codes = profiles.ToDictionary(p => p.Id, p => p.Code);
-        var pairs = await db.BeltProfileEquivalences.AsNoTracking().Select(e => new { e.ProfileAId, e.ProfileBId }).ToListAsync(cancellationToken);
+        var pairs = await db.BeltProfileEquivalences.AsNoTracking().ToListAsync(cancellationToken);
         return [.. profiles.Select(p => BeltProfileImportTemplate.Row(p, pairs
             .Where(e => e.ProfileAId == p.Id || e.ProfileBId == p.Id)
-            .Select(e => codes.GetValueOrDefault(e.ProfileAId == p.Id ? e.ProfileBId : e.ProfileAId) ?? string.Empty)
+            .Select(e => codes.GetValueOrDefault(BeltProfileRules.Other(e, p.Id)) ?? string.Empty)
             .Where(c => c.Length > 0)
             .Order(StringComparer.Ordinal)))];
     }
@@ -289,7 +278,7 @@ internal sealed class AffixExportSource(CatalogDbContext db) : ListExportSource
     public override string ViewPermission => CatalogPermissions.EquivalenceView;
 
     public override Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<ExportColumn>>([.. new AffixImportTemplate(db, null!, null!).Columns.Select(c => new ExportColumn(c))]);
+        Task.FromResult<IReadOnlyList<ExportColumn>>([.. AffixImportTemplate.AllColumns.Select(c => new ExportColumn(c))]);
 
     protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken)
     {
@@ -316,7 +305,7 @@ internal sealed class ClassRelationExportSource(CatalogDbContext db) : ListExpor
     public override string ViewPermission => CatalogPermissions.EquivalenceView;
 
     public override Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<ExportColumn>>([.. new ClassRelationImportTemplate(db, null!, null!).Columns.Select(c => new ExportColumn(c))]);
+        Task.FromResult<IReadOnlyList<ExportColumn>>([.. ClassRelationImportTemplate.AllColumns.Select(c => new ExportColumn(c))]);
 
     protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken) =>
         [.. (await EquivalenceTableEndpoints.RelationRowsAsync(context.Text("classCode"), db, CatalogExport.All, cancellationToken))
@@ -334,7 +323,7 @@ internal sealed class BaseCodeAliasExportSource(CatalogDbContext db) : ListExpor
     public override string ViewPermission => CatalogPermissions.EquivalenceView;
 
     public override Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<ExportColumn>>([.. new BaseCodeAliasImportTemplate(db, null!, null!, null!).Columns.Select(c => new ExportColumn(c))]);
+        Task.FromResult<IReadOnlyList<ExportColumn>>([.. BaseCodeAliasImportTemplate.AllColumns.Select(c => new ExportColumn(c))]);
 
     protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken)
     {
@@ -356,7 +345,7 @@ internal sealed class EquivalenceOverrideExportSource(CatalogDbContext db) : Lis
     public override string ViewPermission => CatalogPermissions.EquivalenceView;
 
     public override Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<ExportColumn>>([.. new EquivalenceOverrideImportTemplate(db, null!, null!, null!).Columns.Select(c => new ExportColumn(c))]);
+        Task.FromResult<IReadOnlyList<ExportColumn>>([.. EquivalenceOverrideImportTemplate.AllColumns.Select(c => new ExportColumn(c))]);
 
     protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken)
     {
@@ -383,7 +372,7 @@ internal sealed class EquivalenceGroupExportSource(CatalogDbContext db) : ListEx
     public override string ViewPermission => CatalogPermissions.EquivalenceView;
 
     public override Task<IReadOnlyList<ExportColumn>> ColumnsAsync(ExportContext context, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<ExportColumn>>([.. new EquivalenceGroupImportTemplate(db, null!, null!, null!).Columns.Select(c => new ExportColumn(c))]);
+        Task.FromResult<IReadOnlyList<ExportColumn>>([.. EquivalenceGroupImportTemplate.AllColumns.Select(c => new ExportColumn(c))]);
 
     protected override async Task<IReadOnlyList<IReadOnlyList<object?>>> RowsAsync(ExportContext context, CancellationToken cancellationToken)
     {

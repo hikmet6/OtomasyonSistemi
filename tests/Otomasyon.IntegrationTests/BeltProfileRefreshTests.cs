@@ -1,9 +1,11 @@
 using System.Net;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Equivalence;
+using Otomasyon.Modules.Catalog.Persistence;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -31,6 +33,33 @@ public sealed class BeltProfileRefreshTests(BeltProfileRefreshTests.CountingApiF
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
         Assert.Equal(1, created);
         Assert.Equal(0, loaded);
+    }
+
+    [Fact]
+    public async Task Loading_the_defaults_raises_the_version_for_a_profile_and_only_publishes_a_pair()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await admin.PostAsync("/api/belt-profiles/load-defaults", null, Ct);
+
+        var pair = await LoadAfterAsync(admin, db => db.BeltProfileEquivalences.ExecuteDeleteAsync(Ct));
+        var profile = await LoadAfterAsync(admin, db => db.BeltProfiles.Where(p => p.CanonicalCode == "PL").ExecuteDeleteAsync(Ct));
+
+        Assert.Equal((0L, 1), pair);
+        Assert.Equal((1L, 1), profile);
+    }
+
+    /// <summary>How far the version and the reload count went up when the defaults were loaded after <paramref name="remove"/>.</summary>
+    private async Task<(long Versions, int Refreshes)> LoadAfterAsync(HttpClient admin, Func<CatalogDbContext, Task<int>> remove)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var versions = scope.ServiceProvider.GetRequiredService<EquivalenceVersions>();
+        Assert.NotEqual(0, await remove(scope.ServiceProvider.GetRequiredService<CatalogDbContext>()));
+        var (version, refreshes) = (await versions.CurrentAsync(Ct), factory.Counter.Refreshes);
+
+        using var response = await admin.PostAsync("/api/belt-profiles/load-defaults", null, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await versions.CurrentAsync(Ct) - version, factory.Counter.Refreshes - refreshes);
     }
 
     /// <summary>The API with a listener that counts the definition reloads the feed asks for.</summary>

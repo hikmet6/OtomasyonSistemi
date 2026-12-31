@@ -90,4 +90,28 @@ public sealed class ExcelMinMaxImportTests(OtomasyonApiFactory factory) : IClass
         var after = (await admin.GetFromJsonAsync<ProductSummary>($"/api/products/{card.Id}", Ct))!;
         Assert.Equal([new LocationLevel(branch.Id, 2, 10)], after.LocationLevels);
     }
+
+    [Fact]
+    public async Task A_row_whose_card_is_not_found_says_so_in_these_words()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var branch = await admin.CreateBranchAsync();
+        var file = ExcelTestData.Xlsx(Headers,
+            ["YOK-000001", "", "", branch.Code, "1", "2"],
+            ["", setup.Brand.Name, "99999", branch.Code, "1", "2"],
+            ["", setup.Brand.Name, "", branch.Code, "1", "2"],
+            ["", "Yok Böyle Marka", "99999", branch.Code, "1", "2"]);
+
+        var report = await admin.TryAsync(Key, file);
+
+        Assert.Equal(
+            [
+                (2, "İç kod", "Kart bulunamadı: 'YOK-000001'."),
+                (3, "Tam kod", $"Kart bulunamadı: {setup.Brand.Name} 99999 (min/maks yalnız var olan karta yazılır)."),
+                (4, "İç kod", "Kart için İç kod ya da Marka ve Tam kod yazın."),
+                (5, "Marka", "Marka bulunamadı: 'Yok Böyle Marka' (Tanımlar › Markalar'a ekleyin ya da yazımı düzeltin)."),
+            ],
+            report.Issues.Select(i => (i.Row, i.Column, i.Message)));
+    }
 }

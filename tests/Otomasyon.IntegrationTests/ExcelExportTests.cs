@@ -213,6 +213,23 @@ public sealed class ExcelExportTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal(2, back.Unchanged);
     }
 
+    [Fact]
+    public async Task Base_codes_export_the_columns_of_their_category_and_only_the_base_ones_without_a_known_category()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var category = await admin.CreateCategoryAsync(attributes:
+        [
+            new SaveAttributeRequest(null, "İç çap", "mm", AttributeValueType.Number, true, true),
+            new SaveAttributeRequest(null, "Kafes", null, AttributeValueType.Text, false, false),
+        ]);
+        var belts = await admin.CreateCategoryAsync(scheme: CodeScheme.Belt);
+
+        Assert.Equal(["Kategori", "Ana kod", "İç çap (mm)", "Kafes"], await HeadersAsync(admin, $"ana-kodlar?categoryId={category.Id}"));
+        Assert.Equal(["Kategori", "Ana kod"], await HeadersAsync(admin, $"ana-kodlar?categoryId={belts.Id}"));
+        Assert.Equal(["Kategori", "Ana kod"], await HeadersAsync(admin, $"ana-kodlar?categoryId={Guid.NewGuid()}"));
+        Assert.Equal(["Kategori", "Ana kod"], await HeadersAsync(admin, "ana-kodlar"));
+    }
+
     private static async Task<string[]> HeadersAsync(HttpClient client, string key)
     {
         using var response = await client.GetAsync($"/api/excel/exports/{key}", Ct);

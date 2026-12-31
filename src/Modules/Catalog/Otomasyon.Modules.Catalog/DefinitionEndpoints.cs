@@ -102,8 +102,12 @@ internal static class DefinitionEndpoints
     }
 
     /// <summary>Lists the units by name; <c>q</c> keeps those whose folded name contains the folded text.</summary>
-    internal static async Task<IResult> ListUnitsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken) =>
-        Results.Ok((await DefinitionRules.NameContains(db.Units.AsNoTracking(), q).OrderBy(u => u.Name).ToListAsync(cancellationToken)).Select(ToSummary).ToList());
+    private static async Task<IResult> ListUnitsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken) =>
+        Results.Ok(await ReadUnitsAsync(q, db, cancellationToken));
+
+    /// <summary>The rows of the unit list (the screen and the Excel export).</summary>
+    internal static async Task<List<UnitSummary>> ReadUnitsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken) =>
+        (await DefinitionRules.NameContains(db.Units.AsNoTracking(), q).OrderBy(u => u.Name).ToListAsync(cancellationToken)).Select(ToSummary).ToList();
 
     private static async Task<IResult> CreateUnitAsync(
         SaveUnitRequest request, CatalogDbContext db, ICompanyDirectory company, CancellationToken cancellationToken)
@@ -190,8 +194,12 @@ internal static class DefinitionEndpoints
     private static UnitSummary ToSummary(Unit unit) => new(unit.Id, unit.Name, unit.Symbol, unit.AllowsFraction, unit.RowVersion);
 
     /// <summary>Lists the brands by name; <c>q</c> keeps those whose folded name contains the folded text.</summary>
-    internal static async Task<IResult> ListBrandsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken) =>
-        Results.Ok((await DefinitionRules.NameContains(db.Brands.AsNoTracking(), q).OrderBy(b => b.Name).ToListAsync(cancellationToken)).Select(ToSummary).ToList());
+    private static async Task<IResult> ListBrandsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken) =>
+        Results.Ok(await ReadBrandsAsync(q, db, cancellationToken));
+
+    /// <summary>The rows of the brand list (the screen and the Excel export).</summary>
+    internal static async Task<List<BrandSummary>> ReadBrandsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken) =>
+        (await DefinitionRules.NameContains(db.Brands.AsNoTracking(), q).OrderBy(b => b.Name).ToListAsync(cancellationToken)).Select(ToSummary).ToList();
 
     private static async Task<IResult> CreateBrandAsync(
         SaveBrandRequest request, CatalogDbContext db, ICompanyDirectory company, CancellationToken cancellationToken)

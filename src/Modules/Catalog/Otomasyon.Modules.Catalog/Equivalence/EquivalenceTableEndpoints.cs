@@ -358,27 +358,10 @@ internal static class EquivalenceTableEndpoints
             return ApiProblems.Validation("categoryId", "Kategori bulunamadı.");
         }
 
-        var from = CodeNormalizer.Normalize(request.FromPattern);
-        var to = CodeNormalizer.Normalize(request.ToPattern);
-        if (from.Length == 0 || from.Length > EquivalenceRules.PatternLength)
+        var (from, to, note, field, message) = EquivalenceTableRules.Rule(request);
+        if (field is not null)
         {
-            return ApiProblems.Validation("fromPattern", $"Desen gerekli ve en fazla {EquivalenceRules.PatternLength} karakter olabilir.");
-        }
-
-        if (to.Length == 0 || to.Length > EquivalenceRules.PatternLength)
-        {
-            return ApiProblems.Validation("toPattern", $"Desen gerekli ve en fazla {EquivalenceRules.PatternLength} karakter olabilir.");
-        }
-
-        if (!BaseCodeResolver.IsValidRule(from, to))
-        {
-            return ApiProblems.Validation("toPattern", "İki desende de aynı sayıda # (bir rakam) olmalı ve desenler farklı olmalı (ör. 68## → 618##).");
-        }
-
-        var note = Note(request.Note, out var noteProblem);
-        if (noteProblem is not null)
-        {
-            return noteProblem;
+            return ApiProblems.Validation(field, message!);
         }
 
         rule.CategoryId = request.CategoryId;
@@ -386,15 +369,6 @@ internal static class EquivalenceTableEndpoints
         rule.ToPattern = to;
         rule.Note = note;
         return null;
-    }
-
-    internal static string? Note(string? text, out IResult? problem)
-    {
-        var note = text?.Trim();
-        problem = note?.Length > EquivalenceRules.NoteLength
-            ? ApiProblems.Validation("note", $"Not en fazla {EquivalenceRules.NoteLength} karakter olabilir.")
-            : null;
-        return string.IsNullOrEmpty(note) ? null : note;
     }
 
     private static async Task<List<BaseCodeAliasSummary>> AliasSummariesAsync(IReadOnlyList<BaseCodeAlias> aliases, CatalogDbContext db, CancellationToken cancellationToken)

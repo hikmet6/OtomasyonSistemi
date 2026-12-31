@@ -21,6 +21,9 @@ internal sealed record WriteError(WriteStatus Status, string? Field, string? Mes
 {
     public static readonly WriteError NotFound = new(WriteStatus.NotFound, null, null);
 
+    /// <summary>The attribute a refused base-code value belongs to, so the Excel import finds its column; no response carries it.</summary>
+    public Guid? AttributeId { get; init; }
+
     public static WriteError Invalid(string field, string message) => new(WriteStatus.Invalid, field, message);
 
     public static WriteError Conflict(string message) => new(WriteStatus.Conflict, null, message);

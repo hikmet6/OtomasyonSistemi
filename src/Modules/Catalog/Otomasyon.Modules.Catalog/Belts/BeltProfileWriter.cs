@@ -130,10 +130,10 @@ internal sealed class BeltProfileWriter(CatalogDbContext db)
         var pairs = await db.BeltProfileEquivalences.Where(e => e.ProfileAId == profile.Id || e.ProfileBId == profile.Id).ToListAsync(cancellationToken);
         pairs.AddRange(db.BeltProfileEquivalences.Local
             .Where(e => (e.ProfileAId == profile.Id || e.ProfileBId == profile.Id) && db.Entry(e).State == EntityState.Added && !pairs.Contains(e)));
-        db.BeltProfileEquivalences.RemoveRange(pairs.Where(p => !equivalents.Contains(BeltProfileEndpoints.Other(p, profile.Id))));
-        foreach (var other in equivalents.Where(o => pairs.All(p => BeltProfileEndpoints.Other(p, profile.Id) != o)))
+        db.BeltProfileEquivalences.RemoveRange(pairs.Where(p => !equivalents.Contains(BeltProfileRules.Other(p, profile.Id))));
+        foreach (var other in equivalents.Where(o => pairs.All(p => BeltProfileRules.Other(p, profile.Id) != o)))
         {
-            var (low, high) = BeltProfileEndpoints.Ordered(profile.Id, other);
+            var (low, high) = SqlGuidOrder.Ordered(profile.Id, other);
             db.BeltProfileEquivalences.Add(new BeltProfileEquivalence { ProfileAId = low, ProfileBId = high });
         }
 

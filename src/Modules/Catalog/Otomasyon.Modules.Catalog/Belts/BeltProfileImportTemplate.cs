@@ -196,7 +196,7 @@ internal sealed class BeltProfileImportTemplate(
         var used = await db.BeltSpecs.AsNoTracking().Select(s => s.ProfileId).Distinct().ToListAsync(cancellationToken);
         snapshot = new Snapshot(
             profiles.ToDictionary(p => p.CanonicalCode, StringComparer.Ordinal),
-            profiles.ToDictionary(p => p.Id, p => pairs.Where(e => e.ProfileAId == p.Id || e.ProfileBId == p.Id).Select(e => BeltProfileEndpoints.Other(e, p.Id)).ToList()),
+            profiles.ToDictionary(p => p.Id, p => pairs.Where(e => e.ProfileAId == p.Id || e.ProfileBId == p.Id).Select(e => BeltProfileRules.Other(e, p.Id)).ToList()),
             [.. used],
             new Dictionary<string, Guid>(StringComparer.Ordinal));
         return snapshot;

@@ -94,6 +94,7 @@ public static class CatalogModule
         Excel(services, CatalogPermissions.EquivalenceExceptionsExport, "Eşdeğerlik İstisnaları", "Excel'e aktar",
             "Kart istisnalarını ve eşdeğer gruplarını Excel dosyası olarak indirir", manager);
         services.AddScoped<BeltProfileWriter>();
+        services.AddScoped<BeltProfileDefaultsLoader>();
         // One per import (issue 14): the product template and the opening cards each keep their own new brands and belt keys.
         services.AddTransient<Excel.CardLookup>();
         services.AddScoped<IOpeningCards, Excel.OpeningCards>();

@@ -24,14 +24,7 @@ internal sealed class MinMaxImportTemplate(CatalogDbContext db, ProductWriter wr
     public const string MinColumn = "Min";
     public const string MaxColumn = "Maks";
 
-    private CatalogNames? names;
-    private Dictionary<string, BranchInfo>? locations;
-
-    public string Key => "min-maks";
-
-    public string Title => "Min-maks";
-
-    public IReadOnlyList<ExcelColumn> Columns { get; } =
+    public static readonly IReadOnlyList<ExcelColumn> AllColumns =
     [
         new(InternalCodeColumn, ExcelColumnKind.Code, IsKey: true, Description: "Kartın iç kodu; boşsa kart Marka + Tam kod ile bulunur.", Example: "RUL-000001"),
         new(BrandColumn, IsKey: true, Description: "Marka adı (İç kod boşsa).", Example: ""),
@@ -40,6 +33,15 @@ internal sealed class MinMaxImportTemplate(CatalogDbContext db, ProductWriter wr
         new(MinColumn, ExcelColumnKind.Number, Description: "En az stok; boşsa mevcut değer kalır.", Example: "5"),
         new(MaxColumn, ExcelColumnKind.Number, Description: "En çok stok; boşsa mevcut değer kalır.", Example: "20"),
     ];
+
+    private CatalogNames? names;
+    private Dictionary<string, BranchInfo>? locations;
+
+    public string Key => "min-maks";
+
+    public string Title => "Min-maks";
+
+    public IReadOnlyList<ExcelColumn> Columns => AllColumns;
 
     public string ImportPermission => CatalogPermissions.ProductsImport;
 
@@ -122,45 +124,15 @@ internal sealed class MinMaxImportTemplate(CatalogDbContext db, ProductWriter wr
     {
         names ??= await CatalogNames.LoadAsync(db, cancellationToken);
         locations ??= (await branches.ListAsync(cancellationToken)).ToDictionary(b => b.Code.ToUpperInvariant(), StringComparer.Ordinal);
-        var internalCodes = part.Where(r => r.Has(InternalCodeColumn)).Select(r => ExcelValue.Upper(r[InternalCodeColumn])).Distinct().ToList();
-        var byInternalCode = internalCodes.Count == 0 ? []
-            : await db.Products.AsNoTracking().Where(p => internalCodes.Contains(p.InternalCode)).ToDictionaryAsync(p => p.InternalCode, p => p.Id, StringComparer.Ordinal, cancellationToken);
-        var keys = part.Where(r => !r.Has(InternalCodeColumn) && names.Brand(r[BrandColumn]).Brand is not null)
-            .Select(r => (names.Brand(r[BrandColumn]).Brand!.Id, CodeNormalizer.Normalize(r[DesignationColumn])));
-        var byKey = await writer.FindByKeysAsync(keys, cancellationToken);
+        var known = new ExcelCards(db, writer, names);
+        await known.LoadAsync(part.Select(r => (r[InternalCodeColumn], r[BrandColumn], r[DesignationColumn])), cancellationToken);
 
         var outcomes = new Dictionary<int, ImportOutcome>();
         var wanted = new Dictionary<Guid, List<(ExcelRow Row, Guid BranchId, decimal? Min, decimal? Max)>>();
         foreach (var row in part)
         {
             var issues = new List<ExcelCellIssue>();
-            Guid? productId = null;
-            if (row.Has(InternalCodeColumn))
-            {
-                productId = byInternalCode.TryGetValue(ExcelValue.Upper(row[InternalCodeColumn]), out var id) ? id : null;
-                if (productId is null)
-                {
-                    issues.Add(new(InternalCodeColumn, $"Kart bulunamadı: '{row[InternalCodeColumn]}'."));
-                }
-            }
-            else if (!row.Has(BrandColumn) || !row.Has(DesignationColumn))
-            {
-                issues.Add(new(InternalCodeColumn, "Kart için İç kod ya da Marka ve Tam kod yazın."));
-            }
-            else if (names.Brand(row[BrandColumn]) is { Brand: null } brand)
-            {
-                issues.Add(new(BrandColumn, brand.Problem ?? CatalogNames.NotFound("Marka", row[BrandColumn], "Tanımlar › Markalar'a")));
-            }
-            else
-            {
-                var key = (names.Brand(row[BrandColumn]).Brand!.Id, CodeNormalizer.Normalize(row[DesignationColumn]));
-                productId = byKey.TryGetValue(key, out var id) ? id : null;
-                if (productId is null)
-                {
-                    issues.Add(new(DesignationColumn, $"Kart bulunamadı: {row[BrandColumn]} {row[DesignationColumn]} (min/maks yalnız var olan karta yazılır)."));
-                }
-            }
-
+            var productId = known.Find(row, InternalCodeColumn, BrandColumn, DesignationColumn, issues, " (min/maks yalnız var olan karta yazılır)");
             var location = locations.GetValueOrDefault(ExcelValue.Upper(row[LocationColumn]));
             if (location is null)
             {

@@ -1,4 +1,3 @@
-using System.Data.SqlTypes;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 
@@ -10,9 +9,6 @@ namespace Otomasyon.Modules.Catalog.Equivalence;
 /// </summary>
 internal static class EquivalenceExceptionRules
 {
-    /// <summary>The two ids in the database's order (the check constraint compares them as SQL Server does).</summary>
-    public static (Guid A, Guid B) Ordered(Guid a, Guid b) => new SqlGuid(a).CompareTo(new SqlGuid(b)) < 0 ? (a, b) : (b, a);
-
     /// <summary>Checks the request against the cards that exist and, when it is fine, copies it onto the pair.</summary>
     public static (string Field, string Message)? ApplyOverride(SaveEquivalenceOverrideRequest request, EquivalenceOverride pair, IReadOnlySet<Guid> existingCards)
     {
@@ -40,7 +36,7 @@ internal static class EquivalenceExceptionRules
             return ("note", problem);
         }
 
-        (pair.ProductAId, pair.ProductBId) = Ordered(request.ProductAId, request.ProductBId);
+        (pair.ProductAId, pair.ProductBId) = SqlGuidOrder.Ordered(request.ProductAId, request.ProductBId);
         pair.Kind = request.Kind;
         pair.Note = note;
         return null;

@@ -177,14 +177,14 @@ internal sealed class BaseCodeWriter(CatalogDbContext db, BeltProfileSource prof
 
             if (values.Any(v => v.AttributeId == attribute.Id))
             {
-                return WriteError.Invalid("values", $"\"{attribute.Name}\" özelliği birden çok kez girilmiş.");
+                return Refused(attribute, "özelliği birden çok kez girilmiş.");
             }
 
             if (attribute.ValueType == AttributeValueType.Number)
             {
                 if (value.NumberValue is not { } number || Math.Abs(number) > BaseCodeRules.MaxNumber)
                 {
-                    return WriteError.Invalid("values", $"\"{attribute.Name}\" için bir sayı girin.");
+                    return Refused(attribute, "için bir sayı girin.");
                 }
 
                 values.Add(new BaseCodeValue { BaseCodeId = baseCode.Id, AttributeId = attribute.Id, NumberValue = number });
@@ -194,8 +194,7 @@ internal sealed class BaseCodeWriter(CatalogDbContext db, BeltProfileSource prof
                 var text = DefinitionRules.Text(value.TextValue, BaseCodeRules.TextValueLength);
                 if (text is null)
                 {
-                    return WriteError.Invalid(
-                        "values", $"\"{attribute.Name}\" için en fazla {BaseCodeRules.TextValueLength} karakterlik bir metin girin.");
+                    return Refused(attribute, $"için en fazla {BaseCodeRules.TextValueLength} karakterlik bir metin girin.");
                 }
 
                 values.Add(new BaseCodeValue { BaseCodeId = baseCode.Id, AttributeId = attribute.Id, TextValue = text });
@@ -237,6 +236,9 @@ internal sealed class BaseCodeWriter(CatalogDbContext db, BeltProfileSource prof
 
         return null;
     }
+
+    private static WriteError Refused(AttributeDefinition attribute, string problem) =>
+        WriteError.Invalid("values", $"\"{attribute.Name}\" {problem}") with { AttributeId = attribute.Id };
 
     /// <summary>Writes, changes or removes the belt dimensions so they follow the code just read.</summary>
     private void SetBelt(BaseCode baseCode, ParsedBeltCode? belt)

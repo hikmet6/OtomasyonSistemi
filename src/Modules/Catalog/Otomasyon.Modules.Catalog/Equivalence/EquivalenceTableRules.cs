@@ -4,8 +4,8 @@ using Otomasyon.SharedKernel;
 namespace Otomasyon.Modules.Catalog.Equivalence;
 
 /// <summary>
-/// The class relation and base-code pair rules, shared by the screens (<see cref="EquivalenceTableEndpoints"/>) and the
-/// Excel templates (issue 13). Pure: the caller supplies the classes the dictionary uses and the category's other pairs.
+/// The class relation, base-code pair and base-code rule checks of the screens (<see cref="EquivalenceTableEndpoints"/>);
+/// the first two are the Excel templates' too (issue 13). Pure: the caller supplies the classes the dictionary uses and the category's other pairs.
 /// </summary>
 internal static class EquivalenceTableRules
 {
@@ -86,6 +86,36 @@ internal static class EquivalenceTableRules
         if (list.FirstOrDefault(o => o.From == to || o.To == from) is { From.Length: > 0 } chained)
         {
             return Refuse("toCode", $"Eşler zincirlenemez: bu kategoride zaten {chained.From} → {chained.To} var; eşi doğrudan son koda yazın.");
+        }
+
+        if (Note(request.Note) is { Problem: { } problem })
+        {
+            return Refuse("note", problem);
+        }
+
+        return (from, to, Note(request.Note).Value, null, null);
+
+        static (string, string, string?, string?, string?) Refuse(string field, string message) => (string.Empty, string.Empty, null, field, message);
+    }
+
+    /// <summary>The rule's normalized patterns with its note, or the refusal: both patterns filled, different and with as many <c>#</c>.</summary>
+    public static (string From, string To, string? Note, string? Field, string? Message) Rule(SaveBaseCodeRuleRequest request)
+    {
+        var from = CodeNormalizer.Normalize(request.FromPattern);
+        var to = CodeNormalizer.Normalize(request.ToPattern);
+        if (from.Length == 0 || from.Length > EquivalenceRules.PatternLength)
+        {
+            return Refuse("fromPattern", $"Desen gerekli ve en fazla {EquivalenceRules.PatternLength} karakter olabilir.");
+        }
+
+        if (to.Length == 0 || to.Length > EquivalenceRules.PatternLength)
+        {
+            return Refuse("toPattern", $"Desen gerekli ve en fazla {EquivalenceRules.PatternLength} karakter olabilir.");
+        }
+
+        if (!BaseCodeResolver.IsValidRule(from, to))
+        {
+            return Refuse("toPattern", "İki desende de aynı sayıda # (bir rakam) olmalı ve desenler farklı olmalı (ör. 68## → 618##).");
         }
 
         if (Note(request.Note) is { Problem: { } problem })

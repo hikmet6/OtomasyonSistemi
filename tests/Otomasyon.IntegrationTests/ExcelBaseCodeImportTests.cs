@@ -79,6 +79,29 @@ public sealed class ExcelBaseCodeImportTests(OtomasyonApiFactory factory) : ICla
     }
 
     [Fact]
+    public async Task A_value_the_writer_refuses_is_reported_under_its_own_column()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var category = await CategoryAsync(admin);
+        await admin.PostAsync<BaseCodeSummary>("/api/base-codes", new SaveBaseCodeRequest("6404", category.Id, []));
+        string[] headers = ["Ana kod", "İç çap (mm)", "Dış çap (mm)", "Kafes"];
+        var file = ExcelTestData.Xlsx(headers,
+            ["6404", "", "100000000000000", ""],
+            ["6405", "", "", new string('x', 101)],
+            [new string('6', 61), "", "", ""]);
+
+        var report = await admin.TryAsync(Key, file, $"&categoryId={category.Id}&mode=update");
+
+        Assert.Equal(
+            [
+                (2, "Dış çap (mm)", "\"Dış çap\" için bir sayı girin."),
+                (3, "Kafes", "\"Kafes\" için en fazla 100 karakterlik bir metin girin."),
+            ],
+            report.Issues.Where(i => i.Row < 4).Select(i => (i.Row, i.Column, i.Message)));
+        Assert.Equal("Ana kod", Assert.Single(report.Issues, i => i.Row == 4).Column);
+    }
+
+    [Fact]
     public async Task In_a_belt_category_the_code_is_read_as_a_belt()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
