@@ -163,44 +163,25 @@ internal sealed partial class CountRoundService(
     }
 
     /// <summary>One transaction; a deadlock or another full count begun meanwhile starts it over, with the posting engine's limit.</summary>
-    private async Task<OperationProblem?> WriteAsync(Func<CancellationToken, Task<OperationProblem?>> write, CancellationToken cancellationToken)
-    {
-        for (var attempt = 1; attempt <= StockPosting.MaxAttempts; attempt++)
-        {
-            db.ChangeTracker.Clear();
-            await using (var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken))
+    private Task<OperationProblem?> WriteAsync(Func<CancellationToken, Task<OperationProblem?>> write, CancellationToken cancellationToken) =>
+        StepRetry.RunAsync(
+            db,
+            async ct =>
             {
                 try
                 {
-                    var refused = await write(cancellationToken);
-                    if (refused is null)
-                    {
-                        await transaction.CommitAsync(cancellationToken);
-                    }
-
-                    db.ChangeTracker.Clear();
-                    return refused;
+                    return await write(ct);
                 }
                 catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, CountRoundModel.PrimaryKey))
                 {
                     // The same form, sent twice at once: the other one won.
-                    db.ChangeTracker.Clear();
                     return Conflict(StockPosting.BusyMessage);
                 }
-                catch (Exception exception) when (StockPosting.IsDeadlock(exception)
-                    || (exception is DbUpdateException met && ApiProblems.IsUniqueViolation(met, CountRoundModel.OpenBranchIndex)))
-                {
-                    // The range held keeps the index of open ones from being met; it is there for whoever writes the table without it.
-                    // Started over, the form sees the other one and names it.
-                }
-            }
-
-            db.ChangeTracker.Clear();
-            await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * attempt), cancellationToken);
-        }
-
-        return Conflict(StockPosting.BusyMessage);
-    }
+            },
+            Conflict(StockPosting.BusyMessage), cancellationToken,
+            // The range held keeps the index of open ones from being met; it is there for whoever writes the table without it.
+            // Started over, the form sees the other one and names it.
+            startsOver: exception => exception is DbUpdateException met && ApiProblems.IsUniqueViolation(met, CountRoundModel.OpenBranchIndex));
 
     private static OperationProblem Conflict(string message) => new(StatusCodes.Status409Conflict, message);
 }
