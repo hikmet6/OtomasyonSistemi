@@ -245,6 +245,11 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
+        if (disposed)
+        {
+            return; // Left while the lists were read: the code it was opened with moves nobody any more.
+        }
+
         // The address carries the query (?q=); a change of it from outside (a link, the back button) searches again.
         var wanted = Q ?? string.Empty;
         if (wanted != lastAddress || Ac == 1)

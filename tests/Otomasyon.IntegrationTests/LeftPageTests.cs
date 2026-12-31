@@ -12,6 +12,7 @@ using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Organization;
+using Otomasyon.Web.Ui.Pages.Bins;
 using Otomasyon.Web.Ui.Pages.Counts;
 using Otomasyon.Web.Ui.Pages.Deliveries;
 using Otomasyon.Web.Ui.Pages.Orders;
@@ -205,6 +206,33 @@ public sealed class LeftPageTests
         await place.LeftAsync<ProductSearchPage>(() => place.Screen.RunAsync(() => place.Screen.Parts<ProductSearchBox>().Single().OnEnter.InvokeAsync("AA02")));
     }
 
+    /// <summary>Raflar writes the location it opened with into the address: when that is read first, and when it is read again.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_shelves_still_waiting_for_their_locations(bool again)
+    {
+        const string read = nameof(IInventoryClient.GetBinBranchesAsync);
+        await using var place = new Place(written: true) { Start = "raflar", Fails = again ? read : null, Holds = again ? null : read };
+        if (!again)
+        {
+            await place.LeftAsync<BinsPage>(() => place.ShowAsync<BinsPage>());
+            return;
+        }
+
+        await place.ShowAsync<BinsPage>();
+        (place.Fails, place.Holds) = (null, read);
+        await place.LeftAsync<BinsPage>("Yeniden dene");
+    }
+
+    /// <summary>The code of the search bar above (?ac=1) is looked up once the page has read its lists.</summary>
+    [Fact]
+    public async Task A_code_the_product_search_was_opened_with()
+    {
+        await using var place = new Place(written: true) { Start = "urun-ara?q=B%3ADEPO%3AAA02&ac=1", Holds = nameof(ICatalogClient.GetUnitsAsync) };
+        await place.LeftAsync<ProductSearchPage>(() => place.ShowAsync<ProductSearchPage>());
+    }
+
     /// <summary>The server behind the pages; the call named <see cref="Holds"/> waits until the page was left.</summary>
     private sealed class Place : IAsyncDisposable
     {
@@ -261,6 +289,9 @@ public sealed class LeftPageTests
 
         public string? Holds { get; set; }
 
+        /// <summary>The call that is refused at once.</summary>
+        public string? Fails { get; set; }
+
         /// <summary>A full count goes on at the location, with one place left.</summary>
         public bool FullCount { get; init; }
 
@@ -275,7 +306,7 @@ public sealed class LeftPageTests
                 return Reply<T>(name, args, written);
             }
 
-            return Reply<T>(name, args, true);
+            return Reply<T>(name, args, name != Fails);
         }));
 
         private object Reply<T>(string name, object?[] args, bool succeeds) =>

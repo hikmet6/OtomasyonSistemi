@@ -6,6 +6,7 @@
 @inject ISnackbar Snackbar
 @inject NavigationManager Navigation
 @inject LabelPrintSelection Selection
+@implements IDisposable
 
 <PageTitle>Raflar</PageTitle>
 
@@ -177,6 +178,11 @@
     private bool loading = true;
     private string? error;
 
+    // The page was left: an answer still on its way does not move the user (T2-06, P-4).
+    private bool disposed;
+
+    public void Dispose() => disposed = true;
+
     private int PrintCount => selected.Count(BinNames.IsPrintable) + pickedAreas.Count;
 
     private IEnumerable<BinInfo> Visible
@@ -205,6 +211,11 @@
     {
         loading = true;
         var result = await Client.GetBinBranchesAsync();
+        if (disposed)
+        {
+            return;
+        }
+
         error = OperationTexts.LocationsNotRead(result);
         if (!result.Succeeded)
         {
