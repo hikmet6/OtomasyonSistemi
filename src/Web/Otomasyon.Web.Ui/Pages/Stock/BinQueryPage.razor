@@ -47,6 +47,8 @@
             <MudAlert Severity="Severity.Info" Class="mb-2">Raflarını görebileceğiniz bir lokasyon yok. Lokasyon erişimini yöneticiden isteyin.</MudAlert>
         }
 
+        <ListNotRead Error="@conditionsNotRead" />
+
         @if (query.Busy)
         {
             <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
@@ -149,6 +151,7 @@
     private LiveRefresher? live;
     private bool loading = true;
     private string? locationsNotRead;
+    private string? conditionsNotRead;
     private string? error;
 
     protected override async Task OnInitializedAsync()
@@ -174,6 +177,7 @@
         var (branchList, conditions, units) = (branchCall.Result, conditionCall.Result, unitCall.Result);
         branches = branchList.Succeeded ? [.. branchList.Value!] : [];
         locationsNotRead = OperationTexts.LocationsNotRead(branchList);
+        conditionsNotRead = OperationTexts.ConditionsNotRead(conditions);
         lookups = new StockLookups(
             branches.ToDictionary(b => b.BranchId, b => new StockBranchSummary(b.BranchId, b.Code, b.Name)),
             conditions.Succeeded ? conditions.Value!.ToDictionary(c => c.Id) : new Dictionary<Guid, StorageConditionInfo>(),

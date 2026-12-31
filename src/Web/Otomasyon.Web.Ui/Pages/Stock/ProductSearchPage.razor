@@ -89,6 +89,8 @@ else
                OnClick="() => showSize = true">Ölçüyle ara</MudButton>
 }
 
+<ListNotRead Error="@conditionsNotRead" />
+
 @if (busy)
 {
     <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
@@ -176,6 +178,7 @@ else
     private string? lastAddress;
     private List<StockBranchSummary> branches = [];
     private StockLookups lookups = StockLookups.Empty;
+    private string? conditionsNotRead;
     private Guid? branchId;
     private readonly HashSet<string> classes = new(StringComparer.Ordinal);
     private Guid? brandId;
@@ -227,6 +230,8 @@ else
         await Task.WhenAll(branchCall, conditionCall, unitCall);
         var (branchList, conditions, units) = (branchCall.Result, conditionCall.Result, unitCall.Result);
         branches = branchList.Succeeded ? [.. branchList.Value!] : [];
+        // Without the stock permission they are refused, and no stock is drawn that would need them.
+        conditionsNotRead = stockVisible ? OperationTexts.ConditionsNotRead(conditions) : null;
         lookups = new StockLookups(
             branches.ToDictionary(b => b.BranchId),
             conditions.Succeeded ? conditions.Value!.ToDictionary(c => c.Id) : new Dictionary<Guid, StorageConditionInfo>(),

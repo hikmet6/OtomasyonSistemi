@@ -100,6 +100,8 @@
     }
 </MudGrid>
 
+<ListNotRead Error="@conditionsNotRead" />
+
 @if (productId is not null && product is null)
 {
     <MudChip T="string" Size="Size.Small" Class="mb-2" OnClose="_ => ProductChangedAsync(null)">Ürün süzgeci</MudChip>
@@ -213,6 +215,7 @@ else
     private List<BrandSummary> brands = [];
     private List<CategorySummary> categories = [];
     private Dictionary<Guid, StorageConditionInfo> conditions = [];
+    private string? conditionsNotRead;
 
     private Guid? branchId;
     private Guid? productId;
@@ -287,6 +290,7 @@ else
 
         var conditionList = await Inventory.GetStorageConditionsAsync();
         conditions = conditionList.Succeeded ? conditionList.Value!.ToDictionary(c => c.Id) : [];
+        conditionsNotRead = OperationTexts.ConditionsNotRead(conditionList);
 
         if (disposed)
         {
