@@ -64,9 +64,9 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
     }
 
     [Fact]
-    public void Nothing_shows_without_permissions_and_everything_with_all()
+    public void Only_the_notifications_show_without_permissions_and_everything_with_all()
     {
-        Assert.Empty(ScreenCatalog.VisibleTo(_ => false));
+        Assert.Equal(["bildirimler"], ScreenCatalog.VisibleTo(_ => false).Select(e => e.Key));
         Assert.Equal(ScreenCatalog.All.Count, ScreenCatalog.VisibleTo(AllKeys.Contains).Count());
     }
 
@@ -128,6 +128,7 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
         ("kisisel-izinler", [IdentityPermissions.UsersView]),
         ("roller", [IdentityPermissions.RolesManage]),
         ("cihazlar", [IdentityPermissions.DevicesView]),
+        ("bildirimler", []),
     ];
 
     public static TheoryData<string, string[]> MenuRules
@@ -225,6 +226,7 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
         var groups = ScreenCatalog.Groups(k => k == InventoryPermissions.ReservationsView || k == IdentityPermissions.DevicesView);
 
         Assert.Equal([ScreenGroup.Musteri, ScreenGroup.Sistem], groups.Select(g => g.Group));
+        Assert.Equal(["cihazlar", "bildirimler"], groups[1].Entries.Select(e => e.Key));
         Assert.Equal(
             [ScreenGroup.Stok, ScreenGroup.DepoIslemleri, ScreenGroup.Musteri, ScreenGroup.Esdegerlik, ScreenGroup.Tanimlar, ScreenGroup.Sistem],
             ScreenCatalog.Groups(AllKeys.Contains).Select(g => g.Group));
@@ -255,12 +257,12 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
         var onComputer = ScreenCatalog.VisibleTo(computer.Contains).Select(e => e.Key).ToList();
 
         Assert.Equal(
-            ["urun-ara", "urun-kartlari", "ana-kodlar", "kategoriler", "kayis-profilleri", "markalar", "birimler"],
+            ["urun-ara", "urun-kartlari", "ana-kodlar", "kategoriler", "kayis-profilleri", "markalar", "birimler", "bildirimler"],
             onPhone);
         Assert.Contains("stok-durumu", onComputer);
         Assert.DoesNotContain("urun-ara", onComputer);
         Assert.DoesNotContain("stok-durumu", onPhone);
-        Assert.Equal(["stok-durumu", "raf-icerigi", "min-maks-raporu", "hareketsiz-stok", "acik-muhafaza", "muhafaza-durumlari", "gerekceler"], onComputer);
+        Assert.Equal(["stok-durumu", "raf-icerigi", "min-maks-raporu", "hareketsiz-stok", "acik-muhafaza", "muhafaza-durumlari", "gerekceler", "bildirimler"], onComputer);
     }
 
 

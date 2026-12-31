@@ -6,6 +6,7 @@ using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Layout;
+using Otomasyon.Web.Ui.Notifications;
 using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Reports;
 
@@ -160,6 +161,10 @@ public static class ScreenCatalog
             has => has(IdentityPermissions.RolesManage)),
         new("cihazlar", "Cihazlar", "/cihazlar", Icons.Material.Filled.Devices, ScreenGroup.Sistem, ScreenKind.Screen,
             has => has(IdentityPermissions.DevicesView)),
+
+        // For everybody who is signed in: the server shows each person their own (T2-13).
+        new("bildirimler", NotificationTexts.Title, NotificationTexts.Path, Icons.Material.Filled.Notifications, ScreenGroup.Sistem, ScreenKind.Screen,
+            _ => true),
     ];
 
     /// <summary>The entries the user may see, in catalog order.</summary>
