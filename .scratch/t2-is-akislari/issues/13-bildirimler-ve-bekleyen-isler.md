@@ -81,4 +81,6 @@ Sipariş, sayım, mal kabul ve raflama satırları yalnız görüntülenen lokas
 
 **Bilinen sınırlar.** ADR 0026'da; en önemlisi: mal, başka bir açık işlem siparişi bekler hale getirirken girerse "mal geldi" yazılmaz (sayaç yine gösterir).
 
-Tam test ve tarayıcı denetimi: bekliyor.
+**Tam test (31.12.2026, 61df113).** 5754 test: 5742 geçti, 12 bilerek atlandı, başarısız yok; ama `dotnet test` aracı sonuçları toplarken bellek hatası verdi. Bu yüzden entegrasyon testleri üç parça hâlinde yeniden çalıştırıldı: 4073 testte 4061 geçti, 11 bilerek atlandı, 1 başarısız (`OrderFetchUnhappyTests`, kendi kategorisini açarken 400; büyük olasılıkla `CatalogTestData.NewPrefix` rastgele önekinin çakışması, kanıtlanmadı). O sınıf tek başına üç kez hatasız geçti.
+
+**Tarayıcı denetimi (31.12.2026, test verisiyle; 375, 1024, 1366 px).** Doğru: acil sipariş, beklenen mal ve gelen transfer iki cihazda sayfa yenilenmeden göründü; bir cihazda okunan ve "Tümünü okundu say" öteki cihazda da okundu; olayı yapan görmedi, malı giren gördü; lokasyonu olmayan görmedi, lokasyon verilince gördü; iptal edilen siparişte "İptal edildi"; oklar, Enter ve Geri; bağlantı kesikken hata düğmenin altında; çıkıştan sonra başka kullanıcıda önceki kişiden iz yok. Mal kabul uyuşmazlığı ve onay bekleyen sayım tarayıcıda denenmedi, yalnız testlerle doğrulandı.
