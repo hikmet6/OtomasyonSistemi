@@ -47,10 +47,10 @@ else
 
         @if (bin is { } shelf)
         {
-            <MudText Typo="Typo.subtitle1"><b>@session.Lookups.BranchCode(shelf.BranchId) · @OperationTexts.BinName(shelf)</b> · @rows.Count kalem</MudText>
+            <MudText Typo="Typo.subtitle1"><b>@session.Lookups.BranchCode(shelf.BranchId) · @OperationTexts.BinName(shelf)</b>@(rows.Count == 0 && binError is not null ? null : $" · {rows.Count} kalem")</MudText>
 
             <MudText Typo="Typo.h6">2) Ürün</MudText>
-            @if (rows.Count == 0)
+            @if (rows.Count == 0 && binError is null)
             {
                 <MudText Typo="Typo.body2">Bu rafta stok yok</MudText>
             }

@@ -71,7 +71,10 @@
                 {
                     <MudChip T="string" Size="Size.Small" Color="Color.Warning">Sayımda</MudChip>
                 }
-                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@query.Total kalem</MudChip>
+                @if (query.Rows.Count > 0 || query.Error is null)
+                {
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@query.Total kalem</MudChip>
+                }
                 @* The way on to the report (issue 15's hand-over, 16b Çelişki 5); the page already needs the stock view. *@
                 <MudLink Href="@ReportTexts.StockAddress(ReportTexts.BinContentsPath, new StockReportQuery(BranchId: bin.BranchId, BinId: bin.Id))"
                          Typo="Typo.body2" Class="ml-2">Raf içeriği raporu</MudLink>
@@ -87,7 +90,7 @@
             }
 
             <LiveStaleBar Visible="query.Stale" OnRefresh="RefreshAsync" />
-            @if (query.Rows.Count == 0 && !query.Busy)
+            @if (query.Rows.Count == 0 && !query.Busy && query.Error is null)
             {
                 <MudText Typo="Typo.body1">Bu rafta stok yok</MudText>
             }

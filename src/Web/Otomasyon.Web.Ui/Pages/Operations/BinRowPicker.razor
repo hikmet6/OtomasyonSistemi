@@ -9,11 +9,11 @@
     {
         <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
     }
-    else if (Rows.Count == 0)
+    else if (Rows.Count == 0 && error is null)
     {
         <MudText Typo="Typo.body2" Class="mt-1">@(ProductId is null ? "Bu rafta stok yok." : "Bu ürün bu rafta yok.")</MudText>
     }
-    else
+    else if (Rows.Count > 0)
     {
         <MudText Typo="Typo.caption" Class="d-block mt-1">Raftaki satırlardan birini seçin:</MudText>
         @foreach (var row in Rows)

@@ -3,14 +3,17 @@ using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using MudBlazor.Extensions;
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.SharedKernel;
+using Otomasyon.Web.Ui.Catalog;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Pages.Operations;
+using Otomasyon.Web.Ui.Pages.Stock;
 using Otomasyon.Web.Ui.Parties;
 using Otomasyon.Web.Ui.Search;
 
@@ -242,6 +245,37 @@ public sealed class LateAnswerTests
         Assert.DoesNotContain("okunamadı", html, StringComparison.Ordinal);
     }
 
+    /// <summary>A shelf whose rows could not be read is not an empty one; one read and empty is.</summary>
+    [Theory]
+    [InlineData(typeof(StockMovePage), true)]
+    [InlineData(typeof(StockMovePage), false)]
+    [InlineData(typeof(QuickOperationPage), true)]
+    [InlineData(typeof(QuickOperationPage), false)]
+    [InlineData(typeof(BinQueryPage), true)]
+    [InlineData(typeof(BinQueryPage), false)]
+    public async Task A_shelf_that_could_not_be_read_is_not_called_empty(Type page, bool fails)
+    {
+        await using var desk = new Desk { RowsFail = fails, Empty = !fails };
+        if (page == typeof(BinQueryPage))
+        {
+            desk.Screen.Service<NavigationManager>().NavigateTo("/raf-sorgula?etiket=B:DEPO:AA01");
+        }
+
+        await desk.OpenAsync(page);
+        if (page == typeof(StockMovePage))
+        {
+            await desk.Screen.RunAsync(() => desk.Picker("Kaynak raf").ResolveAsync("AA01"));
+        }
+        else if (page == typeof(QuickOperationPage))
+        {
+            await ScanAsync(desk, "AA01");
+        }
+
+        var html = await desk.HtmlAsync();
+        Assert.Equal((fails, !fails), (html.Contains("Bağlantı yok.", StringComparison.Ordinal), html.Contains("Bu rafta stok yok", StringComparison.Ordinal)));
+        Assert.Equal(!fails && page != typeof(StockMovePage), html.Contains("0 kalem", StringComparison.Ordinal));
+    }
+
     /// <summary>Fills the form while the locations are unread, and reads them again.</summary>
     private static async Task TypeAsync(Desk desk, Type page, string shelf, string note, string scanned)
     {
@@ -282,7 +316,7 @@ public sealed class LateAnswerTests
             Screen = ComponentRenderer.CreateFor(
                 [
                     InventoryPermissions.StockEntryCreate, InventoryPermissions.StockMoveMove, InventoryPermissions.StockConditionChange, InventoryPermissions.DamagedMark,
-                    InventoryPermissions.StockExitWaste, InventoryPermissions.StockExitSell, InventoryPermissions.StockView,
+                    InventoryPermissions.StockExitWaste, InventoryPermissions.StockExitSell, InventoryPermissions.StockView, InventoryPermissions.BinsView,
                 ],
                 services =>
                 {
@@ -293,6 +327,7 @@ public sealed class LateAnswerTests
                     services.AddSingleton(Fake.Of<IStockOperationsClient>(OperationAsync));
                     services.AddSingleton(Fake.Of<IStockClient>(StockAsync));
                     services.AddSingleton(Fake.Of<IOrdersClient>((name, _) => throw new NotSupportedException(name)));
+                    services.AddSingleton(Fake.Of<ICatalogClient>((_, _) => Task.FromResult<object>(Of<IReadOnlyList<UnitSummary>>([]))));
                     services.AddSingleton(Fake.Of<IPartiesClient>((name, _) => throw new NotSupportedException(name)));
                     services.AddSingleton(Fake.Of<ISearchClient>(async (name, _) =>
                     {
@@ -328,6 +363,10 @@ public sealed class LateAnswerTests
         public bool LocationsFail { get; set; }
 
         public bool ShelvesFail { get; set; }
+
+        public bool RowsFail { get; init; }
+
+        public bool Empty { get; init; }
 
         /// <summary>The text of the shelf box of Hızlı İşlem.</summary>
         public string? Scanned => Screen.Parts<MudTextField<string>>().Single(b => b.Label == ShelfBox).GetState(b => b.Value);
@@ -415,7 +454,7 @@ public sealed class LateAnswerTests
             }
 
             await Rows;
-            return Of(new BinContents(DepotShelf, 1,
+            return RowsFail ? Unread<BinContents>() : Empty ? Of(new BinContents(DepotShelf, 0, [])) : Of(new BinContents(DepotShelf, 1,
                 [new BinContentRow(Tracked.ProductId, "RLM-1", "6205", Tracked.BaseUnitId, Guid.NewGuid(), new DateOnly(2026, 1, 1), Open.Id, 5, DocumentRef.None)]));
         }
 
