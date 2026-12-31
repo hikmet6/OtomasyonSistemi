@@ -1,4 +1,6 @@
 using System.Globalization;
+using Microsoft.Data.SqlClient;
+using Otomasyon.Api.Site;
 using Otomasyon.Infrastructure;
 using Otomasyon.Modules.Identity;
 using Otomasyon.Modules.Identity.Contracts;
@@ -65,6 +67,13 @@ internal static class AdminCommand
 
         try
         {
+            var connection = new SqlConnectionStringBuilder(configuration.GetConnectionString("Otomasyon"));
+            if (await DatabaseVersion.ProblemAsync(connection.ConnectionString, cancellationToken) is { } newer)
+            {
+                await terminal.Error.WriteLineAsync(newer);
+                return Failed;
+            }
+
             await using var services = Services(configuration);
             await using var scope = services.CreateAsyncScope();
             var recovery = scope.ServiceProvider.GetRequiredService<IAdministratorRecovery>();
@@ -74,7 +83,8 @@ internal static class AdminCommand
                 return Failed;
             }
 
-            return await run(recovery, terminal, cancellationToken);
+            // After a trial restore two databases look alike, so the one in hand is named; never the rest of the connection.
+            return await run(new Work(recovery, terminal, $"{connection.DataSource} / {connection.InitialCatalog}", cancellationToken));
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -83,14 +93,16 @@ internal static class AdminCommand
         }
     }
 
-    private static Func<IAdministratorRecovery, IAdminTerminal, CancellationToken, Task<int>>? Read(string[] command) => command switch
+    private sealed record Work(IAdministratorRecovery Recovery, IAdminTerminal Terminal, string Database, CancellationToken Cancelled);
+
+    private static Func<Work, Task<int>>? Read(string[] command) => command switch
     {
         ["status"] => StatusAsync,
         ["approve-device", var id, "--kind", var kind] when Guid.TryParse(id, out var device) && KindOf(kind) is { } channel =>
-            (recovery, terminal, ct) => ChangeAsync(terminal, () => recovery.ApproveDeviceAsync(device, channel, ct)),
-        ["clear-work-network", var user] => (recovery, terminal, ct) => ChangeAsync(terminal, () => recovery.ClearWorkNetworkAsync(user, ct)),
-        ["activate", var user] => (recovery, terminal, ct) => ChangeAsync(terminal, () => recovery.ActivateAsync(user, ct)),
-        ["reset-password", var user] => (recovery, terminal, ct) => ResetPasswordAsync(recovery, terminal, user, ct),
+            work => ChangeAsync(work, work.Recovery.ApproveDeviceAsync(device, channel, work.Cancelled)),
+        ["clear-work-network", var user] => work => ChangeAsync(work, work.Recovery.ClearWorkNetworkAsync(user, work.Cancelled)),
+        ["activate", var user] => work => ChangeAsync(work, work.Recovery.ActivateAsync(user, work.Cancelled)),
+        ["reset-password", var user] => work => ResetPasswordAsync(work, user),
         _ => null,
     };
 
@@ -113,8 +125,9 @@ internal static class AdminCommand
         return services.BuildServiceProvider();
     }
 
-    private static async Task<int> ResetPasswordAsync(IAdministratorRecovery recovery, IAdminTerminal terminal, string user, CancellationToken cancellationToken)
+    private static async Task<int> ResetPasswordAsync(Work work, string user)
     {
+        var terminal = work.Terminal;
         string? password;
         if (terminal.CanAsk)
         {
@@ -127,7 +140,7 @@ internal static class AdminCommand
         }
         else
         {
-            password = await terminal.In.ReadLineAsync(cancellationToken);
+            password = await terminal.In.ReadLineAsync(work.Cancelled);
         }
 
         if (string.IsNullOrEmpty(password))
@@ -136,35 +149,37 @@ internal static class AdminCommand
             return Failed;
         }
 
-        return await ChangeAsync(terminal, () => recovery.ResetPasswordAsync(user, password, cancellationToken));
+        return await ChangeAsync(work, work.Recovery.ResetPasswordAsync(user, password, work.Cancelled));
     }
 
-    private static async Task<int> ChangeAsync(IAdminTerminal terminal, Func<Task<RecoveryResult>> change)
+    private static async Task<int> ChangeAsync(Work work, Task<RecoveryResult> change)
     {
-        var result = await change();
+        var terminal = work.Terminal;
+        var result = await change;
         if (result.Outcome == RecoveryOutcome.Refused)
         {
             await terminal.Error.WriteLineAsync(result.Message);
             return Failed;
         }
 
+        var person = Environment.GetEnvironmentVariable("SUDO_USER") ?? Environment.UserName;
+        var noted = result.Outcome != RecoveryOutcome.Changed
+            || terminal.WriteToJournal($"{result.Message} (veritabanı: {work.Database}, sunucu kullanıcısı: {person})");
         await terminal.Out.WriteLineAsync(result.Message);
-        if (result.Outcome == RecoveryOutcome.Changed)
+        if (!noted)
         {
-            var person = Environment.GetEnvironmentVariable("SUDO_USER") ?? Environment.UserName;
-            if (!terminal.WriteToJournal($"{result.Message} (sunucu kullanıcısı: {person})"))
-            {
-                await terminal.Error.WriteLineAsync("Uyarı: değişiklik yapıldı ama sunucu günlüğüne yazılamadı; kayıtta yalnız değişme zamanı kaldı.");
-            }
+            await terminal.Error.WriteLineAsync("Uyarı: değişiklik yapıldı ama sunucu günlüğüne yazılamadı; kayıtta yalnız değişme zamanı kaldı.");
         }
 
         return Done;
     }
 
-    private static async Task<int> StatusAsync(IAdministratorRecovery recovery, IAdminTerminal terminal, CancellationToken cancellationToken)
+    private static async Task<int> StatusAsync(Work work)
     {
-        var status = await recovery.StatusAsync(cancellationToken);
-        var output = terminal.Out;
+        var status = await work.Recovery.StatusAsync(work.Cancelled);
+        var output = work.Terminal.Out;
+        await output.WriteLineAsync($"Veritabanı: {work.Database}");
+        await output.WriteLineAsync();
         await output.WriteLineAsync("Yöneticiler:");
         foreach (var user in status.Administrators)
         {

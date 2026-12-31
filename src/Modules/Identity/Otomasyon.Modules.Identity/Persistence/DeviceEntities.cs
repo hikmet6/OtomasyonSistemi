@@ -25,7 +25,10 @@ internal sealed class RegisteredDevice : IAuditable
     /// <summary>When false, only <see cref="AllowedUsers"/> may use the device.</summary>
     public bool AllowAllUsers { get; set; }
 
-    /// <summary>Who signed in first on the device, which registered it.</summary>
+    /// <summary>
+    /// Who signed in first on the device, which registered it; of a waiting one the administrator who signed in since, as the way
+    /// back in on the server approves a device for its administrator alone (T1-18).
+    /// </summary>
     public Guid? RequestedByUserId { get; set; }
 
     /// <summary>Only to help people recognise the device; never decides the channel.</summary>

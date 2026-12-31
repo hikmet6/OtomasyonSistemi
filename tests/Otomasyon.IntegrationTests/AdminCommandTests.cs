@@ -64,6 +64,64 @@ public sealed class AdminCommandTests(DeviceFlowApiFactory factory) : IClassFixt
         Assert.Equal(DeviceStatus.Pending, (await admin.GetFromJsonAsync<List<RegisteredDeviceSummary>>("/api/devices")).Single(d => d.Id == device.Id).Status);
     }
 
+    /// <summary>Lost keys: a salesperson tried the shop computer first, then the administrator on the same browser.</summary>
+    [Fact]
+    public async Task On_a_browser_somebody_else_used_first_the_administrator_gets_in()
+    {
+        var admin = await factory.AdministratorAsync();
+        var seller = await TestUsers.CreateAsync(admin.Http, "once.gelen.satis", []);
+        var second = await AdministratorNamedAsync("sonra.gelen.yonetici");
+        using var shop = new BrowserClient(factory);
+        using var first = await shop.LoginAsync(seller.UserName, TestUsers.Password);
+        var device = await DeviceOfAsync(seller.Id);
+        var before = await RunAsync("approve-device", device.Id.ToString(), "--kind", "desktop");
+        using var waiting = await shop.LoginAsync(second.UserName, TestUsers.Password);
+        using var sellerAgain = await shop.LoginAsync(seller.UserName, TestUsers.Password);
+
+        var status = await RunAsync("status");
+        var approved = await RunAsync("approve-device", device.Id.ToString(), "--kind", "desktop");
+
+        Assert.Equal(1, before.Code);
+        Assert.Contains("aynı tarayıcıda", before.Error, StringComparison.Ordinal);
+        Assert.Contains($"giriş yapan: {second.UserName}", status.Out, StringComparison.Ordinal);
+        Assert.Equal(0, approved.Code);
+        using var login = await shop.LoginAsync(second.UserName, TestUsers.Password);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        // It is that administrator's alone: who came first gets nothing from it.
+        using var other = await shop.LoginAsync(seller.UserName, TestUsers.Password);
+        Assert.Equal(HttpStatusCode.Forbidden, other.StatusCode);
+        Assert.Equal([second.Id], (await DeviceOfAsync(second.Id)).AllowedUsers.Select(u => u.Id));
+    }
+
+    [Fact]
+    public async Task Nobody_takes_over_a_device_that_no_longer_waits_and_the_command_says_how_to_go_on()
+    {
+        var admin = await factory.AdministratorAsync();
+        var seller = await TestUsers.CreateAsync(admin.Http, "onayli.satis", []);
+        var second = await AdministratorNamedAsync("yabanci.cihazda");
+        using var phone = new BrowserClient(factory);
+        using var first = await phone.LoginAsync(seller.UserName, TestUsers.Password);
+        var device = await DeviceOfAsync(seller.Id);
+        using (var approve = await admin.PostAsJsonAsync(
+                   $"/api/devices/{device.Id}/approve", new ApproveDeviceRequest("Satış telefonu", Channels.Phone, null, AllowAllUsers: false, [seller.Id])))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, approve.StatusCode);
+        }
+
+        using var stranger = await phone.LoginAsync(second.UserName, TestUsers.Password);
+        var open = await RunAsync("approve-device", device.Id.ToString(), "--kind", "phone");
+        using (var revoke = await admin.PostAsJsonAsync($"/api/devices/{device.Id}/revoke", new { }))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+        }
+
+        var revoked = await RunAsync("approve-device", device.Id.ToString(), "--kind", "phone");
+
+        Assert.Equal(seller.Id, (await DeviceOfAsync(seller.Id)).RequestedBy?.Id);
+        Assert.Equal((1, 1), (open.Code, revoked.Code));
+        Assert.All([open, revoked], r => Assert.Contains("gizli pencere", r.Error, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task The_restriction_to_the_work_network_is_lifted()
     {
@@ -88,8 +146,9 @@ public sealed class AdminCommandTests(DeviceFlowApiFactory factory) : IClassFixt
     public async Task A_passive_and_locked_administrator_can_sign_in_again()
     {
         var admin = await factory.AdministratorAsync();
-        var user = await AdministratorNamedAsync("pasif.kilitli");
+        var user = await AdministratorNamedAsync("pasif.olan");
         using var browser = new BrowserClient(factory);
+        browser.SetCookie(BrowserClient.DeviceCookie, admin.Cookie(BrowserClient.DeviceCookie)); // wrong passwords lock the account on an approved device only
         for (var i = 0; i < 5; i++)
         {
             using var wrong = await browser.LoginAsync(user.UserName, "Yanlis-sifre-1");
@@ -110,9 +169,78 @@ public sealed class AdminCommandTests(DeviceFlowApiFactory factory) : IClassFixt
 
         Assert.Equal(0, activated.Code);
         Assert.Single(activated.Journal);
-        // The password is accepted again; only its new device waits.
         using var login = await browser.LoginAsync(user.UserName, TestUsers.Password);
-        Assert.Contains("onayı bekliyor", await login.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+    }
+
+    /// <summary>The running service counts the attempts from unapproved browsers itself, where the command does not reach.</summary>
+    [Fact]
+    public async Task Lifting_a_lock_says_what_it_does_not_lift()
+    {
+        var user = await AdministratorNamedAsync("yeni.tarayicida");
+
+        var nothing = await RunAsync("activate", user.UserName);
+
+        Assert.Equal(0, nothing.Code);
+        Assert.Contains("15 dakika", nothing.Out, StringComparison.Ordinal);
+        Assert.Contains("servisi yeniden başlatın", nothing.Out, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_new_password_that_is_not_enough_says_what_comes_next()
+    {
+        var admin = await factory.AdministratorAsync();
+        var user = await AdministratorNamedAsync("sifre.yetmez", workNetworkOnly: true);
+        using (var passive = await admin.PutAsJsonAsync($"/api/users/{user.Id}/status", new SetUserStatusRequest(false)))
+        {
+            Assert.Equal(HttpStatusCode.OK, passive.StatusCode);
+        }
+
+        var reset = await RunAsync([NewPassword, NewPassword], "reset-password", user.UserName);
+        await RunAsync("activate", user.UserName);
+        await RunAsync("clear-work-network", user.UserName);
+        var enough = await RunAsync([NewPassword, NewPassword], "reset-password", user.UserName);
+
+        Assert.Equal((0, 0), (reset.Code, enough.Code));
+        Assert.Contains($"otomasyon-admin activate {user.UserName}", reset.Out, StringComparison.Ordinal);
+        Assert.Contains($"otomasyon-admin clear-work-network {user.UserName}", reset.Out, StringComparison.Ordinal);
+        Assert.DoesNotContain("otomasyon-admin", enough.Out, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task It_names_the_database_it_works_on_and_nothing_more_of_the_connection()
+    {
+        var user = await AdministratorNamedAsync("hangi.veritabani", workNetworkOnly: true);
+        var database = new SqlConnectionStringBuilder(factory.DatabaseConnection);
+
+        var status = await RunAsync("status");
+        var change = await RunAsync("clear-work-network", user.UserName);
+
+        var named = $"{database.DataSource} / {database.InitialCatalog}";
+        Assert.StartsWith($"Veritabanı: {named}{Environment.NewLine}", status.Out, StringComparison.Ordinal);
+        Assert.Contains(named, Assert.Single(change.Journal), StringComparison.Ordinal);
+        Assert.DoesNotContain("Trusted", status.Out + string.Concat(change.Journal), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task On_a_database_of_a_newer_version_it_does_nothing_and_says_so()
+    {
+        await using var newer = new DeviceFlowApiFactory();
+        using (var _ = newer.CreateClient())
+        {
+            await using var connection = new SqlConnection(newer.DatabaseConnection);
+            await connection.OpenAsync(Ct);
+            await using var command = new SqlCommand(
+                "INSERT INTO [inventory].[__EFMigrationsHistory] ([MigrationId], [ProductVersion]) VALUES ('29990101000000_FromTomorrow', '10.0.0')", connection);
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        var io = new Recorded();
+        var code = await AdminCommand.RunAsync(["status"], Configuration(newer.DatabaseConnection), io, Ct);
+
+        Assert.Equal(1, code);
+        Assert.Contains("29990101000000_FromTomorrow", io.ErrorText, StringComparison.Ordinal);
+        Assert.Empty(io.OutText);
     }
 
     [Fact]
@@ -256,6 +384,9 @@ public sealed class AdminCommandTests(DeviceFlowApiFactory factory) : IClassFixt
         Assert.Equal(HttpStatusCode.Created, create.StatusCode);
         return (await create.Content.ReadFromJsonAsync<UserSummary>(Ct))!;
     }
+
+    private async Task<RegisteredDeviceSummary> DeviceOfAsync(Guid requester) =>
+        (await (await factory.AdministratorAsync()).GetFromJsonAsync<List<RegisteredDeviceSummary>>("/api/devices")).Single(d => d.RequestedBy?.Id == requester);
 
     private async Task<UserSummary> UserAsync(Guid id) =>
         (await (await factory.AdministratorAsync()).GetFromJsonAsync<List<UserSummary>>("/api/users")).Single(u => u.Id == id);

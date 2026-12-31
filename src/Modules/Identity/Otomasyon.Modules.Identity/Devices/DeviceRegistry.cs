@@ -38,9 +38,17 @@ internal sealed class DeviceRegistry(
         device.LastSeenAt = clock.GetUtcNow();
         var status = db.Entry(device).State == EntityState.Added ? (DeviceStatus?)null : device.Status;
 
-        if (device.Status != DeviceStatus.Approved
-            && !await db.RegisteredDevices.AnyAsync(d => d.Status == DeviceStatus.Approved, cancellationToken)
-            && await AdministratorGuard.IsAdministratorAsync(users, user))
+        var requester = device.RequestedByUserId;
+        var administrator = device.Status != DeviceStatus.Approved && await AdministratorGuard.IsAdministratorAsync(users, user);
+
+        // On a browser somebody else tried first the administrator is seen, too. It only goes this way, and it opens the device to
+        // nobody: who approves it says for whom, and the command on the server approves it for that administrator alone.
+        if (administrator && device.Status == DeviceStatus.Pending)
+        {
+            device.RequestedByUserId = user.Id;
+        }
+
+        if (administrator && !await db.RegisteredDevices.AnyAsync(d => d.Status == DeviceStatus.Approved, cancellationToken))
         {
             device.Status = DeviceStatus.Approved;
             device.Kind = Channels.Computer;
@@ -52,9 +60,9 @@ internal sealed class DeviceRegistry(
 
         // Written again on every sign-in, so the cookie of a device in use never runs out.
         cookie.Issue(device.Id);
-        if (status != device.Status)
+        if (status != device.Status || requester != device.RequestedByUserId)
         {
-            // A new device waiting for approval (or the first one approved at once): the Cihazlar screen and the bell (issue 17).
+            // A new device waiting for approval (or the first one approved at once, or now an administrator's): the Cihazlar screen and the bell (issue 17).
             // After the cookie, so even a publisher that broke its never-throw promise cannot leave a saved device without
             // its cookie (review 17 engine M-4).
             live.Publish(new LiveSignal(LiveTopic.Devices, [], [], [], device.Id));

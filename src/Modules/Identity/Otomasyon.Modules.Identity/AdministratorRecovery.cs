@@ -9,6 +9,14 @@ internal sealed class AdministratorRecovery(IdentityModuleDbContext db, UserMana
 {
     public const string DeviceName = "Yönetici cihazı (sunucudan onaylandı)";
 
+    private const string OtherBrowser =
+        "Yönetici adıyla bir gizli pencereden ya da başka bir tarayıcıdan bir kez giriş yapın, \"status\" ile yeni bekleyen cihazı bulup onu onaylayın; "
+        + "bu cihazı sonra uygulamadaki Cihazlar ekranından açarsınız.";
+
+    /// <summary>Attempts from a browser that is no approved device are counted by the running service (<see cref="StrangerAttempts"/>), out of reach from here.</summary>
+    private string NewBrowserNote =>
+        $"Onaylı olmayan bir tarayıcıda çok hatalı deneme yapıldıysa orada {users.Options.Lockout.DefaultLockoutTimeSpan.TotalMinutes:0} dakika bekleyin ya da servisi yeniden başlatın.";
+
     public async Task<string?> ProblemAsync(CancellationToken cancellationToken = default) =>
         (await db.Database.GetPendingMigrationsAsync(cancellationToken)).Any()
             ? "Veritabanı yok ya da bu sürüme göre güncellenmemiş. Önce servisi bir kez başlatın; bu komut veritabanını güncellemez."
@@ -46,7 +54,7 @@ internal sealed class AdministratorRecovery(IdentityModuleDbContext db, UserMana
             var device = await db.RegisteredDevices.Include(d => d.AllowedUsers).SingleAsync(d => d.Id == deviceId, cancellationToken);
             if (device.Status != DeviceStatus.Pending)
             {
-                return Refused($"Cihaz onay beklemiyor ({(device.Status == DeviceStatus.Approved ? "zaten onaylı" : "iptal edilmiş")}).");
+                return Refused($"Cihaz onay beklemiyor ({(device.Status == DeviceStatus.Approved ? "zaten onaylı" : "iptal edilmiş")}). {OtherBrowser}");
             }
 
             if (kind is not (Channels.Phone or Channels.Computer))
@@ -57,7 +65,9 @@ internal sealed class AdministratorRecovery(IdentityModuleDbContext db, UserMana
             var owner = device.RequestedByUserId is { } id ? await users.FindByIdAsync(id.ToString()) : null;
             if (owner is null || !await AdministratorGuard.IsAdministratorAsync(users, owner))
             {
-                return Refused("Bu cihazdan giriş yapan kullanıcı Yönetici rolünde değil; cihazı bir yönetici uygulamadan onaylar.");
+                return Refused(
+                    "Bu cihazdan giriş yapan kullanıcı Yönetici rolünde değil. Yönetici aynı tarayıcıda kendi adıyla bir kez giriş yapsın, "
+                    + "sonra komutu yeniden çalıştırın; cihaz yalnız onun için onaylanır.");
             }
 
             // For its administrator alone, who can open it to others in the application: from here nobody sees whose device it is.
@@ -90,13 +100,13 @@ internal sealed class AdministratorRecovery(IdentityModuleDbContext db, UserMana
             var locked = user.LockoutEnd > clock.GetUtcNow();
             if (user.IsActive && !locked)
             {
-                return Unchanged($"{user.UserName} zaten aktif ve kilitli değil.");
+                return Unchanged($"{user.UserName} zaten aktif ve kilitli değil. {NewBrowserNote}");
             }
 
             user.IsActive = true;
             user.LockoutEnd = null;
             user.AccessFailedCount = 0;
-            return Done(await users.UpdateSecurityStampAsync(user), $"{user.UserName} aktif ve kilidi açık.");
+            return Done(await users.UpdateSecurityStampAsync(user), $"{user.UserName} aktif ve kilidi açık. {NewBrowserNote}");
         }, cancellationToken);
 
     public Task<RecoveryResult> ResetPasswordAsync(string userName, string newPassword, CancellationToken cancellationToken = default) =>
@@ -104,7 +114,9 @@ internal sealed class AdministratorRecovery(IdentityModuleDbContext db, UserMana
             userName,
             async user => Done(
                 await PasswordReset.RunAsync(users, user, newPassword),
-                $"{user.UserName} kullanıcısının şifresi değişti; açık oturumları kapandı."),
+                $"{user.UserName} kullanıcısının şifresi değişti; açık oturumları kapandı."
+                + (user.IsActive ? null : $" Kullanıcı pasif, henüz giriş yapamaz: otomasyon-admin activate {user.UserName}")
+                + (user.WorkNetworkOnly ? $" Yalnız işyeri ağından giriş yapabilir; kaldırmak için: otomasyon-admin clear-work-network {user.UserName}" : null)),
             cancellationToken);
 
     /// <summary>The user's row is held meanwhile, as for an edit in the application, and what is saved of a refused change is taken back.</summary>

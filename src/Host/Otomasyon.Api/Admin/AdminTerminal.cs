@@ -83,8 +83,9 @@ internal sealed class AdminTerminal : IAdminTerminal
             socket.SendTo(Encoding.UTF8.GetBytes($"<{Priority}>otomasyon-admin[{Environment.ProcessId}]: {message}"), new UnixDomainSocketEndPoint(LogSocket));
             return true;
         }
-        catch (SocketException)
+        catch (Exception)
         {
+            // Whatever it is: the change stands already, and must not be reported as failed.
             return false;
         }
     }
