@@ -7,7 +7,7 @@ using Otomasyon.Modules.Inventory.Persistence;
 namespace Otomasyon.Modules.Inventory.Operations;
 
 /// <summary>Gidecekler ve Teslim (T2-04, K21): the documents whose goods wait for delivery.</summary>
-internal sealed partial class CustomerOrderService
+internal sealed partial class OrderReader
 {
     /// <summary>
     /// The documents with goods in Gidecekler at the locations the caller may see, the urgent first, then by delivery date

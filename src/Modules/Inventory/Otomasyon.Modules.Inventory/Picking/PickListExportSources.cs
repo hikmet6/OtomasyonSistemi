@@ -100,7 +100,7 @@ internal sealed class PickListLineExportSource(PickListService lists, InventoryE
 /// Gidecekler (T2-04, K24): a row for each product a document waits with, with the screen's filters (<c>branchId</c>,
 /// <c>partyId</c>, <c>includeReserved</c>, <c>q</c>). The screen pages documents, so the rows are read whole.
 /// </summary>
-internal sealed class OutgoingExportSource(CustomerOrderService orders, InventoryExportSnapshot snapshot) : ListExportSource
+internal sealed class OutgoingExportSource(OrderReader orders, InventoryExportSnapshot snapshot) : ListExportSource
 {
     public override string Key => "gidecekler";
 

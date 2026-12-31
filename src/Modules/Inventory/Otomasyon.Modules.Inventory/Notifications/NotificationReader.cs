@@ -205,7 +205,7 @@ internal sealed class NotificationReader(
             {
                 var orders = db.CustomerOrders.AsNoTracking().Where(o => o.ClosedAt == null && ids.Contains(o.Id));
                 waiting.UnionWith(way.Key
-                    ? (await CustomerOrderService.AwaitingDeliveryAsync(db, orders, cancellationToken)).Select(o => (o.Id, true))
+                    ? (await OrderReader.AwaitingDeliveryAsync(db, orders, cancellationToken)).Select(o => (o.Id, true))
                     : (await OrderWaiting.ReadAsync(db, orders, arrivedOnly: true, cancellationToken)).Select(w => (w.OrderId, false)));
             }
         }

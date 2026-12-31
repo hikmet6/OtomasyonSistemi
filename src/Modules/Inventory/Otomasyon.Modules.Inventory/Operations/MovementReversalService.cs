@@ -23,7 +23,7 @@ namespace Otomasyon.Modules.Inventory.Operations;
 internal sealed class MovementReversalService(
     InventoryDbContext db,
     IStockPosting posting,
-    CustomerOrderService orders,
+    OrderReader orders,
     PutawayService putaway,
     PickListService pickLists,
     ICurrentUser user)

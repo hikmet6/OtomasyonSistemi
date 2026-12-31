@@ -268,7 +268,7 @@ internal sealed partial class CustomerOrderService
         }
 
         db.ChangeTracker.Clear();
-        return (await ReadDetailAsync((await RepairedAsync(id, cancellationToken))!, cancellationToken), null);
+        return (await reader.ReadDetailAsync((await reader.RepairedAsync(id, cancellationToken))!, cancellationToken), null);
     }
 
     /// <summary>
@@ -373,7 +373,7 @@ internal sealed partial class CustomerOrderService
         if (keyed is null)
         {
             var (open, problem) = await OpenAsync(id, cancellationToken);
-            return problem is not null ? (problem, null, null, null) : (null, open, await ReadDetailAsync(open!, cancellationToken), null);
+            return problem is not null ? (problem, null, null, null) : (null, open, await reader.ReadDetailAsync(open!, cancellationToken), null);
         }
 
         if (!DocumentKinds.IsOrder(keyed.DocumentKind) || keyed.DocumentId != id || keyed.Kind != kind)
@@ -393,6 +393,6 @@ internal sealed partial class CustomerOrderService
         }
 
         var stored = await db.StockMovementLines.AsNoTracking().Where(l => l.MovementId == keyed.Id).OrderBy(l => l.LineNo).ToListAsync(cancellationToken);
-        return (null, reservation, await ReadDetailAsync(reservation, cancellationToken), stored);
+        return (null, reservation, await reader.ReadDetailAsync(reservation, cancellationToken), stored);
     }
 }

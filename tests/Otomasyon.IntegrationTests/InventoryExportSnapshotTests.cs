@@ -228,7 +228,7 @@ public sealed class InventoryExportSnapshotTests(OtomasyonApiFactory factory) : 
         async Task<int> SlipsAsync(IServiceProvider services, int skip, int take) => InventoryExport.Checked(
             await services.GetRequiredService<DeliveryNoteService>().WithLinesAsync(new DeliveryNoteFilter(world.Branch.Id), skip, take, Ct)).Count;
         async Task<int> WaitingAsync(IServiceProvider services, int skip, int take) => InventoryExport.Checked(
-            await services.GetRequiredService<CustomerOrderService>().OutgoingAsync(world.Branch.Id, null, false, null, skip, take, Ct)).Items.Count;
+            await services.GetRequiredService<OrderReader>().OutgoingAsync(world.Branch.Id, null, false, null, skip, take, Ct)).Items.Count;
 
         foreach (var (key, read, change) in new (string, Func<IServiceProvider, int, int, Task<int>>, Func<Task>)[]
             { ("teslim-fisleri", SlipsAsync, SellAsync), ("gidecekler", WaitingAsync, PickAsync) })

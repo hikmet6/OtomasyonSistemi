@@ -69,7 +69,7 @@ internal static class CustomerOrderEndpoints
         (await orders.ChangePricesAsync(id, request, cancellationToken)).ToHttp();
 
     private static async Task<IResult> OutgoingAsync(
-        Guid? branchId, Guid? partyId, bool? includeReserved, string? q, int? skip, int? take, CustomerOrderService orders, CancellationToken cancellationToken)
+        Guid? branchId, Guid? partyId, bool? includeReserved, string? q, int? skip, int? take, OrderReader orders, CancellationToken cancellationToken)
     {
         var (page, problem) = await orders.OutgoingAsync(branchId, partyId, includeReserved ?? false, q, skip, take, cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(page);
@@ -100,20 +100,20 @@ internal static class CustomerOrderEndpoints
         (await orders.WithdrawFetchAsync(id, transferId, request, cancellationToken)).ToHttp();
 
     private static async Task<IResult> ListAsync(
-        Guid? branchId, Guid? partyId, CustomerOrderType? type, string? state, string? q, int? skip, int? take, CustomerOrderService orders,
+        Guid? branchId, Guid? partyId, CustomerOrderType? type, string? state, string? q, int? skip, int? take, OrderReader orders,
         CancellationToken cancellationToken)
     {
         var (list, problem) = await orders.ListAsync(branchId, partyId, state, q, skip, take, cancellationToken, type);
         return problem?.ToHttp() ?? Results.Ok(list);
     }
 
-    private static async Task<IResult> SummaryAsync(Guid? branchId, CustomerOrderService orders, CancellationToken cancellationToken)
+    private static async Task<IResult> SummaryAsync(Guid? branchId, OrderReader orders, CancellationToken cancellationToken)
     {
         var (summary, problem) = await orders.SummaryAsync(branchId, cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(summary);
     }
 
-    private static async Task<IResult> DetailAsync(Guid id, CustomerOrderService orders, CancellationToken cancellationToken)
+    private static async Task<IResult> DetailAsync(Guid id, OrderReader orders, CancellationToken cancellationToken)
     {
         var (detail, problem) = await orders.DetailAsync(id, cancellationToken);
         return problem?.ToHttp() ?? Results.Ok(detail);

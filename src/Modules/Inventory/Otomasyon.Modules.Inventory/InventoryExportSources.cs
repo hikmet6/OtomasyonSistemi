@@ -187,7 +187,7 @@ internal sealed class BranchExportSource(IBranchDirectory branches) : ListExport
         ])];
 }
 
-internal sealed class OrderExportSource(CustomerOrderService orders, InventoryExportSnapshot snapshot) : IExportSource
+internal sealed class OrderExportSource(OrderReader orders, InventoryExportSnapshot snapshot) : IExportSource
 {
     public string Key => "siparisler";
 

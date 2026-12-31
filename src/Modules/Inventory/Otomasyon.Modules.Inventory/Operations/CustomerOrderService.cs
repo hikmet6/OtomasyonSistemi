@@ -1,9 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Otomasyon.Modules.Catalog.Contracts;
-using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Notifications;
 using Otomasyon.Modules.Inventory.Orders;
@@ -33,20 +31,19 @@ internal sealed record OrderOutcome(OrderOperationResult? Result, OperationProbl
 /// <c>.Change</c>. Ayırma (issue 11, ADR 0009) is a thin document over the ledger. Opening one posts its Reserve movement, and the engine
 /// writes the header in the same transaction; the header's id comes from the form's key, so the same form sent again finds
 /// the same document and the engine answers with the first posting. A posting that fails leaves no document behind.
+/// What it answers with is read by <see cref="OrderReader"/>.
 /// </summary>
 internal sealed partial class CustomerOrderService(
     InventoryDbContext db,
+    OrderReader reader,
     StockOperations operations,
     IProductCatalog catalog,
     IPartyDirectory parties,
     IBranchDirectory branches,
     ICompanyDirectory company,
     BinAccess access,
-    IUserDirectory users,
-    DeliveryNoteService notes,
     PickListService pickLists,
     ICurrentUser user,
-    IOptionsMonitor<CountLockOptions> countLock,
     NotificationWriter notifications,
     ArrivalNotifications arrivals,
     TimeProvider clock,
@@ -267,18 +264,18 @@ internal sealed partial class CustomerOrderService(
 
         if (!await access.CanViewAsync(reservation.BranchId, cancellationToken))
         {
-            return (null, new OperationProblem(StatusCodes.Status403Forbidden, NoAccessMessage));
+            return (null, new OperationProblem(StatusCodes.Status403Forbidden, OrderReader.NoAccessMessage));
         }
 
-        reservation = await RepairedAsync(id, cancellationToken);
+        reservation = await reader.RepairedAsync(id, cancellationToken);
         return reservation!.ClosedAt is null || !mustBeOpen ? (reservation, null) : (null, OperationProblem.Invalid("reservation", reservation.Type == CustomerOrderType.Order ? OrderRules.OrderClosedMessage : ReservationRules.ClosedMessage));
     }
 
     private async Task<OrderOutcome> AnsweredAsync(
         Guid id, StockOperationResult? operation, bool created, CancellationToken cancellationToken, bool replayed = false)
     {
-        var reservation = (await RepairedAsync(id, cancellationToken))!;
-        var detail = await ReadDetailAsync(reservation, cancellationToken);
+        var reservation = (await reader.RepairedAsync(id, cancellationToken))!;
+        var detail = await reader.ReadDetailAsync(reservation, cancellationToken);
         return new OrderOutcome(new OrderOperationResult(detail, operation) { Replayed = replayed || operation is { AlreadyPosted: true } }, null, created);
     }
 }

@@ -1,12 +1,35 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Picking;
 using Otomasyon.Modules.Inventory.PutBacks;
+using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.Modules.Parties.Contracts;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
-internal sealed partial class CustomerOrderService
+/// <summary>
+/// What the screens, the exports and the answers of <see cref="CustomerOrderService"/> show of the orders and reservations. Reading
+/// writes one thing: the open or closed state of a reservation is put right against the balance first (ADR 0009). It shares the
+/// scope's context with the service, so it reads what that has written.
+/// </summary>
+internal sealed partial class OrderReader(
+    InventoryDbContext db,
+    StockOperations operations,
+    IProductCatalog catalog,
+    IPartyDirectory parties,
+    IBranchDirectory branches,
+    BinAccess access,
+    IUserDirectory users,
+    DeliveryNoteService notes,
+    PickListService pickLists,
+    IOptionsMonitor<CountLockOptions> countLock,
+    TimeProvider clock)
 {
     public const int DefaultTake = 50;
 
@@ -237,7 +260,7 @@ internal sealed partial class CustomerOrderService
     }
 
     /// <summary>The detail of a document whose state was repaired, read from the ledger, the balances and its own tables.</summary>
-    private async Task<OrderDetail> ReadDetailAsync(CustomerOrder order, CancellationToken cancellationToken)
+    internal async Task<OrderDetail> ReadDetailAsync(CustomerOrder order, CancellationToken cancellationToken)
     {
         var today = IstanbulDate.Today(clock);
         var standing = await OrderStanding.ReadAsync(db, db.CustomerOrders.AsNoTracking().Where(o => o.Id == order.Id), today, cancellationToken);
@@ -498,7 +521,7 @@ internal sealed partial class CustomerOrderService
         RepairAsync(db.CustomerOrders.Where(r => r.Id == id), cancellationToken);
 
     /// <summary>The reservation as it stands after its state is repaired; null when it does not exist.</summary>
-    private async Task<CustomerOrder?> RepairedAsync(Guid id, CancellationToken cancellationToken)
+    internal async Task<CustomerOrder?> RepairedAsync(Guid id, CancellationToken cancellationToken)
     {
         await RepairAsync(db.CustomerOrders.Where(r => r.Id == id), cancellationToken);
         return await db.CustomerOrders.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, cancellationToken);

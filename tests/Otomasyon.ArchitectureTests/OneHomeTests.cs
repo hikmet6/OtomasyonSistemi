@@ -63,6 +63,6 @@ public sealed partial class OneHomeTests
     [GeneratedRegex(@"\b(ToLocalTime|LocalDateTime|GetLocalNow|TimeZoneInfo\.Local|DateTime\.(Now|Today)|DateTimeOffset\.Now)\b")]
     private static partial Regex DeviceClock();
 
-    [GeneratedRegex(@"\b(CustomerOrderService|TransferService)\b")]
+    [GeneratedRegex(@"\b(CustomerOrderService|OrderReader|TransferService)\b")]
     private static partial Regex DocumentService();
 }
