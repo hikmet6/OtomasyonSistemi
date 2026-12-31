@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,6 +29,12 @@ public static class JobsModule
             "Zamanlanmış işleri açar, kapatır, ayarlar, elle çalıştırır ve geçmişini görür", []));
 
         return services;
+    }
+
+    public static IEndpointRouteBuilder MapJobsEndpoints(this IEndpointRouteBuilder api)
+    {
+        JobEndpoints.Map(api);
+        return api;
     }
 
     /// <summary>Applies the module's migrations and checks the job types the modules offer.</summary>

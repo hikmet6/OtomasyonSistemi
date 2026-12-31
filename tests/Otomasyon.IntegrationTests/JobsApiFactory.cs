@@ -23,6 +23,9 @@ public sealed class JobsApiFactory : OtomasyonApiFactory
     /// <summary>A job without a setting.</summary>
     internal FakeJob Other { get; } = new("test.other", null);
 
+    /// <summary>What another person's request does just before the next save of the module.</summary>
+    internal BeltRaceTests.SaveHook Hook { get; } = new();
+
     internal ConcurrentQueue<LiveSignal> Signals { get; } = new();
 
     internal JobEngine Engine => Services.GetRequiredService<JobEngine>();
@@ -34,6 +37,7 @@ public sealed class JobsApiFactory : OtomasyonApiFactory
         {
             services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
             services.Replace(ServiceDescriptor.Singleton<ILiveSignals>(new Recorder(Signals)));
+            services.ConfigureDbContext<JobsDbContext>((_, options) => options.AddInterceptors(Hook));
             services.AddSingleton<IScheduledJob>(Job);
             services.AddSingleton<IScheduledJob>(Other);
         });
@@ -49,6 +53,7 @@ public sealed class JobsApiFactory : OtomasyonApiFactory
     internal async Task ResetAsync(CancellationToken cancellationToken)
     {
         Clock.Offset = TimeSpan.Zero;
+        Hook.Disarm();
         Job.Reset();
         Other.Reset();
         await JobsAsync(async db => await db.Schedules.ExecuteDeleteAsync(cancellationToken) + await db.Runs.ExecuteDeleteAsync(cancellationToken));
@@ -83,10 +88,14 @@ internal sealed class FakeJob(string key, JobSetting? setting) : IScheduledJob
 
     public ConcurrentQueue<JobCall> Calls { get; } = new();
 
+    /// <summary>The settings the previews were asked with; a preview counts as many records as its setting says.</summary>
+    public ConcurrentQueue<int?> Previews { get; } = new();
+
     public void Reset()
     {
         Body = _ => Task.CompletedTask;
         Calls.Clear();
+        Previews.Clear();
     }
 
     /// <summary>Holds the next runs until the gate opens or the server stops.</summary>
@@ -102,8 +111,11 @@ internal sealed class FakeJob(string key, JobSetting? setting) : IScheduledJob
         return gate;
     }
 
-    public Task<JobPreview> PreviewAsync(int? setting, DateTimeOffset now, CancellationToken cancellationToken) =>
-        Task.FromResult(new JobPreview(0, null));
+    public Task<JobPreview> PreviewAsync(int? setting, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        Previews.Enqueue(setting);
+        return Task.FromResult(new JobPreview(setting ?? 0, null));
+    }
 
     public Task RunAsync(int? setting, DateTimeOffset now, Func<int, CancellationToken, Task> progress, CancellationToken cancellationToken)
     {

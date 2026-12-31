@@ -56,6 +56,7 @@ api.MapOrganizationEndpoints();
 api.MapPartiesEndpoints();
 api.MapCatalogEndpoints();
 api.MapInventoryEndpoints();
+api.MapJobsEndpoints();
 api.MapReportingEndpoints();
 ExcelEndpoints.Map(api);
 ExcelEndpoints.MapExports(api);
