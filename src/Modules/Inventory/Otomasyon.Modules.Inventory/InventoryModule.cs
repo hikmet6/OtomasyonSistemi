@@ -15,6 +15,7 @@ using Otomasyon.Modules.Inventory.Putaway;
 using Otomasyon.Modules.Inventory.Replenishment;
 using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Inventory.Transfers;
+using Otomasyon.Modules.Jobs.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.Modules.Inventory;
@@ -67,6 +68,8 @@ public static class InventoryModule
         services.AddDeliveryNotes();
         services.AddTransfers();
         services.AddReplenishment();
+        services.AddScoped<IScheduledJob, Retention.ClosedDistributionListsJob>();
+        services.AddScoped<IScheduledJob, Retention.OldNotificationsJob>();
 
         services.AddSingleton(new PermissionDefinition(
             InventoryPermissions.BinsView, "Stok", "Raflar", "Görüntüle",
