@@ -178,7 +178,34 @@ Fix: show the message although a product is chosen. No refactoring waits for it.
 
 - 2026-12-31: The owner asked for all of them to be fixed. Every one was real; each has a test that failed first, except where the commit or its report says that a red test was not possible. Commits: f34688b..HEAD with "(SOLID-10 ...)", reviewed three times. E-2, E-9 and the count half of B1 came with them.
 - Rulings: every shown moment is Istanbul time; a Değil exception wins over a group on the panel, as in the search; when the locations of a count page cannot be read the buttons show and the server decides.
-- Deadlocks (B-bug-4): `Stock/StepRetry.cs` runs count and receipt steps, and the edits of shelves and storage conditions, again. The older retry loops are still issue 09.
+- Deadlocks (B-bug-4): `Stock/StepRetry.cs` runs count and receipt steps, and the edits of shelves and storage conditions, again. The older retry loops use it too since issue 09.
 - Seen on the way and left, all low: creating or deleting a shelf has no retry after a deadlock; when the locations or shelves cannot be read, the operation pages and the new order page do not say why (they say there is no location to work at); four report pages drop a failed read of the storage conditions without a word; a receipt still awaiting its control, cancelled twice at once, answers the second with a refusal.
 - Also seen in the browser and left, both low: on Stok Giriş a product chosen before the storage conditions arrive keeps an empty condition box (the server saves the default); Raf Sorgula opened again from the menu for the same shelf shows it without writing it in the address.
 - 2026-12-31: full run 6525 / 6513 passed / 0 failed / 12 skipped; ten browser checks on a copy of the data, all right.
+- 2026-12-31 / 2027-01-01: The faults "seen and left" above are fixed:
+  - creating or deleting a shelf (also a pasted or imported list) starts over after a deadlock: 75a4842; review fix e0f3fb9 (a shelf changed while its delete starts over is not deleted);
+  - operation pages and the new order page say that locations or shelves could not be read: b70ab50, then 4563006, 9b3c658, 31e2298;
+  - the four pages that dropped a failed read of the storage conditions say it: 671e8c3;
+  - a receipt awaiting its control, cancelled twice at once, tells the second that it is cancelled already: ac2ba8b;
+  - Stok Giriş fills in the default condition: 3751330; Raf Sorgula opened again from the menu starts empty: 609e897.
+- Found and fixed on the way (SOLID-11):
+  - Most important: a late background answer changed a form already sent, so a retry after a lost answer could book twice. 6ec72b5, then 59509a3 (`IdempotencyKeyHolder.Holds` is asked at the moment of the late answer), a781a3c, 8a6854f.
+  - A barcode with unusual characters passed the dry run and the whole part was refused at the write: 9cbab81.
+  - List pages, the order detail and the product window say "locations could not be read": cc350d0, 467d3cb.
+  - A shelf dropped because it is not of the chosen location is now said, and nothing is taken from a suggested one instead: 6c1c576 (the dropping on a late read came with e28ef42).
+  - Raflar and Ürün Ara, left while still reading, pulled the user back: 732b984.
+  - Stok Çıkış failed when a line was added or deleted while it asked for the lines: 4762076.
+  - A refusal in the product card dialog was hidden below the visible part; the message now stands beside the buttons in 25 dialogs: e1eb849 (review: 0 critical, 0 important, 5 minor; only the product dialog was looked at in the browser).
+- 2027-01-01: Browser check on a copy of the data, all right: order, change of quantity, allocation, picking, delivery, transfer with 3 received and 2 written off by "Kayıp yaz", receipt with a damaged piece, full count with approval and next shelf, product card, product and opening stock import, a stock entry whose answer was lost (booked once), unread locations. Ledger equal to balances.
+- Left, all low:
+  - Saving pressed while a chosen location is still being stored goes out for the old location, and the form may then be cleared.
+  - Picking: another line's chip tapped while "Topla" is being sent may leave the new row without a suggestion.
+  - Going back to the first location leaves the dropped shelf's label and its message in the box until the shelf is read again; saving stays stopped.
+  - Stok Çıkış: clearing and choosing the product again removes the box with its message, and the new empty box lets the suggested shelf through.
+  - Hızlı İşlem: a shelf scanned for a new location and still being looked up when the shelves arrive is dropped without a word.
+  - A form refused before its location's shelves came (Raf Taşı, Muhafaza Değiştir, Hasarlı) is cleared when they come, with the reason.
+  - A shelf delete does not notice an edit made before it was sent (the request carries no version).
+  - A controlled receipt cancelled twice at once answers 200, a later cancel 409.
+  - A taken barcode is spelled differently by the screen and by a file.
+  - Three form dialogs still show their refusal in the part that scrolls: `BeltProfileFormDialog`, `ReceiptLineDialog`, `JobFormDialog`. On a phone held sideways "Tahsisi aşarak devam et" may need a scroll inside the message.
+- Open question for the owner (S37): an Excel row that finds a card by İç kod and gives a Tam kod of another base code is refused, though the template text says a filled Tam kod renames the card.

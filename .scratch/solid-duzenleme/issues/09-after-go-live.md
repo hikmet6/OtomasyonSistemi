@@ -1,7 +1,7 @@
 # 09 - After go-live: central write paths
 
-Status: ready-for-agent
-Blocked by: go-live (.scratch/t1-excelin-yerine/issues/18-canliya-gecis.md)
+Status: resolved
+Blocked by: nothing (the owner decided on 2026-12-31 to do it before go-live)
 
 See `../spec.md` for the rules that must hold. Deferred because these are the central write paths: benefit M, risk M-H, and nothing in daily use is worse without them. Line numbers are from `ae8e5f2` and will have moved after issues 01-08.
 
@@ -52,3 +52,13 @@ Inventory paths are relative to `src/Modules/Inventory/Otomasyon.Modules.Invento
 - **Harm:** a change to the shelf order of a full count is made next to the save logic, in the page with most state.
 - **Change:** `Pages/Counts/CountRoute.cs`, a plain class built by the page from `ICountsClient` and `ICountRoundsClient`, taking the three methods: reads only, same results. Navigation, snackbars, `busy` and `FindRoundAsync` stay.
 - **Tests:** `CountRoundScreenTests`, `CountAreaScreenTests`, `LeftPageTests`, `CountFlowTests`, `UnreadNumberTests`.
+## Comments
+
+- 2026-12-31: The owner decided to do this before go-live, not after it. Done, all four.
+- A4 = B2: `Stock/StepRetry.cs` was extended instead of a new `RetriedTransaction`. All six copies use it, none left alone; the engine's loop (`StockPosting.Write.cs`) is untouched. Tests first: 55e4eac (`DocumentDeadlockTests`, real deadlocks), 0063ebe (from the review). Conversions: c6ab920 (StepRetry, distribution lists), 666daf8 (full counts), 5f1c659 (marks of goods not found), 7c546d0 (pick list of a transfer), ef97773 (transfer), cc3aaba (order). Starting a full count over on `OpenBranchIndex` has no test: the range lock keeps the index from being met, and no way was found to meet it from outside.
+- A10: deceec8 (pure moves), 5419493 (`Operations/OrderReader.cs`, `.Outgoing.cs`; the writer has 14 dependencies, the reader 11). No detail read was inside a transaction, before or after.
+- C8: 8becbf6 and 031df2f (tests first; the two older query-count tests had compared 0 with 0), 0086e69 (`Writing/CardReferences.cs`; `ProductWriter` has 8 dependencies, not 11). Review fix 9cbab81, bbfbd22: a barcode the database takes for another one is refused in its own row by the dry run (`Writing/BarcodeSpellings.cs`).
+- E-4: a73f50a (tests), 4beb7c3 (`Pages/Counts/CountRoute.cs`). The declined shelf, the count id and the kind of place are now taken at the press, not after the read; harmless.
+- Harmless differences in A4: no wait after the last attempt (a caller who hangs up just then gets Busy, not a cancellation); a transfer also clears the tracker after its last lost attempt; the pick list of a transfer clears it after the transaction is disposed, not before; `BeginTransactionAsync` is inside the retried step.
+- Tests: full run on e1eb849 6819 / 6807 passed / 0 failed / 12 skipped. Race and deadlock classes 5 times in a row, 271 tests each, 0 failed (on 0751eac, same server code).
+- Speed (34897e7 against 1ecd19a): equal; median ratios new/old 0.95-1.04 for reads and 0.94-1.03 for writes, one user at a time.
