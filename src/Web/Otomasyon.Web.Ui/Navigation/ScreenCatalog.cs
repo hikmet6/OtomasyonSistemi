@@ -2,12 +2,15 @@ using MudBlazor;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Jobs.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Jobs;
 using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Notifications;
 using Otomasyon.Web.Ui.Operations;
+using Otomasyon.Web.Ui.Pending;
 using Otomasyon.Web.Ui.Reports;
 
 namespace Otomasyon.Web.Ui.Navigation;
@@ -161,6 +164,8 @@ public static class ScreenCatalog
             has => has(IdentityPermissions.RolesManage)),
         new("cihazlar", "Cihazlar", "/cihazlar", Icons.Material.Filled.Devices, ScreenGroup.Sistem, ScreenKind.Screen,
             has => has(IdentityPermissions.DevicesView)),
+        new("zamanlanmis-isler", JobTexts.Title, PendingRoutes.Jobs, Icons.Material.Filled.Schedule, ScreenGroup.Sistem, ScreenKind.Screen,
+            has => has(JobsPermissions.Manage)),
 
         // For everybody who is signed in: the server shows each person their own (T2-13).
         new("bildirimler", NotificationTexts.Title, NotificationTexts.Path, Icons.Material.Filled.Notifications, ScreenGroup.Sistem, ScreenKind.Screen,

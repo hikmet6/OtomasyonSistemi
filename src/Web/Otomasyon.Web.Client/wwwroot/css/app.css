@@ -919,3 +919,16 @@ code {
         grid-column: 1 / -1;
     }
 }
+
+/* Zamanlanmış İşler (T2-14): the buttons of a card stand in a row, on a phone one below the other over the whole width. */
+.job-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+@media (max-width: 600px) {
+    .job-actions > .mud-button-root {
+        flex: 1 1 100%;
+    }
+}

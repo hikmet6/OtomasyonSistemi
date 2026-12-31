@@ -1,0 +1,216 @@
+@page "/zamanlanmis-isler"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + JobsPermissions.Manage)]
+@implements IDisposable
+@inject IJobsClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject LiveUpdates Live
+@inject TimeProvider Clock
+
+@* Zamanlanmış İşler (T2-14, R15): one card per job type. A job deletes for good, so nothing starts before the count of exactly what
+   the saved setting deletes was read and agreed to. *@
+<PageTitle>@JobTexts.Title</PageTitle>
+
+<MudText Typo="Typo.h4">@JobTexts.Title</MudText>
+<MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">@JobTexts.ClosedServerRule @JobTexts.Zone</MudText>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2" role="alert">@error</MudAlert>
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="touch-target mb-2" Disabled="@(waiting > 0)" OnClick="() => ReadAsync(silent: false)">Yeniden dene</MudButton>
+}
+@if (waiting > 0 && jobs is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+
+@if (jobs is { Count: 0 })
+{
+    <MudText Class="mud-text-secondary">Zamanlanmış iş yok.</MudText>
+}
+<MudGrid Spacing="3">
+    @foreach (var job in jobs ?? [])
+    {
+        var state = JobTexts.State(job);
+        var open = job.Key == opened;
+        <MudItem @key="job.Key" xs="12" lg="@(open ? 12 : 6)">
+            <MudPaper Outlined="true" Class="pa-4" role="group" aria-label="@job.Name">
+                <div class="d-flex flex-wrap align-center gap-2 mb-1">
+                    <MudText Typo="Typo.h6">@job.Name</MudText>
+                    <MudChip T="string" Size="Size.Small" Color="state.Color">@state.Text</MudChip>
+                </div>
+                <MudText Typo="Typo.body2" Class="mb-2 mud-text-secondary">@job.Description</MudText>
+                <MudText Typo="Typo.body2">@JobTexts.Plan(job)</MudText>
+                @if (job.Setting is { } setting)
+                {
+                    <MudText Typo="Typo.body2">@setting.Label: @JobTexts.SettingOf(setting, job.SettingValue)</MudText>
+                }
+                <MudText Typo="Typo.body2">@JobTexts.Next(job)</MudText>
+                <MudText Typo="Typo.body2">@JobTexts.LastRun(job.LastRun)</MudText>
+                @if (job.LastRun is { } last)
+                {
+                    @if (JobTexts.Late(last) is { } late)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@late</MudText>
+                    }
+                    @if (last.Error is not null)
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Error">@last.Error</MudText>
+                    }
+                }
+
+                <div class="job-actions mt-3">
+                    <MudButton Class="touch-target" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Edit"
+                               aria-label="@($"{job.Name}: Düzenle")" OnClick="() => EditAsync(job)">Düzenle</MudButton>
+                    <MudButton Class="touch-target" Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.PlayArrow"
+                               aria-label="@($"{job.Name}: {JobTexts.RunNow}")" Disabled="@(starting.Contains(job.Key) || JobTexts.IsRunning(job))"
+                               OnClick="() => RunAsync(job)">@JobTexts.RunNow</MudButton>
+                    <MudButton Class="touch-target" Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.History"
+                               aria-label="@($"{job.Name}: Geçmiş")" aria-expanded="@(open ? "true" : "false")"
+                               OnClick="() => opened = open ? null : job.Key">Geçmiş</MudButton>
+                </div>
+                @if (refusals.GetValueOrDefault(job.Key) is { } refusal)
+                {
+                    <MudAlert Severity="Severity.Error" Class="mt-2" role="alert">@refusal</MudAlert>
+                }
+                @if (open)
+                {
+                    <JobHistory @ref="history" Job="job" />
+                }
+            </MudPaper>
+        </MudItem>
+    }
+</MudGrid>
+
+@code {
+    /// <summary>The cards whose start is under way, from the reading of the count to the answer.</summary>
+    private readonly HashSet<string> starting = [];
+
+    /// <summary>What the last press of "Şimdi çalıştır" was refused for, by card.</summary>
+    private readonly Dictionary<string, string> refusals = [];
+
+    private IReadOnlyList<JobSummary>? jobs;
+    private JobHistory? history;
+    private string? opened;
+    private string? error;
+    private int waiting;
+    private int asked;
+    private int shown;
+    private bool left;
+    private LiveRefresher? live;
+
+    protected override Task OnInitializedAsync()
+    {
+        live = new LiveRefresher(Live, [LiveTopic.Jobs], _ => true, () => InvokeAsync(ReloadSilentlyAsync), Clock);
+        return ReadAsync(silent: false);
+    }
+
+    public void Dispose()
+    {
+        left = true;
+        live?.Dispose();
+    }
+
+    private async Task ReloadSilentlyAsync()
+    {
+        await ReadAsync(silent: true);
+        StateHasChanged();
+    }
+
+    /// <summary>An answer older than the one shown is dropped; one that failed keeps the cards, and says so when the person asked for it.</summary>
+    private async Task ReadAsync(bool silent)
+    {
+        var turn = ++asked;
+        waiting += silent ? 0 : 1;
+        var answer = await Client.GetJobsAsync();
+        waiting -= silent ? 0 : 1;
+        if (turn < shown)
+        {
+            return;
+        }
+
+        if (answer.Succeeded)
+        {
+            (jobs, error, shown) = (answer.Value!, null, turn);
+        }
+        else if (!silent)
+        {
+            error = answer.ErrorText;
+        }
+    }
+
+    private async Task EditAsync(JobSummary job)
+    {
+        var dialog = await Dialogs.ShowAsync<JobFormDialog>(
+            $"{job.Name}: ayarlar", new DialogParameters { [nameof(JobFormDialog.Job)] = job }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var saved = await dialog.Result is { Canceled: false };
+        if (saved)
+        {
+            Snackbar.Add("Ayarlar kaydedildi.", Severity.Success);
+        }
+
+        // Also after "Vazgeç": whoever was refused because the settings changed finds the new ones on the card.
+        if (!left)
+        {
+            await ReadAsync(silent: true);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="job"/> is the card as it was pressed, and stays so while the question stands: its setting is the one counted, and its
+    /// row version makes the server refuse the start when another setting was saved meanwhile.
+    /// </summary>
+    private async Task RunAsync(JobSummary job)
+    {
+        if (!starting.Add(job.Key))
+        {
+            return;
+        }
+
+        refusals.Remove(job.Key);
+        try
+        {
+            var count = await Client.GetPreviewAsync(job.Key, job.SettingValue);
+            if (left)
+            {
+                return;
+            }
+
+            if (!count.Succeeded)
+            {
+                refusals[job.Key] = JobTexts.NoCount("iş başlatılmadı", count.ErrorText);
+                return;
+            }
+
+            if (await Dialogs.ShowMessageBoxAsync(JobTexts.RunNow, JobTexts.RunQuestion(job.Name, count.Value!.Count), yesText: "Çalıştır", cancelText: "Vazgeç") != true)
+            {
+                return;
+            }
+
+            var answer = await Client.RunAsync(job.Key, new RunJobRequest(job.RowVersion));
+            var refusal = answer.NoAnswer ? $"{answer.ErrorText} {JobTexts.MayHaveStarted}" : answer.ErrorText;
+            if (answer.Succeeded)
+            {
+                Snackbar.Add("İş başlatıldı.", Severity.Success);
+            }
+            else if (left)
+            {
+                Snackbar.Add($"{job.Name}: {refusal}", Severity.Warning);
+            }
+            else
+            {
+                refusals[job.Key] = refusal;
+            }
+
+            if (!left)
+            {
+                await ReadAsync(silent: true);
+                await (opened == job.Key && history is { } rows ? rows.ReloadAsync() : Task.CompletedTask);
+            }
+        }
+        finally
+        {
+            starting.Remove(job.Key);
+        }
+    }
+}

@@ -1,0 +1,188 @@
+@using Otomasyon.Web.Ui.Operations
+@implements IDisposable
+@inject IJobsClient Client
+@inject LiveUpdates Live
+@inject TimeProvider Clock
+
+@* Çalışma geçmişi (T2-14, R8, R15): the runs of one job, the newest first. *@
+<MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">Geçmiş</MudText>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2" role="alert">Geçmiş okunamadı. @error</MudAlert>
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="touch-target" Disabled="loading" OnClick="LoadAsync">Yeniden dene</MudButton>
+}
+
+<LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
+
+@if (loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+@if (rows.Count > 0)
+{
+    <MudTable Items="rows" T="JobRunItem" Dense="true" Hover="true" Outlined="true" Elevation="0">
+        <HeaderContent>
+            <MudTh>Başlangıç</MudTh>
+            <MudTh>Tür</MudTh>
+            <MudTh>Kim</MudTh>
+            <MudTh>Süre</MudTh>
+            <MudTh>Silinen</MudTh>
+            <MudTh>Süre ayarı</MudTh>
+            <MudTh>Sonuç</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Başlangıç">
+                @JobTexts.Time(context.StartedAt)
+                @if (JobTexts.Late(context) is { } late)
+                {
+                    <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@late</MudText>
+                }
+            </MudTd>
+            <MudTd DataLabel="Tür">@(context.Trigger == JobRunTrigger.Manual ? "Elle" : "Planlı")</MudTd>
+            <MudTd DataLabel="Kim">@(context.StartedBy ?? "—")</MudTd>
+            <MudTd DataLabel="Süre">@JobTexts.Duration(context)</MudTd>
+            <MudTd DataLabel="Silinen">@(context.Status == JobRunStatus.Running ? "—" : JobTexts.Count(context.Count))</MudTd>
+            <MudTd DataLabel="Süre ayarı">@JobTexts.SettingOf(Job.Setting, context.Setting)</MudTd>
+            <MudTd DataLabel="Sonuç">
+                @JobTexts.StatusOf(context.Status)
+                @if (context.Error is not null)
+                {
+                    <MudText Typo="Typo.caption" Class="d-block" Color="Color.Error">@context.Error</MudText>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+else if (!loading && error is null)
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">Henüz çalışmadı.</MudText>
+}
+
+@if (moreError is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mt-2" role="alert">@moreError</MudAlert>
+}
+@if (next is not null)
+{
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="touch-target mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster</MudButton>
+}
+
+@code {
+    private const int PageSize = 20;
+
+    [Parameter]
+    [EditorRequired]
+    public JobSummary Job { get; set; } = default!;
+
+    private readonly LiveListReload reload = new(PageSize);
+
+    // The reading after a start by hand runs beside those of the signals: only the latest is used.
+    private readonly LatestRead quiet = new();
+    private List<JobRunItem> rows = [];
+    private long? next;
+    private bool loading = true;
+    private bool listChanged;
+    private string? error;
+    private string? moreError;
+    private int generation;
+    private LiveRefresher? live;
+
+    protected override Task OnInitializedAsync()
+    {
+        live = new LiveRefresher(Live, [LiveTopic.Jobs], _ => true, ReloadAsync, Clock);
+        return LoadAsync();
+    }
+
+    public void Dispose() => live?.Dispose();
+
+    /// <summary>The first page again, quietly; past it the rows stay and the "Liste değişti · Yenile" bar comes (ADR 0014).</summary>
+    public Task ReloadAsync() => InvokeAsync(ReloadSilentlyAsync);
+
+    private void Apply(JobRunPage page) => (rows, next, error, moreError) = ([.. page.Items], page.Next, null, null);
+
+    /// <summary>The first page; an answer overtaken by a newer load is dropped.</summary>
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        (loading, listChanged) = (true, false);
+        reload.Loading();
+        var page = await Client.GetRunsAsync(Job.Key, null, PageSize);
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        if (page.Succeeded)
+        {
+            Apply(page.Value!);
+        }
+        else
+        {
+            (rows, next, moreError, error) = ([], null, null, page.ErrorText);
+        }
+
+        ReadAgainIfAsked();
+    }
+
+    private async Task ReloadSilentlyAsync()
+    {
+        switch (reload.Next(loading, rows.Count))
+        {
+            case LiveReloadStep.Later:
+                return;
+            case LiveReloadStep.ShowBar:
+                listChanged = true;
+                StateHasChanged();
+                return;
+        }
+
+        var (mine, shown, turn) = (generation, rows.Count, quiet.Start());
+        var page = await Client.GetRunsAsync(Job.Key, null, PageSize);
+        if (!quiet.IsLatest(turn))
+        {
+            return;
+        }
+
+        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, rows.Count))
+        {
+            Apply(page.Value!);
+        }
+
+        StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
+    private void ReadAgainIfAsked()
+    {
+        if (reload.Again(loading))
+        {
+            _ = ReloadAsync();
+        }
+    }
+
+    private async Task MoreAsync()
+    {
+        var mine = generation;
+        (loading, moreError) = (true, null);
+        var page = await Client.GetRunsAsync(Job.Key, next, PageSize);
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        if (page.Succeeded)
+        {
+            (rows, next) = ([.. rows, .. page.Value!.Items], page.Value.Next);
+        }
+        else
+        {
+            moreError = page.ErrorText;
+        }
+
+        ReadAgainIfAsked();
+    }
+}

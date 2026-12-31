@@ -1,0 +1,263 @@
+@using Otomasyon.Web.Ui.Operations
+@implements IDisposable
+@inject IJobsClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject UnreadNumbers Unread
+@inject TimeProvider Clock
+
+@* The settings of a job (T2-14, R11): beside the setting stands what it would delete now. Before a job begins to delete by itself, or
+   more than it did, the count is read once more for the value that is then saved, and agreed to. *@
+<MudDialog>
+    <DialogContent>
+        <MudSwitch T="bool" Value="enabled" ValueChanged="on => enabled = on" Color="Color.Primary" Label="Açık" Disabled="busy" />
+
+        <MudSelect T="JobFrequency" Value="frequency" ValueChanged="chosen => frequency = chosen" Label="Sıklık" Disabled="busy"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3">
+            @foreach (var option in Enum.GetValues<JobFrequency>())
+            {
+                <MudSelectItem T="JobFrequency" Value="option">@JobTexts.FrequencyOf(option)</MudSelectItem>
+            }
+        </MudSelect>
+        @if (frequency == JobFrequency.Weekly)
+        {
+            <MudSelect T="DayOfWeek" Value="weekday" ValueChanged="chosen => weekday = chosen" Label="Gün" Disabled="busy"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3">
+                @foreach (var option in JobTexts.Weekdays)
+                {
+                    <MudSelectItem T="DayOfWeek" Value="option">@JobTexts.WeekdayOf(option)</MudSelectItem>
+                }
+            </MudSelect>
+        }
+        @if (frequency == JobFrequency.Monthly)
+        {
+            <MudSelect T="int" Value="dayOfMonth" ValueChanged="chosen => dayOfMonth = chosen" Label="Ayın günü" Disabled="busy"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3">
+                @foreach (var option in Enumerable.Range(1, 28))
+                {
+                    <MudSelectItem T="int" Value="option">@option</MudSelectItem>
+                }
+            </MudSelect>
+        }
+
+        <MudTextField T="string" @bind-Value="time" Label="Saat" Placeholder="03:00" MaxLength="5" HelperText="@JobTexts.Zone" Disabled="busy"
+                      Validation="@((string? text) => TimeProblem(text))" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+
+        @if (Job.Setting is { } setting)
+        {
+            @* No Min and Max: the box would turn "9" on the way to "90" into the least period, and 0 months into one. *@
+            <NumberBox Value="typed" ValueChanged="Retype" Label="@($"{setting.Label} ({setting.Unit})")" WholeNumber="true" Immediate="true" Disabled="busy"
+                       HelperText="@($"{setting.Min} ile {setting.Max} arası")" HideSpinButtons="true"
+                       Validation="@FieldMessage.Keep(() => SettingProblem)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+        }
+
+        @* Always there, so that a screen reader hears what comes into it. *@
+        <div role="status" class="mt-3">
+            @if (counting)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Silinecek kayıtlar sayılıyor…</MudText>
+            }
+            else if (count is { Succeeded: true })
+            {
+                <MudText Typo="Typo.body2"><b>@JobTexts.Preview(count.Value!)</b></MudText>
+            }
+            else if (count is not null)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Error">@JobTexts.Unreadable</MudText>
+            }
+        </div>
+
+        @if (error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3" role="alert">@error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Class="touch-target" Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /// <summary>How long nobody types before the count of the new value is asked for.</summary>
+    private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(400);
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>The job as its card showed it.</summary>
+    [Parameter]
+    [EditorRequired]
+    public JobSummary Job { get; set; } = default!;
+
+    private readonly LatestRead counts = new();
+    private DialogOptions options = new();
+    private CancellationTokenSource? typing;
+    private bool enabled;
+    private JobFrequency frequency;
+    private DayOfWeek weekday;
+    private int dayOfMonth;
+    private string? time;
+    private decimal? typed;
+
+    /// <summary>The answer for the value in the box; null while there is none.</summary>
+    private ApiResult<JobPreview>? count;
+
+    private bool counting;
+    private bool busy;
+    private bool closed;
+    private string? error;
+
+    private string? SettingProblem => Job.Setting is not { } setting ? null
+        : typed is { } value && value != decimal.Truncate(value) ? TypedNumber.NotAWholeNumberMessage
+        : typed is { } whole && whole >= setting.Min && whole <= setting.Max ? null
+        : JobTexts.RangeProblem(setting);
+
+    /// <summary>The setting in the box; only asked for when there is no <see cref="SettingProblem"/>.</summary>
+    private int? Setting => Job.Setting is null ? null : (int?)typed;
+
+    private static string? TimeProblem(string? text) => JobTexts.ReadClock(text) is null ? JobTexts.TimeProblem : null;
+
+    protected override Task OnInitializedAsync()
+    {
+        options = MudDialog.Options;
+        (enabled, frequency, weekday, dayOfMonth) = (Job.Enabled, Job.Frequency, Job.Weekday ?? DayOfWeek.Monday, Job.DayOfMonth ?? 1);
+        (time, typed) = (JobTexts.Clock(Job.Time), Job.SettingValue);
+        return SettingProblem is null ? CountAsync(Setting) : Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        closed = true;
+        typing?.Cancel();
+        typing?.Dispose();
+    }
+
+    /// <summary>Another value: the count of the one before goes at once, and the new one is asked for when the typing stops.</summary>
+    private void Retype(decimal? value)
+    {
+        if (value == typed)
+        {
+            return;
+        }
+
+        typed = value;
+        DropCount();
+        if (SettingProblem is null)
+        {
+            counting = true;
+            typing = new CancellationTokenSource();
+            _ = CountSoonAsync(Setting, typing.Token);
+        }
+    }
+
+    private async Task CountSoonAsync(int? setting, CancellationToken stopped)
+    {
+        try
+        {
+            await Task.Delay(Quiet, Clock, stopped);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        await CountAsync(setting);
+        if (!closed)
+        {
+            StateHasChanged();
+        }
+    }
+
+    private void DropCount()
+    {
+        counts.Start();
+        typing?.Cancel();
+        typing?.Dispose();
+        (typing, count, counting) = (null, null, false);
+    }
+
+    /// <summary>What this setting would delete now. The answer is shown unless a newer one was asked for; who asked gets it in any case.</summary>
+    private async Task<ApiResult<JobPreview>> CountAsync(int? setting)
+    {
+        DropCount();
+        counting = true;
+        var turn = counts.Current;
+        var answer = await Client.GetPreviewAsync(Job.Key, setting);
+        if (counts.IsLatest(turn))
+        {
+            (count, counting) = (answer, false);
+        }
+
+        return answer;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (busy || await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
+        error = TimeProblem(time) ?? SettingProblem;
+        if (error is not null)
+        {
+            return;
+        }
+
+        // What is counted, asked and sent is this, whatever happens to the boxes meanwhile.
+        var request = new SaveJobRequest(
+            enabled, frequency, frequency == JobFrequency.Weekly ? weekday : null, frequency == JobFrequency.Monthly ? dayOfMonth : null,
+            JobTexts.ReadClock(time), Setting, Job.RowVersion);
+        busy = true;
+        await MudDialog.HoldAsync(held: true, options);
+        if (await AgreedAsync(request))
+        {
+            var answer = await Client.SaveAsync(Job.Key, request);
+            if (answer.Succeeded && !closed)
+            {
+                MudDialog.Close(DialogResult.Ok(true));
+                return;
+            }
+
+            error = answer.ErrorText;
+            if (closed && !answer.Succeeded)
+            {
+                // The person went to another page and the window with it.
+                Snackbar.Add($"{Job.Name}: ayarlar kaydedilmedi. {error}", Severity.Warning);
+            }
+        }
+
+        busy = false;
+        if (!closed)
+        {
+            await MudDialog.HoldAsync(held: false, options);
+        }
+    }
+
+    /// <summary>Asks only when the job begins to delete by itself, or deletes younger records than before.</summary>
+    private async Task<bool> AgreedAsync(SaveJobRequest request)
+    {
+        var opening = request.Enabled && !Job.Enabled;
+        if (!opening && !(request.Enabled && (Job.SettingValue is null || request.Setting < Job.SettingValue) && Job.Setting is not null))
+        {
+            return true;
+        }
+
+        var answer = await CountAsync(request.Setting);
+        if (closed)
+        {
+            return false;
+        }
+
+        if (!answer.Succeeded)
+        {
+            error = JobTexts.NoCount("ayarlar kaydedilmedi", answer.ErrorText);
+            return false;
+        }
+
+        return await Dialogs.ShowMessageBoxAsync(
+            opening ? "İşi açmayı onaylayın" : "Süreyi kısaltmayı onaylayın", JobTexts.PlanQuestion(answer.Value!.Count), yesText: "Onayla", cancelText: "Vazgeç") == true
+            && !closed;
+    }
+}

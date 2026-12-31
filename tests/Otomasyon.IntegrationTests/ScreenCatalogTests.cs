@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Components;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Jobs.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Web.Ui.Layout;
@@ -128,6 +129,7 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
         ("kisisel-izinler", [IdentityPermissions.UsersView]),
         ("roller", [IdentityPermissions.RolesManage]),
         ("cihazlar", [IdentityPermissions.DevicesView]),
+        ("zamanlanmis-isler", [JobsPermissions.Manage]),
         ("bildirimler", []),
     ];
 
@@ -292,7 +294,7 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
 
     /// <summary>Every permission key the contracts define (the constants of the *Permissions classes).</summary>
     private static IEnumerable<string> AllPermissionKeys() =>
-        new[] { typeof(IdentityPermissions), typeof(CatalogPermissions), typeof(InventoryPermissions), typeof(PutawayPermissions), typeof(PickListPermissions), typeof(TransferPermissions), typeof(DeliveryNotePermissions), typeof(OrganizationPermissions), typeof(PartiesPermissions) }
+        new[] { typeof(IdentityPermissions), typeof(CatalogPermissions), typeof(InventoryPermissions), typeof(PutawayPermissions), typeof(PickListPermissions), typeof(TransferPermissions), typeof(DeliveryNotePermissions), typeof(OrganizationPermissions), typeof(PartiesPermissions), typeof(JobsPermissions) }
             .SelectMany(type => type.GetFields(BindingFlags.Public | BindingFlags.Static))
             .Where(field => field.IsLiteral && field.FieldType == typeof(string))
             .Select(field => (string)field.GetRawConstantValue()!);
