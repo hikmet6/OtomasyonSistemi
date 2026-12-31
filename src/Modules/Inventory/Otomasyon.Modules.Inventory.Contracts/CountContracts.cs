@@ -19,6 +19,19 @@ public enum CountStatus
     Cancelled = 4,
 }
 
+/// <summary>The words of a count's state, for the screens and the Excel export.</summary>
+public static class CountStatusTexts
+{
+    public static string Name(CountStatus status) => status switch
+    {
+        CountStatus.Counting => "Sayılıyor",
+        CountStatus.PendingApproval => "Onay bekliyor",
+        CountStatus.Approved => "Onaylandı",
+        CountStatus.Cancelled => "İptal",
+        _ => status.ToString(),
+    };
+}
+
 /// <summary>How a count task (Sayım görevi, T2-05) closed. The numbers are stored; never renumber them.</summary>
 public enum CountTaskCloseKind
 {
