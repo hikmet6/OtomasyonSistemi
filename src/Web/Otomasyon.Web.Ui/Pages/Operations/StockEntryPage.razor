@@ -17,7 +17,7 @@ else
 {
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4">
-            <OperationLocationSelect Session="session" OnChanged="LocationChanged" OnReadAgain="StateHasChanged" Disabled="busy" />
+            <OperationLocationSelect Session="session" OnChanged="LocationChanged" OnReadAgain="FillConditions" Disabled="busy" />
         </MudItem>
     </MudGrid>
 
@@ -205,6 +205,7 @@ else
         kind = kinds.FirstOrDefault();
         NewForm();
         await session.LoadAsync();
+        FillConditions();
         reasons = kinds.Contains(StockOperationKind.Adjustment) ? await session.ReasonsAsync(StockReasonScope.Adjustment) : [];
     }
 
@@ -224,6 +225,19 @@ else
         }
 
         failure = null;
+        FillConditions();
+    }
+
+    /// <summary>
+    /// The condition <see cref="ProductChosen"/> gives, for a product chosen before the conditions were read. The box cannot be emptied: an empty
+    /// one was never chosen in.
+    /// </summary>
+    private void FillConditions()
+    {
+        foreach (var line in lines.Where(l => l.Product is { TracksStorageCondition: true }))
+        {
+            line.ToConditionId ??= session.DefaultConditionId;
+        }
     }
 
     private void ProductChosen(OperationLineModel line, ProductStockForm? form)
