@@ -19,7 +19,7 @@ internal sealed class ClosedDistributionListsJob(InventoryDbContext db) : ISched
 
     public JobDefinition Definition => Job;
 
-    /// <summary>Lists deleted by one statement: few, because each takes its orders and goods along (below lock escalation).</summary>
+    /// <summary>Lists deleted by one statement: few, because each takes its orders and goods along, so that a table lock, if it comes to one, is short.</summary>
     internal int BatchSize { get; set; } = 100;
 
     public async Task<JobPreview> PreviewAsync(int? setting, DateTimeOffset now, CancellationToken cancellationToken) =>
