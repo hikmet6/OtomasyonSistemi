@@ -28,7 +28,7 @@
                     <MudAutocomplete T="BaseCodeSummary" Value="ChosenBaseCode" ValueChanged="BaseCodeChosen" Label="Ana kod" Clearable="true"
                                      SearchFunc="SearchBaseCodesAsync" ToStringFunc="@(b => b?.Code ?? string.Empty)" DebounceInterval="250"
                                      MaxItems="MaxOffered" ResetValueOnEmptyText="true"
-                                     HelperText="@(baseCodeId is null || ChosenBaseCode is not null ? "İsteğe bağlı; seçilen kategorinin ana kodları, yazdıkça aranır" : "Kartın ana kodu okunamadı; değiştirmezseniz olduğu gibi kalır.")"
+                                     HelperText="@(baseCodeId is null || ChosenBaseCode is not null || !baseCodesAsked ? "İsteğe bağlı; seçilen kategorinin ana kodları, yazdıkça aranır" : "Kartın ana kodu okunamadı; değiştirmezseniz olduğu gibi kalır.")"
                                      Variant="Variant.Outlined" Margin="Margin.Dense">
                         <MoreItemsTemplate>
                             <MudText Typo="Typo.caption" Class="px-4 py-1">İlk @MaxOffered ana kod gösteriliyor; aramayı daraltın.</MudText>
@@ -389,6 +389,9 @@
     private List<BaseCodeSummary> baseCodes = [];
     private bool moreBaseCodes;
 
+    /// <summary>The first reading of the base codes has ended, one way or the other: until then the card's own is not missing.</summary>
+    private bool baseCodesAsked;
+
     private BaseCodeSummary? ChosenBaseCode => baseCodes.FirstOrDefault(b => b.Id == baseCodeId);
     private List<BranchInfo> branches = [];
 
@@ -411,6 +414,11 @@
             unitId = product.UnitId;
             trackingType = product.TrackingType;
             savedTracking = product.TrackingType;
+            if (product.PreferredSupplierId is { } preferred)
+            {
+                // There from the start: a save before the name has come must not take the supplier off the card.
+                supplier = new SupplierItem(preferred, "(okunuyor…)");
+            }
 
             listPrice = product.ListPrice;
             currency = product.Currency;
@@ -433,6 +441,8 @@
             baseCodes.Add(own.Value!);
         }
 
+        baseCodesAsked = true;
+
         await PreviewAsync();
         if (Product is { } current)
         {
@@ -447,7 +457,10 @@
         {
             // The current supplier is shown by name; when the party cannot be read the choice is kept as it is.
             var party = await Parties.GetAsync(currentSupplier);
-            supplier = new SupplierItem(currentSupplier, party.Succeeded ? $"{party.Value!.Title} ({party.Value.Code})" : "(cari bilgisi alınamadı)");
+            if (supplier?.Id == currentSupplier)
+            {
+                supplier = new SupplierItem(currentSupplier, party.Succeeded ? $"{party.Value!.Title} ({party.Value.Code})" : "(cari bilgisi alınamadı)");
+            }
         }
 
         var locations = await Organization.GetBranchesAsync();
