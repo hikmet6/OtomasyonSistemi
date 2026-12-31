@@ -20,6 +20,10 @@
     <Project Path="src/Modules/Inventory/Otomasyon.Modules.Inventory.Contracts/Otomasyon.Modules.Inventory.Contracts.csproj" />
     <Project Path="src/Modules/Inventory/Otomasyon.Modules.Inventory/Otomasyon.Modules.Inventory.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Jobs/">
+    <Project Path="src/Modules/Jobs/Otomasyon.Modules.Jobs.Contracts/Otomasyon.Modules.Jobs.Contracts.csproj" />
+    <Project Path="src/Modules/Jobs/Otomasyon.Modules.Jobs/Otomasyon.Modules.Jobs.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/Organization/">
     <Project Path="src/Modules/Organization/Otomasyon.Modules.Organization.Contracts/Otomasyon.Modules.Organization.Contracts.csproj" />
     <Project Path="src/Modules/Organization/Otomasyon.Modules.Organization/Otomasyon.Modules.Organization.csproj" />

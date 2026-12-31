@@ -113,7 +113,7 @@ public sealed partial class ReportingBoundaryTests
     }
 
     /// <summary>Every module schema other than Reporting's own, for the scans below; <see cref="Every_module_schema_is_on_the_scans_list"/> keeps it whole.</summary>
-    private const string ModuleSchemas = "inventory|catalog|identity|org|parties";
+    private const string ModuleSchemas = "inventory|catalog|identity|jobs|org|parties";
 
     private static string ReportingFolder => Path.Combine(SolutionLayout.RepoRoot, "src", "Modules", "Reporting", Reporting);
 

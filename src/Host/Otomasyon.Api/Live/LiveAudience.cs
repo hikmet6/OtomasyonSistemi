@@ -1,6 +1,7 @@
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Jobs.Contracts;
 using Otomasyon.SharedKernel.Live;
 
 namespace Otomasyon.Api.Live;
@@ -25,6 +26,7 @@ internal static class LiveAudience
     private static readonly string[] Notifications =
         [InventoryPermissions.ReservationsView, TransferPermissions.View, InventoryPermissions.ReceivingView, InventoryPermissions.CountsView];
     private static readonly string[] Devices = [IdentityPermissions.DevicesView];
+    private static readonly string[] Jobs = [JobsPermissions.Manage];
     private static readonly string[] Catalog = [CatalogPermissions.ProductsView, CatalogPermissions.EquivalenceView];
 
     /// <summary>The permissions of which a recipient needs one.</summary>
@@ -39,6 +41,7 @@ internal static class LiveAudience
         LiveTopic.Transfers => Transfers,
         LiveTopic.Notifications => Notifications,
         LiveTopic.Devices => Devices,
+        LiveTopic.Jobs => Jobs,
         LiveTopic.Catalog => Catalog,
         _ => [],
     };

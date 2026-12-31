@@ -6,6 +6,7 @@ using Otomasyon.Infrastructure;
 using Otomasyon.Modules.Catalog;
 using Otomasyon.Modules.Identity;
 using Otomasyon.Modules.Inventory;
+using Otomasyon.Modules.Jobs;
 using Otomasyon.Modules.Organization;
 using Otomasyon.Modules.Parties;
 using Otomasyon.Modules.Reporting;
@@ -23,6 +24,7 @@ builder.Services.AddOrganizationModule(builder.Configuration);
 builder.Services.AddPartiesModule(builder.Configuration);
 builder.Services.AddCatalogModule(builder.Configuration);
 builder.Services.AddInventoryModule(builder.Configuration);
+builder.Services.AddJobsModule(builder.Configuration);
 builder.Services.AddIdentityModule(builder.Configuration);
 builder.Services.AddReportingModule(builder.Configuration);
 builder.Services.AddLiveUpdates(builder.Configuration);
@@ -71,6 +73,7 @@ await app.Services.InitializeOrganizationModuleAsync();
 await app.Services.InitializePartiesModuleAsync();
 await app.Services.InitializeCatalogModuleAsync();
 await app.Services.InitializeInventoryModuleAsync();
+await app.Services.InitializeJobsModuleAsync();
 await app.Services.InitializeIdentityModuleAsync();
 
 // The reporting views read the Catalog and Inventory tables: they are created after those modules' migrations.

@@ -41,6 +41,9 @@ public enum LiveTopic
 
     /// <summary>A notification was written for somebody at the locations (T2-13); it names no document, the reader asks for what is theirs.</summary>
     Notifications = 11,
+
+    /// <summary>A scheduled job was saved, or a run of it started or ended (T2-14); it names nothing and belongs to no location.</summary>
+    Jobs = 12,
 }
 
 /// <summary>How hurried a signal is: a bulk write (the opening import) is sent at most every ten seconds.</summary>

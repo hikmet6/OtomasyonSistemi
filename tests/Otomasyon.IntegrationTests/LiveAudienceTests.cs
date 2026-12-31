@@ -2,6 +2,7 @@ using Otomasyon.Api.Live;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Jobs.Contracts;
 using Otomasyon.SharedKernel.Live;
 
 namespace Otomasyon.IntegrationTests;
@@ -38,6 +39,7 @@ public sealed class LiveAudienceTests
         { LiveTopic.Notifications, InventoryPermissions.ReceivingView },
         { LiveTopic.Notifications, InventoryPermissions.CountsView },
         { LiveTopic.Devices, IdentityPermissions.DevicesView },
+        { LiveTopic.Jobs, JobsPermissions.Manage },
         { LiveTopic.Catalog, CatalogPermissions.ProductsView },
         { LiveTopic.Catalog, CatalogPermissions.EquivalenceView },
     };
