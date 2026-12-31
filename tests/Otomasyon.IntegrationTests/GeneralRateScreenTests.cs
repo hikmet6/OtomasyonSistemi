@@ -137,7 +137,13 @@ public sealed class GeneralRateScreenTests
 
     private static SalePriceDetail Sale(string currency = "USD", decimal? rate = null) => new(
         Guid.NewGuid(), Guid.NewGuid(), "RLM-1", "6205", 24, "Adet", 10, currency, rate, 0, true, [new SaleWrittenPrice(10, currency, rate, "Adet", 24)], [],
-        [new ProductFormUnit(Guid.NewGuid(), "Adet", 1)]);
+        [new ProductFormUnit(Guid.NewGuid(), "Adet", 1)]) { Rates = currency == "TRY" ? [] : [new(currency, [rate])] };
+
+    /// <summary>The same price at several rates: the window has no one rate to show.</summary>
+    private static SalePriceDetail MixedRates(params decimal?[] rates) => Sale() with
+    {
+        Written = [.. rates.Select(r => new SaleWrittenPrice(10, "USD", r, "Adet", 12))], Rates = [new("USD", rates)],
+    };
 
     [Theory]
     [InlineData("2026-12-31T20:59:59Z", "2026-12-31T21:00:00Z", false)] // Istanbul's midnight lies between
@@ -400,13 +406,58 @@ public sealed class GeneralRateScreenTests
         Assert.True(written.Screen.Button("Fiyatı kaydet").Disabled);
     }
 
+    /// <summary>Rates that stand are not written over by the general one, and a new price waits for the rate the user names (review 09 fix, I-1).</summary>
+    [Fact]
+    public async Task A_sale_at_one_price_and_several_rates_says_them_and_takes_no_rate_by_itself()
+    {
+        foreach (var (sale, text) in new[]
+        {
+            (MixedRates(40, 41), "Satırların kuru farklı: 40, 41."),
+            (MixedRates(40, null), "Satırların kuru farklı: 40, bir bölümünde yok."),
+        })
+        {
+            await using var desk = new Desk();
+            await desk.OpenSaleAsync(sale);
+            Assert.Null(desk.Box("Kur"));
+            Assert.Contains(text, await desk.HtmlAsync(), StringComparison.Ordinal);
+            Assert.True(desk.Screen.Button("Fiyatı kaydet").Disabled);
+
+            await desk.Screen.TypeAsync("Yeni fiyat", "11");
+            await desk.Screen.ClickAsync("Fiyatı kaydet");
+            Assert.Empty(desk.Requests);
+            Assert.Contains("Yazılmış kurlar silinmesin diye kaydedilmedi; kuru yazın.", await desk.HtmlAsync(), StringComparison.Ordinal);
+
+            await desk.Screen.ClickAsync("Kullan");
+            await desk.Screen.ClickAsync("Fiyatı kaydet");
+            Assert.Equal((11m, 41.2m), desk.Requests.Cast<SetSalePriceRequest>().Select(r => (r.UnitPrice, r.Rate)).Single());
+        }
+    }
+
+    /// <summary>The currency chosen away and back emptied the box, not the user: the written rate is not taken out by that.</summary>
+    [Fact]
+    public async Task A_written_rate_is_only_taken_out_by_the_user()
+    {
+        await using var desk = new Desk();
+        await desk.OpenSaleAsync(Sale(rate: 40));
+        await desk.CurrencyAsync("EUR");
+        await desk.CurrencyAsync("USD");
+        Assert.Contains("Yazılmış kur: 40", await desk.HtmlAsync(), StringComparison.Ordinal);
+        await desk.Screen.ClickAsync("Fiyatı kaydet");
+        Assert.Empty(desk.Requests);
+
+        await desk.Screen.TypeAsync("Kur", "5");
+        await desk.Screen.TypeAsync("Kur", "");
+        await desk.Screen.ClickAsync("Fiyatı kaydet");
+        Assert.Null(((SetSalePriceRequest)Assert.Single(desk.Requests)).Rate);
+    }
+
     [Fact]
     public async Task A_rate_written_meanwhile_takes_the_place_of_the_general_one_nobody_touched()
     {
         await using var desk = new Desk();
         await desk.OpenSaleAsync(Sale());
         desk.SaleAnswer = new() { Errors = ["değişti"], Fields = new Dictionary<string, IReadOnlyList<string>> { ["sequence"] = ["değişti"] } };
-        desk.Sale = desk.Sale! with { Rate = 40, Sequence = 1 };
+        desk.Sale = desk.Sale! with { Rate = 40, Rates = [new("USD", [40])], Sequence = 1 };
 
         await desk.Screen.ClickAsync("Fiyatı kaydet");
 

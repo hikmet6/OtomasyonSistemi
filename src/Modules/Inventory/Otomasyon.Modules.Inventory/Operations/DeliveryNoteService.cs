@@ -283,12 +283,14 @@ internal sealed class DeliveryNoteService(
                     return line;
                 }
 
+                var undone = reversed.Contains(m.Key);
+                DeliveryNoteRate[] rates = [.. price.Rates.Select(r => new DeliveryNoteRate(r.Currency, undone ? r.OnlyWritten : r.Rate, r.Lacks && !undone, r.IsWritten))];
                 return line with
                 {
                     UnitPrice = price.Current.UnitPrice,
                     Currency = price.Current.UnitPrice is null ? null : price.Current.Currency,
-                    Rate = price.Rates is [var only] ? only.Rate : null,
-                    Rates = [.. price.Rates.Select(r => new DeliveryNoteRate(r.Currency, r.Rate, r.Lacks && !reversed.Contains(m.Key), r.IsWritten))],
+                    Rate = rates is [var only] ? only.Rate : null,
+                    Rates = rates,
                     HasMixedPrices = price.IsMixed,
                     PriceSequence = price.Current.Sequence,
                     CanWriteRate = price.Rates.Count > 0,

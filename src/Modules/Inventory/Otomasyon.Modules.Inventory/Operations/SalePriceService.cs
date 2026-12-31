@@ -60,7 +60,8 @@ internal sealed partial class SalePriceService(
     /// <summary>
     /// Writes the price: (1) never empty, by the currency rules; (2) the sale (404) where the caller operates (403), not
     /// reversed (400); (3) a unit of the card, the price turned into one per base unit; (4) the sequence the caller read must
-    /// still stand (409); (5) the permission for an empty or a written price (403); (6) the correction added, the unique
+    /// still stand (409); (5) the permission for an empty or a written price (403); (6) no written rate emptied that the caller
+    /// could not see (400); (7) the correction added, the unique
     /// sequence turning a concurrent write of the same sequence into a conflict.
     /// </summary>
     public async Task<(SalePriceWritten? Value, OperationProblem? Problem)> WriteAsync(
@@ -123,6 +124,11 @@ internal sealed partial class SalePriceService(
         {
             // The price that stands already: answered as if written, without a row that says nothing changed.
             return (new SalePriceWritten(await DetailAsync(sale, cancellationToken), sale.BranchId), null);
+        }
+
+        if (SalePriceRules.EmptiedUnseen(current, sale.Price.Rates, wanted) is { } unseen)
+        {
+            return (null, OperationProblem.Invalid("rate", SalePriceRules.RateNeededMessage(unseen)));
         }
 
         // Only another rate: the price is not written again, so no amount moves by what a price per base unit rounds away.
@@ -288,7 +294,13 @@ internal sealed partial class SalePriceService(
                 c.CreatedBy is { } by ? names.GetValueOrDefault(by)?.FullName : null)
                 {
                     RateOnly = c.RateOnly,
+                    HadDifferentRates = !c.RateOnly && c.PreviousCurrency is not null
+                        && SalePriceRules.Rates(sale.Price.Written, SalePriceReader.Of(sale.Price.Corrections.Where(before => before.Sequence < c.Sequence)))
+                            .Any(r => r.Standing.Count > 1),
                 })],
-            [.. units.OrderByDescending(u => u.IsBase).ThenBy(u => u.Factor).Select(u => new ProductFormUnit(u.UnitId, u.Name, u.Factor))]);
+            [.. units.OrderByDescending(u => u.IsBase).ThenBy(u => u.Factor).Select(u => new ProductFormUnit(u.UnitId, u.Name, u.Factor))])
+        {
+            Rates = [.. sale.Price.Rates.Select(r => new SaleStandingRates(r.Currency, r.Standing))],
+        };
     }
 }

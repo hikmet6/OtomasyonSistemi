@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.Web.Ui.Operations;
@@ -85,6 +86,36 @@ public static class SalePriceScreen
     /// <summary>A price of the history with its rate, for a rate may be all that a write changed: "10,00 USD · kur 41,5".</summary>
     public static string KeptPriceText(decimal? price, string? currency, decimal? rate) =>
         KeptPriceText(price, currency) + (price is not null && rate is { } known ? $" · kur {Rate(known)}" : string.Empty);
+
+    /// <summary>What a write of the price replaced: a price at several rates says so.</summary>
+    public static string PreviousText(SalePriceChange change) => 
+        KeptPriceText(change.PreviousUnitPrice, change.PreviousCurrency, change.PreviousRate) + (change.HadDifferentRates ? " · farklı kurlar" : string.Empty);
+
+    /// <summary>The rates that are written for the sale in <paramref name="currency"/>; null when none is.</summary>
+    public static IReadOnlyList<decimal?>? WrittenRates(SalePriceDetail sale, string currency) =>
+        sale.Rates.FirstOrDefault(r => r.Currency == currency && r.Rates.Any(each => each is not null))?.Rates;
+
+    /// <summary>What stands in the place of the rate box's own number: that the lines have different rates, or the written one while the box is empty.</summary>
+    public static string? WrittenRatesText(SalePriceDetail sale, string currency, decimal? rate) => WrittenRates(sale, currency) switch
+    {
+        null => null,
+        { Count: > 1 } rates => $"Satırların kuru farklı: {DeliveryNoteTexts.Rates(rates)}. Yazacağınız kur hepsinin yerine geçer.",
+        var one => rate is null ? $"Yazılmış kur: {DeliveryNoteTexts.Rates(one)}" : null,
+    };
+
+    /// <summary>
+    /// Whether saving now would empty written rates without the user having said so: the box is empty because the lines have different
+    /// rates (the server refuses that too) or another currency was chosen meanwhile, not because the user <paramref name="touched"/> it.
+    /// </summary>
+    public static bool EmptiesRates(SalePriceDetail sale, string currency, decimal? rate, bool touched) =>
+        rate is null && WrittenRates(sale, currency) is not null && (!touched || sale.Rate is null);
+
+    public static readonly ApiResult RateNeeded = new()
+    {
+        Errors = [RateNeededMessage], Fields = new Dictionary<string, IReadOnlyList<string>> { ["rate"] = [RateNeededMessage] },
+    };
+
+    private const string RateNeededMessage = "Yazılmış kurlar silinmesin diye kaydedilmedi; kuru yazın.";
 
     /// <summary>A write of the exchange rate alone in the history: "Kur (USD): 40 → 41,5".</summary>
     public static string RateChangeText(SalePriceChange change) =>

@@ -195,6 +195,8 @@ public sealed class SlipRateScreenTests
             [new SaleWrittenPrice(100, "USD", null, "Rulo", 30_000), new SaleWrittenPrice(100, "USD", 40, "Rulo", 30_000), new SaleWrittenPrice(110, "USD", null, "Rulo", 30_000)],
             [Rate(3, "USD", 41.5m, null), Rate(2, "USD", 41, 41.5m), Rate(1, null, null, 41)], [new ProductFormUnit(Guid.NewGuid(), "mm", 1), new ProductFormUnit(Guid.NewGuid(), "Rulo", 30_000)]);
         Assert.Equal(["Kur (USD): 41,5 → yok", "Kur (USD): 41 → 41,5", "Kur (USD): farklı kurlar → 41"], sale.History.Select(SalePriceScreen.RateChangeText));
+        var replaced = new SalePriceChange(1, 11, "USD", 42, 10, "USD", null, null, DateTimeOffset.UnixEpoch, null);
+        Assert.Equal(("10,00 USD", "10,00 USD · farklı kurlar"), (SalePriceScreen.PreviousText(replaced), SalePriceScreen.PreviousText(replaced with { HadDifferentRates = true })));
         await using var screen = ComponentRenderer.CreateFor([InventoryPermissions.PriceView], services =>
             services.AddSingleton(Fake.Of<IStockOperationsClient>((_, _) => Task.FromResult<object>(ApiResult<SalePriceDetail>.Success(sale)))));
         var root = await screen.ShowAsync<MudDialogProvider>([]);

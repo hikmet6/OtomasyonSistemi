@@ -95,7 +95,8 @@ internal sealed partial class SalePriceService
         for (var i = 0; i < lines.Count; i++)
         {
             var currency = CurrencyRules.Normalize(lines[i].Currency);
-            var message = currency == CurrencyRules.Default ? SalePriceRules.LiraRateMessage
+            var message = string.IsNullOrWhiteSpace(lines[i].Currency) ? SalePriceRules.CurrencyMissingMessage
+                : currency == CurrencyRules.Default ? SalePriceRules.LiraRateMessage
                 : !rates.ContainsKey(currency) ? $"{currency} için kur yazın."
                 : !seen.Add((lines[i].ProductId, currency)) ? SalePriceRules.RateTwiceMessage
                 : null;

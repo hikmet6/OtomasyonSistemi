@@ -24,15 +24,26 @@ public static class DeliveryNoteTexts
     /// <summary>A price in a foreign currency was written without its exchange rate.</summary>
     public const string NoRate = "Kur yok";
 
-    /// <summary>What one rate beside a price does not say: that one is missing, that the lines have different ones, or the rates of several currencies.</summary>
+    private const string PartlyNoRate = "bir bölümünde yok";
+
+    /// <summary>
+    /// What one rate beside a price does not say: that one is missing, that the lines have different ones, or the rates of several currencies.
+    /// A currency without a rate that lacks none is one of a cancelled sale: there is nothing to say.
+    /// </summary>
     public static string? RateState(DeliveryNoteLine line) =>
         line.LacksRate ? NoRate
-        : line.Rates is [{ Rate: not null }] or [] ? null
-        : string.Join(" · ", line.Rates.Select(r => $"{r.Currency} {Rate(r)}"));
+        : line.Rates is [{ Rate: not null }] || line.Rates.Where(r => r.IsWritten).ToList() is not { Count: > 0 } written ? null
+        : string.Join(" · ", written.Select(r => $"{r.Currency} {Rate(r)}"));
+
+    /// <summary>The different rates of the lines of one currency: "40, 41", "40, bir bölümünde yok".</summary>
+    public static string Rates(IEnumerable<decimal?> rates) =>
+        string.Join(", ", rates.OrderBy(r => r is null).Select(r => r is { } known ? Number(known) : PartlyNoRate));
+
+    private static string Number(decimal rate) => rate.ToString("0.######", CultureInfo.GetCultureInfo("tr-TR"));
 
     /// <summary>"41,5", or why there is no one rate.</summary>
     public static string Rate(DeliveryNoteRate rate) =>
-        rate.Rate is { } known ? known.ToString("0.######", CultureInfo.GetCultureInfo("tr-TR")) : !rate.IsWritten ? NoRate : rate.Lacks ? "bir bölümünde yok" : "farklı kurlar";
+        rate.Rate is { } known ? Number(known) : !rate.IsWritten ? NoRate : rate.Lacks ? PartlyNoRate : "farklı kurlar";
 
     public static string Source(bool ofOrder) => ofOrder ? OfOrder : Counter;
 }

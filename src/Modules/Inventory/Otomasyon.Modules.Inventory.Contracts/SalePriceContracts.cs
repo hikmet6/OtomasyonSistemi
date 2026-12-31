@@ -19,6 +19,9 @@ public sealed record SalePriceChange(
     string? CreatedByName)
 {
     public bool RateOnly { get; init; }
+
+    /// <summary>The price it replaced stood at different exchange rates, which <see cref="PreviousRate"/> cannot say.</summary>
+    public bool HadDifferentRates { get; init; }
 }
 
 /// <summary>
@@ -48,7 +51,14 @@ public sealed record SalePriceDetail(
     bool CanWrite,
     IReadOnlyList<SaleWrittenPrice> Written,
     IReadOnlyList<SalePriceChange> History,
-    IReadOnlyList<ProductFormUnit> Units);
+    IReadOnlyList<ProductFormUnit> Units)
+{
+    /// <summary>The exchange rates that stand for its foreign prices; <see cref="Rate"/> is empty also when they are different.</summary>
+    public IReadOnlyList<SaleStandingRates> Rates { get; init; } = [];
+}
+
+/// <summary>The exchange rates of the lines of a sale in one foreign currency, each named once; an empty one is a line without a rate.</summary>
+public sealed record SaleStandingRates(string Currency, IReadOnlyList<decimal?> Rates);
 
 /// <summary>
 /// What of a sale's or a delivery's products the caller may do (<c>GET /api/stock/movements/{id}/sale-prices</c>), so a list
@@ -58,7 +68,8 @@ public sealed record SalePriceState(Guid ProductId, bool CanWrite, bool IsCorrec
 
 /// <summary>
 /// Writes the sale price of a product of a written sale, per <see cref="UnitId"/> (the base unit when empty); never empty (0 is
-/// a price). It is kept per base unit. <see cref="Sequence"/> is the one the caller read.
+/// a price). It is kept per base unit. <see cref="Sequence"/> is the one the caller read. A price holds one rate: without
+/// <see cref="Rate"/> it is refused where rates stand that <see cref="SalePriceDetail.Rate"/> did not say.
 /// </summary>
 public sealed record SetSalePriceRequest(
     int Sequence, decimal? UnitPrice, Guid? UnitId = null, string? Currency = null, decimal? Rate = null, string? Note = null);

@@ -18,6 +18,9 @@ internal sealed record SaleRate(string Currency, IReadOnlyList<decimal?> Standin
     /// <summary>The rate, when all of its lines have the same one.</summary>
     public decimal? Rate => Standing is [var only] ? only : null;
 
+    /// <summary>The one rate that was written, for a cancelled sale: a line of it without a rate lacks nothing.</summary>
+    public decimal? OnlyWritten => Standing.Where(r => r is not null).ToList() is [var only] ? only : null;
+
     public bool Lacks => Standing.Contains(null);
 
     public bool IsWritten => Standing.Any(r => r is not null);
@@ -54,6 +57,8 @@ internal static class SalePriceRules
     public const string NotOnSlipMessage = "Bu ürün teslim fişinde yok.";
 
     public const string LiraRateMessage = "TL fiyatına kur yazılmaz.";
+
+    public const string CurrencyMissingMessage = "Bu sayfa eski; yenileyip yeniden deneyin.";
 
     public const string HasRateMessage = "Bu ürünün kuru yazılmış; değiştirmek için \"Yazılmış kurları da değiştir\"i seçin.";
 
@@ -130,6 +135,17 @@ internal static class SalePriceRules
     /// <summary>Whether a price was written at all, the same on every line or not; 0 is a price.</summary>
     public static bool HasPrice(IReadOnlyCollection<SaleLinePrice> lines, IReadOnlyCollection<SaleCorrection> corrections) =>
         corrections.Any(c => !c.RateOnly) || lines.Any(l => l.UnitPrice is not null);
+
+    /// <summary>
+    /// The rates a new price without one would empty unseen, for a price holds one rate for all of its lines: those written in its currency
+    /// that <paramref name="current"/> does not say, because the lines have different ones or different prices. A single rate is said
+    /// there, so whoever sends none has taken it out.
+    /// </summary>
+    public static SaleRate? EmptiedUnseen(SalePrice current, IReadOnlyList<SaleRate> standing, SalePrice wanted) =>
+        wanted.Rate is null && current.Rate is null ? standing.FirstOrDefault(r => r.Currency == wanted.Currency && r.IsWritten) : null;
+
+    public static string RateNeededMessage(SaleRate standing) =>
+        $"{standing.Currency} için yazılmış kurlar: {DeliveryNoteTexts.Rates(standing.Standing)}. Yeni fiyat hepsinin yerine geçer; kuru yazın.";
 
     /// <summary>Whether writing <paramref name="wanted"/> changes or removes a price that is there.</summary>
     public static bool Overwrites(SalePrice current, SalePrice wanted) =>

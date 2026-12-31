@@ -46,7 +46,7 @@
                                 }
                                 else
                                 {
-                                    <td>@SalePriceScreen.KeptPriceText(change.PreviousUnitPrice, change.PreviousCurrency, change.PreviousRate)</td>
+                                    <td>@SalePriceScreen.PreviousText(change)</td>
                                     <td>@SalePriceScreen.KeptPriceText(change.UnitPrice, change.Currency, change.Rate)</td>
                                 }
                                 <td>@change.Note</td>
@@ -85,8 +85,12 @@
                             <NumberBox @key="currency" Value="rate" ValueChanged="RateTyped" Label="Kur (isteğe bağlı)" DotIsDecimal="true" Min="0" HideSpinButtons="true" Immediate="true"
                                        Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(Field("rate") is not null)" ErrorText="@Field("rate")"
                                        Validation="@FieldMessage.Keep(() => Field("rate"))" />
+                            @if (SalePriceScreen.WrittenRatesText(shown, currency, rate) is { } standing)
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block">@standing</MudText>
+                            }
                             <RateSuggestion Rates="Rates" Currency="@currency" Value="rate" OnUse="value => RateTyped(value)" Disabled="busy" OnPrefill="value => rate = value"
-                                            Prefills="() => !busy && !rateTouched && shown.Rate is null && !Unread.Any(MudDialog)" />
+                                            Prefills="() => !busy && !rateTouched && !shown.Rates.Any(r => r.Rates.Any(each => each is not null)) && !Unread.Any(MudDialog)" />
                         </MudItem>
                     }
                     <MudItem xs="12">
@@ -183,10 +187,10 @@
             currency = shown.Currency ?? OperationTexts.DefaultCurrency;
             rate = OperationTexts.Plain(shown.Rate);
         }
-        else if (!rateTouched && detail is { Rate: { } written } now && now.Currency == currency)
+        else if (!rateTouched && detail is { } now && SalePriceScreen.WrittenRates(now, currency) is { } written)
         {
-            // Only the general rate stood in the box: the rate written meanwhile takes its place.
-            rate = OperationTexts.Plain(written);
+            // Only the general rate stood in the box: the rate written meanwhile takes its place, or none when there are several.
+            rate = written is [var only] ? OperationTexts.Plain(only) : null;
         }
     }
 
@@ -212,6 +216,12 @@
 
         if (busy || detail is not { } shown)
         {
+            return;
+        }
+
+        if (currency != OperationTexts.DefaultCurrency && SalePriceScreen.EmptiesRates(shown, currency, rate, rateTouched))
+        {
+            failure = SalePriceScreen.RateNeeded;
             return;
         }
 
