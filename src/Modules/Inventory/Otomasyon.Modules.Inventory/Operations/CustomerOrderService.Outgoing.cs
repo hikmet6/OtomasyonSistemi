@@ -32,7 +32,7 @@ internal sealed partial class CustomerOrderService
             return (null, new OperationProblem(403, NoAccessMessage));
         }
 
-        var query = WithGoodsWaiting(db.CustomerOrders.AsNoTracking().Where(o => visible.Contains(o.BranchId)), includeReserved);
+        var query = WithGoodsWaiting(db, db.CustomerOrders.AsNoTracking().Where(o => visible.Contains(o.BranchId)), includeReserved);
         if (branchId is { } branch)
         {
             query = query.Where(o => o.BranchId == branch);
@@ -101,7 +101,7 @@ internal sealed partial class CustomerOrderService
     /// The documents of <paramref name="orders"/> with goods in Gidecekler, or in either area. The two document kinds and
     /// <c>Quantity > 0</c> stay literals: the filtered index matches constants only.
     /// </summary>
-    private IQueryable<CustomerOrder> WithGoodsWaiting(IQueryable<CustomerOrder> orders, bool includeReserved) =>
+    private static IQueryable<CustomerOrder> WithGoodsWaiting(InventoryDbContext db, IQueryable<CustomerOrder> orders, bool includeReserved) =>
         orders.Where(o => db.StockQuants.Any(q => (q.DocumentKind == DocumentKind.Reservation || q.DocumentKind == DocumentKind.CustomerOrder)
             && q.DocumentId == o.Id && q.Quantity > 0 && (q.BinKind == BinKind.Outgoing || (includeReserved && q.BinKind == BinKind.Reserved))));
 }

@@ -64,21 +64,21 @@ internal sealed partial class TransferService
     }
 
     private static List<Guid> Working(IReadOnlyList<UserBranchAccessEntry> places) =>
-        [.. places.Where(p => p.Level == BranchAccessLevel.Operate).Select(p => p.BranchId)];
+        PendingRows.TransfersToPick.Counted(places);
 
-    private IQueryable<StockMovement> Receipts() =>
+    private static IQueryable<StockMovement> Receipts(InventoryDbContext db) =>
         db.StockMovements.Where(m => m.DocumentKind == DocumentKind.Transfer && m.Kind == MovementKind.TransferReceipt);
 
     /// <summary>The vehicles that left after the goods were last taken over: the first one, and goods added to the transfer since (K18).</summary>
-    private IQueryable<StockMovement> Untouched()
+    internal static IQueryable<StockMovement> Untouched(InventoryDbContext db)
     {
-        var receipts = Receipts();
+        var receipts = Receipts(db);
         return db.StockMovements.Where(m => m.DocumentKind == DocumentKind.Transfer && m.Kind == MovementKind.TransferDispatch
             && !receipts.Any(r => r.DocumentId == m.DocumentId && r.CreatedAt > m.CreatedAt));
     }
 
     // The document kind and "Quantity > 0" stay literals: the filtered index matches constants only.
-    private IQueryable<StockQuant> Goods() => db.StockQuants.Where(q => q.DocumentKind == DocumentKind.Transfer && q.Quantity > 0);
+    private static IQueryable<StockQuant> Goods(InventoryDbContext db) => db.StockQuants.Where(q => q.DocumentKind == DocumentKind.Transfer && q.Quantity > 0);
 
     /// <summary>
     /// The transfers with goods that did not come with the rest: more of a product is on the way than left since the last receipt.
@@ -87,11 +87,32 @@ internal sealed partial class TransferService
     /// </summary>
     private IQueryable<Transfer> WithMissing()
     {
-        var (receipts, untouched, goods) = (Receipts(), Untouched(), Goods());
+        var (receipts, untouched, goods) = (Receipts(db), Untouched(db), Goods(db));
         return db.Transfers.Where(t => t.Status == TransferStatus.OnTheWay && receipts.Any(r => r.DocumentId == t.Id)
             && goods.Any(q => q.DocumentId == t.Id && q.BinKind == BinKind.InTransit
                 && goods.Where(o => o.DocumentId == t.Id && o.BinKind == BinKind.InTransit && o.ProductId == q.ProductId).Sum(o => o.Quantity)
                     > untouched.Where(m => m.DocumentId == t.Id).SelectMany(m => m.Lines).Where(l => l.ProductId == q.ProductId).Sum(l => l.Quantity)));
+    }
+
+    /// <summary>
+    /// Those of which something that was asked for is not in Gidecekler yet. A bound one is picked as far as it has goods allocated
+    /// (T2-08, K10): what was cut from it nobody can pick.
+    /// </summary>
+    internal static IQueryable<Transfer> ToPick(InventoryDbContext db, IQueryable<Transfer> query)
+    {
+        IQueryable<TransferLine> lines = db.TransferLines;
+        var goods = Goods(db);
+        return query.Where(t => t.Status == TransferStatus.Preparing
+            && lines.Any(l => l.TransferId == t.Id && (t.OrderId != null
+                ? l.AllocatedQuantity > 0
+                : l.Quantity > goods.Where(q => q.DocumentId == t.Id && q.ProductId == l.ProductId && q.BinKind == BinKind.Outgoing).Sum(q => q.Quantity))));
+    }
+
+    /// <summary>Those with a vehicle on its way that nothing was taken over from yet.</summary>
+    internal static IQueryable<Transfer> Incoming(InventoryDbContext db, IQueryable<Transfer> query)
+    {
+        var untouched = Untouched(db);
+        return query.Where(t => t.Status == TransferStatus.OnTheWay && untouched.Any(m => m.DocumentId == t.Id));
     }
 
     /// <summary>
@@ -102,10 +123,9 @@ internal sealed partial class TransferService
     private IQueryable<Transfer> InState(IQueryable<Transfer> query, string state, List<Guid> working)
     {
         // Named here: an expression cannot use the context's own names for the transfer tables.
-        IQueryable<TransferLine> lines = db.TransferLines;
         IQueryable<TransferSurplus> surpluses = db.TransferSurpluses;
         IQueryable<CustomerOrder> cancelled = db.CustomerOrders.Where(o => o.CancelledAt != null);
-        var (untouched, goods, missing) = (Untouched(), Goods(), WithMissing());
+        var (goods, missing) = (Goods(db), WithMissing());
         return state switch
         {
             "open" => query.Where(t => t.Status == TransferStatus.Preparing || t.Status == TransferStatus.OnTheWay),
@@ -113,20 +133,14 @@ internal sealed partial class TransferService
             "ontheway" => query.Where(t => t.Status == TransferStatus.OnTheWay),
             "closed" => query.Where(t => t.Status == TransferStatus.Received || t.Status == TransferStatus.Cancelled),
 
-            // Something of what was asked for is not in Gidecekler yet, and something is: a half-picked transfer is both. A bound
-            // one is picked as far as it has goods allocated (T2-08, K10): what was cut from it nobody can pick.
-            ToPickState => query.Where(t => t.Status == TransferStatus.Preparing && working.Contains(t.SourceBranchId)
-                && lines.Any(l => l.TransferId == t.Id && (t.OrderId != null
-                    ? l.AllocatedQuantity > 0
-                    : l.Quantity > goods.Where(q => q.DocumentId == t.Id && q.ProductId == l.ProductId && q.BinKind == BinKind.Outgoing).Sum(q => q.Quantity)))),
+            // Something of it is still to be picked, or something is in Gidecekler: a half-picked transfer is both.
+            ToPickState => ToPick(db, query.Where(t => working.Contains(t.SourceBranchId))),
             // What was picked for a cancelled order goes back to a shelf (T2-09, K4): "Araç çıktı" refuses it.
             AwaitingVehicleState => query.Where(t => t.Status == TransferStatus.Preparing && working.Contains(t.SourceBranchId)
                 && !cancelled.Any(o => o.Id == t.OrderId)
                 && goods.Any(q => q.DocumentId == t.Id && q.BinKind == BinKind.Outgoing)),
 
-            // A vehicle nothing was taken over from yet.
-            IncomingState => query.Where(t => t.Status == TransferStatus.OnTheWay && working.Contains(t.TargetBranchId)
-                && untouched.Any(m => m.DocumentId == t.Id)),
+            IncomingState => Incoming(db, query.Where(t => working.Contains(t.TargetBranchId))),
 
             // Goods that did not come with the rest, or a report of surplus goods nobody answered.
             DifferenceState => query.Where(t => working.Contains(t.SourceBranchId)

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Operations;
 
 namespace Otomasyon.Modules.Inventory.Receiving;
@@ -172,9 +173,13 @@ internal sealed partial class ReceiptService
         }
 
         var awaiting = await receipts!.CountAsync(r => r.Status == ReceiptStatus.AwaitingControl, cancellationToken);
-        var open = await db.GoodsReceiptDiscrepancies.AsNoTracking()
-            .Where(d => d.Status == DiscrepancyStatus.Open || d.Status == DiscrepancyStatus.ReturnPending)
-            .CountAsync(d => receipts!.Any(r => r.Id == d.ReceiptId && r.Status == ReceiptStatus.Controlled), cancellationToken);
+        var open = await ToDecide(db, receipts!).CountAsync(cancellationToken);
         return (new ReceiptSummary(awaiting, open), null);
     }
+
+    /// <summary>The discrepancies of the receipts somebody still has to decide on, or to give the goods back for.</summary>
+    internal static IQueryable<GoodsReceiptDiscrepancy> ToDecide(InventoryDbContext db, IQueryable<GoodsReceipt> receipts) =>
+        db.GoodsReceiptDiscrepancies.AsNoTracking()
+            .Where(d => (d.Status == DiscrepancyStatus.Open || d.Status == DiscrepancyStatus.ReturnPending)
+                && receipts.Any(r => r.Id == d.ReceiptId && r.Status == ReceiptStatus.Controlled));
 }

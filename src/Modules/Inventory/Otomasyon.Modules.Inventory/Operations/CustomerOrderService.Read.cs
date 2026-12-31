@@ -199,7 +199,7 @@ internal sealed partial class CustomerOrderService
         var arrived = (await OrderWaiting.ReadAsync(db, open, arrivedOnly: true, cancellationToken)).Select(w => w.OrderId).ToHashSet();
         var overdue = (await OrderStanding.ReadAsync(db, open, today, cancellationToken)).Overdue;
         var toPick = (await ToPick(open).Select(o => o.Id).ToListAsync(cancellationToken)).ToHashSet();
-        var awaiting = await AwaitingDeliveryAsync(open, cancellationToken);
+        var awaiting = await AwaitingDeliveryAsync(db, open, cancellationToken);
 
         // Only orders are overdue, arrived or to be picked, so an expired reservation can repeat in the last row alone (no operation
         // brings its goods there today).
@@ -229,9 +229,9 @@ internal sealed partial class CustomerOrderService
     /// The documents of <paramref name="open"/> that have goods in Gidecekler that the customer still gets (T2-09, K4); those
     /// of a cancelled or lowered order wait for a shelf.
     /// </summary>
-    private async Task<List<CustomerOrder>> AwaitingDeliveryAsync(IQueryable<CustomerOrder> open, CancellationToken cancellationToken)
+    internal static async Task<List<CustomerOrder>> AwaitingDeliveryAsync(InventoryDbContext db, IQueryable<CustomerOrder> open, CancellationToken cancellationToken)
     {
-        var waiting = await WithGoodsWaiting(open.Where(o => o.CancelledAt == null), includeReserved: false).ToListAsync(cancellationToken);
+        var waiting = await WithGoodsWaiting(db, open.Where(o => o.CancelledAt == null), includeReserved: false).ToListAsync(cancellationToken);
         var deliverable = (await OrderPutBack.ReadAsync(db, waiting, cancellationToken))
             .Where(g => g.Value is { InOutgoing: > 0, Deliverable: > 0 }).Select(g => g.Key.OrderId).ToHashSet();
         return [.. waiting.Where(o => deliverable.Contains(o.Id))];

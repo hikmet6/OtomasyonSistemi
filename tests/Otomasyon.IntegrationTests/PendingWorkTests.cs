@@ -201,6 +201,18 @@ public sealed class PendingWorkTests
         }
     }
 
+    /// <summary>A notification goes to whoever has the row of its work: the rows the server names for that stand here with the same permissions.</summary>
+    [Fact]
+    public void The_rows_the_notifications_go_by_are_rows_of_the_screen()
+    {
+        var sources = PendingWork.Sources.ToDictionary(s => s.Key);
+
+        Assert.Equal(
+            ["sayim-onay", "siparis-mal-geldi", "teslim-bekleyen", "toplanacak", "transfer-gelecek", "transfer-toplanacak", "uyusmazlik-acik"],
+            PendingRows.Notified.Select(r => r.Key).Order());
+        Assert.All(PendingRows.Notified, r => Assert.Equal(sources[r.Key].Permissions.Order(), r.Permissions.Order()));
+    }
+
     [Fact]
     public async Task The_receipt_rows_share_one_summary_for_the_chosen_location()
     {
