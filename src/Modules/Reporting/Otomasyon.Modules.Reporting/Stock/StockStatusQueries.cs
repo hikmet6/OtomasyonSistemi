@@ -3,6 +3,7 @@ using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Reporting.Contracts;
 using Otomasyon.Modules.Reporting.Persistence;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Reporting.Stock;
 
@@ -337,7 +338,7 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
         if (filter.Text is { } text)
         {
             var code = text.ToUpperInvariant();
-            var normalized = ReportRules.NormalizeCode(text);
+            var normalized = CodeNormalizer.Normalize(text);
             query = normalized.Length == 0
                 ? query.Where(p => p.InternalCode!.Contains(code))
                 : query.Where(p => p.InternalCode!.Contains(code) || p.NormalizedDesignation!.Contains(normalized));
@@ -379,7 +380,7 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
         if (filter.Text is { } text)
         {
             var code = text.ToUpperInvariant();
-            var normalized = ReportRules.NormalizeCode(text);
+            var normalized = CodeNormalizer.Normalize(text);
             query = normalized.Length == 0
                 ? query.Where(b => b.InternalCode!.Contains(code))
                 : query.Where(b => b.InternalCode!.Contains(code) || b.NormalizedDesignation!.Contains(normalized));

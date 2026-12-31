@@ -9,7 +9,7 @@ namespace Otomasyon.Modules.Catalog.Search;
 internal static class IdentifierKeys
 {
     /// <summary>A barcode as written, trimmed, upper case: barcodes are unique without case (ProductWriter).</summary>
-    public static string Barcode(string? text) => string.Concat((text ?? string.Empty).Trim().Select(CodeNormalizer.Upper));
+    public static string Barcode(string? text) => CodeNormalizer.UpperTrimmed(text);
 
     /// <summary>An internal code without its hyphen: <c>RSB-000001</c>, <c>rsb000001</c> and <c>rsb 000001</c> read alike.</summary>
     public static string InternalCode(string? text) => CodeNormalizer.Normalize(text);

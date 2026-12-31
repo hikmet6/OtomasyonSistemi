@@ -8,6 +8,7 @@ using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Catalog.Search;
 using Otomasyon.Modules.Catalog.Writing;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Catalog;
 

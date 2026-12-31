@@ -4,6 +4,7 @@ using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Catalog.Writing;
 

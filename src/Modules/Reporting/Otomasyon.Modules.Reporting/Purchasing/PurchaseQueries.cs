@@ -262,7 +262,7 @@ internal sealed class PurchaseQueries(
             return (_, _) => true;
         }
 
-        var (code, normalized, name) = (text.ToUpperInvariant(), ReportRules.NormalizeCode(text), SearchText.Fold(text));
+        var (code, normalized, name) = (text.ToUpperInvariant(), CodeNormalizer.Normalize(text), SearchText.Fold(text));
         return (label, card) => Named(label) || Named(card.BrandName)
             || card.InternalCode.Contains(code, StringComparison.OrdinalIgnoreCase)
             || (normalized.Length > 0 && card.NormalizedDesignation.Contains(normalized, StringComparison.OrdinalIgnoreCase));

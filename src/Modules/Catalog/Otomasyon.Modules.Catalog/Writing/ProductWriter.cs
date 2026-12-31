@@ -5,6 +5,7 @@ using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.SharedKernel;
 using Otomasyon.SharedKernel.Live;
 
 namespace Otomasyon.Modules.Catalog.Writing;

@@ -142,35 +142,4 @@ internal static class ReportRules
         var midnight = day.ToDateTime(TimeOnly.MinValue);
         return new DateTimeOffset(midnight, IstanbulTime.Zone.GetUtcOffset(midnight));
     }
-
-    /// <summary>
-    /// A code as the catalog stores its normalized designation, for a "contains" filter: upper case without the culture
-    /// (a Turkish <c>i</c> stays <c>I</c>), blanks, hyphens and dots removed, a slash kept only between two digits.
-    /// A copy of Catalog's internal <c>CodeNormalizer</c>: if that normalization changes, change this with it (review 15, N-4).
-    /// </summary>
-    public static string NormalizeCode(string text)
-    {
-        var kept = new System.Text.StringBuilder(text.Length);
-        foreach (var c in text)
-        {
-            if (!char.IsWhiteSpace(c) && c is not ('-' or '.'))
-            {
-                kept.Append(c is 'İ' or 'ı' ? 'I' : char.ToUpperInvariant(c));
-            }
-        }
-
-        var folded = kept.ToString();
-        var result = new System.Text.StringBuilder(folded.Length);
-        for (var i = 0; i < folded.Length; i++)
-        {
-            if (folded[i] == '/' && !(i > 0 && i < folded.Length - 1 && char.IsAsciiDigit(folded[i - 1]) && char.IsAsciiDigit(folded[i + 1])))
-            {
-                continue;
-            }
-
-            result.Append(folded[i]);
-        }
-
-        return result.ToString();
-    }
 }

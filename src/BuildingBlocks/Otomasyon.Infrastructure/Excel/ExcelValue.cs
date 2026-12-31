@@ -132,8 +132,7 @@ public static class ExcelValue
 
     /// <summary>
     /// A code in upper case with the invariant culture (a Turkish culture would make <c>i</c> an <c>İ</c>); <c>ı</c> and
-    /// <c>İ</c> become a plain <c>I</c>, as the catalog's code normalizer does.
+    /// <c>İ</c> become a plain <c>I</c>, as in every code (<see cref="CodeNormalizer"/>).
     /// </summary>
-    public static string Upper(string text) =>
-        string.Concat(text.Trim().Select(c => c is 'İ' or 'ı' ? 'I' : char.ToUpperInvariant(c)));
+    public static string Upper(string text) => CodeNormalizer.UpperTrimmed(text);
 }

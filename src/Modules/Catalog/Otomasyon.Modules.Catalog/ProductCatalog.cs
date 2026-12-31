@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Catalog;
 
@@ -44,7 +45,7 @@ internal sealed class ProductCatalog(CatalogDbContext db) : IProductCatalog
     public async Task<IReadOnlyList<ProductInfo>> FindByCodeAsync(string code, CancellationToken cancellationToken = default)
     {
         var normalized = CodeNormalizer.Normalize(code);
-        var upper = string.Concat((code ?? string.Empty).Trim().Select(CodeNormalizer.Upper));
+        var upper = CodeNormalizer.UpperTrimmed(code);
         if (normalized.Length == 0)
         {
             return [];
@@ -141,7 +142,7 @@ internal sealed class ProductCatalog(CatalogDbContext db) : IProductCatalog
         if (!string.IsNullOrWhiteSpace(text))
         {
             var normalized = CodeNormalizer.Normalize(text);
-            var upper = string.Concat(text.Trim().Select(CodeNormalizer.Upper));
+            var upper = CodeNormalizer.UpperTrimmed(text);
             cards = normalized.Length == 0
                 ? cards.Where(p => p.InternalCode.Contains(upper))
                 : cards.Where(p => p.InternalCode.Contains(upper) || p.NormalizedDesignation.Contains(normalized));
