@@ -621,18 +621,17 @@ internal sealed partial class CustomerOrderService
     /// (<see cref="ArrivalNotifications.StartsOver"/>), counted apart like its moved stock. What it frees may be what other orders wait for, and
     /// <paramref name="orderId"/> itself may wait again; one it opens (<paramref name="isNew"/>) tells of no arrival.
     /// </summary>
-    private async Task<OperationProblem?> WriteAsync(
+    private Task<OperationProblem?> WriteAsync(
         Func<CancellationToken, Task<IEnumerable<(Guid BranchId, Guid ProductId)>>> rows,
         Func<HashSet<(Guid BranchId, Guid ProductId)>, CancellationToken, Task<OperationProblem?>> write, Guid orderId, bool isNew,
-        CancellationToken cancellationToken)
-    {
-        var (attempts, overtaken) = (0, 0);
-        while (attempts < StockPosting.MaxAttempts && overtaken < StockPosting.MaxMovedAttempts)
-        {
-            db.ChangeTracker.Clear();
-            notifications.Clear();
-            await using (var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken))
+        CancellationToken cancellationToken) =>
+        StepRetry.RunAsync<OperationProblem?>(
+            db,
+            async () =>
             {
+                db.ChangeTracker.Clear();
+                notifications.Clear();
+                await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken);
                 try
                 {
                     var locked = await AllocationStore.LockAsync(db, await rows(cancellationToken), cancellationToken);
@@ -650,10 +649,6 @@ internal sealed partial class CustomerOrderService
                     db.ChangeTracker.Clear();
                     return null;
                 }
-                catch (OrderMoved)
-                {
-                    attempts++;
-                }
                 catch (DbUpdateException exception) when (
                     ApiProblems.IsUniqueViolation(exception, OrderModel.EventKeyIndex) || ApiProblems.IsUniqueViolation(exception, OrderModel.PrimaryKey)
                     || ApiProblems.IsUniqueViolation(exception, TransferModel.PrimaryKey))
@@ -662,22 +657,8 @@ internal sealed partial class CustomerOrderService
                     db.ChangeTracker.Clear();
                     return Busy();
                 }
-                catch (Exception exception) when (StockPosting.IsDeadlock(exception))
-                {
-                    attempts++;
-                }
-                catch (Exception exception) when (ArrivalNotifications.StartsOver(exception))
-                {
-                    overtaken++;
-                }
-            }
-
-            db.ChangeTracker.Clear();
-            await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * Math.Min(attempts + overtaken, StockPosting.MaxAttempts)), cancellationToken);
-        }
-
-        return Busy();
-    }
+            },
+            Busy(), cancellationToken, startsOver: exception => exception is OrderMoved, overtaken: ArrivalNotifications.StartsOver);
 
     private static OperationProblem Busy() => new(StatusCodes.Status409Conflict, StockPosting.BusyMessage);
 }
