@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
+using MudBlazor;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -19,6 +20,8 @@ public sealed class DamagedScreenTests
     private static readonly Guid Piece = Guid.NewGuid();
     private static readonly BinInfo Shelf = new(Guid.NewGuid(), Depot, "DEPO", BinKind.Shelf, "AB01", null, true, true);
     private static readonly BinInfo Area = new(Guid.NewGuid(), Depot, "DEPO", BinKind.Damaged, BinAreas.DamagedCode, null, true, true);
+    private static readonly Guid Shop = Guid.NewGuid();
+    private static readonly BinInfo ShopArea = new(Guid.NewGuid(), Shop, "MGZ", BinKind.Damaged, BinAreas.DamagedCode, null, true, true);
     private static readonly ProductStockForm Form = new(Bearing, "RLM-1", "6205 ZZ", true, Piece, "Adet", false, [], false, false);
     private const string Mark = "Hasarlıya al";
     private const string Restore = "Rafa geri al";
@@ -104,6 +107,40 @@ public sealed class DamagedScreenTests
         Assert.Equal(501, place.Screen.Buttons(Restore).Count);
     }
 
+    /// <summary>Another location chosen while Hasarlı of the first is still read, or its shelves: the answer that comes later about the first is dropped.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_slower_answer_of_the_location_before_is_dropped(bool shelves)
+    {
+        await using var place = new Place { HasShop = true };
+        var page = await place.Screen.ShowAsync<DamagedPage>([]);
+        var slow = new TaskCompletionSource();
+        (place.Late, place.LateShelves) = shelves ? (Task.CompletedTask, slow.Task) : (slow.Task, Task.CompletedTask);
+        var first = place.ChooseAsync(Depot);
+        await place.ChooseAsync(Shop);
+        Assert.Equal((false, true), Shown(await place.Screen.HtmlAsync(page)));
+
+        slow.SetResult();
+        await first;
+        Assert.Equal((false, true), Shown(await place.Screen.HtmlAsync(page)));
+    }
+
+    private static (bool Depot, bool Shop) Shown(string html) => (html.Contains("6205 ZZ", StringComparison.Ordinal), html.Contains("6004 ZZ", StringComparison.Ordinal));
+
+    /// <summary>A reading that failed is not an empty area.</summary>
+    [Fact]
+    public async Task An_area_that_was_not_read_is_not_called_empty()
+    {
+        await using var place = new Place { HasShop = true, AreaFails = true };
+        var page = await place.Screen.ShowAsync<DamagedPage>([]);
+        await place.ChooseAsync(Shop);
+
+        var html = await place.Screen.HtmlAsync(page);
+        Assert.Contains("Hasarlı alanı okunamadı: Bağlantı yok.", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Hasarlı alanı boş", html, StringComparison.Ordinal);
+    }
+
     private sealed class Place : IAsyncDisposable
     {
         public Place() => Screen = ComponentRenderer.CreateFor([InventoryPermissions.DamagedMark, InventoryPermissions.DamagedRestore], services =>
@@ -113,10 +150,16 @@ public sealed class DamagedScreenTests
                 switch (name)
                 {
                     case nameof(IInventoryClient.GetBinBranchesAsync):
-                        return Of<IReadOnlyList<BinBranchSummary>>([new(Depot, "DEPO", "Depo", true, 1, 1)]);
+                        return Of<IReadOnlyList<BinBranchSummary>>([new(Depot, "DEPO", "Depo", true, 1, 1), .. HasShop ? [new BinBranchSummary(Shop, "MGZ", "Mağaza", true, 1, 1)] : Array.Empty<BinBranchSummary>()]);
                     case nameof(IInventoryClient.GetStorageConditionsAsync):
                         return Of<IReadOnlyList<StorageConditionInfo>>([]);
                     case nameof(IInventoryClient.GetBinsAsync):
+                        if ((Guid)args[0]! == Shop)
+                        {
+                            return Of<IReadOnlyList<BinInfo>>([ShopArea]);
+                        }
+
+                        await LateShelves;
                         return Of<IReadOnlyList<BinInfo>>([Area, Shelf]);
                     case nameof(IInventoryClient.ResolveBinAsync):
                         await Lookup;
@@ -125,10 +168,14 @@ public sealed class DamagedScreenTests
                         throw new NotSupportedException(name);
                 }
             }));
-            services.AddSingleton(Fake.Of<IStockClient>((name, args) => Task.FromResult<object>(name == nameof(IStockClient.GetBinContentsAsync)
-                ? Of(new BinContents(Area, Rows, [.. Enumerable.Range(0, Rows).Skip((int)args[1]!).Take((int)args[2]!).Select(_ =>
-                    new BinContentRow(Bearing, "RLM-1", "6205 ZZ", Piece, Guid.NewGuid(), new DateOnly(2026, 12, 1), Guid.NewGuid(), 3, default))]))
-                : throw new NotSupportedException(name))));
+            services.AddSingleton(Fake.Of<IStockClient>(async (name, args) =>
+            {
+                Assert.Equal(nameof(IStockClient.GetBinContentsAsync), name);
+                var shop = (Guid)args[0]! == ShopArea.Id;
+                await (shop ? Task.CompletedTask : Late);
+                return AreaFails ? ApiResult<BinContents>.Failed(["Bağlantı yok."]) : Of(new BinContents(Area, Rows, [.. Enumerable.Range(0, Rows).Skip((int)args[1]!).Take((int)args[2]!).Select(_ =>
+                    new BinContentRow(Bearing, "RLM-1", shop ? "6004 ZZ" : "6205 ZZ", Piece, Guid.NewGuid(), new DateOnly(2026, 12, 1), Guid.NewGuid(), 3, default))]));
+            }));
             services.AddSingleton(Fake.Of<IStockOperationsClient>((name, args) =>
             {
                 switch (name)
@@ -153,6 +200,17 @@ public sealed class DamagedScreenTests
         /// <summary>How many rows Hasarlı holds.</summary>
         public int Rows { get; init; } = 1;
 
+        /// <summary>A second location, so none is chosen when the page opens.</summary>
+        public bool HasShop { get; init; }
+
+        public bool AreaFails { get; init; }
+
+        /// <summary>Hasarlı of the depot is answered once this is done.</summary>
+        public Task Late { get; set; } = Task.CompletedTask;
+
+        /// <summary>The bins of the depot are answered once this is done.</summary>
+        public Task LateShelves { get; set; } = Task.CompletedTask;
+
         /// <summary>A shelf is answered once this is done.</summary>
         public Task Lookup { get; set; } = Task.CompletedTask;
 
@@ -166,6 +224,9 @@ public sealed class DamagedScreenTests
             await Screen.RunAsync(() => Screen.Parts<ProductPicker>().Single().ValueChanged.InvokeAsync(Form));
             await Screen.TypeAsync("Miktar", "1");
         }
+
+        public Task ChooseAsync(Guid branch) =>
+            Screen.RunAsync(() => Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Lokasyon").ValueChanged.InvokeAsync(branch));
 
         public ValueTask DisposeAsync() => Screen.DisposeAsync();
     }

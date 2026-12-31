@@ -98,6 +98,11 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
         }
 
         var bins = await inventory.GetBinsAsync(Branch.BranchId);
+        if (Branch?.BranchId != branchId)
+        {
+            return; // Another location was chosen meanwhile: these are not its bins.
+        }
+
         Bins = bins.Succeeded ? bins.Value!.ToDictionary(b => b.Id) : new Dictionary<Guid, BinInfo>();
         Error = bins.Succeeded ? Error : bins.ErrorText;
     }

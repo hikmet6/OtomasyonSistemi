@@ -70,6 +70,10 @@ else
     {
         <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
     }
+    else if (areaError is not null)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-4">Hasarlı alanı okunamadı: @areaError</MudAlert>
+    }
     else if (areaRows.Count == 0)
     {
         <MudText Typo="Typo.body2" Class="mb-4">@(session.Branch is null ? "Lokasyonu seçin." : "Bu lokasyonun Hasarlı alanı boş.")</MudText>
@@ -188,6 +192,8 @@ else
     private IReadOnlyList<StockReasonInfo> wasteReasons = [];
     private List<BinContentRow> areaRows = [];
     private bool loadingArea;
+    private string? areaError;
+    private readonly LatestRead areaRead = new();
     private RowAction? active;
     private StockOperationResult? done;
     private string summary = string.Empty;
@@ -238,19 +244,31 @@ else
         await LoadAreaAsync();
     }
 
+    /// <summary>Reads Hasarlı of the location; an answer about the location before it is dropped, however late it comes.</summary>
     private async Task LoadAreaAsync()
     {
+        var turn = areaRead.Start();
         active = null;
         areaRows = [];
+        areaError = null;
+        loadingArea = false;
         if (session.Area(BinKind.Damaged) is not { } area)
         {
+            // Every location has the area: without any bin they were not read.
+            areaError = session.Branch is not null && session.Bins.Count == 0 ? session.Error : null;
             return;
         }
 
         loadingArea = true;
         var page = await Stock.GetWholeBinAsync(area.Id);
+        if (!areaRead.IsLatest(turn))
+        {
+            return;
+        }
+
         loadingArea = false;
         areaRows = page.Succeeded ? [.. page.Value!.Rows] : [];
+        areaError = page.Succeeded ? null : page.ErrorText;
     }
 
     private async Task OpenAsync(BinContentRow row, AreaAction kind)

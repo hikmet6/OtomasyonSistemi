@@ -22,7 +22,7 @@ else
     [Parameter, EditorRequired]
     public OperationSession Session { get; set; } = null!;
 
-    /// <summary>Raised after the location changed and its bins were read. Required: the choice is written into <see cref="Session"/>, which draws nothing.</summary>
+    /// <summary>Raised after the location changed and its bins were read, for the latest choice only. Required: the choice is written into <see cref="Session"/>, which draws nothing.</summary>
     [Parameter, EditorRequired]
     public EventCallback OnChanged { get; set; }
 
@@ -35,6 +35,10 @@ else
     private async Task ChooseAsync(Guid? branchId)
     {
         await Session.ChooseAsync(branchId);
-        await OnChanged.InvokeAsync();
+        if (Session.Branch?.BranchId == branchId)
+        {
+            // Otherwise another location was chosen while the bins of this one were read: that choice raises it.
+            await OnChanged.InvokeAsync();
+        }
     }
 }
