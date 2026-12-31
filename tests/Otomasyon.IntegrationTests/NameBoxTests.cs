@@ -3,16 +3,13 @@ using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using Otomasyon.Modules.Catalog.Contracts;
-using Otomasyon.Modules.Inventory.Contracts;
-using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Web.Ui.Catalog;
 using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Operations;
-using Otomasyon.Web.Ui.Organization;
-using Otomasyon.Web.Ui.Pages.Catalog;
 using Otomasyon.Web.Ui.Parties;
 using Otomasyon.Web.Ui.Search;
 using CardBox = Otomasyon.Web.Ui.Pages.Equivalence.ProductPicker;
@@ -61,6 +58,29 @@ public sealed class NameBoxTests
         var html = await OpenAsync<CardBox, ProductChoice>(screen, []);
 
         Assert.Equal((50, cut), (Count(html, "Kart 0"), html.Contains(MoreCards, StringComparison.Ordinal)));
+    }
+
+    /// <summary>The product box of the stock forms asks for one card more than it draws: that one says that there are more.</summary>
+    [Theory]
+    [InlineData(8, false)]
+    [InlineData(9, true)]
+    public async Task The_card_box_of_the_stock_forms_says_when_there_are_more(int found, bool cut)
+    {
+        List<SearchCard> cards = [.. Enumerable.Range(1, found).Select(n => new SearchCard(
+            Guid.NewGuid(), $"RLM-{n}", $"Kart {n:D3}", "Rulman", Guid.NewGuid(), "SKF", Guid.NewGuid(), "Rulman", null, "ad", true, ParseStatus.Parsed, [], null,
+            default, false, false, null, null, null))];
+        await using var screen = Boxes(services =>
+        {
+            services.AddSingleton(Fake.Of<IStockOperationsClient>((name, _) => throw new NotSupportedException(name)));
+            services.AddSingleton(Fake.Of<ISearchClient>((name, args) => name == nameof(ISearchClient.SearchAsync)
+                ? Of(new SearchResponse("6205", default, null, [new SearchGroup(null, [new SearchLayerResult(default, found, false, [.. cards.Take(((SearchQuery)args[0]!).Take!.Value)], found)])], [], [], [], false, 1))
+                : Task.FromResult<object>(ApiResult<CurrentDeviceResponse>.Failed(["Cihaz yok."]))));
+        });
+        var page = await screen.ShowAsync<StockCardBox>([]);
+        await screen.RunAsync(() => screen.Parts<ProductSearchBox>().Single().OnSearch.InvokeAsync("6205"));
+
+        var html = await screen.HtmlAsync(page);
+        Assert.Equal((8, cut), (Count(html, "Kart 0"), html.Contains(MoreStockCards, StringComparison.Ordinal)));
     }
 
     private static ComponentRenderer Boxes(Action<IServiceCollection> clients) => ComponentRenderer.CreateFor([], clients);

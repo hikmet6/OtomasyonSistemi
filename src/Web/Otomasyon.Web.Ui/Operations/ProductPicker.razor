@@ -65,6 +65,10 @@ else
                     }
                 </MudPaper>
             }
+            @if (more)
+            {
+                <MudText Typo="Typo.caption">İlk @MaxCards kart gösteriliyor; aramayı daraltın.</MudText>
+            }
         </div>
     }
 }
@@ -75,6 +79,9 @@ else
     private ProductSearchBox? box;
     private string text = string.Empty;
     private List<SearchCard> cards = [];
+
+    /// <summary>The search found more cards than the list draws.</summary>
+    private bool more;
     private bool busy;
     private string? message;
     private CancellationTokenSource? running;
@@ -131,13 +138,14 @@ else
         busy = true;
         try
         {
-            var result = await Search.SearchAsync(new SearchQuery(value, BranchId, Take: MaxCards), token);
+            var result = await Search.SearchAsync(new SearchQuery(value, BranchId, Take: MaxCards + 1), token);
             if (token.IsCancellationRequested)
             {
                 return;
             }
 
-            cards = result.Succeeded ? Cards(result.Value!) : [];
+            var found = result.Succeeded ? Cards(result.Value!) : [];
+            (cards, more) = ([.. found.Take(MaxCards)], found.Count > MaxCards);
             message = result.Succeeded ? (cards.Count == 0 ? "Bu aramaya uyan kart yok." : null) : result.ErrorText;
         }
         catch (OperationCanceledException)
@@ -224,8 +232,7 @@ else
     private static List<SearchCard> Cards(SearchResponse response) =>
         [.. (response.Resolved?.Cards ?? [])
             .Concat(response.Groups.SelectMany(g => g.Layers).SelectMany(l => l.Cards))
-            .DistinctBy(c => c.Id)
-            .Take(MaxCards)];
+            .DistinctBy(c => c.Id)];
 
     private CancellationToken Restart()
     {
