@@ -12,7 +12,8 @@ namespace Otomasyon.IntegrationTests;
 /// <summary>
 /// Makes a command of the inventory context lose a real deadlock (1205): its transaction and another one each hold a row of a
 /// table of this test's own and then ask for the other's; the other one has the higher priority, so SQL Server always ends the
-/// application's, and rolls back what it wrote before.
+/// application's, and rolls back what it wrote before. A command sent without a transaction gets one of its own, as SQL Server
+/// gives it.
 /// </summary>
 internal sealed class DeadlockMaker(Func<string> connectionString) : DbCommandInterceptor
 {
@@ -24,7 +25,7 @@ internal sealed class DeadlockMaker(Func<string> connectionString) : DbCommandIn
     /// <summary>How many deadlocks were made since <see cref="ArmAsync"/>.</summary>
     public int Made { get; private set; }
 
-    /// <summary>The next <paramref name="times"/> commands inside a transaction with this verb on this inventory table lose.</summary>
+    /// <summary>The next <paramref name="times"/> commands with this verb on this inventory table lose.</summary>
     public async Task ArmAsync(string onVerb, string onTable, int times)
     {
         await using var connection = new SqlConnection(connectionString());
@@ -52,7 +53,7 @@ internal sealed class DeadlockMaker(Func<string> connectionString) : DbCommandIn
 
     private async Task MakeAsync(DbCommand command)
     {
-        if (left == 0 || command.Transaction is null
+        if (left == 0
             || !command.CommandText.Contains(verb, StringComparison.Ordinal) || !command.CommandText.Contains(table, StringComparison.Ordinal))
         {
             return;
@@ -65,7 +66,8 @@ internal sealed class DeadlockMaker(Func<string> connectionString) : DbCommandIn
         await connection.OpenAsync();
         var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
         await RunAsync(connection, transaction, "SET DEADLOCK_PRIORITY HIGH; UPDATE dbo.DeadlockBait SET N += 1 WHERE Id = 2;");
-        await RunAsync((SqlConnection)command.Connection!, (SqlTransaction)command.Transaction, "UPDATE dbo.DeadlockBait SET N += 1 WHERE Id = 1;");
+        await RunAsync((SqlConnection)command.Connection!, (SqlTransaction?)command.Transaction,
+            (command.Transaction is null ? "BEGIN TRANSACTION; " : string.Empty) + "UPDATE dbo.DeadlockBait SET N += 1 WHERE Id = 1;");
         other = FinishAsync(connection, transaction);
         command.CommandText = "UPDATE dbo.DeadlockBait SET N += 1 WHERE Id = 2;\n" + command.CommandText;
     }

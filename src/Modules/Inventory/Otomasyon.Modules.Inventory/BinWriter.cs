@@ -26,6 +26,9 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
 
     public const string StaleMessage = "Raf siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
 
+    /// <summary>What an edit answers that lost every attempt to a deadlock.</summary>
+    private const string BusyMessage = "Raf şu an değişiyor, tekrar deneyin.";
+
     public const string ChangedWhileDeletingMessage = "Raf siz silerken başka biri tarafından değiştirildi; listeyi yenileyip yeniden deneyin.";
 
     public const string HistoryMessage = "Bu rafın stok geçmişi var; silinemez, pasife alınabilir.";
@@ -70,7 +73,10 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
         return await SaveAsync(bin, cancellationToken);
     }
 
-    public async Task<WriteResult<Bin>> UpdateAsync(Guid id, UpdateBinRequest request, CancellationToken cancellationToken)
+    public Task<WriteResult<Bin>> UpdateAsync(Guid id, UpdateBinRequest request, CancellationToken cancellationToken) =>
+        Stock.StepRetry.RunAsync(db, () => UpdateOnceAsync(id, request, cancellationToken), WriteError.Conflict(BusyMessage), cancellationToken);
+
+    private async Task<WriteResult<Bin>> UpdateOnceAsync(Guid id, UpdateBinRequest request, CancellationToken cancellationToken)
     {
         var bin = await db.Bins.SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
         if (bin is null)

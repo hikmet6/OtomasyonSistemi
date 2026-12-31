@@ -71,21 +71,29 @@ internal sealed partial class ReceiptService(
 
         // NO CACHE keeps restarts from skipping codes; the same key racing still burns one number.
         var code = await db.NextReceiptCodeAsync(cancellationToken);
-        db.GoodsReceipts.Add(new GoodsReceipt
-        {
-            Id = id,
-            CompanyId = companyId,
-            Code = code,
-            BranchId = request.BranchId,
-            SupplierId = header!.SupplierId,
-            ArrivalDate = header.ArrivalDate,
-            ExternalNo = header.ExternalNo,
-            Note = header.Note,
-            Status = ReceiptStatus.AwaitingControl,
-        });
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            var refused = await StepRetry.RunAsync<OperationProblem?>(db, async () =>
+            {
+                db.GoodsReceipts.Add(new GoodsReceipt
+                {
+                    Id = id,
+                    CompanyId = companyId,
+                    Code = code,
+                    BranchId = request.BranchId,
+                    SupplierId = header!.SupplierId,
+                    ArrivalDate = header.ArrivalDate,
+                    ExternalNo = header.ExternalNo,
+                    Note = header.Note,
+                    Status = ReceiptStatus.AwaitingControl,
+                });
+                await db.SaveChangesAsync(cancellationToken);
+                return null;
+            }, Busy, cancellationToken);
+            if (refused is not null)
+            {
+                return (null, refused, false);
+            }
         }
         catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, PrimaryKey))
         {
@@ -125,15 +133,21 @@ internal sealed partial class ReceiptService(
             return (null, invalid);
         }
 
-        var changed = await db.GoodsReceipts.Where(r => r.Id == id && r.Status == ReceiptStatus.AwaitingControl && r.RowVersion == version).ExecuteUpdateAsync(
-            set => set
-                .SetProperty(r => r.SupplierId, header!.SupplierId)
-                .SetProperty(r => r.ArrivalDate, header.ArrivalDate)
-                .SetProperty(r => r.ExternalNo, header.ExternalNo)
-                .SetProperty(r => r.Note, header.Note)
-                .SetProperty(r => r.UpdatedAt, clock.GetUtcNow())
-                .SetProperty(r => r.UpdatedBy, user.UserId),
-            cancellationToken);
+        var changed = await StepRetry.RunAsync<int?>(db, async () =>
+            await db.GoodsReceipts.Where(r => r.Id == id && r.Status == ReceiptStatus.AwaitingControl && r.RowVersion == version).ExecuteUpdateAsync(
+                set => set
+                    .SetProperty(r => r.SupplierId, header!.SupplierId)
+                    .SetProperty(r => r.ArrivalDate, header.ArrivalDate)
+                    .SetProperty(r => r.ExternalNo, header.ExternalNo)
+                    .SetProperty(r => r.Note, header.Note)
+                    .SetProperty(r => r.UpdatedAt, clock.GetUtcNow())
+                    .SetProperty(r => r.UpdatedBy, user.UserId),
+                cancellationToken), null, cancellationToken);
+        if (changed is null)
+        {
+            return (null, Busy);
+        }
+
         if (changed == 1)
         {
             return (await DetailOfAsync(id, cancellationToken), null);
@@ -178,16 +192,22 @@ internal sealed partial class ReceiptService(
             return (null, invalid);
         }
 
-        var cancelled = await db.GoodsReceipts.Where(r => r.Id == id && r.Status == ReceiptStatus.AwaitingControl).ExecuteUpdateAsync(
-            set => set
-                .SetProperty(r => r.Status, ReceiptStatus.Cancelled)
-                .SetProperty(r => r.CancelledAt, clock.GetUtcNow())
-                .SetProperty(r => r.CancelledBy, user.UserId)
-                .SetProperty(r => r.CancelReason, reason)
-                .SetProperty(r => r.UpdatedAt, clock.GetUtcNow())
-                .SetProperty(r => r.UpdatedBy, user.UserId),
-            cancellationToken);
-        return cancelled == 0 ? (null, NotAwaiting) : (await DetailOfAsync(id, cancellationToken), null);
+        var cancelled = await StepRetry.RunAsync<int?>(db, async () =>
+            await db.GoodsReceipts.Where(r => r.Id == id && r.Status == ReceiptStatus.AwaitingControl).ExecuteUpdateAsync(
+                set => set
+                    .SetProperty(r => r.Status, ReceiptStatus.Cancelled)
+                    .SetProperty(r => r.CancelledAt, clock.GetUtcNow())
+                    .SetProperty(r => r.CancelledBy, user.UserId)
+                    .SetProperty(r => r.CancelReason, reason)
+                    .SetProperty(r => r.UpdatedAt, clock.GetUtcNow())
+                    .SetProperty(r => r.UpdatedBy, user.UserId),
+                cancellationToken), null, cancellationToken);
+        return cancelled switch
+        {
+            null => (null, Busy),
+            0 => (null, NotAwaiting),
+            _ => (await DetailOfAsync(id, cancellationToken), null),
+        };
     }
 
     /// <summary>The reason text of a reversal-list reason and its note ("Yanlış girildi: çift açıldı").</summary>

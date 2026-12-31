@@ -10,12 +10,17 @@ namespace Otomasyon.IntegrationTests;
 /// <summary>
 /// The count and receipt steps that write no movement when SQL Server ends them for a deadlock (SOLID-10 B-bug-4): the step runs
 /// again and answers as if nothing had happened, written once; when it loses every time it says the stock is changing, and has
-/// written nothing. The lock order keeps these deadlocks away (ADR 0010, 0015); here they are made.
+/// written nothing. The lock order keeps these deadlocks away (ADR 0010, 0015); here they are made. The windows of a shelf and of
+/// a storage condition do the same, with a message of their own.
 /// </summary>
 public sealed class StepDeadlockTests(DeadlockApiFactory factory) : IClassFixture<DeadlockApiFactory>
 {
     /// <summary>The command that loses (late in the step, so that there is something to roll back), the request, and what must stand once it went through.</summary>
-    private sealed record Step(string Verb, string Table, Func<Task<HttpResponseMessage>> SendAsync, Func<Task> StandsAsync);
+    private sealed record Step(string Verb, string Table, Func<Task<HttpResponseMessage>> SendAsync, Func<Task> StandsAsync)
+    {
+        /// <summary>What it says when it lost every time.</summary>
+        public string Busy { get; init; } = StockPosting.BusyMessage;
+    }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -24,6 +29,8 @@ public sealed class StepDeadlockTests(DeadlockApiFactory factory) : IClassFixtur
         "count start", "count lines", "count line changed", "count line deleted", "count finished with a difference", "count finished without one",
         "count approved without a movement", "count sent back", "count cancelled",
         "receipt line", "receipt line changed", "receipt line deleted", "receipt controlled, nothing came", "receipt cancelled, nothing came", "shortage accepted",
+        "receipt opened", "receipt header changed", "receipt cancelled before its control",
+        "shelf changed", "shelf made passive", "condition added", "condition made the default",
     ];
 
     [Theory]
@@ -50,7 +57,9 @@ public sealed class StepDeadlockTests(DeadlockApiFactory factory) : IClassFixtur
         using (var busy = await step.SendAsync())
         {
             factory.Deadlocks.Disarm();
-            Assert.Equal((HttpStatusCode.Conflict, StockPosting.BusyMessage), await CountTestData.RefusedAsync(busy));
+            var problem = await StockOperationTestData.ProblemAsync(busy);
+            var said = problem.TryGetProperty("detail", out var detail) ? detail : problem.GetProperty("title"); // the writers of the definitions say it there
+            Assert.Equal((HttpStatusCode.Conflict, step.Busy), (busy.StatusCode, said.GetString()));
             Assert.Equal(StockPosting.MaxAttempts, factory.Deadlocks.Made);
         }
 
@@ -64,7 +73,55 @@ public sealed class StepDeadlockTests(DeadlockApiFactory factory) : IClassFixtur
         factory.Deadlocks.Disarm();
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
         var product = (await world.GreaseAsync()).Id;
-        return name.StartsWith("count", StringComparison.Ordinal) ? await CountStepAsync(name, world, product) : await ReceiptStepAsync(name, world, product);
+        return name.Split(' ')[0] switch
+        {
+            "count" => await CountStepAsync(name, world, product),
+            "shelf" => ShelfStep(name, world),
+            "condition" => await ConditionStepAsync(name, world),
+            _ => await ReceiptStepAsync(name, world, product),
+        };
+    }
+
+    private static Step ShelfStep(string name, StockWorld world)
+    {
+        var passive = name == "shelf made passive";
+        var shelf = world.Bin("AA01");
+        var request = new UpdateBinRequest("AA01", "Kapının yanı", !passive);
+        return new(
+            "UPDATE",
+            passive ? "CountTasks" : "Bins",
+            () => world.Admin.PutAsJsonAsync($"/api/bins/{shelf.Id}", request, Ct),
+            async () => Assert.Equal(("Kapının yanı", !passive), await world.InventoryAsync(async db =>
+            {
+                var stored = await db.Bins.AsNoTracking().SingleAsync(b => b.Id == shelf.Id, Ct);
+                return (stored.Note, stored.IsActive);
+            })))
+        {
+            Busy = "Raf şu an değişiyor, tekrar deneyin.",
+        };
+    }
+
+    private static async Task<Step> ConditionStepAsync(string name, StockWorld world)
+    {
+        const string busy = "Muhafaza durumu şu an değişiyor, tekrar deneyin.";
+        const string url = "/api/stock/conditions";
+        var title = $"Durum {Guid.NewGuid():N}"[..20];
+        if (name == "condition added")
+        {
+            return new("INSERT", "StorageConditions", () => world.Admin.PostAsJsonAsync(url, new SaveStorageConditionRequest(title, 50), Ct), async () =>
+                Assert.Equal(1, await world.InventoryAsync(db => db.StorageConditions.CountAsync(c => c.Name == title, Ct))))
+            {
+                Busy = busy,
+            };
+        }
+
+        var made = await world.Admin.PostAsync<StorageConditionInfo>(url, new SaveStorageConditionRequest(title, 50));
+        return new("UPDATE", "StorageConditions",
+            () => world.Admin.PutAsJsonAsync($"{url}/{made.Id}", new SaveStorageConditionRequest(title, 50, IsDefault: true), Ct),
+            async () => Assert.Equal([made.Id], await world.InventoryAsync(db => db.StorageConditions.Where(c => c.IsDefault).Select(c => c.Id).ToListAsync(Ct))))
+        {
+            Busy = busy,
+        };
     }
 
     private static async Task<Step> CountStepAsync(string name, StockWorld world, Guid product)
@@ -141,8 +198,27 @@ public sealed class StepDeadlockTests(DeadlockApiFactory factory) : IClassFixtur
         var admin = world.Admin;
         var lineId = Guid.NewGuid();
         var line = ReceiptTestData.Line(product, 4, 0, 0);
+        if (name == "receipt opened")
+        {
+            var open = ReceiptTestData.Open(world);
+            return new("INSERT", "GoodsReceipts", () => admin.PostAsJsonAsync("/api/receipts", open, Ct), async () =>
+                Assert.Equal(1, await world.InventoryAsync(db => db.GoodsReceipts.CountAsync(r => r.BranchId == world.Branch.Id, Ct))));
+        }
+
         var receipt = await admin.OpenedReceiptAsync(ReceiptTestData.Open(world));
         var id = receipt.Id;
+        switch (name)
+        {
+            case "receipt header changed":
+                var header = new ChangeReceiptRequest(receipt.Version, receipt.SupplierId, receipt.ArrivalDate, "IRS-7", "Notlu");
+                return new("UPDATE", "GoodsReceipts", () => admin.PutAsJsonAsync($"/api/receipts/{id}", header, Ct), async () =>
+                    Assert.Equal("IRS-7", (await admin.ReceiptAsync(id)).ExternalNo));
+            case "receipt cancelled before its control":
+                var wrong = await admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+                return new("UPDATE", "GoodsReceipts", () => admin.CancelReceiptAsync(id, new CancelReceiptRequest(wrong.Id)), async () =>
+                    Assert.Equal(ReceiptStatus.Cancelled, (await admin.ReceiptAsync(id)).Status));
+        }
+
         if (name == "receipt line")
         {
             return new("INSERT", "GoodsReceiptLines", () => admin.SaveLineAsync(id, lineId, line), () => LinesAsync(4));
