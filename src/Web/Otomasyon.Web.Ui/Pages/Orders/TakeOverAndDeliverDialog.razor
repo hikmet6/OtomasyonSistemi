@@ -40,10 +40,12 @@
                 <MudText Typo="Typo.body2">Teslim edilecek: <b>@Named(line.ProductId, line.Quantity).Text</b></MudText>
             }
         }
-        <TransferStepNotice Failure="Failure" Lost="Lost" Moved="@(Moved && taken is null)" LineFields="@(taken is null ? lineFields : null)" RowOf="@(taken is null ? RowOf : null)"
-                            LineName="@(taken is null ? null : line => line < refused.Count ? Named(refused[line].ProductId, 0).Name : null)" />
     </DialogContent>
     <DialogActions>
+        <DialogRefusal>
+            <TransferStepNotice Failure="Failure" Lost="Lost" Moved="@(Moved && taken is null)" LineFields="@(taken is null ? lineFields : null)" RowOf="@(taken is null ? RowOf : null)"
+                                LineName="@(taken is null ? null : line => line < refused.Count ? Named(refused[line].ProductId, 0).Name : null)" />
+        </DialogRefusal>
         <MudButton Class="touch-target" Disabled="Busy" OnClick="Leave">@(taken is null ? "Vazgeç" : "Kapat")</MudButton>
         @if (nothingToOffer is null)
         {

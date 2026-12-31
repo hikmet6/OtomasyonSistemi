@@ -35,9 +35,11 @@
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@over</MudAlert>
             }
         </div>
-        <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" />
     </DialogContent>
     <DialogActions>
+        <DialogRefusal>
+            <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" />
+        </DialogRefusal>
         <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">@(Over ? "Kapat" : "Vazgeç")</MudButton>
         @if (!Over)
         {

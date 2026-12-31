@@ -56,10 +56,12 @@
                       Error="@(OperationTexts.FieldError(failure, "receivedBy") is not null)" ErrorText="@OperationTexts.FieldError(failure, "receivedBy")" />
         <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense"
                       Error="@(OperationTexts.FieldError(failure, "note") is not null)" ErrorText="@OperationTexts.FieldError(failure, "note")" />
-        <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="@Short?.Quantity" Unit="@Short?.Line.BaseUnitName" LineFields="lineFields" NumberLines="true"
-                            RowOf="RowOf" NoBox="@((line, field) => field == "fromBinId" && line < sent.Count && !sent[line].FromShelf)" OnOverride="() => SendAsync(sentAll, pastAllocation: true)" />
     </DialogContent>
     <DialogActions>
+        <DialogRefusal>
+            <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="@Short?.Quantity" Unit="@Short?.Line.BaseUnitName" LineFields="lineFields" NumberLines="true"
+                                RowOf="RowOf" NoBox="@((line, field) => field == "fromBinId" && line < sent.Count && !sent[line].FromShelf)" OnOverride="() => SendAsync(sentAll, pastAllocation: true)" />
+        </DialogRefusal>
         <MudButton Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
         @if (rows.Any(r => !r.FromShelf))
         {

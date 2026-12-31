@@ -22,9 +22,11 @@
                 }
             </MudPaper>
         }
-        <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" />
     </DialogContent>
     <DialogActions>
+        <DialogRefusal>
+            <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" />
+        </DialogRefusal>
         <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
         <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || !rows.Any(r => r.Changed))" OnClick="SendAsync">Fiyatları kaydet</MudButton>
     </DialogActions>

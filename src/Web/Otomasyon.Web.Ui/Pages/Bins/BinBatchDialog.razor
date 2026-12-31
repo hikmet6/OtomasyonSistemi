@@ -36,11 +36,6 @@
         <MudTextField @bind-Value="note" Label="Not (isteğe bağlı, hepsine yazılır)" MaxLength="100" Variant="Variant.Outlined"
                       Margin="Margin.Dense" Class="mt-2 bins-input" />
 
-        @if (error is not null)
-        {
-            <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
-        }
-
         @if (report is not null)
         {
             <MudStack Row="true" Class="mt-3" Wrap="Wrap.Wrap">
@@ -79,6 +74,10 @@
         }
     </DialogContent>
     <DialogActions>
+        @if (error is not null)
+        {
+            <DialogRefusal><MudAlert Severity="Severity.Error">@error</MudAlert></DialogRefusal>
+        }
         <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
         <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="busy" OnClick="CheckAsync">Kontrol et</MudButton>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(busy || !CanAdd)" OnClick="AddAsync">

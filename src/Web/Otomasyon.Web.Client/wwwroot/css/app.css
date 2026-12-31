@@ -836,6 +836,17 @@ code {
     min-width: 44px;
 }
 
+/* Why a window refused to save: a line of its own above the buttons. Many messages scroll in it, so that the form keeps its room. */
+.mud-dialog .mud-dialog-actions:has(> .dialog-refusal) {
+    flex-wrap: wrap;
+}
+
+.dialog-refusal {
+    flex: 0 0 100%;
+    max-height: 30vh;
+    overflow-y: auto;
+}
+
 /* A document's code that is a link inside a table's cell: full height for a finger, a plain line for a mouse. */
 @media (pointer: coarse), (max-width: 599px) {
     .touch-link {

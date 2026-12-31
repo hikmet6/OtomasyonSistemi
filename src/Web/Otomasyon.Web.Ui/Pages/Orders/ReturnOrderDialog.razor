@@ -30,9 +30,11 @@
             <MudText Typo="Typo.caption" Class="d-block mb-2">@(split ? "Sipariş için olan mal rafta bu siparişe tahsisli kalır; fazlası kalmaz." : "Mal rafta bu siparişe tahsisli kalır.") Siparişten düşmek için "Miktarları değiştir" kullanın.</MudText>
         }
         <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" />
-        <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" NoBox="(line, field) => line < sent.Count && sent[line].HasNoBox(field)" />
     </DialogContent>
     <DialogActions>
+        <DialogRefusal>
+            <OperationErrorBand Failure="failure" LineFields="lineFields" NumberLines="true" RowOf="RowOf" NoBox="(line, field) => line < sent.Count && sent[line].HasNoBox(field)" />
+        </DialogRefusal>
         <MudButton Class="touch-target" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
         <MudButton Class="touch-target" Color="Color.Error" Variant="Variant.Filled" Disabled="@(busy || rows.Any(r => r.Problem is not null))" OnClick="SendAsync">Rafa geri al</MudButton>
     </DialogActions>

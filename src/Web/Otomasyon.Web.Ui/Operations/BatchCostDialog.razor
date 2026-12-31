@@ -77,14 +77,13 @@
                         : "Bu partinin girdiği lokasyonda işlem yetkiniz yok; fiyatı yazamazsınız.")
                 </MudText>
             }
-
-            @if (OperationTexts.OtherErrors(failure, boxes) is { Count: > 0 } others)
-            {
-                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@string.Join(" ", others)</MudAlert>
-            }
         }
     </DialogContent>
     <DialogActions>
+        @if (OperationTexts.OtherErrors(failure, boxes) is { Count: > 0 } others)
+        {
+            <DialogRefusal><MudAlert Severity="Severity.Error" Dense="true">@string.Join(" ", others)</MudAlert></DialogRefusal>
+        }
         <MudButton Disabled="busy" OnClick="() => MudDialog.Cancel()">Kapat</MudButton>
         @if (detail is { CanWrite: true })
         {

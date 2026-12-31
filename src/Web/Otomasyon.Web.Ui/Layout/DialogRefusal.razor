@@ -1,0 +1,8 @@
+@* Why a window refused to save, above its buttons in the DialogActions of a window longer than the screen: that part does not
+   scroll, so the message is seen wherever the user has scrolled to (SOLID-11 browser). *@
+<div class="dialog-refusal">@ChildContent</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public RenderFragment ChildContent { get; set; } = default!;
+}

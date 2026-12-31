@@ -44,6 +44,7 @@ public sealed class StaleAccessEditScreenTests
 
         await screen.TypeAsync("Ad soyad", "Ayşe Demir");
         await SaveTwiceAsync(screen, root);
+        DialogRefusalTests.AssertBesideTheButtons(Refusal, await screen.HtmlAsync(root));
 
         var card = new UserCard("Ayşe Yılmaz", "ayse@ornek.com", "555", true);
         Assert.Equal([new("Ayşe Demir", "ayse@ornek.com", "555", true, card), new("Ayşe Demir", "ayse@ornek.com", "555", true, card)], sent);
@@ -68,6 +69,7 @@ public sealed class StaleAccessEditScreenTests
 
         await screen.RunAsync(() => screen.Parts<MudCheckBox<bool>>().Single(b => b.Label == "Depo").ValueChanged.InvokeAsync(true));
         await SaveTwiceAsync(screen, root);
+        DialogRefusalTests.AssertBesideTheButtons(Refusal, await screen.HtmlAsync(root));
 
         Assert.Equal(2, sent.Count);
         Assert.All(sent, s => Assert.Equal(new[] { Sales.Id, Store.Id }.Order(), s.Roles.Order()));
@@ -98,6 +100,7 @@ public sealed class StaleAccessEditScreenTests
 
         await screen.RunAsync(() => screen.Parts<MudSelect<BranchAccessLevel?>>().Single().ValueChanged.InvokeAsync(BranchAccessLevel.Operate));
         await SaveTwiceAsync(screen, root);
+        DialogRefusalTests.AssertBesideTheButtons(Refusal, await screen.HtmlAsync(root));
 
         Assert.Equal(2, sent.Count);
         Assert.All(sent, s => Assert.Equal([new(depot.Id, BranchAccessLevel.Operate)], s.Access));

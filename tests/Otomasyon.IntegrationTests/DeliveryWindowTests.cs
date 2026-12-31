@@ -48,7 +48,7 @@ public sealed class DeliveryWindowTests
 
         await window.Screen.ClickAsync("Teslim et");
 
-        Assert.Contains($"Satır 1: {counted}", await window.HtmlAsync(), StringComparison.Ordinal);
+        DialogRefusalTests.AssertBesideTheButtons($"Satır 1: {counted}", await window.HtmlAsync());
     }
 
     /// <summary>The suggestions go on to other locations when the order's own has too little (P-23); a delivery takes none from there.</summary>

@@ -16,9 +16,11 @@
                                Label="@($"Gelen ({row.Goods.BaseUnitName})")" Error="@LineError(row, "quantity")" Disabled="Held" />
             </MudPaper>
         }
-        <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" LineFields="lineFields" RowOf="RowOf" />
     </DialogContent>
     <DialogActions>
+        <DialogRefusal>
+            <TransferStepNotice Failure="Failure" Lost="Lost" Moved="Moved" LineFields="lineFields" RowOf="RowOf" />
+        </DialogRefusal>
         <MudButton Class="touch-target" Disabled="Busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
         <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Busy || !AnyTyped)" OnClick="SubmitAsync">@(Lost ? TransferTexts.Resend : TransferTexts.Receive)</MudButton>
     </DialogActions>

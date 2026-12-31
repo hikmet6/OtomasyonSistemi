@@ -56,6 +56,17 @@ public sealed class ProductFormWindowTests
         Assert.Equal(!comes, (await place.Screen.HtmlAsync(window)).Contains(BaseCodeUnread, StringComparison.Ordinal));
     }
 
+    /// <summary>The window is longer than the screen: why the card is not saved stands beside Kaydet.</summary>
+    [Fact]
+    public async Task A_refused_save_is_said_beside_the_buttons()
+    {
+        await using var place = new Place();
+        var window = await place.OpenAsync();
+        await place.Screen.ClickAsync("Kaydet");
+
+        DialogRefusalTests.AssertBesideTheButtons("Kaydedilemedi.", await place.Screen.HtmlAsync(window));
+    }
+
     /// <summary>Kaydet pressed before the supplier's name has come does not take the supplier off the card.</summary>
     [Fact]
     public async Task The_supplier_stays_on_a_card_saved_before_its_name_has_come()

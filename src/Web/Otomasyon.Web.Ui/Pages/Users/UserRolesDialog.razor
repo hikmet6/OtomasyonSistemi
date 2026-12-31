@@ -19,14 +19,13 @@
                                  Label="@role.Name" Color="Color.Primary" />
                 </div>
             }
-
-            @if (error is not null)
-            {
-                <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
-            }
         }
     </DialogContent>
     <DialogActions>
+        @if (roles is not null && error is not null)
+        {
+            <DialogRefusal><MudAlert Severity="Severity.Error">@error</MudAlert></DialogRefusal>
+        }
         <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
         <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || roles is null)" OnClick="SaveAsync">Kaydet</MudButton>
     </DialogActions>
