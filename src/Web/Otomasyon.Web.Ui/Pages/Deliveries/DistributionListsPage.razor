@@ -41,13 +41,13 @@
     <FacetChip T="DistributionListState" Value="DistributionListState.Closed">@DistributionScreen.ClosedLists</FacetChip>
 </FacetChips>
 
-@if (error is not null)
+@if (paged.Error is not null)
 {
-    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    <MudAlert Severity="Severity.Error" Class="mb-2">@paged.Error</MudAlert>
 }
 
-<LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
-<MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="DistributionListItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+<LiveStaleBar Visible="paged.Changed" OnRefresh="paged.LoadAsync" />
+<MudTable Items="paged.Items" Loading="paged.Loading" Hover="true" Dense="true" T="DistributionListItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
           OnRowClick="args => Navigation.NavigateTo(DistributionScreen.Address(args.Item!.Id))" RowClass="search-stock">
     <HeaderContent>
         <MudTh>Liste</MudTh>
@@ -74,9 +74,9 @@
         <MudText>Bu süzgece uyan dağıtım listesi yok. Liste, Gidecekler'de siparişler seçilerek yapılır.</MudText>
     </NoRecordsContent>
 </MudTable>
-@if (items.Count < total)
+@if (paged.Items.Count < paged.Total)
 {
-    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@items.Count / @total)</MudButton>
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
 }
 
 @code {
@@ -87,25 +87,20 @@
     private PartyListItem? customer;
     private string? code;
     private DistributionListState state;
-    private List<DistributionListItem> items = [];
-    private int total;
-    private bool loading = true;
-    private string? error;
-    private int generation;
-    private bool listChanged;
-    private readonly LiveListReload reload = new(PageSize);
+    private LivePagedList<DistributionListItem, DistributionListPage> paged = null!;
     private LiveRefresher? live;
 
     private DistributionListQuery Query(int skip) => new(branchId, state, code, customer?.Id, skip, PageSize);
 
     protected override async Task OnInitializedAsync()
     {
+        paged = new(PageSize, skip => Lists.ListAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged);
         // A list made or closed, or one of its orders delivered, taken back or cancelled.
-        live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(ReloadSilentlyAsync));
+        live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(paged.ReloadSilentlyAsync));
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     public void Dispose() => live?.Dispose();
@@ -114,106 +109,24 @@
     {
         branchId = value;
         await Location.RememberAsync(value);
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task CustomerChangedAsync(PartyListItem? value)
     {
         customer = value;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task CodeChangedAsync(string? value)
     {
         code = value;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task StateChangedAsync(DistributionListState value)
     {
         state = value;
-        await LoadAsync();
-    }
-
-    /// <summary>The first page; an answer overtaken by a newer filter is dropped.</summary>
-    private async Task LoadAsync()
-    {
-        var mine = ++generation;
-        loading = true;
-        listChanged = false;
-        reload.Loading();
-        var page = await Lists.ListAsync(Query(0));
-        if (mine != generation)
-        {
-            return;
-        }
-
-        loading = false;
-        error = page.Succeeded ? null : page.ErrorText;
-        items = [.. page.Value?.Items ?? []];
-        total = page.Value?.Total ?? 0;
-        ReadAgainIfAsked();
-    }
-
-    /// <summary>
-    /// The live read (ADR 0014): the first page is read again under the same filters and replaces the list when it is in (a
-    /// failed read keeps it); once "Daha fazla" brought more, the list stays and the bar offers Yenile.
-    /// </summary>
-    private async Task ReloadSilentlyAsync()
-    {
-        switch (reload.Next(loading, items.Count))
-        {
-            case LiveReloadStep.Later:
-                return;
-            case LiveReloadStep.ShowBar:
-                listChanged = true;
-                StateHasChanged();
-                return;
-        }
-
-        var (mine, shown) = (generation, items.Count);
-        var page = await Lists.ListAsync(Query(0));
-        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
-        {
-            error = null;
-            items = [.. page.Value!.Items];
-            total = page.Value.Total;
-        }
-
-        StateHasChanged();
-        ReadAgainIfAsked();
-    }
-
-    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
-    private void ReadAgainIfAsked()
-    {
-        if (reload.Again(loading))
-        {
-            _ = InvokeAsync(ReloadSilentlyAsync);
-        }
-    }
-
-    private async Task MoreAsync()
-    {
-        var mine = generation;
-        loading = true;
-        var page = await Lists.ListAsync(Query(items.Count));
-        if (mine != generation)
-        {
-            return;
-        }
-
-        loading = false;
-        if (page.Succeeded)
-        {
-            items.AddRange(page.Value!.Items);
-            total = page.Value.Total;
-        }
-        else
-        {
-            error = page.ErrorText;
-        }
-
-        ReadAgainIfAsked();
+        await paged.LoadAsync();
     }
 }
