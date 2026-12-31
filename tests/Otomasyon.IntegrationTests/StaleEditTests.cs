@@ -246,6 +246,66 @@ public sealed class StaleEditTests(OtomasyonApiFactory factory) : IClassFixture<
             (to, version) => new SaveBaseCodeRuleRequest(category.Id, "68##", to, null, version), "Kural", ["619##", "620##", "621##"]);
     }
 
+    /// <summary>The window is told about the change, not about a rule its data breaks (ADR 0028).</summary>
+    [Theory]
+    [InlineData("Profil")]
+    [InlineData("Sözlük kaydı")]
+    [InlineData("Grup")]
+    [InlineData("Kart")]
+    public async Task A_stale_window_that_also_breaks_a_rule_hears_of_the_change(string subject)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (url, first, broken) = await OpenedAsync();
+
+        using var saved = await admin.PutAsJsonAsync(url, first, Ct);
+        Assert.True(saved.StatusCode == HttpStatusCode.OK, await saved.Content.ReadAsStringAsync(Ct));
+        using var refused = await admin.PutAsJsonAsync(url, broken, Ct);
+        await AssertStaleAsync(refused, subject);
+
+        async Task<(string Url, object First, object Broken)> OpenedAsync()
+        {
+            switch (subject)
+            {
+                case "Profil":
+                    var profile = new SaveBeltProfileRequest(CatalogTestData.NewProfileCode(), BeltKind.Narrow, BeltStructure.Plain, 22, 18, BeltLengthType.Lw, 56.5m, 94);
+                    var openedProfile = await admin.CreateBeltProfileAsync(profile);
+                    profile = profile with { RowVersion = openedProfile.RowVersion };
+                    return ($"/api/belt-profiles/{openedProfile.Id}", profile with { Note = "İlk" }, profile with { TopWidthMm = 0 });
+                case "Sözlük kaydı":
+                    var affix = EquivalenceTestData.Affix("W44", (await admin.CreateCategoryAsync()).Id);
+                    var openedAffix = await admin.CreateAffixAsync(affix);
+                    affix = affix with { RowVersion = openedAffix.RowVersion };
+                    return ($"/api/affixes/{openedAffix.Id}", affix with { Description = "İlk" }, affix with { Token = "" });
+                case "Grup":
+                    var group = new SaveEquivalenceGroupRequest(CatalogTestData.NewName("Grup"));
+                    var openedGroup = await admin.PostAsync<EquivalenceGroupSummary>("/api/equivalence/groups", group);
+                    group = group with { RowVersion = openedGroup.RowVersion };
+                    return ($"/api/equivalence/groups/{openedGroup.Id}", group with { Note = "İlk" }, group with { Name = "" });
+                default:
+                    var card = (await admin.CreateSetupAsync()).ProductRequest("6204");
+                    var openedCard = await admin.CreateProductAsync(card);
+                    card = card with { RowVersion = openedCard.RowVersion };
+                    return ($"/api/products/{openedCard.Id}", card with { Note = "İlk" }, card with { Designation = "" });
+            }
+        }
+    }
+
+    /// <summary>Stock that came meanwhile locks the card's units; a window opened before another change hears of the change first.</summary>
+    [Fact]
+    public async Task A_stale_card_whose_units_stock_has_locked_hears_of_the_change()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var request = new SaveProductRequest(world.Grease.Id, null, world.Brand.Id, "KİLİT-1", null, world.Piece.Id);
+        var card = await world.Admin.CreateProductAsync(request);
+        await world.ReceiveAsync(card.Id, "AA01", 1);
+        using var first = await world.Admin.PutAsJsonAsync($"/api/products/{card.Id}", request with { Note = "İlk", RowVersion = card.RowVersion }, Ct);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+
+        using var second = await world.Admin.PutAsJsonAsync($"/api/products/{card.Id}", request with { UnitId = world.Metre.Id, RowVersion = card.RowVersion }, Ct);
+
+        await AssertStaleAsync(second, "Kart");
+    }
+
     /// <summary>
     /// Both read, the first saves, the second is refused and changes nothing; whoever opens it again can save, and so can a
     /// request that sends no version (an open old tab, the Excel import).

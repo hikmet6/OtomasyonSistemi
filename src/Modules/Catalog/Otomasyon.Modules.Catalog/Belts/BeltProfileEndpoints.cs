@@ -74,6 +74,11 @@ internal static class BeltProfileEndpoints
             return Results.NotFound();
         }
 
+        if (RowVersions.IsStale(request.RowVersion, profile.RowVersion))
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, detail: StaleMessage);
+        }
+
         var isUsed = await db.BeltSpecs.AnyAsync(s => s.ProfileId == id, cancellationToken);
         if (await writer.ApplyAsync(request, profile, isUsed, cancellationToken) is { } problem)
         {
@@ -82,10 +87,6 @@ internal static class BeltProfileEndpoints
 
         // Even when only a pair changed, the profile itself counts as changed (who, when and its version).
         db.Entry(profile).State = EntityState.Modified;
-        if (request.RowVersion is { } version)
-        {
-            db.Entry(profile).Property(p => p.RowVersion).OriginalValue = version;
-        }
 
         try
         {
