@@ -3,7 +3,7 @@ using Otomasyon.Modules.Inventory.Counts;
 
 namespace Otomasyon.Modules.Inventory.Tests.Counts;
 
-/// <summary>The count's id from its key, its code, and which step each status allows (issue 12).</summary>
+/// <summary>The count's id from its key, its code, and when it is open or stale (issue 12).</summary>
 public sealed class CountRulesTests
 {
     private static readonly Guid Company = Guid.Parse("0197a000-0000-7000-8000-000000000001");
