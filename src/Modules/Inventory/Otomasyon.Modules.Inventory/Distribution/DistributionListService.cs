@@ -230,45 +230,25 @@ internal sealed partial class DistributionListService(
         DistributionListReader.OpenListsAsync(db, orderIds, cancellationToken);
 
     /// <summary>One transaction; a deadlock or an order that got on a list meanwhile starts it over, with the posting engine's limit.</summary>
-    private async Task<OperationProblem?> WriteAsync(Func<CancellationToken, Task<OperationProblem?>> write, CancellationToken cancellationToken)
-    {
-        for (var attempt = 1; attempt <= StockPosting.MaxAttempts; attempt++)
-        {
-            db.ChangeTracker.Clear();
-            await using (var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken))
+    private Task<OperationProblem?> WriteAsync(Func<CancellationToken, Task<OperationProblem?>> write, CancellationToken cancellationToken) =>
+        StepRetry.RunAsync(
+            db,
+            async ct =>
             {
                 try
                 {
-                    if (await write(cancellationToken) is { } refused)
-                    {
-                        db.ChangeTracker.Clear();
-                        return refused;
-                    }
-
-                    await transaction.CommitAsync(cancellationToken);
-                    db.ChangeTracker.Clear();
-                    return null;
+                    return await write(ct);
                 }
                 catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, DistributionListModel.PrimaryKey))
                 {
                     // The same form, sent twice at once: the other one won.
-                    db.ChangeTracker.Clear();
                     return Conflict(StockPosting.BusyMessage);
                 }
-                catch (Exception exception) when (StockPosting.IsDeadlock(exception)
-                    || (exception is DbUpdateException met && ApiProblems.IsUniqueViolation(met, DistributionListModel.OpenOrderIndex)))
-                {
-                    // The locks of the orders keep the index of open lists from being met; it is there for whoever writes these tables
-                    // without them. Started over, the form sees the other list and names it.
-                }
-            }
-
-            db.ChangeTracker.Clear();
-            await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25) * attempt), cancellationToken);
-        }
-
-        return Conflict(StockPosting.BusyMessage);
-    }
+            },
+            Conflict(StockPosting.BusyMessage), cancellationToken,
+            // The locks of the orders keep the index of open lists from being met; it is there for whoever writes these tables
+            // without them. Started over, the form sees the other list and names it.
+            startsOver: exception => exception is DbUpdateException met && ApiProblems.IsUniqueViolation(met, DistributionListModel.OpenOrderIndex));
 
     private static OperationProblem Conflict(string message) => new(StatusCodes.Status409Conflict, message);
 }
