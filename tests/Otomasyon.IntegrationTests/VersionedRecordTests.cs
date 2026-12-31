@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 
@@ -27,6 +28,9 @@ public sealed class VersionedRecordTests
         [nameof(EquivalenceOverrideSummary)] = v => new EquivalenceOverrideSummary(Id, Card, Card, EquivalenceOverrideKind.Equivalent, null, v),
         [nameof(PartySummary)] = v => new PartySummary(
             Id, "C-000001", "Çelik", PartyKind.Company, null, null, null, null, null, true, false, true, DateTimeOffset.UnixEpoch, null, v),
+        [nameof(ContactInfo)] = v => new ContactInfo(Id, Id, "Ali Veli", null, null, null, null, null, true, v),
+        [nameof(ActivityInfo)] = v => new ActivityInfo(
+            Id, Id, ActivityKind.Phone, DateTimeOffset.UnixEpoch, null, null, "Arandı", DateTimeOffset.UnixEpoch, null, null, null, v),
     };
 
     public static TheoryData<string> Records => [.. Reads.Keys];

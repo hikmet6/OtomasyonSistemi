@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Jobs.Contracts;
@@ -28,6 +29,7 @@ internal static class LiveAudience
     private static readonly string[] Devices = [IdentityPermissions.DevicesView];
     private static readonly string[] Jobs = [JobsPermissions.Manage];
     private static readonly string[] Catalog = [CatalogPermissions.ProductsView, CatalogPermissions.EquivalenceView];
+    private static readonly string[] PartyCrm = [CrmPermissions.ContactsView, CrmPermissions.ActivitiesView];
 
     /// <summary>The permissions of which a recipient needs one.</summary>
     public static IReadOnlyList<string> PermissionsFor(LiveTopic topic) => topic switch
@@ -43,6 +45,7 @@ internal static class LiveAudience
         LiveTopic.Devices => Devices,
         LiveTopic.Jobs => Jobs,
         LiveTopic.Catalog => Catalog,
+        LiveTopic.PartyCrm => PartyCrm,
         _ => [],
     };
 

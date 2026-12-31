@@ -84,7 +84,7 @@ internal static class DatabaseSnapshot
             await using (var list = connection.CreateCommand())
             {
                 list.CommandText = "SELECT s.name + '.' + t.name FROM sys.tables t JOIN sys.schemas s ON s.schema_id = t.schema_id "
-                    + "WHERE s.name IN ('catalog', 'parties', 'inventory', 'org') AND t.name NOT LIKE '__EF%'";
+                    + "WHERE s.name IN ('catalog', 'parties', 'inventory', 'org', 'crm') AND t.name NOT LIKE '__EF%'";
                 await using var reader = await list.ExecuteReaderAsync(TestContext.Current.CancellationToken);
                 while (await reader.ReadAsync(TestContext.Current.CancellationToken))
                 {

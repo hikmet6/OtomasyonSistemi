@@ -44,6 +44,11 @@ public enum LiveTopic
 
     /// <summary>A scheduled job was saved, or a run of it started or ended (T2-14); it names nothing and belongs to no location.</summary>
     Jobs = 12,
+
+    // 13 is kept for the quotes of the CRM.
+
+    /// <summary>A contact person or an activity of a company was written (CRM): the document is the party, no location.</summary>
+    PartyCrm = 14,
 }
 
 /// <summary>How hurried a signal is: a bulk write (the opening import) is sent at most every ten seconds.</summary>

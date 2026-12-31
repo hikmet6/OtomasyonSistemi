@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Jobs.Contracts;
@@ -171,6 +172,8 @@ public sealed class PermissionTests(OtomasyonApiFactory factory) : IClassFixture
              InventoryPermissions.PurchaseSuggestionView, InventoryPermissions.PurchaseSuggestionExport,
              DeliveryNotePermissions.View, DeliveryNotePermissions.Export, InventoryPermissions.PriceChange,
              TransferPermissions.View, TransferPermissions.Create, TransferPermissions.Receive, TransferPermissions.Resolve, TransferPermissions.Export,
+             CrmPermissions.ContactsView, CrmPermissions.ContactsDetails, CrmPermissions.ContactsManage,
+             CrmPermissions.ActivitiesView, CrmPermissions.ActivitiesManage,
              JobsPermissions.Manage];
         Assert.Equal(expected.Order(StringComparer.Ordinal), catalog!.Select(p => p.Key).Order(StringComparer.Ordinal));
     }

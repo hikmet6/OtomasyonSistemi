@@ -3,6 +3,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Retention;
@@ -27,7 +28,7 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         "inventory.CountTasks", "inventory.ShelfMisses",
         "inventory.Reservations", "inventory.CustomerOrderLines", "inventory.CustomerOrderEvents", "inventory.ProductAllocations",
         "inventory.PickLists", "inventory.PickListLines", "inventory.PickListPicks", "inventory.PutawayLists", "inventory.PutawayListLines",
-        "catalog.Products", "parties.Parties",
+        "catalog.Products", "parties.Parties", "crm.Contacts", "crm.Activities",
     ];
 
     /// <summary>No record of stock, sales, purchases or counts: the catalog's lists, people and rights, places, the jobs themselves and the migrations.</summary>
@@ -43,7 +44,7 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         "identity.RegisteredDeviceUsers", "identity.RolePermissions", "identity.UserFavorites", "identity.UserPermissions",
         "inventory.Bins", "inventory.StockReasons", "inventory.StorageConditions", "org.Branches", "org.Companies",
         "jobs.JobRuns", "jobs.JobSchedules",
-        "catalog.__EFMigrationsHistory", "identity.__EFMigrationsHistory", "inventory.__EFMigrationsHistory", "jobs.__EFMigrationsHistory",
+        "catalog.__EFMigrationsHistory", "crm.__EFMigrationsHistory", "identity.__EFMigrationsHistory", "inventory.__EFMigrationsHistory", "jobs.__EFMigrationsHistory",
         "org.__EFMigrationsHistory", "parties.__EFMigrationsHistory", "reporting.__EFMigrationsHistory",
     ];
 
@@ -165,6 +166,7 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         var world = await StockWorld.CreateAsync(factory, true, "A-01", "A-02", "A-03");
         await PricesAsync(world);
         await SurplusAsync();
+        await CompanyCardAsync(world);
         await ShelvesAsync(world);
 
         var (_, first, _) = await world.PickedOrderAsync(2, 2);
@@ -186,6 +188,15 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         using var cost = await world.Admin.PostAsJsonAsync($"/api/stock/batches/{received.Lines[0].BatchId}/cost", new SetBatchCostRequest(12), Ct);
         price.EnsureSuccessStatusCode();
         cost.EnsureSuccessStatusCode();
+    }
+
+    /// <summary>A contact person of a customer and a visit to them.</summary>
+    private static async Task CompanyCardAsync(StockWorld world)
+    {
+        var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
+        var person = await world.Admin.PostAsync<ContactInfo>($"/api/crm/parties/{customer.Id}/contacts", new SaveContactRequest("Ali Veli", IdempotencyKey: Key));
+        await world.Admin.PostAsync<ActivityInfo>(
+            $"/api/crm/parties/{customer.Id}/activities", new SaveActivityRequest(ActivityKind.Visit, DateTimeOffset.UtcNow, "Ziyaret", person.Id, IdempotencyKey: Key));
     }
 
     /// <summary>A transfer taken over with goods nobody had written down.</summary>

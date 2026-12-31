@@ -33,6 +33,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\Otomasyon.Infrastructure\Otomasyon.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Crm\Otomasyon.Modules.Crm\Otomasyon.Modules.Crm.csproj" />
     <ProjectReference Include="..\..\Modules\Identity\Otomasyon.Modules.Identity\Otomasyon.Modules.Identity.csproj" />
     <ProjectReference Include="..\..\Modules\Organization\Otomasyon.Modules.Organization\Otomasyon.Modules.Organization.csproj" />
     <ProjectReference Include="..\..\Modules\Parties\Otomasyon.Modules.Parties\Otomasyon.Modules.Parties.csproj" />

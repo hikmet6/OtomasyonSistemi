@@ -22,7 +22,7 @@ internal static class SolutionLayout
 
     /// <summary>The modules the plan defines; each one needs an implementation and a Contracts project.</summary>
     public static readonly IReadOnlyList<string> Modules =
-        ["Identity", "Organization", "Parties", "Catalog", "Inventory", "Jobs", "Reporting"];
+        ["Identity", "Organization", "Parties", "Catalog", "Inventory", "Crm", "Jobs", "Reporting"];
 
     public static string RepoRoot { get; } = FindRepoRoot();
 

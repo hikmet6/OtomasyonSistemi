@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
@@ -24,6 +25,30 @@ public sealed class StaleEditTests(OtomasyonApiFactory factory) : IClassFixture<
         await AssertGuardedAsync(
             admin, $"/api/parties/{card.Id}", async () => (await GetAsync<PartySummary>(admin, $"/api/parties/{card.Id}")).Then(p => (p.Title, p.RowVersion)),
             (title, version) => new SavePartyRequest(title, PartyKind.Company, IsSupplier: true, RowVersion: version), "Cari kartı");
+    }
+
+    [Fact]
+    public async Task A_contact_person()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var party = (await admin.CreatePartyAsync(isSupplier: false)).Id;
+        var person = await admin.CreateContactAsync(party);
+
+        await AssertGuardedAsync(
+            admin, $"{CrmTestData.Contacts(party)}/{person.Id}", async () => Assert.Single(await admin.ContactsAsync(party)).Then(c => (c.FullName, c.RowVersion)),
+            (name, version) => new SaveContactRequest(name, RowVersion: version), "İlgili kişi");
+    }
+
+    [Fact]
+    public async Task An_activity()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var party = (await admin.CreatePartyAsync(isSupplier: false)).Id;
+        var made = await admin.CreateActivityAsync(party);
+
+        await AssertGuardedAsync(
+            admin, $"{CrmTestData.Activities(party)}/{made.Id}", async () => Assert.Single((await admin.ActivitiesAsync(party)).Items).Then(a => (a.Text, a.RowVersion)),
+            (text, version) => new SaveActivityRequest(ActivityKind.Note, made.OccurredAt, text, RowVersion: version), "Aktivite");
     }
 
     [Fact]

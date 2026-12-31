@@ -12,6 +12,10 @@
     <Project Path="src/Modules/Catalog/Otomasyon.Modules.Catalog.Contracts/Otomasyon.Modules.Catalog.Contracts.csproj" />
     <Project Path="src/Modules/Catalog/Otomasyon.Modules.Catalog/Otomasyon.Modules.Catalog.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Crm/">
+    <Project Path="src/Modules/Crm/Otomasyon.Modules.Crm.Contracts/Otomasyon.Modules.Crm.Contracts.csproj" />
+    <Project Path="src/Modules/Crm/Otomasyon.Modules.Crm/Otomasyon.Modules.Crm.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/Identity/">
     <Project Path="src/Modules/Identity/Otomasyon.Modules.Identity.Contracts/Otomasyon.Modules.Identity.Contracts.csproj" />
     <Project Path="src/Modules/Identity/Otomasyon.Modules.Identity/Otomasyon.Modules.Identity.csproj" />
@@ -44,6 +48,7 @@
     <Project Path="tests/Otomasyon.ArchitectureTests/Otomasyon.ArchitectureTests.csproj" />
     <Project Path="tests/Otomasyon.IntegrationTests/Otomasyon.IntegrationTests.csproj" />
     <Project Path="tests/Otomasyon.Modules.Catalog.Tests/Otomasyon.Modules.Catalog.Tests.csproj" />
+    <Project Path="tests/Otomasyon.Modules.Crm.Tests/Otomasyon.Modules.Crm.Tests.csproj" />
     <Project Path="tests/Otomasyon.Modules.Inventory.Tests/Otomasyon.Modules.Inventory.Tests.csproj" />
     <Project Path="tests/Otomasyon.Modules.Organization.Tests/Otomasyon.Modules.Organization.Tests.csproj" />
     <Project Path="tests/Otomasyon.Modules.Parties.Tests/Otomasyon.Modules.Parties.Tests.csproj" />

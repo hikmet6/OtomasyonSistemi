@@ -1,0 +1,58 @@
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Infrastructure.Auditing;
+using Otomasyon.Modules.Crm.Contracts;
+using Otomasyon.Modules.Crm.Persistence;
+using Otomasyon.Modules.Identity.Contracts;
+
+namespace Otomasyon.Modules.Crm;
+
+public static class CrmModule
+{
+    public static IServiceCollection AddCrmModule(this IServiceCollection services, IConfiguration configuration)
+    {
+        var connectionString = configuration.GetConnectionString("Otomasyon")
+            ?? throw new InvalidOperationException("ConnectionStrings:Otomasyon is not configured.");
+
+        services.AddDbContext<CrmDbContext>((provider, options) => options
+            .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", CrmDbContext.Schema))
+            .AddInterceptors(provider.GetRequiredService<AuditingInterceptor>()));
+        services.AddScoped<CrmAccess>();
+
+        string[] sales = [StartingRoles.BranchManager, StartingRoles.Sales];
+        services.AddSingleton(new PermissionDefinition(
+            CrmPermissions.ContactsView, "CRM", "İlgili Kişiler", "Görüntüle",
+            "Carinin ilgili kişilerini ad ve görevleriyle görür", sales));
+        services.AddSingleton(new PermissionDefinition(
+            CrmPermissions.ContactsDetails, "CRM", "İlgili Kişiler", "Kişi detaylarını görme",
+            "İlgili kişinin telefon, e-posta ve notunu görür (KVKK)", sales));
+        services.AddSingleton(new PermissionDefinition(
+            CrmPermissions.ContactsManage, "CRM", "İlgili Kişiler", "Yönet",
+            "İlgili kişi ekler, düzenler ve pasife alır; detaylarını da görür", sales));
+        services.AddSingleton(new PermissionDefinition(
+            CrmPermissions.ActivitiesView, "CRM", "Aktiviteler", "Görüntüle",
+            "Cariyle yapılan görüşme, ziyaret ve notları görür", sales));
+        services.AddSingleton(new PermissionDefinition(
+            CrmPermissions.ActivitiesManage, "CRM", "Aktiviteler", "Yönet",
+            "Aktivite ekler; herkesin aktivitesini düzenler ve siler", sales));
+
+        return services;
+    }
+
+    /// <summary>Maps the module's endpoints under the host's <c>/api</c> group.</summary>
+    public static IEndpointRouteBuilder MapCrmEndpoints(this IEndpointRouteBuilder api)
+    {
+        ContactEndpoints.Map(api);
+        ActivityEndpoints.Map(api);
+        return api;
+    }
+
+    /// <summary>Applies the module's migrations.</summary>
+    public static async Task InitializeCrmModuleAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
+    {
+        await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<CrmDbContext>().Database.MigrateAsync(cancellationToken);
+    }
+}

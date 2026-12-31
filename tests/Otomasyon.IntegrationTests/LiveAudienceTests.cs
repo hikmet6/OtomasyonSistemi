@@ -1,5 +1,6 @@
 using Otomasyon.Api.Live;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Jobs.Contracts;
@@ -42,6 +43,8 @@ public sealed class LiveAudienceTests
         { LiveTopic.Jobs, JobsPermissions.Manage },
         { LiveTopic.Catalog, CatalogPermissions.ProductsView },
         { LiveTopic.Catalog, CatalogPermissions.EquivalenceView },
+        { LiveTopic.PartyCrm, CrmPermissions.ContactsView },
+        { LiveTopic.PartyCrm, CrmPermissions.ActivitiesView },
     };
 
     [Theory]
