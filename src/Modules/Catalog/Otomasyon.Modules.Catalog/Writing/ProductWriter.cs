@@ -644,7 +644,8 @@ internal sealed class ProductWriter(
         return await references.BarcodeOwnerAsync(barcodes, productId, cancellationToken) switch
         {
             null => (barcodes, null),
-            { InFile: true } twice => ([], $"\"{twice.Barcode}\" barkodu dosyada başka bir kartta da yazılı."),
+            { Holder: BarcodeHolder.TheCardItself } repeated => ([], $"\"{repeated.Barcode}\" barkodu birden çok kez yazılmış."),
+            { Holder: BarcodeHolder.AnotherCardOfTheFile } twice => ([], $"\"{twice.Barcode}\" barkodu dosyada başka bir kartta da yazılı."),
             { } taken => ([], $"\"{taken.Barcode}\" barkodu başka bir kartta kayıtlı."),
         };
     }

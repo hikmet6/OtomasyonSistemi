@@ -171,27 +171,101 @@ public sealed class CardRulesParityTests(StockUsageApiFactory factory) : IClassF
     }
 
     /// <summary>
-    /// Today's difference in a barcode no scanner reads (SOLID-09 C8, reported): the database takes full-width digits for the plain
-    /// ones, the import's check does not. The dry run lets the row pass; the unique index refuses the write, and nothing goes in.
+    /// The database takes more barcodes for one than letters in another case: full-width digits, and the invisible characters that
+    /// come along with copied text. The dry run says so in the row, instead of the write refusing every row of the part.
     /// </summary>
-    [Fact]
-    public async Task A_barcode_only_the_database_takes_for_another_cards_is_refused_by_the_write_of_a_file()
+    [Theory]
+    [InlineData("full-width digits")]
+    [InlineData("a byte order mark")]
+    [InlineData("a direction mark")]
+    public async Task A_barcode_only_the_database_takes_for_another_cards_is_refused_in_its_own_row(string name)
     {
         var world = await WorldAsync();
-        var digits = Random.Shared.NextInt64(1_000_000_000, 9_999_999_999).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        await world.Admin.CreateProductAsync(world.New("6304") with { Barcodes = [digits] });
-        var card = world.New("6305") with { Barcodes = [string.Concat(digits.Select(c => (char)(c - '0' + '\uFF10')))] };
+        var (plain, odd) = (Digits(), Digits());
+        await world.Admin.CreateProductAsync(world.New("6304") with { Barcodes = [plain] });
+        await world.Admin.CreateProductAsync(world.New("6304 ZZ") with { Barcodes = [Spelled(name, odd)] });
         var before = await StateAsync();
 
-        using var screen = await world.Admin.PostAsJsonAsync("/api/products", card, Ct);
+        foreach (var (stored, typed) in new[] { (plain, Spelled(name, plain)), (Spelled(name, odd), odd) })
+        {
+            var card = world.New("6305") with { Barcodes = [typed] };
+            using var screen = await world.Admin.PostAsJsonAsync("/api/products", card, Ct);
+            Assert.Equal(("barcodes", $"\"{stored}\" barkodu başka bir kartta kayıtlı."), await RefusalAsync(screen));
+            var refusal = WriteError.Invalid("barcodes", $"\"{typed}\" barkodu başka bir kartta kayıtlı.");
+            Assert.Equal(refusal, await CheckedAsync(new BulkCard(card)));
+            Assert.Equal(refusal, await WrittenAsync(new BulkCard(card)));
 
-        Assert.Equal(("barcodes", $"\"{digits}\" barkodu başka bir kartta kayıtlı."), await RefusalAsync(screen));
-        Assert.Null(await CheckedAsync(new BulkCard(card)));
-        var written = await WrittenAsync(new BulkCard(card));
-        Assert.Equal(("barcodes", "Bu barkod başka bir kartta kayıtlı."), (written?.Field, written?.Message));
-        var after = await StateAsync();
-        Assert.Equal(before with { Numbers = after.Numbers }, after);
+            var report = await world.Admin.ImportAsync(
+                "urun-kartlari", ExcelTestData.Xlsx(Headers, Cells(Good(world, "6306", ("Barkodlar", Digits()))), Cells(Good(world, "6305", ("Barkodlar", typed)))));
+            RefusedRow(report, refusal.Message!, "barcodes");
+            Assert.Equal(3, report.Issues[0].Row);
+        }
+
+        Assert.Equal(before, await StateAsync());
     }
+
+    [Theory]
+    [InlineData("full-width digits")]
+    [InlineData("a byte order mark")]
+    public async Task A_barcode_only_the_database_takes_for_one_of_the_same_file_or_card_is_refused_in_its_own_row(string name)
+    {
+        var world = await WorldAsync();
+        var digits = Digits();
+        var odd = Spelled(name, digits);
+        foreach (var (first, second) in new[] { (digits, odd), (odd, digits) })
+        {
+            var twice = $"\"{second}\" barkodu dosyada başka bir kartta da yazılı.";
+            var report = await world.Admin.ImportAsync("urun-kartlari", ExcelTestData.Xlsx(
+                Headers, Cells(Good(world, "6307", ("Barkodlar", first))), Cells(Good(world, "6308", ("Barkodlar", second)))));
+            RefusedRow(report, twice, "barcodes");
+            Assert.Equal(3, report.Issues[0].Row);
+
+            // The same over two parts of one dry run.
+            await using var scope = factory.Services.CreateAsyncScope();
+            var writer = scope.ServiceProvider.GetRequiredService<ProductWriter>();
+            Assert.Null(Assert.Single(await writer.ValidateManyAsync([new BulkCard(world.New("6307") with { Barcodes = [first] })], canSetPrice: true, null, Ct)).Error);
+            Assert.Equal(twice, Assert.Single(await writer.ValidateManyAsync([new BulkCard(world.New("6308") with { Barcodes = [second] })], canSetPrice: true, null, Ct)).Error?.Message);
+        }
+
+        var both = world.New("6309") with { Barcodes = [digits, odd] };
+        var refusal = WriteError.Invalid("barcodes", $"\"{odd}\" barkodu birden çok kez yazılmış.");
+        using var screen = await world.Admin.PostAsJsonAsync("/api/products", both, Ct);
+        Assert.Equal(("barcodes", refusal.Message), await RefusalAsync(screen));
+        Assert.Equal(refusal, await CheckedAsync(new BulkCard(both)));
+        Assert.Equal(refusal, await WrittenAsync(new BulkCard(both)));
+
+        // A file adds its barcodes to those the card has: here the one it has already, spelled otherwise.
+        var card = await world.Admin.CreateProductAsync(world.New("6309") with { Barcodes = [digits] });
+        var update = await world.Admin.ImportAsync(
+            "urun-kartlari", ExcelTestData.Xlsx(Headers, Cells(("Barkodlar", odd), ("İç kod", card.InternalCode))), "&mode=update");
+        RefusedRow(update, refusal.Message!, "barcodes");
+    }
+
+    /// <summary>Only the database says what is one barcode: one it keeps apart from another card's goes in, from a file as from the screen.</summary>
+    [Fact]
+    public async Task A_barcode_the_database_keeps_apart_is_written_as_it_is()
+    {
+        var world = await WorldAsync();
+        var digits = Digits();
+        await world.Admin.CreateProductAsync(world.New("6321") with { Barcodes = [digits] });
+        var (screen, file) = (digits + "\u200B", "\u200B" + digits);
+
+        var saved = await world.Admin.CreateProductAsync(world.New("6322") with { Barcodes = [screen] });
+        var card = new BulkCard(world.New("6323") with { Barcodes = [file] });
+
+        Assert.Equal([screen], saved.Barcodes);
+        Assert.Null(await CheckedAsync(card));
+        Assert.Null(await WrittenAsync(card));
+    }
+
+    private static string Digits() => Random.Shared.NextInt64(1_000_000_000, 9_999_999_999).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string Spelled(string name, string digits) => name switch
+    {
+        "full-width digits" => string.Concat(digits.Select(c => (char)(c - '0' + '\uFF10'))),
+        "a byte order mark" => "\uFEFF" + digits,
+        _ => digits + "\u200E",
+    };
 
     /// <summary>Wanted too (ADR 0011): only a file looks for the card by its brand and full code; the screen opens a second one.</summary>
     [Fact]

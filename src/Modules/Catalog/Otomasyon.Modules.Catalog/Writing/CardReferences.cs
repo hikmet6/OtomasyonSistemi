@@ -35,7 +35,7 @@ internal interface ICardReferences
     /// <summary>The base code of the category with this canonical code.</summary>
     Task<Guid?> FindBaseCodeAsync(Guid categoryId, string canonicalCode, CancellationToken cancellationToken);
 
-    /// <summary>The first of the card's barcodes that another card has, null when they are free.</summary>
+    /// <summary>The first of the card's barcodes that is taken, by the database's own comparison (<see cref="BarcodeSpellings"/>); null when they are free.</summary>
     Task<HeldBarcode?> BarcodeOwnerAsync(IReadOnlyList<string> barcodes, Guid productId, CancellationToken cancellationToken);
 
     Task<bool> BranchExistsAsync(Guid branchId, CancellationToken cancellationToken);
@@ -44,8 +44,20 @@ internal interface ICardReferences
     void BaseCodeOpened(Guid baseCodeId, OpenedBaseCode opened);
 }
 
-/// <summary>A barcode another card has: one in the database, or (<paramref name="InFile"/>) one of the same import.</summary>
-internal sealed record HeldBarcode(string Barcode, bool InFile);
+/// <summary>A barcode that is taken, and by whom.</summary>
+internal sealed record HeldBarcode(string Barcode, BarcodeHolder Holder);
+
+internal enum BarcodeHolder
+{
+    /// <summary>Another card in the database.</summary>
+    AnotherCard,
+
+    /// <summary>Another card of the same import.</summary>
+    AnotherCardOfTheFile,
+
+    /// <summary>The card itself, which names it twice in two spellings.</summary>
+    TheCardItself,
+}
 
 /// <summary>A card from the screen: every answer is a query, so it is as the database has it now.</summary>
 internal sealed class QueriedReferences(
@@ -80,9 +92,16 @@ internal sealed class QueriedReferences(
         db.BaseCodes.AsNoTracking()
             .Where(b => b.CategoryId == categoryId && b.CanonicalCode == canonicalCode).Select(b => (Guid?)b.Id).SingleOrDefaultAsync(cancellationToken);
 
-    public async Task<HeldBarcode?> BarcodeOwnerAsync(IReadOnlyList<string> barcodes, Guid productId, CancellationToken cancellationToken) =>
-        await db.Set<ProductBarcode>().Where(b => barcodes.Contains(b.Barcode) && b.ProductId != productId)
-            .Select(b => b.Barcode).FirstOrDefaultAsync(cancellationToken) is { } taken ? new HeldBarcode(taken, InFile: false) : null;
+    public async Task<HeldBarcode?> BarcodeOwnerAsync(IReadOnlyList<string> barcodes, Guid productId, CancellationToken cancellationToken)
+    {
+        if (barcodes.Count > 1 && (await BarcodeSpellings.LoadAsync(db, barcodes, cancellationToken)).RepeatedIn(barcodes) is { } repeated)
+        {
+            return new HeldBarcode(repeated, BarcodeHolder.TheCardItself);
+        }
+
+        return await db.Set<ProductBarcode>().Where(b => barcodes.Contains(b.Barcode) && b.ProductId != productId)
+            .Select(b => b.Barcode).FirstOrDefaultAsync(cancellationToken) is { } taken ? new HeldBarcode(taken, BarcodeHolder.AnotherCard) : null;
+    }
 
     public Task<bool> BranchExistsAsync(Guid branchId, CancellationToken cancellationToken) => branches.ExistsAsync(branchId, cancellationToken);
 
@@ -117,6 +136,9 @@ internal sealed class PreloadedReferences : ICardReferences
 
     /// <summary>Who holds each barcode of the current call in the database (read per call: another card may take one meanwhile).</summary>
     private readonly Dictionary<string, Guid> takenBarcodes = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Which barcodes of the current call, of the file so far and of the cards that have them are one in two spellings.</summary>
+    private BarcodeSpellings spellings = BarcodeSpellings.None;
 
     /// <summary>The suppliers named so far, read once per phase of the import.</summary>
     private readonly Dictionary<Guid, PartyReference> suppliers = [];
@@ -180,6 +202,8 @@ internal sealed class PreloadedReferences : ICardReferences
                 takenBarcodes.TryAdd(row.Barcode, row.ProductId);
             }
         }
+
+        spellings = await BarcodeSpellings.LoadAsync(db, [.. barcodes, .. takenBarcodes.Keys, .. fileBarcodes.Keys], cancellationToken);
 
         chosenBaseCodes.Clear();
         var chosen = cards.Select(c => c.Request.BaseCodeId).OfType<Guid>().Distinct().ToList();
@@ -261,9 +285,14 @@ internal sealed class PreloadedReferences : ICardReferences
     /// <summary>The import's own cards are looked at first; the card's barcodes are its own from then on, also when it is refused.</summary>
     public Task<HeldBarcode?> BarcodeOwnerAsync(IReadOnlyList<string> barcodes, Guid productId, CancellationToken cancellationToken)
     {
+        if (spellings.RepeatedIn(barcodes) is { } repeated)
+        {
+            return Task.FromResult<HeldBarcode?>(new HeldBarcode(repeated, BarcodeHolder.TheCardItself));
+        }
+
         if (HeldIn(fileBarcodes) is { } twice)
         {
-            return Task.FromResult<HeldBarcode?>(new HeldBarcode(twice, InFile: true));
+            return Task.FromResult<HeldBarcode?>(new HeldBarcode(twice, BarcodeHolder.AnotherCardOfTheFile));
         }
 
         foreach (var barcode in barcodes)
@@ -271,9 +300,10 @@ internal sealed class PreloadedReferences : ICardReferences
             fileBarcodes[barcode] = productId;
         }
 
-        return Task.FromResult(HeldIn(takenBarcodes) is { } taken ? new HeldBarcode(taken, InFile: false) : null);
+        return Task.FromResult(HeldIn(takenBarcodes) is { } taken ? new HeldBarcode(taken, BarcodeHolder.AnotherCard) : null);
 
-        string? HeldIn(Dictionary<string, Guid> owners) => barcodes.FirstOrDefault(b => owners.TryGetValue(b, out var owner) && owner != productId);
+        string? HeldIn(Dictionary<string, Guid> owners) =>
+            barcodes.FirstOrDefault(b => spellings.Of(b).Any(s => owners.TryGetValue(s, out var owner) && owner != productId));
     }
 
     public async Task<bool> BranchExistsAsync(Guid branchId, CancellationToken cancellationToken)
