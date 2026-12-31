@@ -1,0 +1,30 @@
+# Written by server-setup.sh (otomasyon). The domain comes from AllowedHosts in /etc/otomasyon/otomasyon.env.
+{
+	servers {
+		# HTTP/3 needs UDP 443, which the firewall keeps closed.
+		# https://caddyserver.com/docs/caddyfile/options
+		protocols h1 h2
+	}
+}
+
+__DOMAIN__ {
+	# Caddy obtains and renews the certificate and redirects http to https by itself.
+	# reverse_proxy passes Host on unchanged, sets X-Forwarded-For and X-Forwarded-Proto and ignores the
+	# values a client sends for them. Do not add header_up Host or trusted_proxies here.
+	# https://caddyserver.com/docs/caddyfile/directives/reverse_proxy
+
+	# Live updates (SignalR): WebSocket and long polling. No compression, no buffering, no time limits.
+	handle /api/live* {
+		reverse_proxy 127.0.0.1:5000 {
+			flush_interval -1
+		}
+	}
+
+	# Everything else. Files the application already serves compressed are not compressed again, and
+	# Cache-Control is the application's.
+	# https://caddyserver.com/docs/caddyfile/directives/encode
+	handle {
+		encode zstd gzip
+		reverse_proxy 127.0.0.1:5000
+	}
+}
