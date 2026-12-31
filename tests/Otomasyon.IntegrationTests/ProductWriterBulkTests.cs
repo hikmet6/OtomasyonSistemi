@@ -126,6 +126,111 @@ public sealed class ProductWriterBulkTests(OtomasyonApiFactory factory) : IClass
         Assert.NotEqual(card.RowVersion, after.RowVersion);
     }
 
+    /// <summary>SOLID-09 C8: the check's reads are not the write's; what somebody else did in between is seen (ADR 0011).</summary>
+    [Fact]
+    public async Task What_changed_after_the_check_is_seen_by_the_write_of_the_same_import()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var supplier = await admin.CreatePartyAsync(isSupplier: true);
+        var barcode = "ARA-" + Guid.NewGuid().ToString("N")[..8];
+        List<BulkCard> supplied = [new(setup.ProductRequest("6401") with { PreferredSupplierId = supplier.Id })];
+        List<BulkCard> coded = [new(setup.ProductRequest("6402") with { Barcodes = [barcode] })];
+        List<BulkCard> plain = [new(setup.ProductRequest("6403"))];
+        await using var scope = factory.Services.CreateAsyncScope();
+        var writer = scope.ServiceProvider.GetRequiredService<ProductWriter>();
+        Assert.All(await writer.ValidateManyAsync([.. supplied, .. coded, .. plain], canSetPrice: true, null, Ct), r => Assert.Null(r.Error));
+        Assert.Equal(["6401", "6402", "6403"], writer.OpenedBaseCodes.Select(o => o.Code));
+
+        await admin.CreateProductAsync(setup.ProductRequest("6403 ZZ") with { Barcodes = [barcode] });
+        using (var passive = await admin.PutAsJsonAsync($"/api/parties/{supplier.Id}", new Otomasyon.Modules.Parties.Contracts.SavePartyRequest(
+            supplier.Title, supplier.Kind, IsSupplier: true, IsActive: false), Ct))
+        {
+            Assert.Equal(System.Net.HttpStatusCode.OK, passive.StatusCode);
+        }
+
+        Assert.Equal("preferredSupplierId", Assert.Single(await writer.WriteManyAsync(supplied, canSetPrice: true, Ct)).Error?.Field);
+        Assert.Equal($"\"{barcode}\" barkodu başka bir kartta kayıtlı.", Assert.Single(await writer.WriteManyAsync(coded, canSetPrice: true, Ct)).Error?.Message);
+        Assert.Null(Assert.Single(await writer.WriteManyAsync(plain, canSetPrice: true, Ct)).Error);
+        Assert.Empty(writer.OpenedBaseCodes);
+        await writer.BulkFinishedAsync(Ct);
+
+        // The brand goes passive between two parts' checks and the write: the write reads the brands again.
+        List<BulkCard> branded = [new(setup.ProductRequest("6404"))];
+        Assert.Null(Assert.Single(await writer.ValidateManyAsync(branded, canSetPrice: true, null, Ct)).Error);
+        using (var passive = await admin.PutAsJsonAsync($"/api/brands/{setup.Brand.Id}", new SaveBrandRequest(setup.Brand.Name, IsActive: false), Ct))
+        {
+            Assert.Equal(System.Net.HttpStatusCode.OK, passive.StatusCode);
+        }
+
+        Assert.Equal("brandId", Assert.Single(await writer.WriteManyAsync(branded, canSetPrice: true, Ct)).Error?.Field);
+    }
+
+    /// <summary>SOLID-09 C8: a part's barcodes are read for that part, and the base codes of a refused part were never opened.</summary>
+    [Fact]
+    public async Task A_refused_part_leaves_no_base_code_behind_and_each_part_reads_the_barcodes_again()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var barcode = "PRC-" + Guid.NewGuid().ToString("N")[..8];
+        await using var scope = factory.Services.CreateAsyncScope();
+        var writer = scope.ServiceProvider.GetRequiredService<ProductWriter>();
+
+        var first = await writer.WriteManyAsync([new BulkCard(setup.ProductRequest("6411"))], canSetPrice: true, Ct);
+        var refused = await writer.WriteManyAsync(
+            [new BulkCard(setup.ProductRequest("6412")), new BulkCard(setup.ProductRequest("6413") with { Barcodes = [barcode], UnitId = Guid.NewGuid() })], canSetPrice: true, Ct);
+        Assert.Equal(["6411"], writer.OpenedBaseCodes.Select(o => o.Code));
+        Assert.Equal([null, "unitId"], refused.Select(r => r.Error?.Field));
+
+        var second = await writer.WriteManyAsync([new BulkCard(setup.ProductRequest("6412 ZZ") with { Barcodes = [barcode] }), new BulkCard(setup.ProductRequest("6411 ZZ"))], canSetPrice: true, Ct);
+        var third = await writer.WriteManyAsync([new BulkCard(setup.ProductRequest("6412 2RS") with { Barcodes = [barcode] })], canSetPrice: true, Ct);
+
+        Assert.All(first.Concat(second), r => Assert.Null(r.Error));
+        Assert.Equal($"\"{barcode}\" barkodu başka bir kartta kayıtlı.", third[0].Error?.Message);
+        Assert.Equal(["6411", "6412"], writer.OpenedBaseCodes.Select(o => o.Code));
+        Assert.Equal(first[0].Product!.BaseCodeId, second[1].Product!.BaseCodeId);
+        var baseCodes = await admin.GetFromJsonAsync<List<BaseCodeSummary>>($"/api/base-codes?categoryId={setup.Category.Id}", Ct);
+        Assert.Equal(["6411", "6412"], baseCodes!.Select(b => b.Code).Order());
+    }
+
+    /// <summary>SOLID-09 C8: what one save from the screen costs, and what a file of one card does.</summary>
+    [Fact]
+    public async Task A_card_from_the_screen_and_a_card_from_a_file_cost_the_queries_they_cost()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var box = await admin.CreateUnitAsync();
+        var supplier = await admin.CreatePartyAsync(isSupplier: true);
+        var branch = await admin.CreateBranchAsync();
+        var known = await admin.CreateProductAsync(setup.ProductRequest("6420"));
+        SaveProductRequest Full(string designation) => setup.ProductRequest(designation) with
+        {
+            BaseCodeId = known.BaseCodeId,
+            PreferredSupplierId = supplier.Id,
+            Barcodes = ["SRG-" + Guid.NewGuid().ToString("N")[..8]],
+            Units = [new(box.Id, 12)],
+            LocationLevels = [new(branch.Id, 1, 2)],
+        };
+
+        async Task<(int Catalog, int Parties, int Organization)> CostAsync(Func<ProductWriter, Task> run)
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            var writer = scope.ServiceProvider.GetRequiredService<ProductWriter>();
+            using var catalog = new CommandCounter(factory, "CatalogDbContext");
+            using var parties = new CommandCounter(factory, "PartiesDbContext");
+            using var organization = new CommandCounter(factory, "OrganizationDbContext");
+            await run(writer);
+            return (catalog.Count, parties.Count, organization.Count);
+        }
+
+        List<(int Catalog, int Parties, int Organization)> costs = [];
+        costs.Add(await CostAsync(async writer => Assert.Null((await writer.CreateAsync(Full("6420 ZZ"), canSetPrice: true, Ct)).Error)));
+        costs.Add(await CostAsync(async writer => Assert.Null((await writer.CreateAsync(setup.ProductRequest("6421"), canSetPrice: true, Ct)).Error)));
+        costs.Add(await CostAsync(async writer => Assert.Null((await writer.ValidateManyAsync([new BulkCard(Full("6420 2RS"))], canSetPrice: true, null, Ct))[0].Error)));
+        costs.Add(await CostAsync(async writer => Assert.Null((await writer.WriteManyAsync([new BulkCard(Full("6420 C3"))], canSetPrice: true, Ct))[0].Error)));
+        Assert.Equal([(15, 1, 2), (13, 0, 2), (7, 1, 1), (9, 1, 2)], costs);
+    }
+
     /// <summary>
     /// Issue 13's measurement: 50,000 numbers one by one (today's path) against blocks of 500. Explicit
     /// (<c>--filter-class "*ProductWriterBulkTests" --explicit only</c>); writes <c>otomasyon-counter.txt</c> to the temp folder.
