@@ -38,7 +38,8 @@ public sealed class LivePagedList<T, TPage>(
     /// <summary>A load or "Daha fazla göster" is in flight; so it is from the start, before the page asked for the first time.</summary>
     public bool Loading { get; private set; } = true;
 
-    public string? Error { get; private set; }
+    /// <summary>Why the last read failed; a page with one error line for all it does says its own here, until the first page is read again.</summary>
+    public string? Error { get; set; }
 
     /// <summary>The list changed below its first page: the bar stands until it is loaded again.</summary>
     public bool Changed { get; private set; }

@@ -43,9 +43,9 @@
     </MudGrid>
     <MudSwitch T="bool" Value="includeReserved" ValueChanged="ReservedChangedAsync" Color="Color.Primary" Label="Ayrılanlar'ı da göster" Class="mb-2" />
 
-    @if (error is not null)
+    @if (paged.Error is not null)
     {
-        <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+        <MudAlert Severity="Severity.Error" Class="mb-2">@paged.Error</MudAlert>
     }
     @if (delivered is not null)
     {
@@ -60,7 +60,7 @@
         <MudText Typo="Typo.h6" Class="mb-1">Siparişler ve ayırmalar</MudText>
     }
 
-    @if (kept is not null || chosen.Count > 0 || items.Any(o => MayList(auth.User, o)))
+    @if (kept is not null || chosen.Count > 0 || paged.Items.Any(o => MayList(auth.User, o)))
     {
         <div class="mb-2">
             <div class="d-flex flex-wrap align-center" style="gap: 8px">
@@ -95,8 +95,8 @@
         <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@dropped</MudAlert>
     }
 
-    <LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
-    <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="OutgoingOrder" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+    <LiveStaleBar Visible="paged.Changed" OnRefresh="paged.LoadAsync" />
+    <MudTable Items="paged.Items" Loading="paged.Loading" Hover="true" Dense="true" T="OutgoingOrder" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
               OnRowClick="args => OpenAsync(args.Item!, MayDeliver(auth.User, args.Item!))" RowClass="search-stock">
         <HeaderContent>
             <MudTh>Belge</MudTh>
@@ -171,9 +171,9 @@
             <MudText>Teslim bekleyen mal yok.@(includeReserved ? string.Empty : " Mal, toplama listesinden toplanınca burada görünür.")</MudText>
         </NoRecordsContent>
     </MudTable>
-    @if (items.Count < total)
+    @if (paged.Items.Count < paged.Total)
     {
-        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@items.Count / @total)</MudButton>
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
     }
 </AuthorizeView>
 
@@ -187,14 +187,11 @@
     private PartyListItem? customer;
     private string? code;
     private bool includeReserved;
-    private List<OutgoingOrder> items = [];
-    private int total;
-    private bool loading = true;
+    private LivePagedList<OutgoingOrder, OutgoingOrderPage> paged = null!;
     private bool opening;
 
     /// <summary>The starting location is known, so the transfers are asked for once.</summary>
     private bool ready;
-    private string? error;
 
     /// <summary>What the last delivery written here gave, and its slip.</summary>
     private string? delivered;
@@ -211,9 +208,6 @@
     private bool making;
     private ApiResult? notMade;
 
-    private int generation;
-    private bool listChanged;
-    private readonly LiveListReload reload = new(PageSize);
     private LiveRefresher? live;
 
     private OutgoingQuery Query(int skip) => new(branchId, customer?.Id, includeReserved, code, skip, PageSize);
@@ -256,8 +250,14 @@
     private bool Elsewhere(OutgoingOrder order) => ChosenAt is { } at && at != order.BranchId;
 
     /// <summary>What is chosen in the order it stands in the table, which is the order of the paper; then what is not shown.</summary>
-    private IEnumerable<KeyValuePair<Guid, (string Code, Guid BranchId)>> Chosen =>
-        chosen.OrderBy(c => items.FindIndex(o => o.OrderId == c.Key) is >= 0 and var row ? row : int.MaxValue).ThenBy(c => c.Value.Code, StringComparer.Ordinal);
+    private IEnumerable<KeyValuePair<Guid, (string Code, Guid BranchId)>> Chosen
+    {
+        get
+        {
+            var rows = paged.Items.Select(o => o.OrderId).ToList();
+            return chosen.OrderBy(c => rows.IndexOf(c.Key) is >= 0 and var row ? row : int.MaxValue).ThenBy(c => c.Value.Code, StringComparer.Ordinal);
+        }
+    }
 
     /// <summary>Who may send a transfer's vehicle, at a location the user may operate at.</summary>
     private bool MaySend(System.Security.Claims.ClaimsPrincipal user, Guid branch) =>
@@ -265,13 +265,14 @@
 
     protected override async Task OnInitializedAsync()
     {
+        paged = new(PageSize, skip => Orders.ListOutgoingAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged, _ => DropUnlistable());
         // Goods picked, delivered or put back anywhere at the chosen location.
-        live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Picking, LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(ReloadSilentlyAsync));
+        live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Picking, LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(paged.ReloadSilentlyAsync));
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
         ready = true;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     // The page was left: an answer still on its way opens no window (T2-06, P-4).
@@ -291,25 +292,25 @@
     {
         branchId = value;
         await Location.RememberAsync(value);
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task CustomerChangedAsync(PartyListItem? value)
     {
         customer = value;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task CodeChangedAsync(string? value)
     {
         code = value;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task ReservedChangedAsync(bool value)
     {
         includeReserved = value;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     /// <summary>
@@ -330,7 +331,7 @@
         }
 
         opening = true;
-        (error, delivered, written) = (null, null, null);
+        (paged.Error, delivered, written) = (null, null, null);
         var order = await Orders.GetAsync(row.OrderId);
         opening = false;
         if (disposed)
@@ -340,7 +341,7 @@
 
         if (order.Value is not { } shown)
         {
-            error = order.ErrorText;
+            paged.Error = order.ErrorText;
             return;
         }
 
@@ -351,7 +352,7 @@
             written = result.Operation;
         }
 
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     /// <summary>Chooses an order for the list, or takes it out again when there is none.</summary>
@@ -404,101 +405,18 @@
         }
 
         notMade = made;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     /// <summary>
     /// A chosen order that is read and can go on no list by now is chosen no more, and the page says so; one that is not read stays.
     /// While a list may have been made and its answer was lost, the orders on it are no news.
     /// </summary>
-    private void Show(IEnumerable<OutgoingOrder> page)
+    private void DropUnlistable()
     {
-        items = [.. page];
-        if (kept is null && items.Where(o => !Listable(o) && chosen.Remove(o.OrderId)).Select(o => o.Code).ToList() is { Count: > 0 } gone)
+        if (kept is null && paged.Items.Where(o => !Listable(o) && chosen.Remove(o.OrderId)).Select(o => o.Code).ToList() is { Count: > 0 } gone)
         {
             dropped = DistributionScreen.Dropped(gone);
         }
-    }
-
-    /// <summary>The first page; an answer overtaken by a newer filter is dropped.</summary>
-    private async Task LoadAsync()
-    {
-        var mine = ++generation;
-        loading = true;
-        listChanged = false;
-        reload.Loading();
-        var page = await Orders.ListOutgoingAsync(Query(0));
-        if (mine != generation)
-        {
-            return;
-        }
-
-        loading = false;
-        error = page.Succeeded ? null : page.ErrorText;
-        Show(page.Value?.Items ?? []);
-        total = page.Value?.Total ?? 0;
-        ReadAgainIfAsked();
-    }
-
-    /// <summary>
-    /// The live read (ADR 0014): the first page is read again under the same filters and replaces the list when it is in (a
-    /// failed read keeps it); once "Daha fazla" brought more, the list stays and the bar offers Yenile.
-    /// </summary>
-    private async Task ReloadSilentlyAsync()
-    {
-        switch (reload.Next(loading, items.Count))
-        {
-            case LiveReloadStep.Later:
-                return;
-            case LiveReloadStep.ShowBar:
-                listChanged = true;
-                StateHasChanged();
-                return;
-        }
-
-        var (mine, shown) = (generation, items.Count);
-        var page = await Orders.ListOutgoingAsync(Query(0));
-        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
-        {
-            error = null;
-            Show(page.Value!.Items);
-            total = page.Value.Total;
-        }
-
-        StateHasChanged();
-        ReadAgainIfAsked();
-    }
-
-    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
-    private void ReadAgainIfAsked()
-    {
-        if (reload.Again(loading))
-        {
-            _ = InvokeAsync(ReloadSilentlyAsync);
-        }
-    }
-
-    private async Task MoreAsync()
-    {
-        var mine = generation;
-        loading = true;
-        var page = await Orders.ListOutgoingAsync(Query(items.Count));
-        if (mine != generation)
-        {
-            return;
-        }
-
-        loading = false;
-        if (page.Succeeded)
-        {
-            Show([.. items, .. page.Value!.Items]);
-            total = page.Value.Total;
-        }
-        else
-        {
-            error = page.ErrorText;
-        }
-
-        ReadAgainIfAsked();
     }
 }
