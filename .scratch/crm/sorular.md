@@ -115,3 +115,8 @@ Sahip isterse sonradan değiştirilebilir.
 - Siparişe net fiyat gider; sipariş notu "Teklif TK-000001 / R2" diye başlar.
 - Aynı kart iki satırda aynı birim, döviz ve fiyatla seçilirse tek satır olur; farklıysa ayrı siparişler gerekir.
 - "Kur gir" fişte döviz başına tek kur ister; istenirse yazılmış kurları da değiştirir. Fiyat ve tutar değişmez.
+
+## Sonradan eklenenler (sahip, 2027-01-01)
+
+- "Kur için yönetici kullanıcı genel kur'u girsin . Önerilen kur olarak o baz alınsın. Sipariş ve teslimde o kur önerilsin istenirse elle değiştirilebilsin." → issue 10. Öneri bağlayıcı değildir; S41 geçerlidir.
+- "Teklif fiyatı: müşteriye özel iskonto otomatik gelmesi eklensin." → issue 11; kuralın biçimi (S72) soruldu.

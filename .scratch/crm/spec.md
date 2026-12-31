@@ -55,7 +55,9 @@ Ayrıntı: `sorular.md`.
 | 07 | Siparişe çevirme | 02, 05 |
 | 08 | Liste, Excel ve ana sayfa | 07 |
 | 09 | Kuru sonradan girme | yok |
-| 10 | Son denetim | 01–09 |
+| 10 | Genel kur ve kur önerisi | 09 |
+| 11 | Teklifte müşteriye özel iskonto | 04; kuralı sahip sorusu S72 |
+| 12 | Son denetim | 01–11 |
 
 09 yalnız Inventory'dedir ve öbürlerinden bağımsız yürür.
 
