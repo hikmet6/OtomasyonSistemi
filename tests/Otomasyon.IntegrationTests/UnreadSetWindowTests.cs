@@ -30,7 +30,7 @@ public sealed class UnreadSetWindowTests
     {
         var first = new TaskCompletionSource();
         List<Task> answers = [first.Task];
-        List<IReadOnlyList<Guid>> saved = [];
+        List<SetEquivalenceGroupMembersRequest> saved = [];
         await using var screen = ComponentRenderer.CreateFor([], services =>
         {
             services.AddSingleton(Fake.Of<ICatalogClient>((name, _) => throw new NotSupportedException(name)));
@@ -38,7 +38,7 @@ public sealed class UnreadSetWindowTests
             {
                 if (name == nameof(IEquivalenceClient.SetGroupMembersAsync))
                 {
-                    saved.Add(((SetEquivalenceGroupMembersRequest)args[1]!).ProductIds);
+                    saved.Add((SetEquivalenceGroupMembersRequest)args[1]!);
                     return ApiResult<IReadOnlyList<EquivalentProduct>>.Failed(["Kaydedilemedi."]);
                 }
 
@@ -58,7 +58,13 @@ public sealed class UnreadSetWindowTests
         answers.Add(Task.CompletedTask);
         await screen.ClickAsync("Yeniden dene");
         await screen.ClickAsync("Kaydet");
-        Assert.Equal([Member.Id], Assert.Single(saved));
+        Assert.Equal([Member.Id], Assert.Single(saved).ProductIds);
+
+        // The save names the members that were read, also after one was taken out and the first save was refused.
+        await screen.RunAsync(() => screen.Parts<MudIconButton>().Single(b => "Gruptan çıkar".Equals(b.UserAttributes.GetValueOrDefault("title"))).OnClick.InvokeAsync(new()));
+        await screen.ClickAsync("Kaydet");
+        Assert.Empty(saved[1].ProductIds);
+        Assert.All(saved, s => Assert.Equal([Member.Id], s.Opened!));
     }
 
     /// <summary>Without the categories the window does not know which sizes the base code has: it does not send them as none.</summary>

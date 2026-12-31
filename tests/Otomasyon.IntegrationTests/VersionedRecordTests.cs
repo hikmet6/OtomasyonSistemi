@@ -13,6 +13,8 @@ public sealed class VersionedRecordTests
 {
     private static readonly Guid Id = Guid.NewGuid();
 
+    private static readonly EquivalentProduct Card = new(Id, "RLM-1", "6205", Id, "6205", true);
+
     private static readonly Dictionary<string, Func<byte[]?, object>> Reads = new(StringComparer.Ordinal)
     {
         [nameof(BinInfo)] = v => new BinInfo(Id, Id, "DEPO", BinKind.Shelf, "AA01", null, true, true, RowVersion: v),
@@ -20,6 +22,9 @@ public sealed class VersionedRecordTests
         [nameof(StockReasonInfo)] = v => new StockReasonInfo(Id, "Kırık", StockReasonScope.Waste, false, 1, true, v),
         [nameof(UnitSummary)] = v => new UnitSummary(Id, "Adet", "ad", false, v),
         [nameof(BrandSummary)] = v => new BrandSummary(Id, "SKF", true, v),
+        [nameof(BaseCodeAliasSummary)] = v => new BaseCodeAliasSummary(Id, Id, "Rulman", "6806", "61806", BaseCodeAliasKind.Full, null, v),
+        [nameof(BaseCodeRuleSummary)] = v => new BaseCodeRuleSummary(Id, Id, "Rulman", "68##", "618##", null, v),
+        [nameof(EquivalenceOverrideSummary)] = v => new EquivalenceOverrideSummary(Id, Card, Card, EquivalenceOverrideKind.Equivalent, null, v),
         [nameof(PartySummary)] = v => new PartySummary(
             Id, "C-000001", "Çelik", PartyKind.Company, null, null, null, null, null, true, false, true, DateTimeOffset.UnixEpoch, null, v),
     };

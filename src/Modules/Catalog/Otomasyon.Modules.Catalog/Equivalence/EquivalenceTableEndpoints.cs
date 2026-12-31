@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Identity.Contracts;
@@ -24,6 +25,12 @@ internal static class EquivalenceTableEndpoints
 
     private static readonly ApiProblems.UniqueIndex DuplicateRule =
         new("IX_BaseCodeRules_CompanyId_CategoryId_FromPattern", "fromPattern", "Bu kategoride bu desenle zaten bir kural var.");
+
+    private const string StaleAliasMessage = "Ana kod eşi siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+
+    private const string StaleRuleMessage = "Kural siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+
+    private const string DeleteRaceMessage = "Kayıt silinirken başka biri tarafından değiştirildi; listeye bakıp yeniden deneyin.";
 
     public static void Map(IEndpointRouteBuilder api)
     {
@@ -171,13 +178,18 @@ internal static class EquivalenceTableEndpoints
             return Results.NotFound();
         }
 
+        if (RowVersions.IsStale(request.RowVersion, alias.RowVersion))
+        {
+            return ApiProblems.Conflict(StaleAliasMessage);
+        }
+
         var before = (alias.CategoryId, alias.Kind);
         if (await ApplyAliasAsync(request, alias, db, cancellationToken) is { } problem)
         {
             return problem;
         }
 
-        return await SaveAliasAsync(alias, before, db, versions, feed, cancellationToken)
+        return await UnlessChangedAsync(() => SaveAliasAsync(alias, before, db, versions, feed, cancellationToken), StaleAliasMessage)
             ?? Results.Ok((await AliasSummariesAsync([alias], db, cancellationToken))[0]);
     }
 
@@ -191,7 +203,20 @@ internal static class EquivalenceTableEndpoints
         }
 
         db.BaseCodeAliases.Remove(alias);
-        return await SaveAliasAsync(alias, null, db, versions, feed, cancellationToken) ?? Results.NoContent();
+        return await UnlessChangedAsync(() => SaveAliasAsync(alias, null, db, versions, feed, cancellationToken), DeleteRaceMessage) ?? Results.NoContent();
+    }
+
+    /// <summary>Another request changed or deleted the row between the check and the save: nothing is written, and the caller is told.</summary>
+    private static async Task<IResult?> UnlessChangedAsync(Func<Task<IResult?>> save, string message)
+    {
+        try
+        {
+            return await save();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ApiProblems.Conflict(message);
+        }
     }
 
     /// <summary>A Tam pair (before or after) changes keys: the version is raised for the categories involved; a Koşullu one does not.</summary>
@@ -294,6 +319,11 @@ internal static class EquivalenceTableEndpoints
             return Results.NotFound();
         }
 
+        if (RowVersions.IsStale(request.RowVersion, rule.RowVersion))
+        {
+            return ApiProblems.Conflict(StaleRuleMessage);
+        }
+
         var before = rule.CategoryId;
         if (await ApplyRuleAsync(request, rule, db, cancellationToken) is { } problem)
         {
@@ -301,7 +331,8 @@ internal static class EquivalenceTableEndpoints
         }
 
         EquivalenceScope[] scope = before == rule.CategoryId ? [new(before, null)] : [new(before, null), new(rule.CategoryId, null)];
-        return await versions.SaveAndRaiseAsync(() => ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateRule), scope, cancellationToken)
+        return await UnlessChangedAsync(
+                () => versions.SaveAndRaiseAsync(() => ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateRule), scope, cancellationToken), StaleRuleMessage)
             ?? Results.Ok((await RuleSummariesAsync([rule], db, cancellationToken))[0]);
     }
 
@@ -314,7 +345,8 @@ internal static class EquivalenceTableEndpoints
         }
 
         db.CodeRules.Remove(rule);
-        return await versions.SaveAndRaiseAsync(() => ApiProblems.SaveUniqueAsync(db, cancellationToken), [new(rule.CategoryId, null)], cancellationToken)
+        return await UnlessChangedAsync(
+                () => versions.SaveAndRaiseAsync(() => ApiProblems.SaveUniqueAsync(db, cancellationToken), [new(rule.CategoryId, null)], cancellationToken), DeleteRaceMessage)
             ?? Results.NoContent();
     }
 
@@ -367,13 +399,13 @@ internal static class EquivalenceTableEndpoints
     private static async Task<List<BaseCodeAliasSummary>> AliasSummariesAsync(IReadOnlyList<BaseCodeAlias> aliases, CatalogDbContext db, CancellationToken cancellationToken)
     {
         var names = await CategoryNamesAsync(aliases.Select(a => a.CategoryId), db, cancellationToken);
-        return [.. aliases.Select(a => new BaseCodeAliasSummary(a.Id, a.CategoryId, names.GetValueOrDefault(a.CategoryId, string.Empty), a.FromCode, a.ToCode, a.Kind, a.Note))];
+        return [.. aliases.Select(a => new BaseCodeAliasSummary(a.Id, a.CategoryId, names.GetValueOrDefault(a.CategoryId, string.Empty), a.FromCode, a.ToCode, a.Kind, a.Note, a.RowVersion))];
     }
 
     private static async Task<List<BaseCodeRuleSummary>> RuleSummariesAsync(IReadOnlyList<BaseCodeRule> rules, CatalogDbContext db, CancellationToken cancellationToken)
     {
         var names = await CategoryNamesAsync(rules.Select(r => r.CategoryId), db, cancellationToken);
-        return [.. rules.Select(r => new BaseCodeRuleSummary(r.Id, r.CategoryId, names.GetValueOrDefault(r.CategoryId, string.Empty), r.FromPattern, r.ToPattern, r.Note))];
+        return [.. rules.Select(r => new BaseCodeRuleSummary(r.Id, r.CategoryId, names.GetValueOrDefault(r.CategoryId, string.Empty), r.FromPattern, r.ToPattern, r.Note, r.RowVersion))];
     }
 
     private static async Task<Dictionary<Guid, string>> CategoryNamesAsync(IEnumerable<Guid> ids, CatalogDbContext db, CancellationToken cancellationToken)

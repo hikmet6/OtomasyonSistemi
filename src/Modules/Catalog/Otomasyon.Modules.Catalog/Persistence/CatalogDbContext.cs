@@ -301,6 +301,7 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
         {
             alias.HasKey(a => a.Id);
             alias.Property(a => a.Id).ValueGeneratedNever();
+            alias.Property(a => a.RowVersion).IsRowVersion();
             alias.Property(a => a.FromCode).HasMaxLength(BaseCodeRules.CodeLength).IsRequired();
             alias.Property(a => a.ToCode).HasMaxLength(BaseCodeRules.CodeLength).IsRequired();
             alias.Property(a => a.Note).HasMaxLength(EquivalenceRules.NoteLength);
@@ -313,6 +314,7 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             rule.ToTable("BaseCodeRules");
             rule.HasKey(r => r.Id);
             rule.Property(r => r.Id).ValueGeneratedNever();
+            rule.Property(r => r.RowVersion).IsRowVersion();
             rule.Property(r => r.FromPattern).HasMaxLength(EquivalenceRules.PatternLength).IsRequired();
             rule.Property(r => r.ToPattern).HasMaxLength(EquivalenceRules.PatternLength).IsRequired();
             rule.Property(r => r.Note).HasMaxLength(EquivalenceRules.NoteLength);
@@ -325,6 +327,7 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
         {
             pair.HasKey(o => o.Id);
             pair.Property(o => o.Id).ValueGeneratedNever();
+            pair.Property(o => o.RowVersion).IsRowVersion();
             pair.Property(o => o.Note).HasMaxLength(EquivalenceRules.NoteLength);
             pair.HasIndex(o => new { o.ProductAId, o.ProductBId }).IsUnique();
             pair.HasIndex(o => o.ProductBId);

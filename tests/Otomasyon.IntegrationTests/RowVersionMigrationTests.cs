@@ -15,6 +15,7 @@ public sealed class RowVersionMigrationTests(OtomasyonApiFactory factory) : ICla
     private static readonly (string Context, string Migration, string[] Tables)[] Modules =
     [
         ("CatalogDbContext", "_CardRowVersions", ["catalog.Units", "catalog.Categories", "catalog.Brands", "catalog.BaseCodes"]),
+        ("CatalogDbContext", "_EquivalenceRowVersions", ["catalog.EquivalenceOverrides", "catalog.BaseCodeAliases", "catalog.BaseCodeRules"]),
         ("PartiesDbContext", "_CardRowVersion", ["parties.Parties"]),
         ("OrganizationDbContext", "_BranchRowVersion", ["org.Branches"]),
         ("InventoryDbContext", "_DefinitionRowVersions", ["inventory.StorageConditions", "inventory.StockReasons", "inventory.Bins"]),
@@ -37,6 +38,10 @@ public sealed class RowVersionMigrationTests(OtomasyonApiFactory factory) : ICla
         using var admin = await factory.SignedInAsAdministratorAsync();
         var setup = await admin.CreateSetupAsync();
         await admin.PostAsync<BaseCodeSummary>("/api/base-codes", new SaveBaseCodeRequest("6204", setup.Category.Id));
+        var (a, b) = (await admin.CreateProductAsync(setup.ProductRequest("6204")), await admin.CreateProductAsync(setup.ProductRequest("6205")));
+        await admin.PostAsync<EquivalenceOverrideSummary>("/api/equivalence/overrides", new SaveEquivalenceOverrideRequest(a.Id, b.Id, EquivalenceOverrideKind.Equivalent));
+        await admin.PostAsync<BaseCodeAliasSummary>("/api/equivalence/base-aliases", new SaveBaseCodeAliasRequest(setup.Category.Id, "6806", "61806", BaseCodeAliasKind.Full));
+        await admin.PostAsync<BaseCodeRuleSummary>("/api/equivalence/base-rules", new SaveBaseCodeRuleRequest(setup.Category.Id, "68##", "618##"));
         await admin.CreatePartyAsync(isSupplier: true);
         var branch = await admin.CreateBranchAsync();
         await admin.PostAsync<BinInfo>($"/api/branches/{branch.Id}/bins", new CreateBinRequest("AA01"));

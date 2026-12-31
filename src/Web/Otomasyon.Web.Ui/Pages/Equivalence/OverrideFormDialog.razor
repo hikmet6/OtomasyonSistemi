@@ -72,7 +72,7 @@
 
         busy = true;
         error = null;
-        var request = new SaveEquivalenceOverrideRequest(first.Id, second.Id, kind, string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+        var request = new SaveEquivalenceOverrideRequest(first.Id, second.Id, kind, string.IsNullOrWhiteSpace(note) ? null : note.Trim(), Override?.RowVersion);
         ApiResult result = Override is null ? await Client.CreateOverrideAsync(request) : await Client.UpdateOverrideAsync(Override.Id, request);
         busy = false;
         if (result.Succeeded)

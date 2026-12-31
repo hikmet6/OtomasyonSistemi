@@ -79,6 +79,43 @@ public sealed class StaleEditScreenTests
         "Ad", r => (r.Name, r.RowVersion));
 
     [Fact]
+    public Task The_card_exception_window() => AssertSendsOpenedAsync<OverrideFormDialog, IEquivalenceClient, EquivalenceOverrideSummary, SaveEquivalenceOverrideRequest>(
+        nameof(IEquivalenceClient.UpdateOverrideAsync), nameof(OverrideFormDialog.Override), Exception(Opened), "Not", r => (r.Note!, r.RowVersion));
+
+    [Fact]
+    public Task The_base_code_pair_window() => AssertSendsOpenedAsync<BaseCodeAliasFormDialog, IEquivalenceClient, BaseCodeAliasSummary, SaveBaseCodeAliasRequest>(
+        nameof(IEquivalenceClient.UpdateBaseAliasAsync), nameof(BaseCodeAliasFormDialog.Alias), Pair(Opened), "Not", r => (r.Note!, r.RowVersion),
+        more: new() { [nameof(BaseCodeAliasFormDialog.Categories)] = new[] { Bearings } });
+
+    [Fact]
+    public Task The_base_code_rule_window() => AssertSendsOpenedAsync<BaseCodeAliasFormDialog, IEquivalenceClient, BaseCodeRuleSummary, SaveBaseCodeRuleRequest>(
+        nameof(IEquivalenceClient.UpdateBaseRuleAsync), nameof(BaseCodeAliasFormDialog.Rule), Rule(Opened), "Not", r => (r.Note!, r.RowVersion),
+        more: new() { [nameof(BaseCodeAliasFormDialog.Categories)] = new[] { Bearings }, [nameof(BaseCodeAliasFormDialog.IsRule)] = true });
+
+    [Fact]
+    public Task The_card_exceptions_page() => AssertReadsAgainAsync<OverridesPage, IEquivalenceClient, EquivalenceOverrideSummary>(
+        CatalogPermissions.EquivalenceExceptionsManage, nameof(OverrideFormDialog.Override), o => o.RowVersion,
+        (name, version) => name == nameof(IEquivalenceClient.GetOverridesAsync) ? List(Exception(version())) : null);
+
+    [Fact]
+    public Task The_base_code_pairs_page() => AssertReadsAgainAsync<BaseCodePairsPage, IEquivalenceClient, BaseCodeAliasSummary>(
+        CatalogPermissions.EquivalenceManage, nameof(BaseCodeAliasFormDialog.Alias), a => a.RowVersion,
+        (name, version) => name switch
+        {
+            nameof(IEquivalenceClient.GetBaseAliasesAsync) => List(Pair(version())),
+            nameof(IEquivalenceClient.GetBaseRulesAsync) => List(Rule(Opened)),
+            _ => Status(name),
+        });
+
+    private static readonly EquivalentProduct Card = new(Guid.NewGuid(), "RLM-1", "6205", Guid.NewGuid(), "6205", true);
+
+    private static EquivalenceOverrideSummary Exception(byte[] version) => new(Guid.NewGuid(), Card, Card, EquivalenceOverrideKind.Equivalent, "Eski", version);
+
+    private static BaseCodeAliasSummary Pair(byte[] version) => new(Guid.NewGuid(), Bearings.Id, "Rulman", "6806", "61806", BaseCodeAliasKind.Full, "Eski", version);
+
+    private static BaseCodeRuleSummary Rule(byte[] version) => new(Guid.NewGuid(), Bearings.Id, "Rulman", "68##", "618##", "Eski", version);
+
+    [Fact]
     public Task The_brands_page() => AssertReadsAgainAsync<BrandsPage, ICatalogClient, BrandSummary>(
         CatalogPermissions.DefinitionsManage, nameof(BrandFormDialog.Brand), b => b.RowVersion,
         (name, version) => name == nameof(ICatalogClient.GetBrandsAsync) ? List(new BrandSummary(Guid.NewGuid(), "SKF", true, version())) : null);
@@ -240,16 +277,21 @@ public sealed class StaleEditScreenTests
         where TClient : class
     {
         List<(string Typed, byte[]? Version)> sent = [];
-        await using var screen = ComponentRenderer.CreateFor([], services => services.AddSingleton(Fake.Of<TClient>((name, args) =>
+        await using var screen = ComponentRenderer.CreateFor([], services =>
         {
-            if (name == save)
+            // The dialog's own client last: it takes the place of this one.
+            services.AddSingleton(Fake.Of<ICatalogClient>((name, _) => throw new NotSupportedException(name)));
+            services.AddSingleton(Fake.Of<TClient>((name, args) =>
             {
-                sent.Add(read((TRequest)args[1]!));
-                return Task.FromResult<object>(ApiResult<TRecord>.Failed([Refusal]));
-            }
+                if (name == save)
+                {
+                    sent.Add(read((TRequest)args[1]!));
+                    return Task.FromResult<object>(ApiResult<TRecord>.Failed([Refusal]));
+                }
 
-            return Task.FromResult(others?.Invoke(name) ?? throw new NotSupportedException(name));
-        })));
+                return Task.FromResult(others?.Invoke(name) ?? throw new NotSupportedException(name));
+            }));
+        });
         var root = await screen.ShowAsync<MudDialogProvider>([]);
         var parameters = more ?? [];
         parameters.Add(parameter, record);

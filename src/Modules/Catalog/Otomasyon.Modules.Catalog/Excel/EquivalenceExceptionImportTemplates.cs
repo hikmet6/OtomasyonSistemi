@@ -235,6 +235,8 @@ internal sealed class EquivalenceGroupImportTemplate(CatalogDbContext db, Equiva
     public const string MemberColumn = "Üye (İç kod)";
     public const string NoteColumn = "Not";
 
+    private const string GroupsMeanwhile = "Gruplardan biri denemeden sonra başka biri tarafından eklendi ya da değiştirildi; yeniden deneyin.";
+
     private const string MovedMeanwhile = "Kartlardan biri denemeden sonra başka bir gruba alındı; yeniden deneyin.";
 
     public string Key => "esdeger-gruplari";
@@ -401,6 +403,14 @@ internal sealed class EquivalenceGroupImportTemplate(CatalogDbContext db, Equiva
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            foreach (var id in plans.Values.Where(p => !p.IsNew).Select(p => p.Group.Id).Order())
+            {
+                if (!await EquivalenceExceptionEndpoints.HoldGroupAsync(id, db, cancellationToken))
+                {
+                    return [.. outcomes.Select(_ => ImportOutcome.Invalid(GroupColumn, GroupsMeanwhile))];
+                }
+            }
+
             foreach (var plan in plans.Values.Where(p => p.IsNew && p.Joining.Count > 0))
             {
                 db.EquivalenceGroups.Add(plan.Group);
@@ -430,7 +440,7 @@ internal sealed class EquivalenceGroupImportTemplate(CatalogDbContext db, Equiva
         }
         catch (DbUpdateException)
         {
-            return [.. outcomes.Select(_ => ImportOutcome.Invalid(GroupColumn, "Gruplardan biri denemeden sonra başka biri tarafından eklendi ya da değiştirildi; yeniden deneyin."))];
+            return [.. outcomes.Select(_ => ImportOutcome.Invalid(GroupColumn, GroupsMeanwhile))];
         }
         finally
         {

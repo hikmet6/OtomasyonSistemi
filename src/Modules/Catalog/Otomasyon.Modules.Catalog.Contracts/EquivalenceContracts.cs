@@ -1,3 +1,5 @@
+using Otomasyon.SharedKernel;
+
 namespace Otomasyon.Modules.Catalog.Contracts;
 
 /// <summary>Where an affix (Ek Kod) is written: after the base code, before it, or as the series letters that are part of the base code (NU, UC, LM).</summary>
@@ -132,28 +134,55 @@ public sealed record SaveClassRelationRequest(string ClassA, string ClassB, stri
 /// in the key, Koşullu only makes the two codes conditional equivalents.
 /// </summary>
 public sealed record BaseCodeAliasSummary(
-    Guid Id, Guid CategoryId, string CategoryName, string FromCode, string ToCode, BaseCodeAliasKind Kind, string? Note);
+    Guid Id, Guid CategoryId, string CategoryName, string FromCode, string ToCode, BaseCodeAliasKind Kind, string? Note, byte[]? RowVersion = null)
+{
+    private readonly VersionBytes version = new(RowVersion);
 
-public sealed record SaveBaseCodeAliasRequest(Guid CategoryId, string FromCode, string ToCode, BaseCodeAliasKind Kind, string? Note = null);
+    /// <summary>What an edit window sends back as the version it opened.</summary>
+    public byte[]? RowVersion { get => version.Bytes; init => version = new(value); }
+}
+
+/// <summary>A pair to save. <paramref name="RowVersion"/> is the version the editor opened; when the pair has changed since, the update is refused with 409.</summary>
+public sealed record SaveBaseCodeAliasRequest(
+    Guid CategoryId, string FromCode, string ToCode, BaseCodeAliasKind Kind, string? Note = null, byte[]? RowVersion = null);
 
 /// <summary>A base-code rule (<c>68##</c> → <c>618##</c>): <c>#</c> is one digit, carried over in order; the pattern matches the whole code.</summary>
-public sealed record BaseCodeRuleSummary(Guid Id, Guid CategoryId, string CategoryName, string FromPattern, string ToPattern, string? Note);
+public sealed record BaseCodeRuleSummary(
+    Guid Id, Guid CategoryId, string CategoryName, string FromPattern, string ToPattern, string? Note, byte[]? RowVersion = null)
+{
+    private readonly VersionBytes version = new(RowVersion);
 
-public sealed record SaveBaseCodeRuleRequest(Guid CategoryId, string FromPattern, string ToPattern, string? Note = null);
+    /// <summary>What an edit window sends back as the version it opened.</summary>
+    public byte[]? RowVersion { get => version.Bytes; init => version = new(value); }
+}
+
+/// <summary>A rule to save. <paramref name="RowVersion"/> is the version the editor opened; when the rule has changed since, the update is refused with 409.</summary>
+public sealed record SaveBaseCodeRuleRequest(Guid CategoryId, string FromPattern, string ToPattern, string? Note = null, byte[]? RowVersion = null);
 
 /// <summary>A card exception (Kart İstisnası) between two cards, either way round.</summary>
 public sealed record EquivalenceOverrideSummary(
-    Guid Id, EquivalentProduct ProductA, EquivalentProduct ProductB, EquivalenceOverrideKind Kind, string? Note);
+    Guid Id, EquivalentProduct ProductA, EquivalentProduct ProductB, EquivalenceOverrideKind Kind, string? Note, byte[]? RowVersion = null)
+{
+    private readonly VersionBytes version = new(RowVersion);
 
-public sealed record SaveEquivalenceOverrideRequest(Guid ProductAId, Guid ProductBId, EquivalenceOverrideKind Kind, string? Note = null);
+    /// <summary>What an edit window sends back as the version it opened.</summary>
+    public byte[]? RowVersion { get => version.Bytes; init => version = new(value); }
+}
+
+/// <summary>An exception to save. <paramref name="RowVersion"/> is the version the editor opened; when it has changed since, the update is refused with 409.</summary>
+public sealed record SaveEquivalenceOverrideRequest(
+    Guid ProductAId, Guid ProductBId, EquivalenceOverrideKind Kind, string? Note = null, byte[]? RowVersion = null);
 
 /// <summary>An equivalence group (Eşdeğer Grubu): the cards of a category kept by hand that are equivalent.</summary>
 public sealed record EquivalenceGroupSummary(Guid Id, string Name, string? Note, int MemberCount, byte[] RowVersion);
 
 public sealed record SaveEquivalenceGroupRequest(string Name, string? Note = null, byte[]? RowVersion = null);
 
-/// <summary>The group's whole member list; only cards of a category kept by hand (Elle) may be members.</summary>
-public sealed record SetEquivalenceGroupMembersRequest(IReadOnlyList<Guid> ProductIds);
+/// <summary>
+/// The group's whole member list; only cards of a category kept by hand (Elle) may be members. <paramref name="Opened"/> are the
+/// members the editor read; when the group has others since, the change is refused with 409.
+/// </summary>
+public sealed record SetEquivalenceGroupMembersRequest(IReadOnlyList<Guid> ProductIds, IReadOnlyList<Guid>? Opened = null);
 
 /// <summary>A card in an equivalence list, with why it is there ("Aynı anahtar", "Sınıf ilişkisi …", "Kart istisnası", "Grup: …").</summary>
 public sealed record EquivalentProduct(Guid Id, string InternalCode, string Designation, Guid BrandId, string Name, bool IsActive, string? Reason = null);

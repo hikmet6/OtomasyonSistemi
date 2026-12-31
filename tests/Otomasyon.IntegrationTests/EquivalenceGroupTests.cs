@@ -75,4 +75,76 @@ public sealed class EquivalenceGroupTests(OtomasyonApiFactory factory) : IClassF
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
     }
+
+    /// <summary>The window sends the whole list: the card a colleague added meanwhile must not be taken out again without a word.</summary>
+    [Fact]
+    public async Task Members_changed_since_the_window_was_opened_refuse_the_save()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (group, cards) = await GroupAsync(admin, 4);
+        using var first = await SetAsync(admin, group, [cards[0], cards[1]], []);
+        using var stale = await SetAsync(admin, group, [cards[2]], []);
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        await StaleEditTests.AssertStaleAsync(stale, "Grubun kartları");
+        Assert.Equal([cards[0], cards[1]], await MembersAsync(admin, group));
+
+        // Read again (the order says nothing) it is taken; a request that says nothing of what it read is too.
+        using var again = await SetAsync(admin, group, [cards[1], cards[2]], [cards[1], cards[0]]);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        using var without = await SetAsync(admin, group, [cards[3]], null);
+        Assert.Equal(HttpStatusCode.OK, without.StatusCode);
+        Assert.Equal([cards[3]], await MembersAsync(admin, group));
+
+        // A group a colleague deleted meanwhile is gone, not stale.
+        using var deleted = await admin.DeleteAsync($"/api/equivalence/groups/{group}", Ct);
+        using var gone = await SetAsync(admin, group, [cards[3]], [cards[3]]);
+        Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+    }
+
+    /// <summary>Of saves at one moment from the same opened list one is written; a deletion among them locks nobody out.</summary>
+    [Fact]
+    public async Task Of_members_saved_at_the_same_moment_one_save_stands()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (group, cards) = await GroupAsync(admin, 4);
+        List<Guid> stored = [];
+        for (var round = 0; round < 5; round++)
+        {
+            var opened = stored;
+            var wanted = cards.Where(c => !opened.Contains(c)).Select(c => new List<Guid> { c }).ToList();
+            var answers = await Task.WhenAll(wanted.Select(w => SetAsync(admin, group, w, opened)));
+
+            var won = Assert.Single(Enumerable.Range(0, answers.Length), i => answers[i].StatusCode == HttpStatusCode.OK);
+            Assert.All(answers.Where((_, i) => i != won), a => Assert.Equal(HttpStatusCode.Conflict, a.StatusCode));
+            stored = await MembersAsync(admin, group);
+            Assert.Equal(wanted[won], stored);
+        }
+
+        var last = await Task.WhenAll([
+            .. cards.Select(c => SetAsync(admin, group, [c], null)), admin.DeleteAsync($"/api/equivalence/groups/{group}", Ct)]);
+        Assert.Equal(HttpStatusCode.NoContent, last[^1].StatusCode);
+        Assert.All(last[..^1], a => Assert.Contains(a.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.NotFound }));
+    }
+
+    private static async Task<(Guid Group, List<Guid> Cards)> GroupAsync(HttpClient admin, int cards)
+    {
+        var grease = await admin.PostAsync<CategorySummary>(
+            "/api/categories", new SaveCategoryRequest(CatalogTestData.NewName("Gres"), CatalogTestData.NewPrefix(), EquivalenceMode: EquivalenceMode.Manual));
+        var setup = (await admin.CreateSetupAsync()) with { Category = grease };
+        var group = await admin.PostAsync<EquivalenceGroupSummary>("/api/equivalence/groups", new SaveEquivalenceGroupRequest(CatalogTestData.NewName("Grup")));
+        List<Guid> ids = [];
+        for (var i = 0; i < cards; i++)
+        {
+            ids.Add((await admin.CreateProductAsync(setup.ProductRequest($"GRES {i}"))).Id);
+        }
+
+        return (group.Id, ids);
+    }
+
+    private static Task<HttpResponseMessage> SetAsync(HttpClient admin, Guid group, IReadOnlyList<Guid> cards, IReadOnlyList<Guid>? opened) =>
+        admin.PutAsJsonAsync($"/api/equivalence/groups/{group}/members", new SetEquivalenceGroupMembersRequest(cards, opened), Ct);
+
+    private static async Task<List<Guid>> MembersAsync(HttpClient admin, Guid group) =>
+        [.. (await admin.GetFromJsonAsync<List<EquivalentProduct>>($"/api/equivalence/groups/{group}/members", Ct))!.OrderBy(m => m.Designation, StringComparer.Ordinal).Select(m => m.Id)];
 }

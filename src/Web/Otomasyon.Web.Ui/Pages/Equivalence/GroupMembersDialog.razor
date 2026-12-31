@@ -54,6 +54,9 @@
     public EquivalenceGroupSummary Group { get; set; } = default!;
 
     private readonly List<ProductChoice> members = [];
+
+    /// <summary>The members as they were read: the save says so, and is refused when a colleague changed them since.</summary>
+    private IReadOnlyList<Guid> opened = [];
     private ProductChoice? candidate;
     private bool loading = true;
 
@@ -70,6 +73,7 @@
         loading = true;
         var result = await Client.GetGroupMembersAsync(Group.Id);
         members.AddRange(result.Succeeded ? result.Value!.Select(ProductChoice.Of) : []);
+        opened = [.. members.Select(m => m.Id)];
         (read, readError, loading) = (result.Succeeded, result.Succeeded ? null : result.ErrorText, false);
     }
 
@@ -87,7 +91,7 @@
     {
         busy = true;
         error = null;
-        var result = await Client.SetGroupMembersAsync(Group.Id, new SetEquivalenceGroupMembersRequest([.. members.Select(m => m.Id)]));
+        var result = await Client.SetGroupMembersAsync(Group.Id, new SetEquivalenceGroupMembersRequest([.. members.Select(m => m.Id)], opened));
         busy = false;
         if (result.Succeeded)
         {

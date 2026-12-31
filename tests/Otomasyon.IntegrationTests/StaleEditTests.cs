@@ -202,6 +202,50 @@ public sealed class StaleEditTests(OtomasyonApiFactory factory) : IClassFixture<
             (name, version) => new SaveStockReasonRequest(name, StockReasonScope.Waste, RowVersion: version), "Gerekçe");
     }
 
+    [Fact]
+    public async Task A_card_exception()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var (a, b) = (await admin.CreateProductAsync(setup.ProductRequest("6204")), await admin.CreateProductAsync(setup.ProductRequest("6205")));
+        var pair = await admin.PostAsync<EquivalenceOverrideSummary>("/api/equivalence/overrides", new SaveEquivalenceOverrideRequest(a.Id, b.Id, EquivalenceOverrideKind.Equivalent));
+
+        await AssertGuardedAsync(
+            admin, $"/api/equivalence/overrides/{pair.Id}",
+            async () => (await ListedAsync<EquivalenceOverrideSummary>(admin, $"/api/equivalence/overrides?productId={a.Id}", o => o.Id == pair.Id)).Then(o => (o.Note!, o.RowVersion)),
+            (note, version) => new SaveEquivalenceOverrideRequest(a.Id, b.Id, EquivalenceOverrideKind.Conditional, note, version), "İstisna");
+    }
+
+    [Fact]
+    public async Task A_base_code_pair()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var category = await admin.CreateCategoryAsync();
+        foreach (var kind in new[] { BaseCodeAliasKind.Full, BaseCodeAliasKind.Conditional })
+        {
+            var from = $"68{(int)kind}6";
+            var alias = await admin.PostAsync<BaseCodeAliasSummary>("/api/equivalence/base-aliases", new SaveBaseCodeAliasRequest(category.Id, from, "X1", kind));
+
+            await AssertGuardedAsync(
+                admin, $"/api/equivalence/base-aliases/{alias.Id}",
+                async () => (await ListedAsync<BaseCodeAliasSummary>(admin, $"/api/equivalence/base-aliases?categoryId={category.Id}", x => x.Id == alias.Id)).Then(x => (x.ToCode, x.RowVersion)),
+                (to, version) => new SaveBaseCodeAliasRequest(category.Id, from, to, kind, null, version), "Ana kod eşi", [$"A{from}", $"B{from}", $"C{from}"]);
+        }
+    }
+
+    [Fact]
+    public async Task A_base_code_rule()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var category = await admin.CreateCategoryAsync();
+        var rule = await admin.PostAsync<BaseCodeRuleSummary>("/api/equivalence/base-rules", new SaveBaseCodeRuleRequest(category.Id, "68##", "618##"));
+
+        await AssertGuardedAsync(
+            admin, $"/api/equivalence/base-rules/{rule.Id}",
+            async () => (await ListedAsync<BaseCodeRuleSummary>(admin, $"/api/equivalence/base-rules?categoryId={category.Id}", x => x.Id == rule.Id)).Then(x => (x.ToPattern, x.RowVersion)),
+            (to, version) => new SaveBaseCodeRuleRequest(category.Id, "68##", to, null, version), "Kural", ["619##", "620##", "621##"]);
+    }
+
     /// <summary>
     /// Both read, the first saves, the second is refused and changes nothing; whoever opens it again can save, and so can a
     /// request that sends no version (an open old tab, the Excel import).

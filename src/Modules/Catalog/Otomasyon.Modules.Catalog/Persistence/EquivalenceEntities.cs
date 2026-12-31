@@ -113,6 +113,8 @@ internal sealed class BaseCodeAlias : IAuditable
 
     public string? Note { get; set; }
 
+    public byte[] RowVersion { get; set; } = [];
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public Guid? CreatedBy { get; set; }
@@ -136,6 +138,8 @@ internal sealed class BaseCodeRule : IAuditable
     public string ToPattern { get; set; } = string.Empty;
 
     public string? Note { get; set; }
+
+    public byte[] RowVersion { get; set; } = [];
 
     public DateTimeOffset CreatedAt { get; set; }
 
@@ -163,6 +167,8 @@ internal sealed class EquivalenceOverride : IAuditable
     public EquivalenceOverrideKind Kind { get; set; }
 
     public string? Note { get; set; }
+
+    public byte[] RowVersion { get; set; } = [];
 
     public DateTimeOffset CreatedAt { get; set; }
 

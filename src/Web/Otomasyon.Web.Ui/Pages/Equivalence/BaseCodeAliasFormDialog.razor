@@ -106,10 +106,10 @@
         ApiResult result = IsRule
             ? Rule is null
                 ? await Client.CreateBaseRuleAsync(new SaveBaseCodeRuleRequest(category, from.Trim(), to.Trim(), text))
-                : await Client.UpdateBaseRuleAsync(Rule.Id, new SaveBaseCodeRuleRequest(category, from.Trim(), to.Trim(), text))
+                : await Client.UpdateBaseRuleAsync(Rule.Id, new SaveBaseCodeRuleRequest(category, from.Trim(), to.Trim(), text, Rule.RowVersion))
             : Alias is null
                 ? await Client.CreateBaseAliasAsync(new SaveBaseCodeAliasRequest(category, from.Trim(), to.Trim(), kind, text))
-                : await Client.UpdateBaseAliasAsync(Alias.Id, new SaveBaseCodeAliasRequest(category, from.Trim(), to.Trim(), kind, text));
+                : await Client.UpdateBaseAliasAsync(Alias.Id, new SaveBaseCodeAliasRequest(category, from.Trim(), to.Trim(), kind, text, Alias.RowVersion));
         busy = false;
         if (result.Succeeded)
         {
