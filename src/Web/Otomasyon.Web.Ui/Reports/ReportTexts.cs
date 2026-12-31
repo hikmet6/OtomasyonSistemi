@@ -119,7 +119,7 @@ public static class ReportTexts
 
     /// <summary>A customer looked up by an address, as the customer box holds it.</summary>
     public static PartyListItem Listed(PartySummary party) =>
-        new(party.Id, party.Code, party.Title, party.Kind, party.IsCustomer, party.IsSupplier, party.IsActive);
+        new(party.Id, party.Code, party.Title, party.Kind, party.IsCustomer, party.IsSupplier, party.IsActive, IsCandidate: party.IsCandidate);
 
     /// <summary>What the locations have of a card: "DEPO 5 · MAGAZA 3".</summary>
     public static string ByBranch(IEnumerable<IdleStockBranch> shares) => string.Join(" · ", shares.Select(s => $"{s.BranchCode} {MovementTexts.Number(s.Quantity)}"));

@@ -34,6 +34,10 @@
             {
                 <MudChip T="string" Size="Size.Small" Color="Color.Info">Müşteri</MudChip>
             }
+            @if (shown.IsCandidate)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Warning">@CandidateTexts.Candidate</MudChip>
+            }
             @if (shown.IsSupplier)
             {
                 <MudChip T="string" Size="Size.Small" Color="Color.Secondary">Tedarikçi</MudChip>
@@ -45,6 +49,10 @@
             <MudSpacer />
             @if (user.HasPermission(PartiesPermissions.PartiesManage))
             {
+                @if (shown.IsCandidate)
+                {
+                    <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.HowToReg" Disabled="converting" OnClick="() => MakeCustomerAsync(shown)">@CandidateTexts.MakeCustomer</MudButton>
+                }
                 <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.Edit" Disabled="opening" OnClick="EditAsync">Kartı düzenle</MudButton>
             }
         </MudStack>
@@ -83,6 +91,7 @@
     private PartySummary? card;
     private string? error;
     private bool opening;
+    private bool converting;
     private bool disposed;
 
     public void Dispose() => disposed = true;
@@ -145,6 +154,25 @@
         }
 
         // Also when it was left: a refused save was told that somebody else changed the card.
+        await LoadAsync();
+    }
+
+    private async Task MakeCustomerAsync(PartySummary candidate)
+    {
+        if (!await CandidateTexts.ConfirmAsync(Dialogs, candidate.Title) || converting || Left(candidate.Id))
+        {
+            return;
+        }
+
+        converting = true;
+        var result = await Parties.MakeCustomerAsync(candidate.Id);
+        converting = false;
+        if (Left(candidate.Id))
+        {
+            return;
+        }
+
+        Snackbar.Add(result.Succeeded ? CandidateTexts.Made : result.ErrorText, result.Succeeded ? Severity.Success : Severity.Error);
         await LoadAsync();
     }
 

@@ -24,6 +24,13 @@
                   Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                   Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Class="mb-3" />
 
+    <FacetChips T="string" Selected="role" SelectedChanged="RoleChangedAsync" Class="mb-2">
+        <FacetChip T="string" Value="@string.Empty">Tümü</FacetChip>
+        <FacetChip T="string" Value="@PartyRoles.Customer">Müşteri</FacetChip>
+        <FacetChip T="string" Value="@PartyRoles.Candidate">@CandidateTexts.Candidate</FacetChip>
+        <FacetChip T="string" Value="@PartyRoles.Supplier">Tedarikçi</FacetChip>
+    </FacetChips>
+
     @if (error is not null)
     {
         <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
@@ -60,6 +67,10 @@
                 {
                     <MudChip T="string" Size="Size.Small" Color="Color.Info">Müşteri</MudChip>
                 }
+                @if (context.IsCandidate)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Warning">@CandidateTexts.Candidate</MudChip>
+                }
                 @if (context.IsSupplier)
                 {
                     <MudChip T="string" Size="Size.Small" Color="Color.Secondary">Tedarikçi</MudChip>
@@ -75,11 +86,16 @@
                 <MudTd DataLabel="İşlemler">
                     <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" title="Kartı düzenle"
                                    OnClick="() => EditAsync(context)" />
+                    @if (context.IsCandidate)
+                    {
+                        <MudIconButton Icon="@Icons.Material.Filled.HowToReg" Size="Size.Small" title="@CandidateTexts.MakeCustomer" Disabled="converting"
+                                       OnClick="() => MakeCustomerAsync(context)" />
+                    }
                 </MudTd>
             }
         </RowTemplate>
         <NoRecordsContent>
-            <MudText>@(searching ? "Aramaya uyan cari yok." : "Cari kartı yok.")</MudText>
+            <MudText>@(searching ? "Aramaya uyan cari yok." : role.Length > 0 ? "Bu türde cari kartı yok." : "Cari kartı yok.")</MudText>
         </NoRecordsContent>
     </MudTable>
     <ListCut Count="parties.Count" Cap="PartyLists.Parties" What="cari" />
@@ -87,7 +103,7 @@
 
 @code {
     /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
-    private string? ExportQuery() => ExcelQuery.Of(("q", query));
+    private string? ExportQuery() => ExcelQuery.Of(("q", query), ("role", Role));
 
     private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
         user => user.HasPermission(PartiesPermissions.PartiesManage);
@@ -98,6 +114,10 @@
 
     private List<PartyListItem> parties = [];
     private string? query;
+
+    /// <summary>One of <see cref="PartyRoles"/>, or empty for every card.</summary>
+    private string role = string.Empty;
+    private bool converting;
     private bool loading = true;
     private bool searching;
     private string? error;
@@ -121,14 +141,22 @@
         await LoadAsync();
     }
 
+    private string? Role => role.Length > 0 ? role : null;
+
+    private Task RoleChangedAsync(string? chosen)
+    {
+        role = chosen ?? string.Empty;
+        return LoadAsync();
+    }
+
     private async Task LoadAsync()
     {
         var trimmed = query?.Trim() ?? string.Empty;
-        searching = trimmed.Length > 0;
+        searching = trimmed.Length >= PartySearch.MinLength;
         var request = ++latestRequest;
         loading = true;
 
-        var result = await Client.ListAsync(searching ? trimmed : null);
+        var result = await Client.ListAsync(searching ? trimmed : null, Role);
         if (request != latestRequest)
         {
             return;
@@ -152,6 +180,20 @@
         }
 
         await ShowAsync($"Kartı düzenle: {row.Code}", new() { [nameof(PartyFormDialog.Party)] = card.Value }, "Cari kartı güncellendi.");
+    }
+
+    private async Task MakeCustomerAsync(PartyListItem row)
+    {
+        if (!await CandidateTexts.ConfirmAsync(Dialogs, row.Title) || converting)
+        {
+            return;
+        }
+
+        converting = true;
+        var result = await Client.MakeCustomerAsync(row.Id);
+        converting = false;
+        Snackbar.Add(result.Succeeded ? CandidateTexts.Made : result.ErrorText, result.Succeeded ? Severity.Success : Severity.Error);
+        await LoadAsync();
     }
 
     private async Task ShowAsync(string title, DialogParameters parameters, string successMessage)

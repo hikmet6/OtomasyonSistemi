@@ -31,10 +31,13 @@
             <MudTextField @bind-Value="address" Label="Adres" Lines="2" Sizing="InputSizing.Auto" MaxLength="500"
                           Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
 
-            <MudStack Row="true" Class="mt-2">
-                <MudCheckBox T="bool" @bind-Value="isCustomer" Label="Müşteri" Color="Color.Primary" />
-                <MudCheckBox T="bool" @bind-Value="isSupplier" Label="Tedarikçi" Color="Color.Primary" />
-            </MudStack>
+            <MudText Typo="Typo.subtitle2" Class="mt-3">Müşteri durumu</MudText>
+            <MudRadioGroup T="CustomerSide" @bind-Value="side">
+                <MudRadio T="CustomerSide" Value="CustomerSide.Customer" Color="Color.Primary">Müşteri</MudRadio>
+                <MudRadio T="CustomerSide" Value="CustomerSide.Candidate" Color="Color.Primary" Disabled="@(Party?.IsCustomer == true)">Aday müşteri</MudRadio>
+                <MudRadio T="CustomerSide" Value="CustomerSide.None" Color="Color.Primary">Müşteri değil</MudRadio>
+            </MudRadioGroup>
+            <MudCheckBox T="bool" @bind-Value="isSupplier" Label="Tedarikçi" Color="Color.Primary" />
 
             @if (isEdit)
             {
@@ -72,9 +75,17 @@
     private string? phone;
     private string? email;
     private string? address;
-    private bool isCustomer = true;
+    private CustomerSide side = CustomerSide.Customer;
     private bool isSupplier;
     private bool isActive = true;
+
+    /// <summary>What the card is to our sales.</summary>
+    public enum CustomerSide
+    {
+        Customer,
+        Candidate,
+        None,
+    }
 
     private bool isEdit => Party is not null;
 
@@ -89,7 +100,7 @@
             phone = Party.Phone;
             email = Party.Email;
             address = Party.Address;
-            isCustomer = Party.IsCustomer;
+            side = Party.IsCustomer ? CustomerSide.Customer : Party.IsCandidate ? CustomerSide.Candidate : CustomerSide.None;
             isSupplier = Party.IsSupplier;
             isActive = Party.IsActive;
         }
@@ -107,7 +118,7 @@
         error = null;
         var request = new SavePartyRequest(
             title.Trim(), kind, Blank(taxNumber), Blank(taxOffice), Blank(phone), Blank(email), Blank(address),
-            isCustomer, isSupplier, isActive, Party?.RowVersion);
+            side == CustomerSide.Customer, isSupplier, isActive, Party?.RowVersion, side == CustomerSide.Candidate);
 
         ApiResult result = Party is null
             ? await Client.CreateAsync(request)
