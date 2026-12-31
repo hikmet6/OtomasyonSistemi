@@ -37,6 +37,8 @@ public class OtomasyonApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Bootstrap:Admin:UserName", AdminUserName);
         builder.UseSetting("Bootstrap:Admin:Password", AdminPassword);
         builder.UseSetting("Bootstrap:Admin:FullName", "Test Yönetici");
+        // A test drives a pass of the scheduled jobs itself, at a time it chooses.
+        builder.UseSetting("Jobs:SchedulerEnabled", "false");
         // Tests name the client address in a header, as TestServer has no network connection.
         builder.ConfigureTestServices(services => services.AddSingleton<IStartupFilter, TestRemoteIpStartupFilter>());
         if (ChannelFromTestHeader)

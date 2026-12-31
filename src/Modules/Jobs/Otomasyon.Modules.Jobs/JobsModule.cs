@@ -19,6 +19,10 @@ public static class JobsModule
             .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", JobsDbContext.Schema))
             .AddInterceptors(provider.GetRequiredService<AuditingInterceptor>()));
 
+        services.AddSingleton<JobRegistry>();
+        services.AddSingleton<JobEngine>();
+        services.AddHostedService<JobSchedulerService>();
+
         services.AddSingleton(new PermissionDefinition(
             JobsPermissions.Manage, "Sistem", "Zamanlanmış İşler", "Yönet",
             "Zamanlanmış işleri açar, kapatır, ayarlar, elle çalıştırır ve geçmişini görür", []));
@@ -26,10 +30,11 @@ public static class JobsModule
         return services;
     }
 
-    /// <summary>Applies the module's migrations.</summary>
+    /// <summary>Applies the module's migrations and checks the job types the modules offer.</summary>
     public static async Task InitializeJobsModuleAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
     {
         await using var scope = services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<JobsDbContext>().Database.MigrateAsync(cancellationToken);
+        services.GetRequiredService<JobRegistry>();
     }
 }
