@@ -355,4 +355,25 @@ public sealed class DiscrepancyTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal(DiscrepancyStatus.Void, after.Of(DiscrepancyType.Short).Status);
         Assert.Equal(0, await ReceiptMovementsAsync(receipt.Id));
     }
+
+    /// <summary>Both read the receipt while it was controlled; the one that comes second at its row answers with the cancelled receipt.</summary>
+    [Fact]
+    public async Task A_receipt_where_nothing_came_cancelled_twice_at_once_answers_both_with_the_cancelled_receipt()
+    {
+        var (world, _, receipt) = await ControlledAsync(factory, 4, 0, 0);
+        var reason = await world.Admin.ReasonAsync(StockReasonScope.Reversal, "Yanlış girildi");
+        Task<HttpResponseMessage> CancelAsync() => world.Admin.CancelReceiptAsync(receipt.Id, new CancelReceiptRequest(reason.Id));
+
+        var answers = await world.WhileHeldAsync(
+            $"SELECT Id AS [Value] FROM inventory.GoodsReceipts WITH (UPDLOCK, ROWLOCK) WHERE Id = {receipt.Id}", CancelAsync, CancelAsync);
+
+        foreach (var answer in answers)
+        {
+            using (answer)
+            {
+                var after = await ReceiptTestData.ReadAsync(answer);
+                Assert.Equal((ReceiptStatus.Cancelled, DiscrepancyStatus.Void), (after.Status, after.Of(DiscrepancyType.Short).Status));
+            }
+        }
+    }
 }

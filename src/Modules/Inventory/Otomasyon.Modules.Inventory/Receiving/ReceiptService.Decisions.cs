@@ -297,20 +297,20 @@ internal sealed partial class ReceiptService
             .Where(m => m.Kind == MovementKind.GoodsReceipt && m.DocumentKind == DocumentKind.GoodsReceipt && m.DocumentId == id)
             .Select(m => (Guid?)m.Id)
             .FirstOrDefaultAsync(cancellationToken);
-        if (control is not { } movementId)
+        PostingFailure? refusal;
+        if (control is { } movementId)
+        {
+            refusal = (await posting.ReverseAsync(movementId, reason, new PostingActor(userId), cancellationToken, new PostingDocumentHeader(CancelStepAsync))).Failure;
+        }
+        else
         {
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-            if (await CancelStepAsync(db, cancellationToken) is not null)
-            {
-                return (null, Stale);
-            }
-
-            await transaction.CommitAsync(cancellationToken);
-            return (await DetailOfAsync(id, cancellationToken), null);
+            refusal = await CancelStepAsync(db, cancellationToken);
+            await (refusal is null ? transaction.CommitAsync(cancellationToken) : transaction.RollbackAsync(cancellationToken));
         }
 
-        var outcome = await posting.ReverseAsync(movementId, reason, new PostingActor(userId), cancellationToken, new PostingDocumentHeader(CancelStepAsync));
-        if (outcome.Failure is { } failure)
+        // Cancelled by another send meanwhile: that is what this one asked for.
+        if (refusal is { } failure)
         {
             return await db.GoodsReceipts.AsNoTracking().AnyAsync(r => r.Id == id && r.Status == ReceiptStatus.Cancelled, cancellationToken)
                 ? (await DetailOfAsync(id, cancellationToken), null)
