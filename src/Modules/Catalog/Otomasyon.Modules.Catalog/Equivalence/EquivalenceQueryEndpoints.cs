@@ -42,8 +42,8 @@ internal static class EquivalenceQueryEndpoints
     /// <summary>
     /// Exact: the same key under the same root, parsed, plus Eşdeğer exceptions, minus Değil ones. Conditional: a key
     /// one or two class relations or Koşullu base-code pairs away, plus Koşullu exceptions, minus the exact ones and
-    /// Değil ones. Group: the other members of the card's group. A card that is not parsed matches only by exception
-    /// and group.
+    /// Değil ones. Group: the other members of the card's group, minus Değil ones. A card that is not parsed matches
+    /// only by exception and group.
     /// </summary>
     private static async Task<IResult> EquivalentsAsync(Guid id, CatalogDbContext db, EquivalenceSnapshots snapshots, CancellationToken cancellationToken)
     {
@@ -102,7 +102,8 @@ internal static class EquivalenceQueryEndpoints
         if (card.EquivalenceGroupId is { } groupId)
         {
             var name = await db.EquivalenceGroups.AsNoTracking().Where(g => g.Id == groupId).Select(g => g.Name).SingleAsync(cancellationToken);
-            group = await EquivalentRows.QueryAsync(db.Products.Where(p => p.EquivalenceGroupId == groupId && p.Id != id), $"Grup: {name}", MaxEquivalents, cancellationToken);
+            group = await EquivalentRows.QueryAsync(
+                db.Products.Where(p => p.EquivalenceGroupId == groupId && p.Id != id && !not.Contains(p.Id)), $"Grup: {name}", MaxEquivalents, cancellationToken);
         }
 
         return Results.Ok(new ProductEquivalents(

@@ -37,6 +37,30 @@ public sealed class EquivalenceGroupTests(OtomasyonApiFactory factory) : IClassF
         Assert.Equal(2, listed.MemberCount);
     }
 
+    /// <summary>A Değil exception wins over the group, as in the search.</summary>
+    [Fact]
+    public async Task A_member_an_exception_says_is_not_equivalent_is_not_listed_under_the_group()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var grease = await admin.PostAsync<CategorySummary>(
+            "/api/categories", new SaveCategoryRequest(CatalogTestData.NewName("Gres"), CatalogTestData.NewPrefix(), EquivalenceMode: EquivalenceMode.Manual));
+        var setup = (await admin.CreateSetupAsync()) with { Category = grease };
+        var a = await admin.CreateProductAsync(setup.ProductRequest("LGEP 2/1"));
+        var not = await admin.CreateProductAsync(setup.ProductRequest("ENERGREASE EP2"));
+        var member = await admin.CreateProductAsync(setup.ProductRequest("MOBILUX EP2"));
+        var group = await admin.PostAsync<EquivalenceGroupSummary>("/api/equivalence/groups", new SaveEquivalenceGroupRequest(CatalogTestData.NewName("EP2")));
+        using var members = await admin.PutAsJsonAsync(
+            $"/api/equivalence/groups/{group.Id}/members", new SetEquivalenceGroupMembersRequest([a.Id, not.Id, member.Id]), Ct);
+        Assert.Equal(HttpStatusCode.OK, members.StatusCode);
+        await admin.PostAsync<EquivalenceOverrideSummary>("/api/equivalence/overrides", new SaveEquivalenceOverrideRequest(a.Id, not.Id, EquivalenceOverrideKind.NotEquivalent));
+
+        async Task<IEnumerable<Guid>> GroupOfAsync(Guid id) => (await admin.GetFromJsonAsync<ProductEquivalents>($"/api/products/{id}/equivalents", Ct))!.Group.Select(e => e.Id);
+
+        Assert.Equal([member.Id], await GroupOfAsync(a.Id));
+        Assert.Equal([member.Id], await GroupOfAsync(not.Id));
+        Assert.Equal(new[] { a.Id, not.Id }.Order(), (await GroupOfAsync(member.Id)).Order());
+    }
+
     [Fact]
     public async Task Replacing_the_members_drops_the_others_and_a_card_in_another_group_must_leave_it_first()
     {
