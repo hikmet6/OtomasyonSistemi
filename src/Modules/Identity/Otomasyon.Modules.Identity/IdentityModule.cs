@@ -112,6 +112,16 @@ public static class IdentityModule
         return services;
     }
 
+    /// <summary>
+    /// Beside <see cref="AddIdentityModule"/>, for the command on the server only: the application itself has no way to it.
+    /// </summary>
+    public static IServiceCollection AddAdministratorRecovery(this IServiceCollection services)
+    {
+        // A password is set through a token made and used at once, so it needs no key that lasts and leaves the application's alone.
+        services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        return services.AddScoped<IAdministratorRecovery, AdministratorRecovery>();
+    }
+
     /// <summary>Maps the module's endpoints under the host's <c>/api</c> group.</summary>
     public static IEndpointRouteBuilder MapIdentityEndpoints(this IEndpointRouteBuilder api)
     {

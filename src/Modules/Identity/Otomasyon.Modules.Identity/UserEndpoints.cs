@@ -301,19 +301,8 @@ internal static class UserEndpoints
                 return refused;
             }
 
-            // The token route validates the new password before touching the old one and renews the
-            // security stamp, which ends the user's open sessions.
-            var token = await users.GeneratePasswordResetTokenAsync(user);
-            var result = await users.ResetPasswordAsync(user, token, request.NewPassword);
-            if (!result.Succeeded)
-            {
-                return ApiProblems.From(result);
-            }
-
-            // An administrator handing out a new password also lifts a lockout.
-            await users.SetLockoutEndDateAsync(user, null);
-            await users.ResetAccessFailedCountAsync(user);
-            return Results.NoContent();
+            var result = await PasswordReset.RunAsync(users, user, request.NewPassword);
+            return result.Succeeded ? Results.NoContent() : ApiProblems.From(result);
         });
 
     /// <summary>As <see cref="WithUserAsync"/>, with the user's row held: two edits of one user follow each other (<see cref="AccessEdits"/>).</summary>

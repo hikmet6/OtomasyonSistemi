@@ -1,4 +1,5 @@
 using Otomasyon.Api;
+using Otomasyon.Api.Admin;
 using Otomasyon.Api.Excel;
 using Otomasyon.Api.Live;
 using Otomasyon.Api.Site;
@@ -13,6 +14,12 @@ using Otomasyon.Modules.Parties;
 using Otomasyon.Modules.Reporting;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.SharedKernel;
+
+// "dotnet Otomasyon.Api.dll admin ..." is the way back in on the server (T1-18): no web server, no job, no migration.
+if (args is [AdminCommand.Name, .. var command])
+{
+    return await AdminCommand.RunAsync(command);
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -91,3 +98,4 @@ await app.Services.InitializeReportingModuleAsync();
 await app.CheckDatabaseAsync();
 
 app.Run();
+return 0;

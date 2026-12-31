@@ -16,7 +16,12 @@ internal static class AccessEdits
     private static readonly string AdministratorRole = IdentitySetup.AdministratorRole.ToUpperInvariant();
 
     public static Task<IResult> OfUserAsync(this IdentityModuleDbContext db, Guid id, Func<Task<IResult>> edit, CancellationToken cancellationToken) =>
-        OneAtATimeAsync(db, UserRow(id), edit, cancellationToken);
+        OfUserAsync(db, id, edit, Results.NotFound(), IsDone, cancellationToken);
+
+    /// <summary>The same for an edit that is no answer to a request: <paramref name="missing"/> when there is no such user, and only what <paramref name="stands"/> is kept.</summary>
+    public static Task<T> OfUserAsync<T>(
+        this IdentityModuleDbContext db, Guid id, Func<Task<T>> edit, T missing, Func<T, bool> stands, CancellationToken cancellationToken) =>
+        OneAtATimeAsync(db, UserRow(id), edit, missing, stands, cancellationToken);
 
     /// <summary>
     /// An edit that may leave the system without an administrator (roles, status, the work network): the row of the Yönetici role is
@@ -24,24 +29,36 @@ internal static class AccessEdits
     /// and then the user; whoever holds a user's row must not ask for the role's.
     /// </summary>
     public static Task<IResult> OfAdministratorsAsync(this IdentityModuleDbContext db, Guid id, Func<Task<IResult>> edit, CancellationToken cancellationToken) =>
-        OneAtATimeAsync(db, UserRow(id), edit, cancellationToken,
+        OneAtATimeAsync(db, UserRow(id), edit, Results.NotFound(), IsDone, cancellationToken,
             first: $"SELECT [Id] AS [Value] FROM [identity].[AspNetRoles] WITH (UPDLOCK, ROWLOCK) WHERE [NormalizedName] = {AdministratorRole}");
 
     public static Task<IResult> OfRoleAsync(this IdentityModuleDbContext db, Guid id, Func<Task<IResult>> edit, CancellationToken cancellationToken) =>
-        OneAtATimeAsync(db, $"SELECT [Id] AS [Value] FROM [identity].[AspNetRoles] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {id}", edit, cancellationToken);
+        OneAtATimeAsync(db, $"SELECT [Id] AS [Value] FROM [identity].[AspNetRoles] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {id}", edit, Results.NotFound(), IsDone, cancellationToken);
 
     public static Task<IResult> OfDeviceAsync(this IdentityModuleDbContext db, Guid id, Func<Task<IResult>> edit, CancellationToken cancellationToken) =>
-        OneAtATimeAsync(db, $"SELECT [Id] AS [Value] FROM [identity].[RegisteredDevices] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {id}", edit, cancellationToken);
+        OfDeviceAsync(db, id, edit, Results.NotFound(), IsDone, cancellationToken);
+
+    public static Task<T> OfDeviceAsync<T>(
+        this IdentityModuleDbContext db, Guid id, Func<Task<T>> edit, T missing, Func<T, bool> stands, CancellationToken cancellationToken) =>
+        OneAtATimeAsync(db, $"SELECT [Id] AS [Value] FROM [identity].[RegisteredDevices] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {id}", edit, missing, stands, cancellationToken);
 
     /// <summary>Whether a set the window read is no longer the one stored; the order says nothing. Null: the save said nothing of it.</summary>
     public static bool Differs<T>(IEnumerable<T>? opened, IEnumerable<T> stored) => opened is not null && !stored.ToHashSet().SetEquals(opened);
+
+    private static bool IsDone(IResult result) => result is IStatusCodeHttpResult { StatusCode: < StatusCodes.Status400BadRequest };
 
     private static FormattableString UserRow(Guid id) =>
         $"SELECT [Id] AS [Value] FROM [identity].[AspNetUsers] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {id}";
 
     /// <summary>A refused edit is rolled back, so nothing of it stays when it had saved a part (a user's roles are taken and given apart).</summary>
-    private static async Task<IResult> OneAtATimeAsync(
-        IdentityModuleDbContext db, FormattableString row, Func<Task<IResult>> edit, CancellationToken cancellationToken, FormattableString? first = null)
+    private static async Task<T> OneAtATimeAsync<T>(
+        IdentityModuleDbContext db,
+        FormattableString row,
+        Func<Task<T>> edit,
+        T missing,
+        Func<T, bool> stands,
+        CancellationToken cancellationToken,
+        FormattableString? first = null)
     {
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         if (first is not null)
@@ -52,13 +69,13 @@ internal static class AccessEdits
 
         if ((await db.Database.SqlQuery<Guid>(row).ToListAsync(cancellationToken)).Count == 0)
         {
-            return Results.NotFound();
+            return missing;
         }
 
         // The sign-in checks of this request may have read the row before it was taken.
         db.ChangeTracker.Clear();
         var result = await edit();
-        if (result is IStatusCodeHttpResult { StatusCode: < StatusCodes.Status400BadRequest })
+        if (stands(result))
         {
             await transaction.CommitAsync(cancellationToken);
         }
