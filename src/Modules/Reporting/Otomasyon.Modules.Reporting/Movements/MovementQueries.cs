@@ -194,7 +194,47 @@ internal sealed class MovementQueries(
             return null;
         }
 
-        IQueryable<MovementRecord> query = db.Movements;
+        var query = AtLocations(db.Movements, filter, scope);
+        if (filter.ProductId is { } productId)
+        {
+            query = query.Where(m => db.MovementLines.Any(l => l.MovementId == m.MovementId && l.ProductId == productId));
+        }
+
+        if (filter.BinId is { } binId)
+        {
+            query = query.Where(m => db.MovementLines.Any(l => l.MovementId == m.MovementId && (l.FromBinId == binId || l.ToBinId == binId)));
+        }
+
+        return OfHeader(query, filter, documents, OfDocument);
+    }
+
+    /// <summary>The ledger lines the filters keep, at the visible locations; the same filters as <see cref="HeadersAsync"/>, card and bin on the line itself.</summary>
+    private async Task<IQueryable<MovementLineRecord>?> LinesAsync(MovementFilter filter, ReportScope scope, CancellationToken cancellationToken)
+    {
+        var documents = await DocumentsAsync(filter, cancellationToken);
+        if (scope.None || documents is { Count: 0 })
+        {
+            return null;
+        }
+
+        var query = AtLocations(db.MovementLines, filter, scope);
+        if (filter.ProductId is { } productId)
+        {
+            query = query.Where(l => l.ProductId == productId);
+        }
+
+        if (filter.BinId is { } binId)
+        {
+            query = query.Where(l => l.FromBinId == binId || l.ToBinId == binId);
+        }
+
+        return OfHeader(query, filter, documents, OfDocument);
+    }
+
+    /// <summary>Those at the visible locations and at the one asked for, either of a movement's two.</summary>
+    private static IQueryable<T> AtLocations<T>(IQueryable<T> query, MovementFilter filter, ReportScope scope)
+        where T : class, IMovementFacts
+    {
         if (!scope.All)
         {
             var visible = scope.Nullable;
@@ -206,22 +246,23 @@ internal sealed class MovementQueries(
             query = query.Where(m => m.BranchId == branchId || m.ToBranchId == branchId);
         }
 
-        if (filter.ProductId is { } productId)
-        {
-            query = query.Where(m => db.MovementLines.Any(l => l.MovementId == m.MovementId && l.ProductId == productId));
-        }
+        return query;
+    }
 
-        if (filter.BinId is { } binId)
-        {
-            query = query.Where(m => db.MovementLines.Any(l => l.MovementId == m.MovementId && (l.FromBinId == binId || l.ToBinId == binId)));
-        }
-
+    /// <summary>
+    /// The filters on what a movement's header says, which its lines carry too: document, user, party, kind and days.
+    /// <paramref name="ofDocument"/> keeps those of one document, which a movement and a line are asked differently.
+    /// </summary>
+    private static IQueryable<T> OfHeader<T>(
+        IQueryable<T> query, MovementFilter filter, List<DocumentRecord>? documents, Func<IQueryable<T>, DocumentKind, Guid, IQueryable<T>> ofDocument)
+        where T : class, IMovementFacts
+    {
         if (documents is not null)
         {
             // A code names one document: its kind and id together seek the (DocumentKind, DocumentId) index (review 15, M-1).
             if (documents is [var document])
             {
-                query = OfDocument(query, document.Kind, document.Id);
+                query = ofDocument(query, document.Kind, document.Id);
             }
             else
             {
@@ -232,7 +273,7 @@ internal sealed class MovementQueries(
 
         if (filter is { DocumentKind: { } namedKind, DocumentId: { } namedId })
         {
-            query = OfDocument(query, namedKind, namedId);
+            query = ofDocument(query, namedKind, namedId);
         }
         else if (filter.DocumentKind is { } documentKind && !IsNamed(documents, documentKind))
         {
@@ -266,92 +307,6 @@ internal sealed class MovementQueries(
         if (filter.End is { } end)
         {
             query = query.Where(m => m.CreatedAt < end);
-        }
-
-        return query;
-    }
-
-    /// <summary>The ledger lines the filters keep, at the visible locations; the same filters as <see cref="HeadersAsync"/>, card and bin on the line itself.</summary>
-    private async Task<IQueryable<MovementLineRecord>?> LinesAsync(MovementFilter filter, ReportScope scope, CancellationToken cancellationToken)
-    {
-        var documents = await DocumentsAsync(filter, cancellationToken);
-        if (scope.None || documents is { Count: 0 })
-        {
-            return null;
-        }
-
-        IQueryable<MovementLineRecord> query = db.MovementLines;
-        if (!scope.All)
-        {
-            var visible = scope.Nullable;
-            query = query.Where(l => visible.Contains(l.BranchId) || visible.Contains(l.ToBranchId));
-        }
-
-        if (filter.BranchId is { } branchId)
-        {
-            query = query.Where(l => l.BranchId == branchId || l.ToBranchId == branchId);
-        }
-
-        if (filter.ProductId is { } productId)
-        {
-            query = query.Where(l => l.ProductId == productId);
-        }
-
-        if (filter.BinId is { } binId)
-        {
-            query = query.Where(l => l.FromBinId == binId || l.ToBinId == binId);
-        }
-
-        if (documents is not null)
-        {
-            // A code names one document: its kind and id together seek the (DocumentKind, DocumentId) index (review 15, M-1).
-            if (documents is [var document])
-            {
-                query = OfDocument(query, document.Kind, document.Id);
-            }
-            else
-            {
-                var documentIds = documents.Select(d => d.Id).ToList();
-                query = query.Where(l => documentIds.Contains(l.DocumentId));
-            }
-        }
-
-        if (filter is { DocumentKind: { } namedKind, DocumentId: { } namedId })
-        {
-            query = OfDocument(query, namedKind, namedId);
-        }
-        else if (filter.DocumentKind is { } documentKind && !IsNamed(documents, documentKind))
-        {
-            query = query.Where(l => l.DocumentKind == documentKind);
-        }
-        else if (filter.DocumentId is { } documentId)
-        {
-            query = query.Where(l => l.DocumentId == documentId);
-        }
-
-        if (filter.UserId is { } userId)
-        {
-            query = query.Where(l => l.CreatedBy == userId);
-        }
-
-        if (filter.PartyId is { } partyId)
-        {
-            query = query.Where(l => l.PartyId == partyId);
-        }
-
-        if (filter.Kind is { } kind)
-        {
-            query = query.Where(l => l.Kind == kind);
-        }
-
-        if (filter.Start is { } start)
-        {
-            query = query.Where(l => l.CreatedAt >= start);
-        }
-
-        if (filter.End is { } end)
-        {
-            query = query.Where(l => l.CreatedAt < end);
         }
 
         return query;

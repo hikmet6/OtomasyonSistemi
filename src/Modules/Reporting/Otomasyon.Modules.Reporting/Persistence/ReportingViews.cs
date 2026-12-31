@@ -3,12 +3,48 @@ using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.Modules.Reporting.Persistence;
 
+/// <summary>What a movement and each of its lines carry alike, for the filters the two lists of movements share.</summary>
+internal interface IMovementFacts
+{
+    DateTimeOffset CreatedAt { get; }
+
+    Guid? CreatedBy { get; }
+
+    MovementKind Kind { get; }
+
+    Guid? PartyId { get; }
+
+    DocumentKind DocumentKind { get; }
+
+    Guid DocumentId { get; }
+
+    Guid? BranchId { get; }
+
+    Guid? ToBranchId { get; }
+}
+
+/// <summary>What a balance and a pending receipt carry alike, for the filters on the location and the card.</summary>
+internal interface ICardStockRow
+{
+    Guid ProductId { get; }
+
+    string? InternalCode { get; }
+
+    string? NormalizedDesignation { get; }
+
+    Guid? BrandId { get; }
+
+    Guid? CategoryId { get; }
+
+    Guid BranchId { get; }
+}
+
 /// <summary>
 /// <c>reporting.Movements</c>: one row per stock movement. <see cref="BranchId"/> is its location, and
 /// <see cref="ToBranchId"/> the one the goods arrived at when a transfer is taken over, the only movement at two locations
 /// (T2-06); <see cref="ReversedByMovementId"/> is the reversal of this movement, if any.
 /// </summary>
-internal sealed class MovementRecord
+internal sealed class MovementRecord : IMovementFacts
 {
     public Guid MovementId { get; set; }
 
@@ -48,7 +84,7 @@ internal sealed class MovementRecord
 /// conditions, its batch and its document codes. <see cref="BranchId"/> and <see cref="ToBranchId"/> are the movement's: the
 /// source bin is at the first, the target bin at the second when there is one.
 /// </summary>
-internal sealed class MovementLineRecord
+internal sealed class MovementLineRecord : IMovementFacts
 {
     public Guid LineId { get; set; }
 
@@ -174,7 +210,7 @@ internal sealed class AllocationRecord
 /// <c>reporting.StockBalances</c>: one row per balance above zero (zero rows are never shown; the filter stays the literal
 /// <c>Quantity &gt; 0</c> so the filtered indexes match), with the card, bin, condition and batch it stands for.
 /// </summary>
-internal sealed class StockBalanceRecord
+internal sealed class StockBalanceRecord : ICardStockRow
 {
     public Guid QuantId { get; set; }
 
@@ -246,7 +282,7 @@ internal sealed class StockBalanceRecord
 /// (the counted sound and damaged goods of a counted line, else its document quantity), with the card as the stock
 /// views name it, so the Stok Durumu filters apply. Only above zero.
 /// </summary>
-internal sealed class PendingReceiptRecord
+internal sealed class PendingReceiptRecord : ICardStockRow
 {
     public Guid BranchId { get; set; }
 
