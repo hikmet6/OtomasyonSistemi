@@ -46,7 +46,11 @@ internal static class RoleEndpoints
             : ApiProblems.From(result);
     }
 
-    private static async Task<IResult> SetPermissionsAsync(
+    private static Task<IResult> SetPermissionsAsync(
+        Guid id, SetRolePermissionsRequest request, IdentityModuleDbContext db, EscalationGuard guard, CancellationToken cancellationToken) =>
+        db.OfRoleAsync(id, () => SetHeldPermissionsAsync(id, request, db, guard, cancellationToken), cancellationToken);
+
+    private static async Task<IResult> SetHeldPermissionsAsync(
         Guid id, SetRolePermissionsRequest request, IdentityModuleDbContext db, EscalationGuard guard, CancellationToken cancellationToken)
     {
         var role = await db.Roles.FindAsync([id], cancellationToken);
@@ -65,14 +69,18 @@ internal static class RoleEndpoints
             return ApiProblems.Validation("roleId", "Yönetici rolü her zaman tüm izinlere sahiptir; izinleri değiştirilemez.");
         }
 
+        // Only what changed is written, so unchanged grants keep who granted them and when.
+        var stored = await db.RolePermissions.Where(g => g.RoleId == id).ToDictionaryAsync(g => g.PermissionKey, StringComparer.Ordinal, cancellationToken);
+        if (AccessEdits.Differs(request.Opened, stored.Values.Select(g => new PermissionGrant(g.PermissionKey, g.Channels))))
+        {
+            return ApiProblems.Conflict("Rolün izinleri siz düzenlerken başka biri tarafından değiştirildi; yeniden okuyun.");
+        }
+
         var problem = await PermissionRequests.ProblemWithRoleGrantsAsync(request.Permissions, db, cancellationToken);
         if (problem is not null)
         {
             return ApiProblems.Validation("permissions", problem);
         }
-
-        // Only what changed is written, so unchanged grants keep who granted them and when.
-        var stored = await db.RolePermissions.Where(g => g.RoleId == id).ToDictionaryAsync(g => g.PermissionKey, StringComparer.Ordinal, cancellationToken);
 
         // Only what the request adds (a new key or a new channel) is checked against what the caller holds.
         var added = request.Permissions.Select(wanted =>

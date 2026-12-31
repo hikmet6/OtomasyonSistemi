@@ -43,14 +43,26 @@ public sealed record CurrentDeviceResponse(Guid? DeviceId, string? Name, Channel
 
 /// <summary>
 /// Approves a device, or changes an approved one: its name, kind (Phone or Computer), optional
-/// location and who may use it (everyone, or only <see cref="AllowedUserIds"/>).
+/// location and who may use it (everyone, or only <see cref="AllowedUserIds"/>). <see cref="Opened"/> is the device as the
+/// editor opened it; when a colleague has approved, revoked or changed it since, the save is refused with 409. The time a device
+/// was last seen is no such change.
 /// </summary>
 public sealed record ApproveDeviceRequest(
     string Name,
     Channels Kind,
     Guid? BranchId,
     bool AllowAllUsers,
-    IReadOnlyList<Guid>? AllowedUserIds = null);
+    IReadOnlyList<Guid>? AllowedUserIds = null,
+    DeviceSettings? Opened = null);
+
+/// <summary>What people decide about a device: where it stands and what its editor changes.</summary>
+public sealed record DeviceSettings(
+    DeviceStatus Status,
+    string? Name,
+    Channels Kind,
+    Guid? BranchId,
+    bool AllowAllUsers,
+    IReadOnlyList<Guid> AllowedUserIds);
 
 /// <summary>Extra members of the sign-in endpoint's 403 problem response.</summary>
 public static class LoginProblem

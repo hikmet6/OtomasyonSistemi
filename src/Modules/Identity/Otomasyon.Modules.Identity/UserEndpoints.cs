@@ -38,11 +38,18 @@ internal static class UserEndpoints
         IdentityModuleDbContext db,
         EscalationGuard guard,
         CancellationToken cancellationToken) =>
-        WithUserAsync(id, users, async user =>
+        EditUserAsync(id, users, db, cancellationToken, async user =>
         {
             if (await guard.ProtectAdministratorAsync(user) is { } refused)
             {
                 return refused;
+            }
+
+            // Only what changed is written, so unchanged entries keep who set them and when.
+            var stored = await db.UserPermissions.Where(p => p.UserId == id).ToDictionaryAsync(p => (p.PermissionKey, p.Effect), cancellationToken);
+            if (AccessEdits.Differs(request.Opened, stored.Values.Select(p => new UserPermissionGrant(p.PermissionKey, p.Channels, p.Effect))))
+            {
+                return ApiProblems.Conflict("Kişisel izinler siz düzenlerken başka biri tarafından değiştirildi; yeniden okuyun.");
             }
 
             if (request.Permissions.Any(p => p.Effect == UserPermissionEffect.Deny) && await AdministratorGuard.IsAdministratorAsync(users, user))
@@ -56,8 +63,6 @@ internal static class UserEndpoints
                 return ApiProblems.Validation("permissions", problem);
             }
 
-            // Only what changed is written, so unchanged entries keep who set them and when.
-            var stored = await db.UserPermissions.Where(p => p.UserId == id).ToDictionaryAsync(p => (p.PermissionKey, p.Effect), cancellationToken);
             if (await guard.CheckGrantsAsync(Handed(stored, request.Permissions), cancellationToken) is { } notHeld)
             {
                 return notHeld;
@@ -109,13 +114,19 @@ internal static class UserEndpoints
         SetUserRolesRequest request,
         UserManager<AppUser> users,
         RoleManager<AppRole> roles,
+        IdentityModuleDbContext db,
         EscalationGuard guard,
         CancellationToken cancellationToken) =>
-        WithUserAsync(id, users, async user =>
+        EditUserAsync(id, users, db, cancellationToken, async user =>
         {
             if (await guard.ProtectAdministratorAsync(user) is { } refused)
             {
                 return refused;
+            }
+
+            if (AccessEdits.Differs(request.Opened, await db.UserRoles.Where(r => r.UserId == id).Select(r => r.RoleId).ToListAsync(cancellationToken)))
+            {
+                return ApiProblems.Conflict("Kullanıcının rolleri siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.");
             }
 
             var wanted = await RoleNamesAsync(roles, request.RoleIds);
@@ -222,11 +233,16 @@ internal static class UserEndpoints
 
     private static Task<IResult> UpdateAsync(
         Guid id, UpdateUserRequest request, UserManager<AppUser> users, IdentityModuleDbContext db, EscalationGuard guard, CancellationToken cancellationToken) =>
-        WithUserAsync(id, users, async user =>
+        EditUserAsync(id, users, db, cancellationToken, async user =>
         {
             if (await guard.ProtectAdministratorAsync(user) is { } refused)
             {
                 return refused;
+            }
+
+            if (request.Opened is { } opened && opened != new UserCard(user.FullName, user.Email, user.PhoneNumber, user.WorkNetworkOnly))
+            {
+                return ApiProblems.Conflict("Kullanıcı kartı siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.");
             }
 
             // A flagged user could otherwise lift their own restriction, or a user manager impose one on themselves by mistake.
@@ -292,6 +308,11 @@ internal static class UserEndpoints
             await users.ResetAccessFailedCountAsync(user);
             return Results.NoContent();
         });
+
+    /// <summary>As <see cref="WithUserAsync"/>, with the user's row held: two edits of one user follow each other (<see cref="AccessEdits"/>).</summary>
+    private static Task<IResult> EditUserAsync(
+        Guid id, UserManager<AppUser> users, IdentityModuleDbContext db, CancellationToken cancellationToken, Func<AppUser, Task<IResult>> edit) =>
+        db.OfUserAsync(id, () => WithUserAsync(id, users, edit), cancellationToken);
 
     private static async Task<IResult> WithUserAsync(Guid id, UserManager<AppUser> users, Func<AppUser, Task<IResult>> action)
     {

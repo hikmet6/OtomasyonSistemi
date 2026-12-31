@@ -66,11 +66,19 @@ public sealed record PermissionGrant(string Key, Channels Channels);
 
 public sealed record RoleSummary(Guid Id, string Name, IReadOnlyList<PermissionGrant> Permissions);
 
-public sealed record SetRolePermissionsRequest(IReadOnlyList<PermissionGrant> Permissions);
+/// <summary>
+/// Replaces the role's permissions. <see cref="Opened"/> is what the role held when the screen read it; when it holds something
+/// else by now, the save is refused with 409.
+/// </summary>
+public sealed record SetRolePermissionsRequest(IReadOnlyList<PermissionGrant> Permissions, IReadOnlyList<PermissionGrant>? Opened = null);
 
 public sealed record CreateRoleRequest(string Name);
 
-public sealed record SetUserRolesRequest(IReadOnlyList<Guid> RoleIds);
+/// <summary>
+/// Replaces the user's roles. <see cref="Opened"/> are the roles the user had when the screen read them; when they are others by
+/// now, the save is refused with 409.
+/// </summary>
+public sealed record SetUserRolesRequest(IReadOnlyList<Guid> RoleIds, IReadOnlyList<Guid>? Opened = null);
 
 /// <summary>Whether a personal permission adds to (Grant) or takes away from (Deny) what the roles give.</summary>
 public enum UserPermissionEffect
@@ -81,7 +89,11 @@ public enum UserPermissionEffect
 
 public sealed record UserPermissionGrant(string Key, Channels Channels, UserPermissionEffect Effect);
 
-public sealed record SetUserPermissionsRequest(IReadOnlyList<UserPermissionGrant> Permissions);
+/// <summary>
+/// Replaces the user's personal permissions. <see cref="Opened"/> is what the user held personally when the screen read it; when
+/// it is something else by now, the save is refused with 409.
+/// </summary>
+public sealed record SetUserPermissionsRequest(IReadOnlyList<UserPermissionGrant> Permissions, IReadOnlyList<UserPermissionGrant>? Opened = null);
 
 public enum PermissionSourceKind
 {

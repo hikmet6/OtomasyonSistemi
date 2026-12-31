@@ -13,8 +13,15 @@ public sealed record CreateUserRequest(
     IReadOnlyList<Guid>? RoleIds = null,
     bool WorkNetworkOnly = false);
 
-/// <summary>Changes the user card. <see cref="WorkNetworkOnly"/>: null leaves the flag as it is, true or false sets it.</summary>
-public sealed record UpdateUserRequest(string FullName, string? Email, string? PhoneNumber, bool? WorkNetworkOnly = null);
+/// <summary>
+/// Changes the user card. <see cref="WorkNetworkOnly"/>: null leaves the flag as it is, true or false sets it.
+/// <see cref="Opened"/> is the card the editor opened; when it reads otherwise by now, the update is refused with 409. The card's
+/// own values and not a version of the row: a sign-in, a failed one, a role or a password write that row too.
+/// </summary>
+public sealed record UpdateUserRequest(string FullName, string? Email, string? PhoneNumber, bool? WorkNetworkOnly = null, UserCard? Opened = null);
+
+/// <summary>What the user card holds: the values its editor changes.</summary>
+public sealed record UserCard(string FullName, string? Email, string? PhoneNumber, bool WorkNetworkOnly);
 
 public sealed record ResetPasswordRequest(string NewPassword);
 

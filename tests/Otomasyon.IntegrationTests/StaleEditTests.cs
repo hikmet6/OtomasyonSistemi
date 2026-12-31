@@ -229,12 +229,12 @@ public sealed class StaleEditTests(OtomasyonApiFactory factory) : IClassFixture<
         Assert.True(last.StatusCode == HttpStatusCode.OK, await last.Content.ReadAsStringAsync(Ct));
     }
 
-    internal static async Task AssertStaleAsync(HttpResponseMessage response, string subject)
+    internal static async Task AssertStaleAsync(HttpResponseMessage response, string subject, string again = "açın")
     {
         var body = await response.Content.ReadAsStringAsync(Ct);
         Assert.True(response.StatusCode == HttpStatusCode.Conflict, $"{(int)response.StatusCode}: {body}");
         Assert.Contains(
-            $"{subject} siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.",
+            $"{subject} siz düzenlerken başka biri tarafından değiştirildi; yeniden {again}.",
             System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
     }
 

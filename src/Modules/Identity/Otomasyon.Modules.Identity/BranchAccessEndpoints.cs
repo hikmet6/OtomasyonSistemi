@@ -35,7 +35,16 @@ internal static class BranchAccessEndpoints
     }
 
     /// <summary>Replaces the user's access with the given list; every location must exist.</summary>
-    private static async Task<IResult> SetAsync(
+    private static Task<IResult> SetAsync(
+        Guid id,
+        SetUserBranchAccessRequest request,
+        IdentityModuleDbContext db,
+        IBranchDirectory branches,
+        EscalationGuard guard,
+        CancellationToken cancellationToken) =>
+        db.OfUserAsync(id, () => SetHeldAsync(id, request, db, branches, guard, cancellationToken), cancellationToken);
+
+    private static async Task<IResult> SetHeldAsync(
         Guid id,
         SetUserBranchAccessRequest request,
         IdentityModuleDbContext db,
@@ -52,6 +61,13 @@ internal static class BranchAccessEndpoints
         if (await guard.ProtectAdministratorAsync(user) is { } refused)
         {
             return refused;
+        }
+
+        // Only what changed is written, so unchanged entries keep who granted them and when.
+        var stored = await db.BranchAccess.Where(a => a.UserId == id).ToDictionaryAsync(a => a.BranchId, cancellationToken);
+        if (AccessEdits.Differs(request.Opened, stored.Values.Select(a => new UserBranchAccessEntry(a.BranchId, a.Level))))
+        {
+            return ApiProblems.Conflict("Kullanıcının lokasyon erişimi siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.");
         }
 
         var wanted = request.Access ?? [];
@@ -71,8 +87,6 @@ internal static class BranchAccessEndpoints
             return ApiProblems.Validation("access", "Böyle bir lokasyon yok.");
         }
 
-        // Only what changed is written, so unchanged entries keep who granted them and when.
-        var stored = await db.BranchAccess.Where(a => a.UserId == id).ToDictionaryAsync(a => a.BranchId, cancellationToken);
         if (await guard.CheckBranchAccessAsync(stored.ToDictionary(a => a.Key, a => a.Value.Level), wanted, cancellationToken) is { } beyondOwn)
         {
             return beyondOwn;

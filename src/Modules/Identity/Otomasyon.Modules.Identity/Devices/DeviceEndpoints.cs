@@ -89,7 +89,18 @@ internal static class DeviceEndpoints
     }
 
     /// <summary>Approves a pending or revoked device, or changes an approved one.</summary>
-    private static async Task<IResult> ApproveAsync(
+    private static Task<IResult> ApproveAsync(
+        Guid id,
+        ApproveDeviceRequest request,
+        ClaimsPrincipal principal,
+        DeviceCookie cookie,
+        IdentityModuleDbContext db,
+        IBranchDirectory branches,
+        EscalationGuard guard,
+        CancellationToken cancellationToken) =>
+        db.OfDeviceAsync(id, () => ApproveHeldAsync(id, request, principal, cookie, db, branches, guard, cancellationToken), cancellationToken);
+
+    private static async Task<IResult> ApproveHeldAsync(
         Guid id,
         ApproveDeviceRequest request,
         ClaimsPrincipal principal,
@@ -109,6 +120,11 @@ internal static class DeviceEndpoints
         if (await guard.ProtectAdministratorDeviceAsync(device, revoking: false, request.AllowAllUsers, request.AllowedUserIds ?? []) is { } refused)
         {
             return refused;
+        }
+
+        if (request.Opened is { } opened && IsStale(opened, device))
+        {
+            return ApiProblems.Conflict("Cihaz siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.");
         }
 
         var name = request.Name?.Trim() ?? string.Empty;
@@ -175,6 +191,11 @@ internal static class DeviceEndpoints
         await db.SaveChangesAsync(cancellationToken);
         return Results.NoContent();
     }
+
+    private static bool IsStale(DeviceSettings opened, RegisteredDevice device) =>
+        (opened.Status, opened.Name, opened.Kind, opened.BranchId, opened.AllowAllUsers)
+            != (device.Status, device.Name, device.Kind, device.BranchId, device.AllowAllUsers)
+        || AccessEdits.Differs(opened.AllowedUserIds ?? [], device.AllowedUsers.Select(u => u.UserId));
 
     /// <summary>Takes a device out of use; its open sessions fail their next request.</summary>
     private static async Task<IResult> RevokeAsync(

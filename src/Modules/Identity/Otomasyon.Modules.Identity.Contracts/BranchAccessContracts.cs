@@ -10,8 +10,11 @@ public enum BranchAccessLevel
 /// <summary>One location a user has access to, and how far it goes.</summary>
 public sealed record UserBranchAccessEntry(Guid BranchId, BranchAccessLevel Level);
 
-/// <summary>Replaces all of a user's location access; locations not listed are removed.</summary>
-public sealed record SetUserBranchAccessRequest(IReadOnlyList<UserBranchAccessEntry> Access);
+/// <summary>
+/// Replaces all of a user's location access; locations not listed are removed. <see cref="Opened"/> is the access the screen
+/// read; when it is other by now, the save is refused with 409.
+/// </summary>
+public sealed record SetUserBranchAccessRequest(IReadOnlyList<UserBranchAccessEntry> Access, IReadOnlyList<UserBranchAccessEntry>? Opened = null);
 
 /// <summary>
 /// What other modules ask about a user's access to a location (ADR 0001). Members of the
