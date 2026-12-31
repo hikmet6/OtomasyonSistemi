@@ -61,12 +61,33 @@ public sealed class ListPageFailureTests
         Assert.DoesNotContain(Refused, await place.HtmlAsync(), StringComparison.Ordinal);
     }
 
+    /// <summary>The counts on the chips are read beside the list: when only they fail, the last ones stand, as on Mal Kabul.</summary>
+    [Theory]
+    [InlineData(nameof(OrdersPage), "")]
+    [InlineData(nameof(CountsPage), "")]
+    [InlineData(nameof(CountsPage), "?sekme=gorev")]
+    public async Task Counts_that_could_not_be_read_again_stay_on_the_chips(string page, string address)
+    {
+        await using var place = new Place(address);
+        await place.OpenAsync(page);
+        Assert.Contains("Açık (7)", await place.HtmlAsync(), StringComparison.Ordinal);
+
+        place.SummaryFails = true;
+        var before = place.Summaries;
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudSelect<Guid?>>().First().ValueChanged.InvokeAsync(Shop));
+
+        Assert.Equal(before + 1, place.Summaries);
+        Assert.Contains("Açık (7)", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
     private sealed class Place : IAsyncDisposable
     {
         private HtmlRootComponent root;
 
-        public Place() => Screen = ComponentRenderer.CreateFor([PutawayPermissions.View], services =>
+        public Place(string address = "") => Screen = ComponentRenderer.CreateFor([PutawayPermissions.View], services =>
         {
+            services.AddSingleton<NavigationManager>(new OpenedAt(address));
+            services.AddSupplyValueFromQueryProvider();
             services.AddSingleton<ILiveTransport>(new FakeLiveTransport());
             services.AddSingleton(Fake.Of<IOrdersClient>((name, args) => name == nameof(IOrdersClient.GetSummaryAsync)
                 ? Summary(new OrderSummary(7, 0))
@@ -109,6 +130,9 @@ public sealed class ListPageFailureTests
         /// <summary>How often a list was asked for.</summary>
         public int Asked { get; private set; }
 
+        /// <summary>How often the counts were asked for.</summary>
+        public int Summaries { get; private set; }
+
         public async Task OpenAsync(string page)
         {
             root = page switch
@@ -136,8 +160,17 @@ public sealed class ListPageFailureTests
             return Task.FromResult<object>(ListFails ? ApiResult<T>.Failed([Refused]) : ApiResult<T>.Success(page(Enumerable.Range(skip, Math.Min(50, All - skip)))));
         }
 
-        private Task<object> Summary<T>(T counts) => Task.FromResult<object>(SummaryFails ? ApiResult<T>.Failed([Refused]) : ApiResult<T>.Success(counts));
+        private Task<object> Summary<T>(T counts)
+        {
+            Summaries++;
+            return Task.FromResult<object>(SummaryFails ? ApiResult<T>.Failed([Refused]) : ApiResult<T>.Success(counts));
+        }
 
         public ValueTask DisposeAsync() => Screen.DisposeAsync();
+    }
+
+    private sealed class OpenedAt : NavigationManager
+    {
+        public OpenedAt(string address) => Initialize("https://localhost/", "https://localhost/" + address);
     }
 }

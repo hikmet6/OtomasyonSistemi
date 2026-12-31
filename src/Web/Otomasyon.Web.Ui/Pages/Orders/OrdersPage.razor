@@ -255,7 +255,7 @@
         error = page.Succeeded ? null : page.ErrorText;
         items = page.Succeeded ? [.. page.Value!.Items] : [];
         total = page.Value?.Total ?? 0;
-        summary = counts.Value;
+        summary = counts.Value ?? summary;
         ReadAgainIfAsked();
     }
 
