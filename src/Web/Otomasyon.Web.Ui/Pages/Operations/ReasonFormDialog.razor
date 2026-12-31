@@ -62,7 +62,7 @@
 
         busy = true;
         error = null;
-        var request = new SaveStockReasonRequest(name.Trim(), scope, requiresNote, sortOrder, isActive);
+        var request = new SaveStockReasonRequest(name.Trim(), scope, requiresNote, sortOrder, isActive, Reason?.RowVersion);
         ApiResult result = Reason is null ? await Operations.CreateReasonAsync(request) : await Operations.UpdateReasonAsync(Reason.Id, request);
         busy = false;
         if (result.Succeeded)

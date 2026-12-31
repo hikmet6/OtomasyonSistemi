@@ -116,7 +116,9 @@
         if (outcome is { Canceled: false })
         {
             Snackbar.Add(successMessage, Severity.Success);
-            await LoadAsync();
         }
+
+        // Also after "Vazgeç": whoever was refused because the record changed meanwhile opens it again as it is now.
+        await LoadAsync();
     }
 }

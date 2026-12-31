@@ -34,6 +34,9 @@ internal sealed class Unit : IAuditable
     /// <summary>Whether stock quantities in this unit may be fractional (up to three decimals); units older than the flag were set to true.</summary>
     public bool AllowsFraction { get; set; }
 
+    /// <summary>Moves with every edit of the row; the edit window sends back the one it opened.</summary>
+    public byte[] RowVersion { get; set; } = [];
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public Guid? CreatedBy { get; set; }
@@ -70,6 +73,9 @@ internal sealed class Brand : IAuditable
     public string NameSearchKey { get; private set; } = string.Empty;
 
     public bool IsActive { get; set; } = true;
+
+    /// <summary>Moves with every edit of the row; the edit window sends back the one it opened.</summary>
+    public byte[] RowVersion { get; set; } = [];
 
     public DateTimeOffset CreatedAt { get; set; }
 
@@ -125,6 +131,9 @@ internal sealed class Category : IAuditable
     public CodeScheme CodeScheme { get; set; }
 
     public List<AttributeDefinition> Attributes { get; set; } = [];
+
+    /// <summary>Moves with every edit of the category or its template; the edit window sends back the one it opened.</summary>
+    public byte[] RowVersion { get; set; } = [];
 
     public DateTimeOffset CreatedAt { get; set; }
 
@@ -185,6 +194,9 @@ internal sealed class BaseCode : IAuditable
 
     /// <summary>The belt dimensions, for a base code of a belt category only.</summary>
     public BeltSpec? Belt { get; set; }
+
+    /// <summary>Moves with every edit of the base code, its values or its belt; the edit window sends back the one it opened.</summary>
+    public byte[] RowVersion { get; set; } = [];
 
     public DateTimeOffset CreatedAt { get; set; }
 

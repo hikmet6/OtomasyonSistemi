@@ -20,7 +20,8 @@ public sealed record BranchInfo(
     string Name,
     BranchType Type,
     IReadOnlyList<string> AllowedIpRanges,
-    bool HasReservedArea);
+    bool HasReservedArea,
+    byte[]? RowVersion = null);
 
 public sealed record CreateBranchRequest(
     string Code,
@@ -29,12 +30,16 @@ public sealed record CreateBranchRequest(
     IReadOnlyList<string>? AllowedIpRanges = null,
     bool HasReservedArea = false);
 
-/// <summary>Changes a location; its code never changes.</summary>
+/// <summary>
+/// Changes a location; its code never changes. <see cref="RowVersion"/> is the version the editor opened; when the location
+/// has changed since, the update is refused with 409.
+/// </summary>
 public sealed record UpdateBranchRequest(
     string Name,
     BranchType Type,
     IReadOnlyList<string>? AllowedIpRanges = null,
-    bool HasReservedArea = false);
+    bool HasReservedArea = false,
+    byte[]? RowVersion = null);
 
 /// <summary>What other modules ask about locations (ADR 0001); they never read the module's tables.</summary>
 public interface IBranchDirectory

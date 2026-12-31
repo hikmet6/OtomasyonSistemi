@@ -56,7 +56,7 @@
 
         busy = true;
         error = null;
-        var request = new SaveBrandRequest(name.Trim(), isActive);
+        var request = new SaveBrandRequest(name.Trim(), isActive, Brand?.RowVersion);
         ApiResult result = Brand is null ? await Client.CreateBrandAsync(request) : await Client.UpdateBrandAsync(Brand.Id, request);
         busy = false;
 

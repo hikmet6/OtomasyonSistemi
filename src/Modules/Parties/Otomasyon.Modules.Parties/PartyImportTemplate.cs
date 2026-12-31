@@ -170,9 +170,20 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
             return outcomes;
         }
 
-        await db.SaveChangesAsync(cancellationToken);
-        db.ChangeTracker.Clear();
-        return outcomes;
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return outcomes;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // A card of the part was edited on the screen after it was read here; nothing of the part went in.
+            return [.. outcomes.Select(_ => ImportOutcome.Invalid(CodeColumn, "Kartlardan biri yazılırken başka biri tarafından değiştirildi; yeniden deneyin."))];
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
     }
 
     private (ImportOutcome Outcome, SavePartyRequest? Request, Party? Party) Decide(

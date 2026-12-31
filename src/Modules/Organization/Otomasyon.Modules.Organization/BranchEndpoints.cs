@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Organization.Persistence;
@@ -26,6 +27,8 @@ internal static partial class BranchRules
 
 internal static class BranchEndpoints
 {
+    private const string StaleMessage = "Lokasyon siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+
     public static void Map(IEndpointRouteBuilder api)
     {
         var branches = api.MapGroup("/branches");
@@ -141,13 +144,26 @@ internal static class BranchEndpoints
             return Results.NotFound();
         }
 
+        if (RowVersions.IsStale(request.RowVersion, branch.RowVersion))
+        {
+            return ApiProblems.Conflict(StaleMessage);
+        }
+
         if (Validate(request.Name, request.Type, request.AllowedIpRanges, branch) is { } problem)
         {
             return problem;
         }
 
         branch.HasReservedArea = request.HasReservedArea;
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ApiProblems.Conflict(StaleMessage);
+        }
+
         return Results.Ok(await ForCallerAsync(branch, user, authorization));
     }
 

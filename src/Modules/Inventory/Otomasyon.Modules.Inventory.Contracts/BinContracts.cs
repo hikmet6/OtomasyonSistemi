@@ -41,12 +41,16 @@ public sealed record BinInfo(
     bool IsActive,
     bool Enabled,
     bool CountLocked = false,
-    bool EntryLocked = false);
+    bool EntryLocked = false,
+    byte[]? RowVersion = null);
 
 public sealed record CreateBinRequest(string Code, string? Note = null);
 
-/// <summary>Changes a shelf bin; special areas cannot be changed.</summary>
-public sealed record UpdateBinRequest(string Code, string? Note, bool IsActive);
+/// <summary>
+/// Changes a shelf bin; special areas cannot be changed. <see cref="RowVersion"/> is the version the editor opened; when the
+/// shelf has been edited since, the update is refused with 409. A count that locks or frees the shelf does not change it.
+/// </summary>
+public sealed record UpdateBinRequest(string Code, string? Note, bool IsActive, byte[]? RowVersion = null);
 
 /// <summary>
 /// Opens many shelf bins from pasted text: each entry of <see cref="Codes"/> is a line, which may itself hold codes

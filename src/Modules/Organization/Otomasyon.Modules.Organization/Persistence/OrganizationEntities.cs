@@ -39,6 +39,9 @@ internal sealed class Branch : IAuditable
     /// <summary>Whether the location keeps stock in its Ayrılanlar area.</summary>
     public bool HasReservedArea { get; set; }
 
+    /// <summary>Moves with every edit of the row; the edit window sends back the one it opened.</summary>
+    public byte[] RowVersion { get; set; } = [];
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public Guid? CreatedBy { get; set; }

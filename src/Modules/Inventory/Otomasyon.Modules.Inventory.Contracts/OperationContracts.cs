@@ -84,11 +84,15 @@ public enum StockReasonScope
 /// A reason (Gerekçe) a form offers. Its name is what the movement records (with the note when one is written:
 /// "Diğer: kırık kutu"), so renaming or retiring it later never changes the ledger.
 /// </summary>
-public sealed record StockReasonInfo(Guid Id, string Name, StockReasonScope Scope, bool RequiresNote, int SortOrder, bool IsActive);
+public sealed record StockReasonInfo(
+    Guid Id, string Name, StockReasonScope Scope, bool RequiresNote, int SortOrder, bool IsActive, byte[]? RowVersion = null);
 
-/// <summary>Creates or changes a reason; reasons are never deleted, only made inactive.</summary>
+/// <summary>
+/// Creates or changes a reason; reasons are never deleted, only made inactive. <see cref="RowVersion"/> is the version the
+/// editor opened; when the reason has changed since, the update is refused with 409.
+/// </summary>
 public sealed record SaveStockReasonRequest(
-    string Name, StockReasonScope Scope, bool RequiresNote = false, int SortOrder = 0, bool IsActive = true);
+    string Name, StockReasonScope Scope, bool RequiresNote = false, int SortOrder = 0, bool IsActive = true, byte[]? RowVersion = null);
 
 /// <summary>What a stock form needs to know about a card: its units (with factors), whether a fraction, a condition and a lot apply.</summary>
 public sealed record ProductStockForm(

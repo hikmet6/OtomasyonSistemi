@@ -225,6 +225,15 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8)
+                        .HasColumnType("binary(8)")
+                        .HasDefaultValueSql("CAST(CRYPT_GEN_RANDOM(8) AS binary(8))")
+                        .IsFixedLength();
+
                     b.Property<string>("SortKey")
                         .IsRequired()
                         .HasMaxLength(80)
@@ -1962,6 +1971,12 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                     b.Property<bool>("RequiresNote")
                         .HasColumnType("bit");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<byte>("Scope")
                         .HasColumnType("tinyint");
 
@@ -2018,6 +2033,12 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
 
                     b.Property<int>("Priority")
                         .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.Property<string>("SearchKey")
                         .IsRequired()

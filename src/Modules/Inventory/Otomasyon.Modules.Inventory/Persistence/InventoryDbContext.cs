@@ -267,6 +267,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             reason.Property(r => r.Name).HasMaxLength(Operations.StockReasonRules.NameLength).IsRequired();
             reason.Property(r => r.SearchKey).HasMaxLength(Operations.StockReasonRules.NameLength).IsRequired();
             reason.Property(r => r.Scope).HasConversion<byte>();
+            reason.Property(r => r.RowVersion).IsRowVersion();
             reason.HasIndex(r => new { r.CompanyId, r.Scope, r.SearchKey }).IsUnique().HasDatabaseName(ReasonNameIndex);
         });
 
@@ -278,6 +279,8 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             // collation would weigh '-' and '.' differently.
             bin.Property(b => b.SortKey).HasMaxLength(BinRules.SortKeyLength).IsRequired().UseCollation("Latin1_General_100_BIN2");
             bin.Property(b => b.Note).HasMaxLength(BinRules.NoteLength);
+            bin.Property(b => b.RowVersion).IsConcurrencyToken().HasMaxLength(BinRules.RowVersionLength).IsFixedLength()
+                .HasDefaultValueSql("CAST(CRYPT_GEN_RANDOM(8) AS binary(8))");
             bin.HasIndex(b => new { b.BranchId, b.Code }).IsUnique().HasDatabaseName(BranchCodeIndex);
             bin.HasIndex(b => new { b.BranchId, b.Kind, b.SortKey });
         });
@@ -288,6 +291,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
             condition.Property(c => c.Id).ValueGeneratedNever();
             condition.Property(c => c.Name).HasMaxLength(StorageConditionRules.NameLength).IsRequired();
             condition.Property(c => c.SearchKey).HasMaxLength(StorageConditionRules.NameLength).IsRequired();
+            condition.Property(c => c.RowVersion).IsRowVersion();
             condition.HasIndex(c => new { c.CompanyId, c.SearchKey }).IsUnique().HasDatabaseName(ConditionNameIndex);
             condition.HasIndex(c => c.CompanyId).IsUnique().HasFilter("[IsDefault] = 1").HasDatabaseName("IX_StorageConditions_Default");
             condition.HasIndex(c => c.CompanyId).IsUnique().HasFilter("[IsUnspecified] = 1").HasDatabaseName("IX_StorageConditions_Unspecified");

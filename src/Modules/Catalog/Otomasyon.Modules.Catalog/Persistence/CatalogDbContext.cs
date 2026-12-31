@@ -158,6 +158,7 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             unit.Property(u => u.Name).HasMaxLength(DefinitionRules.NameLength).IsRequired();
             unit.Property(u => u.Symbol).HasMaxLength(DefinitionRules.SymbolLength).IsRequired();
             unit.Property(u => u.NameSearchKey).HasMaxLength(DefinitionRules.NameLength).IsRequired();
+            unit.Property(u => u.RowVersion).IsRowVersion();
             unit.HasIndex(u => new { u.CompanyId, u.NameSearchKey }).IsUnique().HasFilter(FoldedKeysOnly);
         });
 
@@ -167,6 +168,7 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             brand.Property(b => b.Id).ValueGeneratedNever();
             brand.Property(b => b.Name).HasMaxLength(DefinitionRules.NameLength).IsRequired();
             brand.Property(b => b.NameSearchKey).HasMaxLength(DefinitionRules.NameLength).IsRequired();
+            brand.Property(b => b.RowVersion).IsRowVersion();
             brand.HasIndex(b => new { b.CompanyId, b.NameSearchKey }).IsUnique().HasFilter(FoldedKeysOnly);
         });
 
@@ -178,6 +180,7 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
             category.Property(c => c.NameSearchKey).HasMaxLength(DefinitionRules.NameLength).IsRequired();
             category.HasIndex(c => c.NameSearchKey);
             category.Property(c => c.CodePrefix).HasMaxLength(CategoryRules.PrefixMaxLength).IsRequired();
+            category.Property(c => c.RowVersion).IsRowVersion();
             category.HasIndex(c => new { c.CompanyId, c.CodePrefix }).IsUnique();
             category.HasOne<Category>().WithMany().HasForeignKey(c => c.ParentId).OnDelete(DeleteBehavior.Restrict);
             category.HasMany(c => c.Attributes).WithOne().HasForeignKey(a => a.CategoryId).OnDelete(DeleteBehavior.Cascade);
@@ -200,6 +203,7 @@ internal sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> option
         builder.Entity<BaseCode>(baseCode =>
         {
             baseCode.HasKey(b => b.Id);
+            baseCode.Property(b => b.RowVersion).IsRowVersion();
             baseCode.Property(b => b.Id).ValueGeneratedNever();
             baseCode.Property(b => b.Code).HasMaxLength(BaseCodeRules.CodeLength).IsRequired();
             baseCode.Property(b => b.CanonicalCode).HasMaxLength(BaseCodeRules.CodeLength).IsRequired();

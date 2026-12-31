@@ -1,5 +1,6 @@
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Counts;
 using Otomasyon.Modules.Inventory.Persistence;
@@ -23,6 +24,10 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
     public const string AreaMessage = "Özel alanlar değiştirilemez ve silinemez.";
 
     public const string StockedMessage = "Rafta stok var; önce stoğu başka rafa taşıyın.";
+
+    public const string StaleMessage = "Raf siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+
+    public const string ChangedWhileDeletingMessage = "Raf siz silerken başka biri tarafından değiştirildi; listeyi yenileyip yeniden deneyin.";
 
     public const string HistoryMessage = "Bu rafın stok geçmişi var; silinemez, pasife alınabilir.";
 
@@ -79,6 +84,11 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
             return WriteError.Invalid("kind", AreaMessage);
         }
 
+        if (RowVersions.IsStale(request.RowVersion, bin.RowVersion))
+        {
+            return WriteError.Conflict(StaleMessage);
+        }
+
         if (!BinCodeRules.TryNormalize(request.Code, out var code, out var message))
         {
             return WriteError.Invalid("code", message!);
@@ -109,6 +119,7 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
         bin.SortKey = NaturalCode.SortKey(code);
         bin.Note = note;
         bin.IsActive = request.IsActive;
+        bin.RowVersion = BinRules.NewRowVersion();
         if (!deactivating)
         {
             return await SaveAsync(bin, cancellationToken);
@@ -286,8 +297,12 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
         }
         catch (DbUpdateConcurrencyException)
         {
-            // Someone else deleted it meanwhile: it is gone, which is what was asked.
+            // Someone else deleted it meanwhile: it is gone, which is what was asked. An edit that came first is not that.
             db.Entry(bin).State = EntityState.Detached;
+            if (await db.Bins.AnyAsync(b => b.Id == id, cancellationToken))
+            {
+                return WriteError.Conflict(ChangedWhileDeletingMessage);
+            }
         }
         catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 547 })
         {
@@ -325,9 +340,9 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
         }
         catch (DbUpdateConcurrencyException)
         {
-            // Someone else deleted the bin between reading and saving it.
+            // Someone else changed or deleted the bin between reading and saving it.
             db.Entry(bin).State = EntityState.Detached;
-            return WriteError.NotFound;
+            return await db.Bins.AnyAsync(b => b.Id == bin.Id, cancellationToken) ? WriteError.Conflict(StaleMessage) : WriteError.NotFound;
         }
     }
 }

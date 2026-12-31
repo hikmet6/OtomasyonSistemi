@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Organization.Contracts;
@@ -13,6 +14,8 @@ namespace Otomasyon.Modules.Inventory.Stock;
 internal sealed class StorageConditionWriter(InventoryDbContext db, ICompanyDirectory company)
 {
     public const string DuplicateMessage = "Bu adla bir muhafaza durumu zaten var.";
+
+    private const string StaleMessage = "Muhafaza durumu siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
 
     public async Task<WriteResult<StorageCondition>> CreateAsync(SaveStorageConditionRequest request, CancellationToken cancellationToken)
     {
@@ -44,6 +47,11 @@ internal sealed class StorageConditionWriter(InventoryDbContext db, ICompanyDire
             return WriteError.NotFound;
         }
 
+        if (RowVersions.IsStale(request.RowVersion, condition.RowVersion))
+        {
+            return WriteError.Conflict(StaleMessage);
+        }
+
         if (Check(request) is { } problem)
         {
             return problem;
@@ -69,7 +77,7 @@ internal sealed class StorageConditionWriter(InventoryDbContext db, ICompanyDire
         return await SaveAsync(condition, becomesDefault, cancellationToken);
     }
 
-    public static StorageConditionInfo ToInfo(StorageCondition c) => new(c.Id, c.Name, c.Priority, c.IsDefault, c.IsUnspecified, c.IsActive);
+    public static StorageConditionInfo ToInfo(StorageCondition c) => new(c.Id, c.Name, c.Priority, c.IsDefault, c.IsUnspecified, c.IsActive, c.RowVersion);
 
     private static WriteError? Check(SaveStorageConditionRequest request) =>
         StorageConditionRules.Check(request) is { } broken ? WriteError.Invalid(broken.Field, broken.Message) : null;
@@ -117,6 +125,12 @@ internal sealed class StorageConditionWriter(InventoryDbContext db, ICompanyDire
         {
             db.Entry(condition).State = EntityState.Detached;
             return WriteError.Invalid("isDefault", "Varsayılan durum aynı anda değişti; listeyi yenileyip yeniden deneyin.");
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // This condition, or the one that loses the default to it, was changed meanwhile.
+            db.Entry(condition).State = EntityState.Detached;
+            return WriteError.Conflict(StaleMessage);
         }
     }
 }

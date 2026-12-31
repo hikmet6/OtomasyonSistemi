@@ -150,7 +150,7 @@ public sealed class BinSpecialAreasTests(OtomasyonApiFactory factory) : IClassFi
         await BranchTests.AssertValidationAsync(note, "kind");
         await BranchTests.AssertValidationAsync(deactivate, "kind");
         await BranchTests.AssertValidationAsync(delete, "bin");
-        Assert.Equal(incoming, (await ListAsync(admin, branch.Id)).Single(b => b.Kind == BinKind.Incoming));
+        Assert.Equivalent(incoming, (await ListAsync(admin, branch.Id)).Single(b => b.Kind == BinKind.Incoming), strict: true);
     }
 
     [Fact]

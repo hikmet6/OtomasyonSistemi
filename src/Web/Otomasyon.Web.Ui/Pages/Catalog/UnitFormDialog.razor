@@ -59,7 +59,7 @@
 
         busy = true;
         error = null;
-        var request = new SaveUnitRequest(name.Trim(), symbol.Trim(), allowsFraction);
+        var request = new SaveUnitRequest(name.Trim(), symbol.Trim(), allowsFraction, Unit?.RowVersion);
         ApiResult result = Unit is null ? await Client.CreateUnitAsync(request) : await Client.UpdateUnitAsync(Unit.Id, request);
         busy = false;
 

@@ -385,6 +385,8 @@
         var dialog = await Dialogs.ShowAsync<BinFormDialog>($"Rafı düzenle: {bin.Code}", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
         if (await dialog.Result is not { Canceled: false, Data: BinInfo saved })
         {
+            // Whoever was refused because the shelf changed meanwhile opens it again as it is now.
+            await LoadBinsAsync();
             return;
         }
 
@@ -419,16 +421,18 @@
 
     private async Task ToggleActiveAsync(BinInfo bin)
     {
-        var result = await Client.UpdateBinAsync(bin.Id, new UpdateBinRequest(bin.Code, bin.Note, !bin.IsActive));
+        var result = await Client.UpdateBinAsync(bin.Id, new UpdateBinRequest(bin.Code, bin.Note, !bin.IsActive, bin.RowVersion));
         if (result.Succeeded)
         {
             Snackbar.Add(bin.IsActive ? $"{bin.Code} pasife alındı." : $"{bin.Code} aktifleştirildi.", Severity.Success);
-            await LoadBinsAsync();
         }
         else
         {
             Snackbar.Add(result.ErrorText, Severity.Error);
         }
+
+        // Also when refused: the shelf may have been changed by somebody else, and the row shows it now.
+        await LoadBinsAsync();
     }
 
     private async Task DeleteAsync(BinInfo bin)

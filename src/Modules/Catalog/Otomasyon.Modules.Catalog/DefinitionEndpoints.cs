@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Catalog.Search;
@@ -96,6 +97,10 @@ internal static class DefinitionEndpoints
 {
     public const string FractionLockedMessage = "Bu birimdeki kartların stoğunda ya da hareketlerinde kesirli miktar var; ondalık izni kaldırılamaz.";
 
+    private const string StaleUnitMessage = "Birim siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+
+    private const string StaleBrandMessage = "Marka siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+
     private static readonly ApiProblems.UniqueIndex DuplicateUnitName = new("IX_Units_CompanyId_NameSearchKey", "name", "Bu adla bir birim zaten var.");
     private static readonly ApiProblems.UniqueIndex DuplicateBrandName = new("IX_Brands_CompanyId_NameSearchKey", "name", "Bu adla bir marka zaten var.");
 
@@ -143,6 +148,11 @@ internal static class DefinitionEndpoints
             return Results.NotFound();
         }
 
+        if (RowVersions.IsStale(request.RowVersion, unit.RowVersion))
+        {
+            return ApiProblems.Conflict(StaleUnitMessage);
+        }
+
         // A fractional balance in a unit that turned whole could never leave the shelf (S4): once a card whose base
         // unit this is holds or moved a quantity that is not whole, the unit keeps taking fractions. A wrong tick on a
         // whole unit (Çift, Takım) can be taken back while only whole quantities exist. Turning it on is always allowed.
@@ -161,8 +171,14 @@ internal static class DefinitionEndpoints
             return problem;
         }
 
-        return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateUnitName)
-            ?? Results.Ok(ToSummary(unit));
+        try
+        {
+            return await ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateUnitName) ?? Results.Ok(ToSummary(unit));
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ApiProblems.Conflict(StaleUnitMessage);
+        }
     }
 
     private static IResult? Apply(SaveUnitRequest request, Unit unit)
@@ -190,7 +206,7 @@ internal static class DefinitionEndpoints
         return null;
     }
 
-    private static UnitSummary ToSummary(Unit unit) => new(unit.Id, unit.Name, unit.Symbol, unit.AllowsFraction);
+    private static UnitSummary ToSummary(Unit unit) => new(unit.Id, unit.Name, unit.Symbol, unit.AllowsFraction, unit.RowVersion);
 
     /// <summary>Lists the brands by name; <c>q</c> keeps those whose folded name contains the folded text.</summary>
     internal static async Task<IResult> ListBrandsAsync(string? q, CatalogDbContext db, CancellationToken cancellationToken) =>
@@ -224,6 +240,11 @@ internal static class DefinitionEndpoints
             return Results.NotFound();
         }
 
+        if (RowVersions.IsStale(request.RowVersion, brand.RowVersion))
+        {
+            return ApiProblems.Conflict(StaleBrandMessage);
+        }
+
         var name = brand.Name;
         if (Apply(request, brand) is { } problem)
         {
@@ -231,10 +252,17 @@ internal static class DefinitionEndpoints
         }
 
         Task<IResult?> Save() => ApiProblems.SaveUniqueAsync(db, cancellationToken, DuplicateBrandName);
-        var saved = string.Equals(name, brand.Name, StringComparison.Ordinal)
-            ? await Save()
-            : await versions.SaveAndRaiseAsync(Save, [new Equivalence.EquivalenceScope(null, brand.Id)], cancellationToken);
-        return saved ?? Results.Ok(ToSummary(brand));
+        try
+        {
+            var saved = string.Equals(name, brand.Name, StringComparison.Ordinal)
+                ? await Save()
+                : await versions.SaveAndRaiseAsync(Save, [new Equivalence.EquivalenceScope(null, brand.Id)], cancellationToken);
+            return saved ?? Results.Ok(ToSummary(brand));
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ApiProblems.Conflict(StaleBrandMessage);
+        }
     }
 
     private static IResult? Apply(SaveBrandRequest request, Brand brand)
@@ -255,5 +283,5 @@ internal static class DefinitionEndpoints
         return null;
     }
 
-    private static BrandSummary ToSummary(Brand brand) => new(brand.Id, brand.Name, brand.IsActive);
+    private static BrandSummary ToSummary(Brand brand) => new(brand.Id, brand.Name, brand.IsActive, brand.RowVersion);
 }

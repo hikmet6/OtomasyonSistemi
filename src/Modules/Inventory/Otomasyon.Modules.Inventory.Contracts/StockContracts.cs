@@ -126,10 +126,16 @@ public readonly record struct DocumentRef(DocumentKind Kind, Guid Id)
 /// <see cref="IsDefault"/> is what a new entry gets when none is chosen; <see cref="IsUnspecified"/> is the system row
 /// ("Belirtilmemiş") of goods whose category does not track the condition.
 /// </summary>
-public sealed record StorageConditionInfo(Guid Id, string Name, int Priority, bool IsDefault, bool IsUnspecified, bool IsActive);
+public sealed record StorageConditionInfo(
+    Guid Id, string Name, int Priority, bool IsDefault, bool IsUnspecified, bool IsActive, byte[]? RowVersion = null);
 
-/// <summary>Creates or changes a storage condition; the default and the unspecified row cannot be made inactive.</summary>
-public sealed record SaveStorageConditionRequest(string Name, int Priority, bool IsDefault = false, bool IsActive = true);
+/// <summary>
+/// Creates or changes a storage condition; the default and the unspecified row cannot be made inactive.
+/// <see cref="RowVersion"/> is the version the editor opened; when the condition has changed since, or lost the default to
+/// another one, the update is refused with 409.
+/// </summary>
+public sealed record SaveStorageConditionRequest(
+    string Name, int Priority, bool IsDefault = false, bool IsActive = true, byte[]? RowVersion = null);
 
 /// <summary>One storage condition's share of a location's goods on shelves and in Gelenler.</summary>
 public sealed record ConditionQuantity(Guid ConditionId, string Name, int Priority, decimal Quantity);

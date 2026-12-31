@@ -79,7 +79,7 @@
         error = null;
         var result = Bin is null
             ? await Client.CreateBinAsync(BranchId, new CreateBinRequest(code, note))
-            : await Client.UpdateBinAsync(Bin.Id, new UpdateBinRequest(code, note, isActive));
+            : await Client.UpdateBinAsync(Bin.Id, new UpdateBinRequest(code, note, isActive, Bin.RowVersion));
         busy = false;
 
         if (result.Succeeded)

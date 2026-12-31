@@ -108,7 +108,7 @@
         error = null;
         var request = new SavePartyRequest(
             title.Trim(), kind, Blank(taxNumber), Blank(taxOffice), Blank(phone), Blank(email), Blank(address),
-            isCustomer, isSupplier, isActive);
+            isCustomer, isSupplier, isActive, Party?.RowVersion);
 
         ApiResult result = Party is null
             ? await Client.CreateAsync(request)

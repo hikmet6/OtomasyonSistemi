@@ -23,6 +23,7 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         builder.Entity<Branch>(branch =>
         {
             branch.HasKey(b => b.Id);
+            branch.Property(b => b.RowVersion).IsRowVersion();
             branch.Property(b => b.Code).HasMaxLength(BranchRules.CodeLength).IsRequired();
             branch.Property(b => b.Name).HasMaxLength(BranchRules.NameLength).IsRequired();
             branch.HasIndex(b => new { b.CompanyId, b.Code }).IsUnique();

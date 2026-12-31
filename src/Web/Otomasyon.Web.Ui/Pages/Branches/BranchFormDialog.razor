@@ -89,7 +89,7 @@
 
         ApiResult result = Branch is null
             ? await Client.CreateBranchAsync(new CreateBranchRequest(code.Trim(), name.Trim(), type, parsed, hasReservedArea))
-            : await Client.UpdateBranchAsync(Branch.Id, new UpdateBranchRequest(name.Trim(), type, parsed, hasReservedArea));
+            : await Client.UpdateBranchAsync(Branch.Id, new UpdateBranchRequest(name.Trim(), type, parsed, hasReservedArea, Branch.RowVersion));
         busy = false;
 
         if (result.Succeeded)

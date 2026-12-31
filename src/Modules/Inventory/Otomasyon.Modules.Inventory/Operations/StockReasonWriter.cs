@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Organization.Contracts;
@@ -12,6 +13,8 @@ namespace Otomasyon.Modules.Inventory.Operations;
 internal sealed class StockReasonWriter(InventoryDbContext db, ICompanyDirectory company)
 {
     public const string DuplicateMessage = "Bu kapsamda bu adla bir gerekçe zaten var.";
+
+    private const string StaleMessage = "Gerekçe siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
 
     public const string ScopeFixedMessage = "Gerekçenin kapsamı sonradan değiştirilemez; yeni bir gerekçe ekleyin.";
 
@@ -36,6 +39,11 @@ internal sealed class StockReasonWriter(InventoryDbContext db, ICompanyDirectory
             return WriteError.NotFound;
         }
 
+        if (RowVersions.IsStale(request.RowVersion, reason.RowVersion))
+        {
+            return WriteError.Conflict(StaleMessage);
+        }
+
         if (StockReasonRules.Check(request) is { } problem)
         {
             return WriteError.Invalid(problem.Field, problem.Message);
@@ -52,7 +60,7 @@ internal sealed class StockReasonWriter(InventoryDbContext db, ICompanyDirectory
     }
 
     public static StockReasonInfo ToInfo(StockReason reason) =>
-        new(reason.Id, reason.Name, reason.Scope, reason.RequiresNote, reason.SortOrder, reason.IsActive);
+        new(reason.Id, reason.Name, reason.Scope, reason.RequiresNote, reason.SortOrder, reason.IsActive, reason.RowVersion);
 
     private static void Apply(StockReason reason, SaveStockReasonRequest request)
     {
@@ -79,6 +87,10 @@ internal sealed class StockReasonWriter(InventoryDbContext db, ICompanyDirectory
         catch (DbUpdateException exception) when (ApiProblems.IsUniqueViolation(exception, InventoryDbContext.ReasonNameIndex))
         {
             return WriteError.Invalid("name", DuplicateMessage);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return WriteError.Conflict(StaleMessage);
         }
     }
 }

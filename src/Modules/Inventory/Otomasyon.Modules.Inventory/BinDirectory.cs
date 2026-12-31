@@ -87,5 +87,6 @@ internal sealed class BinDirectory(
         new(bin.Id, bin.BranchId, branch.Code, bin.Kind, bin.Code, bin.Note, bin.IsActive,
             Enabled: bin.Kind != BinKind.Reserved || branch.HasReservedArea,
             CountLocked: bin.CountLockId is not null,
-            EntryLocked: bin.CountLockId is not null && countLock.CurrentValue.BlocksEntry);
+            EntryLocked: bin.CountLockId is not null && countLock.CurrentValue.BlocksEntry,
+            RowVersion: bin.RowVersion);
 }

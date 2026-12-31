@@ -73,7 +73,7 @@
 
         busy = true;
         error = null;
-        var request = new SaveStorageConditionRequest(name.Trim(), priority, isDefault, isActive || isDefault);
+        var request = new SaveStorageConditionRequest(name.Trim(), priority, isDefault, isActive || isDefault, Condition?.RowVersion);
         ApiResult result = Condition is null
             ? await Client.CreateStorageConditionAsync(request)
             : await Client.UpdateStorageConditionAsync(Condition.Id, request);

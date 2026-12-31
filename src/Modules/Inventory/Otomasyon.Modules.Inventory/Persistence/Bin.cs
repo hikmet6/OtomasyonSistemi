@@ -35,6 +35,12 @@ internal sealed class Bin : IAuditable
     /// </summary>
     public Guid? CountLockId { get; set; }
 
+    /// <summary>
+    /// Changes with an edit of the shelf (<see cref="BinWriter"/>); the edit window sends back the one it opened. Not a SQL
+    /// <c>rowversion</c>: a count writes <see cref="CountLockId"/> on the same row and must not make an open window stale.
+    /// </summary>
+    public byte[] RowVersion { get; set; } = BinRules.NewRowVersion();
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public Guid? CreatedBy { get; set; }

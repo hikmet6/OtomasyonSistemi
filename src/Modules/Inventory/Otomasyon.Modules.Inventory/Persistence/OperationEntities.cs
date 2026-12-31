@@ -37,6 +37,9 @@ internal sealed class StockReason : IAuditable
 
     public bool IsActive { get; set; } = true;
 
+    /// <summary>Moves with every edit of the row; the edit window sends back the one it opened.</summary>
+    public byte[] RowVersion { get; set; } = [];
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public Guid? CreatedBy { get; set; }

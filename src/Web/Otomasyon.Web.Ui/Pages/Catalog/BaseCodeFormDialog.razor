@@ -279,7 +279,7 @@
                     x.Attribute.ValueType == AttributeValueType.Number ? x.Row.Number : null,
                     x.Attribute.ValueType == AttributeValueType.Text ? x.Row.Text!.Trim() : null))
                 .ToList();
-        var request = new SaveBaseCodeRequest(code.Trim(), category, filled);
+        var request = new SaveBaseCodeRequest(code.Trim(), category, filled, BaseCode?.RowVersion);
 
         ApiResult result = BaseCode is null
             ? await Client.CreateBaseCodeAsync(request)

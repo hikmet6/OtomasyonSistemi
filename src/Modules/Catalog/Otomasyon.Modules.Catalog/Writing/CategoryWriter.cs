@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Equivalence;
 using Otomasyon.Modules.Catalog.Persistence;
@@ -14,6 +15,8 @@ internal sealed class CategoryWriter(CatalogDbContext db, ICompanyDirectory comp
 {
     private static readonly ApiProblems.UniqueIndex DuplicatePrefix =
         new("IX_Categories_CompanyId_CodePrefix", "codePrefix", "Bu önekle bir kategori zaten var.");
+
+    private const string StaleMessage = "Kategori siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
 
     public async Task<WriteResult<Category>> CreateAsync(SaveCategoryRequest request, CancellationToken cancellationToken)
     {
@@ -37,20 +40,34 @@ internal sealed class CategoryWriter(CatalogDbContext db, ICompanyDirectory comp
             return WriteError.NotFound;
         }
 
+        if (RowVersions.IsStale(request.RowVersion, category.RowVersion))
+        {
+            return WriteError.Conflict(StaleMessage);
+        }
+
         var (parent, mode) = (category.ParentId, category.EquivalenceMode);
         if (await ApplyAsync(request, category, cancellationToken) is { } problem)
         {
             return problem;
         }
 
-        // The parent decides the root (the key space) and the dictionary chain; the mode decides whether codes are read at all.
-        if (category.ParentId != parent || category.EquivalenceMode != mode)
+        // The template's rows are the category's too: a change of theirs alone moves its version.
+        db.Entry(category).State = EntityState.Modified;
+        try
         {
-            return await versions.SaveAndRaiseAsync(() => WriterSaves.SaveUniqueAsync(db, cancellationToken, DuplicatePrefix), [new(category.Id, null)], cancellationToken)
-                is { } raiseProblem ? raiseProblem : category;
-        }
+            // The parent decides the root (the key space) and the dictionary chain; the mode decides whether codes are read at all.
+            if (category.ParentId != parent || category.EquivalenceMode != mode)
+            {
+                return await versions.SaveAndRaiseAsync(() => WriterSaves.SaveUniqueAsync(db, cancellationToken, DuplicatePrefix), [new(category.Id, null)], cancellationToken)
+                    is { } raiseProblem ? raiseProblem : category;
+            }
 
-        return await WriterSaves.SaveUniqueAsync(db, cancellationToken, DuplicatePrefix) is { } saveProblem ? saveProblem : category;
+            return await WriterSaves.SaveUniqueAsync(db, cancellationToken, DuplicatePrefix) is { } saveProblem ? saveProblem : category;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return WriteError.Conflict(StaleMessage);
+        }
     }
 
     /// <summary>Checks the request and, when it is fine, copies it onto the category (and its template); otherwise returns the error.</summary>

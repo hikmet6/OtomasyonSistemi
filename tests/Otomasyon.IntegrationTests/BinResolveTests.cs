@@ -22,7 +22,7 @@ public sealed class BinResolveTests(OtomasyonApiFactory factory) : IClassFixture
         var resolved = await admin.GetFromJsonAsync<BinInfo>("/api/bins/resolve?label=b:coz-1:ab01", Ct);
         var area = await admin.GetFromJsonAsync<BinInfo>("/api/bins/resolve?label=B:COZ-1:GELENLER", Ct);
 
-        Assert.Equal(bin, resolved);
+        Assert.Equivalent(bin, resolved, strict: true);
         Assert.Equal(BinKind.Incoming, area!.Kind);
     }
 
@@ -97,6 +97,6 @@ public sealed class BinResolveTests(OtomasyonApiFactory factory) : IClassFixture
         Assert.Equal(["A2", "A10"], shelves.Select(b => b.Code));
         Assert.Equal(8, all.Count);
         Assert.True(all.Single(b => b.Kind == BinKind.Reserved).Enabled);
-        Assert.Equal(found, await directory.FindAsync(found.Id, Ct));
+        Assert.Equivalent(found, await directory.FindAsync(found.Id, Ct), strict: true);
     }
 }

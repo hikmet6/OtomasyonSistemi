@@ -35,6 +35,7 @@ internal sealed class PartiesDbContext(DbContextOptions<PartiesDbContext> option
         builder.Entity<Party>(party =>
         {
             party.HasKey(p => p.Id);
+            party.Property(p => p.RowVersion).IsRowVersion();
             party.Property(p => p.Code).HasMaxLength(20).IsRequired();
             party.Property(p => p.Title).HasMaxLength(PartyRules.TitleLength).IsRequired();
             party.Property(p => p.TitleSearchKey).HasMaxLength(PartyRules.TitleLength).IsRequired();

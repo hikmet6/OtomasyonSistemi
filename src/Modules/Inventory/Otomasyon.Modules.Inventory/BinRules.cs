@@ -9,6 +9,11 @@ internal static class BinRules
     public const int SortKeyLength = 80;
     public const int NoteLength = 100;
 
+    public const int RowVersionLength = 8;
+
+    /// <summary>A new version for a shelf that was opened or edited; random, as a product card's is.</summary>
+    public static byte[] NewRowVersion() => System.Security.Cryptography.RandomNumberGenerator.GetBytes(RowVersionLength);
+
     /// <summary>The most rows one location listing returns; a screen that got them all filters by itself, one that did not asks again.</summary>
     public const int MaxListed = BinLists.Bins;
 

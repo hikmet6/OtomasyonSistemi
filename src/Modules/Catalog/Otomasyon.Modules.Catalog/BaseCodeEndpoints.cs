@@ -125,7 +125,7 @@ internal static class BaseCodeEndpoints
 
     private static BaseCodeSummary ToSummary(BaseCode b, BeltProfile? profile) =>
         new(b.Id, b.Code, b.CanonicalCode, b.CategoryId, [.. b.Values.Select(v => new AttributeValue(v.AttributeId, v.NumberValue, v.TextValue))],
-            b.Belt is { } belt && profile is not null ? BeltSummary(belt, BeltProfileSource.Info(profile)) : null);
+            b.Belt is { } belt && profile is not null ? BeltSummary(belt, BeltProfileSource.Info(profile)) : null, b.RowVersion);
 
     private static BeltSpecSummary BeltSummary(BeltSpec belt, BeltProfileInfo profile)
     {

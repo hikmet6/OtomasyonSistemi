@@ -1,0 +1,253 @@
+using System.Net;
+using System.Net.Http.Json;
+using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Organization.Contracts;
+using Otomasyon.Modules.Parties.Contracts;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>
+/// Two people open the same record; the first saves, the second is refused with 409 and the first one's change stands
+/// (as for product cards, belt profiles and the rest). A save without a version is still taken.
+/// </summary>
+public sealed class StaleEditTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task A_party()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var card = await admin.CreatePartyAsync(isSupplier: true);
+
+        await AssertGuardedAsync(
+            admin, $"/api/parties/{card.Id}", async () => (await GetAsync<PartySummary>(admin, $"/api/parties/{card.Id}")).Then(p => (p.Title, p.RowVersion)),
+            (title, version) => new SavePartyRequest(title, PartyKind.Company, IsSupplier: true, RowVersion: version), "Cari kartı");
+    }
+
+    [Fact]
+    public async Task A_unit()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var unit = await admin.CreateUnitAsync();
+
+        await AssertGuardedAsync(
+            admin, $"/api/units/{unit.Id}", async () => (await ListedAsync<UnitSummary>(admin, "/api/units", u => u.Id == unit.Id)).Then(u => (u.Name, u.RowVersion)),
+            (name, version) => new SaveUnitRequest(name, "ad", RowVersion: version), "Birim");
+    }
+
+    [Fact]
+    public async Task A_brand()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var brand = await admin.CreateBrandAsync();
+
+        await AssertGuardedAsync(
+            admin, $"/api/brands/{brand.Id}", async () => (await ListedAsync<BrandSummary>(admin, "/api/brands", b => b.Id == brand.Id)).Then(b => (b.Name, b.RowVersion)),
+            (name, version) => new SaveBrandRequest(name, RowVersion: version), "Marka");
+    }
+
+    [Fact]
+    public async Task A_category()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var category = await admin.CreateCategoryAsync();
+
+        await AssertGuardedAsync(
+            admin, $"/api/categories/{category.Id}", async () => (await CategoryAsync(admin, category.Id)).Then(c => (c.Name, c.RowVersion)),
+            (name, version) => new SaveCategoryRequest(name, category.CodePrefix, RowVersion: version), "Kategori");
+    }
+
+    /// <summary>The template is part of the card: the second save would put a removed attribute back or drop a new one.</summary>
+    [Fact]
+    public async Task A_category_whose_template_alone_was_changed()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var category = await admin.CreateCategoryAsync(attributes: [new(null, "İç çap", "mm", AttributeValueType.Number, true, true)]);
+        SaveCategoryRequest Request(string unit, byte[]? version) => new(
+            category.Name, category.CodePrefix, Attributes: [new(category.Attributes[0].Id, "İç çap", unit, AttributeValueType.Number, true, true)], RowVersion: version);
+
+        await AssertGuardedAsync(
+            admin, $"/api/categories/{category.Id}", async () => (await CategoryAsync(admin, category.Id)).Then(c => (c.Attributes[0].Unit!, c.RowVersion)),
+            Request, "Kategori", ["cm", "dm", "inç"]);
+
+        // An attribute the first one removed: the second is told about the change, not that the attribute is not the category's.
+        var opened = (await CategoryAsync(admin, category.Id)).RowVersion;
+        using var removed = await admin.PutAsJsonAsync($"/api/categories/{category.Id}", new SaveCategoryRequest(category.Name, category.CodePrefix, RowVersion: opened), Ct);
+        using var second = await admin.PutAsJsonAsync($"/api/categories/{category.Id}", Request("m", opened), Ct);
+        Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+        await AssertStaleAsync(second, "Kategori");
+        Assert.Empty((await CategoryAsync(admin, category.Id)).Attributes);
+    }
+
+    [Fact]
+    public async Task A_base_code()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var category = await admin.CreateCategoryAsync(attributes: [new(null, "İç çap", "mm", AttributeValueType.Number, true, true)]);
+        var attribute = category.Attributes[0].Id;
+        var baseCode = await admin.PostAsync<BaseCodeSummary>("/api/base-codes", new SaveBaseCodeRequest("6204", category.Id, [new(attribute, 20, null)]));
+        Task<BaseCodeSummary> ReadAsync() => GetAsync<BaseCodeSummary>(admin, $"/api/base-codes/{baseCode.Id}");
+
+        await AssertGuardedAsync(
+            admin, $"/api/base-codes/{baseCode.Id}", async () => (await ReadAsync()).Then(b => (b.Code, b.RowVersion)),
+            (code, version) => new SaveBaseCodeRequest(code, category.Id, [new(attribute, 20, null)], version), "Ana kod", ["6205", "6206", "6207"]);
+
+        // Only a value: it is another row, and the base code's own version must still move.
+        await AssertGuardedAsync(
+            admin, $"/api/base-codes/{baseCode.Id}", async () => (await ReadAsync()).Then(b => ($"{b.Values[0].NumberValue:0}", b.RowVersion)),
+            (value, version) => new SaveBaseCodeRequest("6207", category.Id, [new(attribute, decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture), null)], version),
+            "Ana kod", ["25", "30", "35"]);
+    }
+
+    /// <summary>What the system itself writes about a category's cards is no edit of the category, brand, unit or base code.</summary>
+    [Fact]
+    public async Task Opening_cards_does_not_make_the_windows_of_their_definitions_stale()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var baseCode = await admin.PostAsync<BaseCodeSummary>("/api/base-codes", new SaveBaseCodeRequest("6301", setup.Category.Id));
+        await admin.CreateProductAsync(setup.ProductRequest("6301 ZZ") with { BaseCodeId = baseCode.Id });
+        await admin.CreateProductAsync(setup.ProductRequest("6302 ZZ"));
+
+        Assert.DoesNotContain(null, new[] { setup.Category.RowVersion, setup.Brand.RowVersion, setup.Unit.RowVersion, baseCode.RowVersion });
+        Assert.Equal(setup.Category.RowVersion, (await CategoryAsync(admin, setup.Category.Id)).RowVersion);
+        Assert.Equal(setup.Brand.RowVersion, (await ListedAsync<BrandSummary>(admin, "/api/brands", b => b.Id == setup.Brand.Id)).RowVersion);
+        Assert.Equal(setup.Unit.RowVersion, (await ListedAsync<UnitSummary>(admin, "/api/units", u => u.Id == setup.Unit.Id)).RowVersion);
+        Assert.Equal(baseCode.RowVersion, (await GetAsync<BaseCodeSummary>(admin, $"/api/base-codes/{baseCode.Id}")).RowVersion);
+    }
+
+    [Fact]
+    public async Task A_location()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var branch = await admin.CreateBranchAsync();
+
+        await AssertGuardedAsync(
+            admin, $"/api/branches/{branch.Id}", async () => (await ListedAsync<BranchInfo>(admin, "/api/branches", b => b.Id == branch.Id)).Then(b => (b.Name, b.RowVersion)),
+            (name, version) => new UpdateBranchRequest(name, BranchType.Warehouse, RowVersion: version), "Lokasyon");
+    }
+
+    [Fact]
+    public async Task A_shelf()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var branch = await admin.CreateBranchAsync();
+        var bin = await admin.PostAsync<BinInfo>($"/api/branches/{branch.Id}/bins", new CreateBinRequest("AA01"));
+
+        await AssertGuardedAsync(
+            admin, $"/api/bins/{bin.Id}", async () => (await GetAsync<BinInfo>(admin, $"/api/bins/{bin.Id}")).Then(b => (b.Note!, b.RowVersion)),
+            (note, version) => new UpdateBinRequest("AA01", note, true, version), "Raf");
+    }
+
+    /// <summary>A count writes its lock on the shelf's row, which is why the shelf has a token of its own instead of the row's.</summary>
+    [Fact]
+    public async Task A_count_that_locks_and_frees_a_shelf_does_not_make_its_window_stale()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var branch = await admin.CreateBranchAsync();
+        var bin = await admin.PostAsync<BinInfo>($"/api/branches/{branch.Id}/bins", new CreateBinRequest("AA01"));
+
+        using var started = await admin.PostAsJsonAsync("/api/counts", new StartCountRequest(Guid.NewGuid().ToString("N"), bin.Id), Ct);
+        Assert.True(started.IsSuccessStatusCode, await started.Content.ReadAsStringAsync(Ct));
+        Assert.True((await GetAsync<BinInfo>(admin, $"/api/bins/{bin.Id}")).CountLocked);
+        using var saved = await admin.PutAsJsonAsync($"/api/bins/{bin.Id}", new UpdateBinRequest("AA01", "kapı yanı", true, bin.RowVersion), Ct);
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+
+        var opened = (await saved.Content.ReadFromJsonAsync<BinInfo>(Ct))!;
+        using var cancelled = await admin.PostAsJsonAsync($"/api/counts/{(await started.Content.ReadFromJsonAsync<CountDetail>(Ct))!.Header.Id}/cancel", new CancelCountRequest(), Ct);
+        Assert.True(cancelled.IsSuccessStatusCode, await cancelled.Content.ReadAsStringAsync(Ct));
+        Assert.False((await GetAsync<BinInfo>(admin, $"/api/bins/{bin.Id}")).CountLocked);
+        using var after = await admin.PutAsJsonAsync($"/api/bins/{bin.Id}", new UpdateBinRequest("AA02", null, true, opened.RowVersion), Ct);
+        Assert.Equal(HttpStatusCode.OK, after.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_storage_condition()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var condition = await admin.PostAsync<StorageConditionInfo>("/api/stock/conditions", new SaveStorageConditionRequest(ShortName(), 50));
+
+        await AssertGuardedAsync(
+            admin, $"/api/stock/conditions/{condition.Id}",
+            async () => (await ListedAsync<StorageConditionInfo>(admin, "/api/stock/conditions", c => c.Id == condition.Id)).Then(c => (c.Name, c.RowVersion)),
+            (name, version) => new SaveStorageConditionRequest(name, 50, RowVersion: version), "Muhafaza durumu", [ShortName(), ShortName(), ShortName()]);
+    }
+
+    /// <summary>The window of the old default still shows its mark: saving it would take the default back without a word.</summary>
+    [Fact]
+    public async Task A_storage_condition_that_lost_the_default_to_another_one()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var old = await ListedAsync<StorageConditionInfo>(admin, "/api/stock/conditions", c => c.IsDefault);
+        var next = await admin.PostAsync<StorageConditionInfo>("/api/stock/conditions", new SaveStorageConditionRequest(ShortName(), 51, IsDefault: true));
+
+        using var second = await admin.PutAsJsonAsync(
+            $"/api/stock/conditions/{old.Id}", new SaveStorageConditionRequest(old.Name, old.Priority, IsDefault: true, RowVersion: old.RowVersion), Ct);
+
+        await AssertStaleAsync(second, "Muhafaza durumu");
+        Assert.Equal(next.Id, (await ListedAsync<StorageConditionInfo>(admin, "/api/stock/conditions", c => c.IsDefault)).Id);
+    }
+
+    [Fact]
+    public async Task A_reason()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var reason = await admin.PostAsync<StockReasonInfo>("/api/stock/reasons", new SaveStockReasonRequest(ShortName(), StockReasonScope.Waste));
+
+        await AssertGuardedAsync(
+            admin, $"/api/stock/reasons/{reason.Id}",
+            async () => (await ListedAsync<StockReasonInfo>(admin, "/api/stock/reasons?includeInactive=true", r => r.Id == reason.Id)).Then(r => (r.Name, r.RowVersion)),
+            (name, version) => new SaveStockReasonRequest(name, StockReasonScope.Waste, RowVersion: version), "Gerekçe");
+    }
+
+    /// <summary>
+    /// Both read, the first saves, the second is refused and changes nothing; whoever opens it again can save, and so can a
+    /// request that sends no version (an open old tab, the Excel import).
+    /// </summary>
+    private static async Task AssertGuardedAsync(
+        HttpClient client, string url, Func<Task<(string Value, byte[]? Version)>> read, Func<string, byte[]?, object> request, string subject, string[]? values = null)
+    {
+        values ??= [CatalogTestData.NewName("İlk"), CatalogTestData.NewName("İkinci"), CatalogTestData.NewName("Son")];
+        var (_, opened) = await read();
+        Assert.NotNull(opened);
+
+        using var first = await client.PutAsJsonAsync(url, request(values[0], opened), Ct);
+        Assert.True(first.StatusCode == HttpStatusCode.OK, await first.Content.ReadAsStringAsync(Ct));
+        using var second = await client.PutAsJsonAsync(url, request(values[1], opened), Ct);
+        await AssertStaleAsync(second, subject);
+        var (stands, current) = await read();
+        Assert.Equal(values[0], stands);
+
+        using var reopened = await client.PutAsJsonAsync(url, request(values[2], current), Ct);
+        Assert.True(reopened.StatusCode == HttpStatusCode.OK, await reopened.Content.ReadAsStringAsync(Ct));
+        using var without = await client.PutAsJsonAsync(url, request(values[1], null), Ct);
+        Assert.True(without.StatusCode == HttpStatusCode.OK, await without.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(values[1], (await read()).Value);
+        using var last = await client.PutAsJsonAsync(url, request(values[2], (await read()).Version), Ct);
+        Assert.True(last.StatusCode == HttpStatusCode.OK, await last.Content.ReadAsStringAsync(Ct));
+    }
+
+    internal static async Task AssertStaleAsync(HttpResponseMessage response, string subject)
+    {
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.Conflict, $"{(int)response.StatusCode}: {body}");
+        Assert.Contains(
+            $"{subject} siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.",
+            System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
+    }
+
+    private static string ShortName() => $"D {Guid.NewGuid().ToString("N")[..12]}";
+
+    private static async Task<T> GetAsync<T>(HttpClient client, string url) => (await client.GetFromJsonAsync<T>(url, Ct))!;
+
+    private static async Task<T> ListedAsync<T>(HttpClient client, string url, Func<T, bool> which) => (await GetAsync<List<T>>(client, url)).Single(which);
+
+    private static Task<CategorySummary> CategoryAsync(HttpClient client, Guid id) => ListedAsync<CategorySummary>(client, "/api/categories", c => c.Id == id);
+}
+
+internal static class StaleEditReading
+{
+    public static TResult Then<T, TResult>(this T value, Func<T, TResult> read) => read(value);
+}

@@ -25,7 +25,8 @@ public sealed record PartySummary(
     bool IsSupplier,
     bool IsActive,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? UpdatedAt);
+    DateTimeOffset? UpdatedAt,
+    byte[]? RowVersion = null);
 
 /// <summary>
 /// A party as lists and search suggestions show it. <see cref="TaxNumber"/> and <see cref="Phone"/> are personal
@@ -47,6 +48,7 @@ public sealed record PartyListItem(
 /// Creates or changes a party card. <see cref="TaxNumber"/> is a 10-digit VKN or an 11-digit TCKN, both
 /// checked by their official check digits; a company (Firma) can only have a VKN.
 /// </summary>
+/// <remarks><see cref="RowVersion"/> is the version the editor opened; when the card has changed since, the update is refused with 409.</remarks>
 public sealed record SavePartyRequest(
     string Title,
     PartyKind Kind,
@@ -57,7 +59,8 @@ public sealed record SavePartyRequest(
     string? Address = null,
     bool IsCustomer = false,
     bool IsSupplier = false,
-    bool IsActive = true);
+    bool IsActive = true,
+    byte[]? RowVersion = null);
 
 /// <summary>Permission keys owned by the Parties module.</summary>
 public static class PartiesPermissions

@@ -268,7 +268,8 @@
                 a.Id, a.Name.Trim(), string.IsNullOrWhiteSpace(a.Unit) ? null : a.Unit.Trim(), a.ValueType, a.IncludedInBaseCode, a.IsSearchable,
                 a.ValueType == AttributeValueType.Number ? a.SizeRole : AttributeSizeRole.None))],
             codeScheme,
-            allowsLotNumber);
+            allowsLotNumber,
+            Category?.RowVersion);
 
         ApiResult result = Category is null
             ? await Client.CreateCategoryAsync(request)

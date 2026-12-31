@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
@@ -31,6 +32,8 @@ internal static class PartyRules
 
 internal static class PartyEndpoints
 {
+    private const string StaleMessage = "Cari kartı siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+
     public static void Map(IEndpointRouteBuilder api)
     {
         var parties = api.MapGroup("/parties");
@@ -168,12 +171,25 @@ internal static class PartyEndpoints
             return Results.NotFound();
         }
 
+        if (RowVersions.IsStale(request.RowVersion, party.RowVersion))
+        {
+            return ApiProblems.Conflict(StaleMessage);
+        }
+
         if (PartyWriter.Update(request, party) is { } problem)
         {
             return ApiProblems.Validation(problem.Field, problem.Message);
         }
 
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ApiProblems.Conflict(StaleMessage);
+        }
+
         return Results.Ok(ToSummary(party));
     }
 
@@ -185,5 +201,5 @@ internal static class PartyEndpoints
 
     internal static PartySummary ToSummary(Party p) =>
         new(p.Id, p.Code, p.Title, p.Kind, p.TaxNumber, p.TaxOffice, p.Phone, p.Email, p.Address,
-            p.IsCustomer, p.IsSupplier, p.IsActive, p.CreatedAt, p.UpdatedAt);
+            p.IsCustomer, p.IsSupplier, p.IsActive, p.CreatedAt, p.UpdatedAt, p.RowVersion);
 }

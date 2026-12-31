@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
@@ -19,6 +20,10 @@ internal sealed class BaseCodeWriter(CatalogDbContext db, BeltProfileSource prof
     private const string ProfileForeignKey = "FK_BeltSpecs_BeltProfiles_ProfileId";
 
     private const string ProfileGoneMessage = "Kayış profili siz kaydederken başka biri tarafından silindi; profili yeniden seçip kaydedin.";
+
+    private const string StaleMessage = "Ana kod siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+
+    private const string ChangedMeanwhileMessage = "Ana kodlardan biri yazılırken başka biri tarafından değiştirildi; yeniden deneyin.";
 
     public const string SizeQueryMessage = "Bu bir ölçü sorgusu (üst genişlik × uzunluk), ana kod değil; profil ve uzunluk yazın (ör. B 1350 Li).";
 
@@ -50,12 +55,25 @@ internal sealed class BaseCodeWriter(CatalogDbContext db, BeltProfileSource prof
         return baseCode;
     }
 
-    /// <summary>Checks a change of a tracked base code (with its values and belt) and applies it without saving (issue 13: an import saves a part at once).</summary>
+    /// <summary>
+    /// Checks a change of a tracked base code (with its values and belt) and applies it without saving (issue 13: an import saves a
+    /// part at once). An import is last-writer-wins, but the windows holding the base code see a new version.
+    /// </summary>
     public Task<WriteError?> ChangeAsync(BaseCode tracked, SaveBaseCodeRequest request, CancellationToken cancellationToken) =>
         ApplyAsync(request, tracked, cancellationToken);
 
-    /// <summary>Saves what <see cref="AddAsync"/> and <see cref="ChangeAsync"/> left in the context; a code taken meanwhile is a field error.</summary>
-    public Task<WriteError?> SaveTrackedAsync(CancellationToken cancellationToken) => WriterSaves.SaveUniqueAsync(db, cancellationToken, DuplicateCode);
+    /// <summary>Saves what <see cref="AddAsync"/> and <see cref="ChangeAsync"/> left in the context; a code taken meanwhile is a field error, a base code changed meanwhile a conflict.</summary>
+    public async Task<WriteError?> SaveTrackedAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await WriterSaves.SaveUniqueAsync(db, cancellationToken, DuplicateCode);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return WriteError.Conflict(ChangedMeanwhileMessage);
+        }
+    }
 
     public async Task<WriteResult<BaseCode>> UpdateAsync(Guid id, SaveBaseCodeRequest request, CancellationToken cancellationToken)
     {
@@ -63,6 +81,11 @@ internal sealed class BaseCodeWriter(CatalogDbContext db, BeltProfileSource prof
         if (baseCode is null)
         {
             return WriteError.NotFound;
+        }
+
+        if (RowVersions.IsStale(request.RowVersion, baseCode.RowVersion))
+        {
+            return WriteError.Conflict(StaleMessage);
         }
 
         if (request.CategoryId != baseCode.CategoryId && await db.Products.AnyAsync(p => p.BaseCodeId == id, cancellationToken))
@@ -110,6 +133,10 @@ internal sealed class BaseCodeWriter(CatalogDbContext db, BeltProfileSource prof
         catch (DbUpdateException exception) when (ApiProblems.IsForeignKeyViolation(exception, ProfileForeignKey))
         {
             return WriteError.Conflict(ProfileGoneMessage);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return WriteError.Conflict(StaleMessage);
         }
     }
 
@@ -200,6 +227,13 @@ internal sealed class BaseCodeWriter(CatalogDbContext db, BeltProfileSource prof
         }
 
         SetBelt(baseCode, resolved.Belt);
+
+        // The values and the belt are the base code's too: a change of theirs alone moves its version.
+        if (db.Entry(baseCode).State == EntityState.Unchanged)
+        {
+            db.Entry(baseCode).State = EntityState.Modified;
+        }
+
         return null;
     }
 

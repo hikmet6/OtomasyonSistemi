@@ -26,7 +26,7 @@ public sealed class BinTests(OtomasyonApiFactory factory) : IClassFixture<Otomas
         Assert.Equal("TEK-1", bin.BranchCode);
         Assert.True(bin.IsActive);
         Assert.True(bin.Enabled);
-        Assert.Equal(bin, read);
+        Assert.Equivalent(bin, read, strict: true);
     }
 
     [Fact]

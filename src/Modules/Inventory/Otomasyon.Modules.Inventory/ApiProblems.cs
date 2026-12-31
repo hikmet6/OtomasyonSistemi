@@ -16,6 +16,10 @@ internal static class ApiProblems
     public static IResult Forbidden(string message, string field) =>
         Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: message, extensions: new Dictionary<string, object?> { ["field"] = field });
 
+    /// <summary>A 409 for a save another request got in the way of.</summary>
+    public static IResult Conflict(string message) =>
+        Results.Problem(statusCode: StatusCodes.Status409Conflict, detail: message);
+
     public const string NoBranchAccess = "Bu lokasyonun raflarına erişiminiz yok.";
 
     public const string NoBranchOperate = "Bu lokasyonda raf açma ve değiştirme yetkiniz yok.";

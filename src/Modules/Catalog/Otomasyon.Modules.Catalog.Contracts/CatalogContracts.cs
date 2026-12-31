@@ -108,17 +108,19 @@ public static class Currencies
 }
 
 /// <summary>A unit (Birim). <paramref name="AllowsFraction"/>: stock quantities in it may have up to three decimals (metre, kg); otherwise they are whole.</summary>
-public sealed record UnitSummary(Guid Id, string Name, string Symbol, bool AllowsFraction = false);
+public sealed record UnitSummary(Guid Id, string Name, string Symbol, bool AllowsFraction = false, byte[]? RowVersion = null);
 
 /// <summary>
 /// A unit to save. The request is the whole unit: <paramref name="AllowsFraction"/> left out means false, so a caller that
-/// does not know the field (a future import) must send the current value or it clears the mark.
+/// does not know the field (a future import) must send the current value or it clears the mark. <paramref name="RowVersion"/> is
+/// the version the editor opened; when the unit has changed since, the update is refused with 409.
 /// </summary>
-public sealed record SaveUnitRequest(string Name, string Symbol, bool AllowsFraction = false);
+public sealed record SaveUnitRequest(string Name, string Symbol, bool AllowsFraction = false, byte[]? RowVersion = null);
 
-public sealed record BrandSummary(Guid Id, string Name, bool IsActive);
+public sealed record BrandSummary(Guid Id, string Name, bool IsActive, byte[]? RowVersion = null);
 
-public sealed record SaveBrandRequest(string Name, bool IsActive = true);
+/// <summary>Creates or changes a brand. <paramref name="RowVersion"/> is the version the editor opened; when the brand has changed since, the update is refused with 409.</summary>
+public sealed record SaveBrandRequest(string Name, bool IsActive = true, byte[]? RowVersion = null);
 
 /// <summary>
 /// Which size of a bearing a number attribute holds (Ölçü rolü, issue 08): the search compares base codes by these
@@ -174,7 +176,8 @@ public sealed record CategorySummary(
     EquivalenceMode EquivalenceMode,
     IReadOnlyList<AttributeDefinitionInfo> Attributes,
     CodeScheme CodeScheme = CodeScheme.Standard,
-    bool AllowsLotNumber = false);
+    bool AllowsLotNumber = false,
+    byte[]? RowVersion = null);
 
 /// <summary>
 /// Creates or changes a category with its whole attribute template; the attribute list replaces the old one
@@ -183,7 +186,8 @@ public sealed record CategorySummary(
 /// </summary>
 /// <remarks><paramref name="AllowsLotNumber"/>: stock entries of the category's cards may carry an optional lot number (owner ruling S3: bearings). Like every field of
 /// the request it is the whole state: left out, it is false and clears the switch. <paramref name="TargetMonths"/> (0 to 120)
-/// works the same way: left out, the category has none of its own and takes it from above (<see cref="CategoryTargetMonths"/>). 0 keeps no stock.</remarks>
+/// works the same way: left out, the category has none of its own and takes it from above (<see cref="CategoryTargetMonths"/>). 0 keeps no stock.
+/// <paramref name="RowVersion"/> is the version the editor opened; when the category or its template has changed since, the update is refused with 409.</remarks>
 public sealed record SaveCategoryRequest(
     string Name,
     string CodePrefix,
@@ -193,7 +197,8 @@ public sealed record SaveCategoryRequest(
     EquivalenceMode EquivalenceMode = EquivalenceMode.Automatic,
     IReadOnlyList<SaveAttributeRequest>? Attributes = null,
     CodeScheme CodeScheme = CodeScheme.Standard,
-    bool AllowsLotNumber = false);
+    bool AllowsLotNumber = false,
+    byte[]? RowVersion = null);
 
 /// <summary>
 /// How many months of sales a category keeps in stock (Hedef ay): its own value, or the one of the nearest category above it that
@@ -257,13 +262,15 @@ public sealed record BeltSpecSummary(
 
 /// <summary>A base code (Ana Kod); <paramref name="Belt"/> is set for a base code of a belt category only.</summary>
 public sealed record BaseCodeSummary(
-    Guid Id, string Code, string CanonicalCode, Guid CategoryId, IReadOnlyList<AttributeValue> Values, BeltSpecSummary? Belt = null);
+    Guid Id, string Code, string CanonicalCode, Guid CategoryId, IReadOnlyList<AttributeValue> Values, BeltSpecSummary? Belt = null,
+    byte[]? RowVersion = null);
 
 /// <summary>
 /// Creates or changes a base code. In a belt category the code is read as a belt (profile, length, type) and
 /// <paramref name="Values"/> must be empty; elsewhere the code is normalized and the values follow the category template.
+/// <paramref name="RowVersion"/> is the version the editor opened; when the base code or its values have changed since, the update is refused with 409.
 /// </summary>
-public sealed record SaveBaseCodeRequest(string Code, Guid CategoryId, IReadOnlyList<AttributeValue>? Values = null);
+public sealed record SaveBaseCodeRequest(string Code, Guid CategoryId, IReadOnlyList<AttributeValue>? Values = null, byte[]? RowVersion = null);
 
 public sealed record AltCode(string Code, AltCodeKind Kind);
 
