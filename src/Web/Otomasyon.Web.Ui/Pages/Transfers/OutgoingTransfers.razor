@@ -7,15 +7,15 @@
 
 @* The transfers of Gidecekler ve Teslim (T2-06, K11): those whose picked goods wait for the vehicle, with a list and a page of
    their own beside the orders. Nothing is drawn while none waits. *@
-@if (error is not null)
+@if (paged.Error is not null)
 {
-    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    <MudAlert Severity="Severity.Error" Class="mb-2">@paged.Error</MudAlert>
 }
-@if (items.Count > 0)
+@if (paged.Items.Count > 0)
 {
     <MudText Typo="Typo.h6" Class="mb-1">@TransferTexts.Title</MudText>
-    <LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
-    <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="OutgoingTransfer" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+    <LiveStaleBar Visible="paged.Changed" OnRefresh="paged.LoadAsync" />
+    <MudTable Items="paged.Items" Loading="paged.Loading" Hover="true" Dense="true" T="OutgoingTransfer" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
               OnRowClick="args => Open(args.Item!)" RowClass="search-stock" Class="mb-2">
         <HeaderContent>
             <MudTh>Transfer</MudTh>
@@ -62,9 +62,9 @@
             </MudTd>
         </RowTemplate>
     </MudTable>
-    @if (items.Count < total)
+    @if (paged.Items.Count < paged.Total)
     {
-        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@items.Count / @total)</MudButton>
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
     }
 }
 
@@ -84,20 +84,17 @@
     public Func<Guid, bool> MaySend { get; set; } = _ => false;
 
     private (Guid?, string?)? asked;
-    private List<OutgoingTransfer> items = [];
-    private int total;
-    private bool loading = true;
     private bool opening;
-    private string? error;
-    private int generation;
-    private bool listChanged;
-    private readonly LiveListReload reload = new(PageSize);
+    private LivePagedList<OutgoingTransfer, OutgoingTransferPage> paged = null!;
     private LiveRefresher? live;
 
     private OutgoingTransferQuery Query(int skip) => new(BranchId, Code, skip, PageSize);
 
-    protected override void OnInitialized() =>
-        live = new LiveRefresher(Live, [LiveTopic.Transfers], s => LiveMatch.Concerns(s, BranchId), () => InvokeAsync(ReloadSilentlyAsync));
+    protected override void OnInitialized()
+    {
+        paged = new(PageSize, skip => Transfers.ListOutgoingAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged);
+        live = new LiveRefresher(Live, [LiveTopic.Transfers], s => LiveMatch.Concerns(s, BranchId), () => InvokeAsync(paged.ReloadSilentlyAsync));
+    }
 
     // The page was left: an answer still on its way neither opens a window nor speaks (P-4).
     private bool disposed;
@@ -116,7 +113,7 @@
         }
 
         asked = (BranchId, Code);
-        return LoadAsync();
+        return paged.LoadAsync();
     }
 
     private void Open(OutgoingTransfer row) => Navigation.NavigateTo($"/transferler/{row.TransferId}");
@@ -149,85 +146,6 @@
                 $"{written.Transfer.Header.Code}: araç çıktı; mal yolda{(written.AlreadyPosted ? " (bu işlem daha önce kaydedilmişti)" : string.Empty)}.", written.Slip), Severity.Success);
         }
 
-        await LoadAsync();
-    }
-
-    /// <summary>The first page; an answer overtaken by a newer filter is dropped.</summary>
-    private async Task LoadAsync()
-    {
-        var mine = ++generation;
-        loading = true;
-        listChanged = false;
-        reload.Loading();
-        var page = await Transfers.ListOutgoingAsync(Query(0));
-        if (mine != generation)
-        {
-            return;
-        }
-
-        loading = false;
-        error = page.Succeeded ? null : page.ErrorText;
-        items = [.. page.Value?.Items ?? []];
-        total = page.Value?.Total ?? 0;
-        ReadAgainIfAsked();
-    }
-
-    /// <summary>The live read (ADR 0014), as the orders' list does it.</summary>
-    private async Task ReloadSilentlyAsync()
-    {
-        switch (reload.Next(loading, items.Count))
-        {
-            case LiveReloadStep.Later:
-                return;
-            case LiveReloadStep.ShowBar:
-                listChanged = true;
-                StateHasChanged();
-                return;
-        }
-
-        var (mine, shown) = (generation, items.Count);
-        var page = await Transfers.ListOutgoingAsync(Query(0));
-        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
-        {
-            error = null;
-            items = [.. page.Value!.Items];
-            total = page.Value.Total;
-        }
-
-        StateHasChanged();
-        ReadAgainIfAsked();
-    }
-
-    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
-    private void ReadAgainIfAsked()
-    {
-        if (reload.Again(loading))
-        {
-            _ = InvokeAsync(ReloadSilentlyAsync);
-        }
-    }
-
-    private async Task MoreAsync()
-    {
-        var mine = generation;
-        loading = true;
-        var page = await Transfers.ListOutgoingAsync(Query(items.Count));
-        if (mine != generation)
-        {
-            return;
-        }
-
-        loading = false;
-        if (page.Succeeded)
-        {
-            items.AddRange(page.Value!.Items);
-            total = page.Value.Total;
-        }
-        else
-        {
-            error = page.ErrorText;
-        }
-
-        ReadAgainIfAsked();
+        await paged.LoadAsync();
     }
 }
