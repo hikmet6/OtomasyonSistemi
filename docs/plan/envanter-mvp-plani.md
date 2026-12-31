@@ -154,6 +154,8 @@ Repo boş (yalnızca `CLAUDE.md` ve `docs/agents/*` var), henüz git deposu değ
   - Ardından raflar döngüsel sayımla doğrulanır (tam açılış sayımı yerine).
 
 ### 9. Sonraki fazlar (MVP sonrası)
+**2027-01-01 sahip kararı:** yalnız **CRM** ve ardından **masaüstü uygulaması** yapılır. Satın Alma, Satış, Cari hesap ve Faturalama şimdilik iptaldir (fiyat kaynağı sırası ve kur maddeleri de onlarla birlikte); aşağıdaki maddeleri, ileride yeniden açılırsa diye durur. CRM kararları `.scratch/crm/`, masaüstü kararları `.scratch/masaustu/sorular.md` altındadır.
+
 - **Fiyat kaynağı sırası:** geçerli teklif → müşteriye özel fiyat → grup iskontosu → dövizli liste fiyatı. Ekranda fiyatın kaynağı gösterilir. İskonto sınırının üstü `Sales.Discount.Override` izni ister.
 - **Kur:** Fatura tarihindeki TCMB kuru öneri olarak gelir; kullanıcı belirler. Cari TL tutulur. Maliyet yöntemi hareketli ağırlıklı ortalama.
 - **CRM:** Firma kartı, birden çok yetkili kişi (görevleriyle) ve elle girilen aktivite kayıtları; tarihli görev yok. Teklif dövizli verilir; geçerlilik tarihi, revizyon geçmişi, PDF çıktısı ve alternatif kalem desteği olur; tek tıkla siparişe dönüşür.
@@ -308,7 +310,7 @@ Raporlar 7. bölümde. Tüm listelerde filtre ve Excel'e aktarım (yetkiyle) var
   - Dönemsel tam sayım ve sayım görevleri
   - Satış miktar raporları ve alım önerisi
   - Bildirimler ve Bekleyen İşler paneli (zil sayaçları 17'de canlı; saklama ve okundu T2)
-- **Sonraki fazlar:** CRM → Satın Alma → Satış → Faturalama (UBL-TR / eLogo) → Masaüstü uygulaması
+- **Sonraki fazlar:** CRM → Masaüstü uygulaması. Satın Alma, Satış ve Faturalama (UBL-TR / eLogo) 2027-01-01'de şimdilik iptal edildi.
 
 ## Alan adı ve sunucu: satın alma ve kurulum
 
