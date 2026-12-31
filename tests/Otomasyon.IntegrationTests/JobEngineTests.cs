@@ -221,6 +221,58 @@ public sealed class JobEngineTests(JobsApiFactory factory) : IClassFixture<JobsA
         Assert.Equal(1, await FreeAsync());
     }
 
+    /// <summary>A row that cannot be repaired holds up its own job only.</summary>
+    [Fact]
+    public async Task A_repair_that_fails_does_not_stop_the_other_jobs()
+    {
+        await StaleRunAsync();
+        await PlannedAsync(factory.Other.Definition.Key);
+        await factory.JobsAsync(db => db.Database.ExecuteSqlAsync(
+            $"ALTER TABLE jobs.JobRuns WITH NOCHECK ADD CONSTRAINT CK_Test_Refuse CHECK (JobKey <> 'test.cleaning' OR FinishedAt IS NULL)", Ct));
+        try
+        {
+            Assert.Equal(1, await PassAsync());
+            Assert.Equal(1, await FreeAsync());
+        }
+        finally
+        {
+            await factory.JobsAsync(db => db.Database.ExecuteSqlAsync($"ALTER TABLE jobs.JobRuns DROP CONSTRAINT CK_Test_Refuse", CancellationToken.None));
+        }
+
+        Assert.Equal(
+            [(Job.Definition.Key, JobRunStatus.Running), (factory.Other.Definition.Key, JobRunStatus.Succeeded)],
+            (await RunsAsync()).Select(r => (r.JobKey, r.Status)));
+        Assert.Equal(0, await PassAsync());
+        Assert.Equal(JobRunStatus.Interrupted, (await RunsAsync())[0].Status);
+    }
+
+    /// <summary>The lock was lost and another pass took the run for dead: it stops after its batch and leaves the row as that pass wrote it.</summary>
+    [Fact]
+    public async Task A_run_that_no_longer_owns_its_row_stops_and_overwrites_nothing()
+    {
+        var wentOn = false;
+        Job.Body = async call =>
+        {
+            await call.Progress(100, call.Stopping);
+            await factory.JobsAsync(db => db.Runs.ExecuteUpdateAsync(
+                set => set
+                    .SetProperty(r => r.Status, JobRunStatus.Interrupted)
+                    .SetProperty(r => r.Error, JobRunErrors.Stale)
+                    .SetProperty(r => r.FinishedAt, r => r.StartedAt),
+                Ct));
+            await call.Progress(200, call.Stopping);
+            wentOn = true;
+        };
+
+        var start = await Engine.StartAsync(Job.Definition.Key, null, null, Ct);
+        await start.Completion!.WaitAsync(Patience, Ct);
+
+        Assert.False(wentOn);
+        var run = Assert.Single(await RunsAsync());
+        Assert.Equal((JobRunStatus.Interrupted, 100, JobRunErrors.Stale, run.StartedAt), (run.Status, run.Count, run.Error, run.FinishedAt!.Value));
+        Assert.Equal(1, await FreeAsync());
+    }
+
     [Fact]
     public async Task A_start_by_hand_marks_the_stale_row_and_runs()
     {

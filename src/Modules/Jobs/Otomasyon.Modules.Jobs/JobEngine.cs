@@ -299,8 +299,13 @@ internal sealed partial class JobEngine : IDisposable
             async Task ProgressAsync(int total, CancellationToken cancellationToken)
             {
                 counted(total);
-                await db.Runs.Where(r => r.Id == run.Id && r.Status == JobRunStatus.Running)
+                var owned = await db.Runs.Where(r => r.Id == run.Id && r.Status == JobRunStatus.Running)
                     .ExecuteUpdateAsync(set => set.SetProperty(r => r.Count, total), cancellationToken);
+                if (owned == 0)
+                {
+                    // The lock was lost and somebody ended the row; a second run may be going. Nothing more is deleted, and the row stays theirs.
+                    throw new InvalidOperationException("The run no longer owns its row.");
+                }
             }
         }
         catch (Exception exception) when (stopping.IsCancellationRequested)
@@ -323,17 +328,24 @@ internal sealed partial class JobEngine : IDisposable
         var keys = await db.Runs.Where(r => r.Status == JobRunStatus.Running).Select(r => r.JobKey).ToListAsync(cancellationToken);
         foreach (var key in keys.Where(key => registry.Find(key) is not null))
         {
-            if (await JobLock.TryTakeAsync(connectionString, key, cancellationToken) is not { } held)
+            try
             {
-                continue;
-            }
-
-            await using (held)
-            {
-                if (await EndStaleAsync(db, key, cancellationToken) > 0)
+                if (await JobLock.TryTakeAsync(connectionString, key, cancellationToken) is not { } held)
                 {
-                    Publish();
+                    continue;
                 }
+
+                await using (held)
+                {
+                    if (await EndStaleAsync(db, key, cancellationToken) > 0)
+                    {
+                        Publish();
+                    }
+                }
+            }
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                RepairFailed(logger, exception, key);
             }
         }
     }
@@ -362,6 +374,9 @@ internal sealed partial class JobEngine : IDisposable
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Starting the due scheduled job {JobKey} failed; the next pass tries again.")]
     private static partial void ClaimFailed(ILogger logger, Exception exception, string jobKey);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Marking the dead run of the scheduled job {JobKey} failed; the next pass tries again.")]
+    private static partial void RepairFailed(ILogger logger, Exception exception, string jobKey);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Run {RunId} of the scheduled job {JobKey} failed.")]
     private static partial void RunFailed(ILogger logger, Exception exception, string jobKey, long runId);
