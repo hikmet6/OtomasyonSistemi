@@ -32,7 +32,7 @@ internal static class NotificationTestData
 /// The API with a live publisher that only keeps what it was told, and how many notifications of the signal's locations were
 /// committed at that moment.
 /// </summary>
-public sealed class NotificationApiFactory : OtomasyonApiFactory
+public class NotificationApiFactory : OtomasyonApiFactory
 {
     private readonly List<(LiveSignal Signal, LivePace Pace, int Committed)> signals = [];
     private readonly Lock gate = new();
