@@ -103,7 +103,7 @@
             <MudTd DataLabel="Müşteri"><div class="cell-value">@context.PartyName <span class="mud-text-secondary doc-code">@context.PartyCode</span></div></MudTd>
             <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
             <MudTd DataLabel="Ürün sayısı">@context.ProductCount</MudTd>
-            <MudTd DataLabel="Oluşturma">@context.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish)</MudTd>
+            <MudTd DataLabel="Oluşturma">@OperationTexts.Time(context.CreatedAt)</MudTd>
             <MudTd DataLabel="@(context.Type == CustomerOrderType.Order ? "Teslim" : "Son gün")">
                 <div class="cell-value">
                     @OperationTexts.Date(context.ExpiresAt ?? context.DeliveryDate)

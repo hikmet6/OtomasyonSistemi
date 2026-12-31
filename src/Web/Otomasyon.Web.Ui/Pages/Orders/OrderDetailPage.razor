@@ -70,7 +70,7 @@
             <MudItem xs="12" sm="4"><MudText Typo="Typo.caption">Müşteri</MudText><MudText>@header.PartyName <span class="mud-text-secondary">@header.PartyCode</span></MudText></MudItem>
             <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Lokasyon</MudText><MudText>@header.BranchCode</MudText></MudItem>
             <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">@(isOrder ? "Teslim tarihi" : "Son gün")</MudText><MudText>@OperationTexts.Date(isOrder ? header.DeliveryDate : header.ExpiresAt)</MudText></MudItem>
-            <MudItem xs="12" sm="3"><MudText Typo="Typo.caption">Oluşturma</MudText><MudText>@header.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish)</MudText></MudItem>
+            <MudItem xs="12" sm="3"><MudText Typo="Typo.caption">Oluşturma</MudText><MudText>@OperationTexts.Time(header.CreatedAt)</MudText></MudItem>
             @if (header.Note is { Length: > 0 } text)
             {
                 <MudItem xs="12"><MudText Typo="Typo.caption">Not</MudText><MudText>@text</MudText></MudItem>
@@ -350,7 +350,7 @@
             {
                 <div class="mb-1">
                     <MudText Typo="Typo.body2">@OrderScreen.HistoryText(entry)</MudText>
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@entry.At.ToLocalTime().ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish)@(entry.UserName is { } who ? " · " + who : string.Empty)</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@OperationTexts.Time(entry.At)@(entry.UserName is { } who ? " · " + who : string.Empty)</MudText>
                 </div>
             }
             @if (!allHistory && shown.History.Count > HistoryRows)

@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Search;
@@ -89,7 +90,7 @@ public static class CountTexts
 
     /// <summary>A moment in Istanbul with its time (03.11.2026 14:05).</summary>
     public static string Moment(DateTimeOffset moment) =>
-        moment.ToOffset(IstanbulOffset(moment)).ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish);
+        IstanbulTime.Of(moment).ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish);
 
     /// <summary>The finish dialog: "{n} satır gönderilecek. Listede olmayan ürünler 0 sayılır."</summary>
     public static string SubmitQuestion(int lines, BinKind place = BinKind.Shelf) => lines == 0
@@ -239,22 +240,6 @@ public static class CountTexts
 
     /// <summary>Whether a refusal says the shelf or the count changed under the approval screen (the 409 of the stamp).</summary>
     public static bool IsStale(ApiResult result) => result.Fields.ContainsKey("stamp");
-
-    /// <summary>Istanbul's offset at a moment; Turkey keeps UTC+3 all year, used when the zone is unknown.</summary>
-    private static TimeSpan IstanbulOffset(DateTimeOffset at) => Istanbul.Value?.GetUtcOffset(at) ?? TimeSpan.FromHours(3);
-
-    /// <summary>The zone, looked up once (review 12, platform N6); null when the device has no usable zone data.</summary>
-    private static readonly Lazy<TimeZoneInfo?> Istanbul = new(() =>
-    {
-        try
-        {
-            return TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul");
-        }
-        catch (Exception exception) when (exception is TimeZoneNotFoundException or InvalidTimeZoneException)
-        {
-            return null;
-        }
-    });
 
     private static bool IsVowel(char letter) => "aeıioöuü".Contains(letter, StringComparison.Ordinal);
 

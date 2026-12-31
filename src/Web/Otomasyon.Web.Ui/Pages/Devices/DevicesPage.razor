@@ -1,5 +1,6 @@
 @page "/cihazlar"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + IdentityPermissions.DevicesView)]
+@using Otomasyon.Web.Ui.Operations
 @inject IIdentityAdminClient Client
 @inject IOrganizationClient Organization
 @inject IDialogService Dialogs
@@ -225,5 +226,5 @@
 
     private static string PersonOf(UserReference? user) => user is null ? "—" : $"{user.FullName} ({user.UserName})";
 
-    private static string When(DateTimeOffset? moment) => moment?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "—";
+    private static string When(DateTimeOffset? moment) => moment is { } at ? OperationTexts.Time(at) : "—";
 }

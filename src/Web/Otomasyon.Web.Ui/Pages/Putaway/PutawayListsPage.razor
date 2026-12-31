@@ -111,7 +111,7 @@
                 <MudTd DataLabel="Planlanan">@SearchNames.Number(context.Planned)</MudTd>
                 <MudTd DataLabel="Raflanan">@SearchNames.Number(context.Shelved)</MudTd>
                 <MudTd DataLabel="Kalan"><b>@SearchNames.Number(context.Remaining)</b></MudTd>
-                <MudTd DataLabel="Açılış">@context.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish) @context.CreatedByName</MudTd>
+                <MudTd DataLabel="Açılış">@OperationTexts.Time(context.CreatedAt) @context.CreatedByName</MudTd>
                 <MudTd DataLabel="Not">@context.Note</MudTd>
             </RowTemplate>
             <NoRecordsContent>
