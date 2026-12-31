@@ -51,6 +51,7 @@ builder.Services.AddScoped<IDeliveryNotesClient, HttpDeliveryNotesClient>();
 builder.Services.AddScoped<IDistributionListsClient, HttpDistributionListsClient>();
 builder.Services.AddScoped<ISearchClient, HttpSearchClient>();
 builder.Services.AddScoped<IReportsClient, HttpReportsClient>();
+builder.Services.AddScoped<Otomasyon.Web.Ui.Notifications.INotificationsClient, HttpNotificationsClient>();
 builder.Services.AddScoped<Otomasyon.Web.Ui.Favorites.IFavoritesClient, HttpFavoritesClient>();
 // Excel uploads and exports get their own client: a 50,000-card write can outlast the default 100 s timeout.
 builder.Services.AddScoped<Otomasyon.Web.Ui.Excel.IExcelClient>(sp => new HttpExcelClient(

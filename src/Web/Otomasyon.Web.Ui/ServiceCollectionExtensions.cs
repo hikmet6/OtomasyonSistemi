@@ -19,6 +19,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Navigation.UnsavedChanges>();
         services.AddScoped<Favorites.FavoritesState>();
         services.AddScoped<Pending.PendingWork>();
+        services.AddScoped<Notifications.NotificationFeed>();
         services.TryAddScoped<Live.ILiveTransport, Live.NullLiveTransport>();
         services.AddScoped<Live.LiveUpdates>();
         services.AddScoped<Pending.PendingLive>();
