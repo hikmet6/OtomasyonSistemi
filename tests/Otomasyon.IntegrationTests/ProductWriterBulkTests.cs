@@ -254,18 +254,22 @@ public sealed class ProductWriterBulkTests(OtomasyonApiFactory factory) : IClass
                 PreferredSupplierId = supplier.Id,
             }))];
 
-            // The reference tables and the dictionary are read on the first call; count a second call of the same phase.
-            await writer.ValidateManyAsync([new BulkCard(setup.ProductRequest($"6204 W{prefix}") with { PreferredSupplierId = supplier.Id })], canSetPrice: true, null, Ct);
+            // The reference tables and the dictionary are read on the first call; count a second call of the same phase. The counters
+            // listen from the start: a context that sent a command while nobody did tells no one of the next ones for a while.
             using var catalog = new CommandCounter(factory, "CatalogDbContext");
             using var parties = new CommandCounter(factory, "PartiesDbContext");
+            await writer.ValidateManyAsync([new BulkCard(setup.ProductRequest($"6204 W{prefix}") with { PreferredSupplierId = supplier.Id })], canSetPrice: true, null, Ct);
+            var before = (Catalog: catalog.Count, Parties: parties.Count);
             var results = await writer.ValidateManyAsync(cards, canSetPrice: true, null, Ct);
             Assert.All(results, r => Assert.Null(r.Error));
-            return (catalog.Count, parties.Count);
+            return (catalog.Count - before.Catalog, parties.Count - before.Parties);
         }
 
         var few = await CheckAsync(3, "QA");
         var many = await CheckAsync(60, "QB");
 
+        // The barcodes; the supplier is known from the first call.
+        Assert.Equal((1, 0), few);
         Assert.Equal(few, many);
     }
 
@@ -285,14 +289,17 @@ public sealed class ProductWriterBulkTests(OtomasyonApiFactory factory) : IClass
             await using var scope = factory.Services.CreateAsyncScope();
             var writer = scope.ServiceProvider.GetRequiredService<ProductWriter>();
             List<BulkCard> updates = [.. cards.Select(p => new BulkCard(setup.ProductRequest(p.Designation, p.Name + " (güncel)") with { BaseCodeId = p.BaseCodeId }, p.Id))];
-            await writer.ValidateManyAsync([updates[0]], canSetPrice: true, null, Ct);
             using var catalog = new CommandCounter(factory, "CatalogDbContext");
+            await writer.ValidateManyAsync([updates[0]], canSetPrice: true, null, Ct);
+            var before = catalog.Count;
             var results = await writer.ValidateManyAsync(updates, canSetPrice: true, null, Ct);
             Assert.All(results, r => Assert.Null(r.Error));
-            return catalog.Count;
+            return catalog.Count - before;
         }
 
-        Assert.Equal(await CheckAsync(saved.Take(3)), await CheckAsync(saved));
+        var few = await CheckAsync(saved.Take(3));
+        Assert.NotEqual(0, few);
+        Assert.Equal(few, await CheckAsync(saved));
     }
 
     [Fact(Explicit = true)]
