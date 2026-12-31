@@ -21,7 +21,8 @@ internal sealed class BranchDirectory(OrganizationDbContext db) : IBranchDirecto
 
     public async Task<bool> IsInAnyAllowedNetworkAsync(IPAddress? address, CancellationToken cancellationToken = default)
     {
-        if (address is null)
+        // The server's own address is no visitor's: the proxy did not say who asks.
+        if (address is null || IPAddress.IsLoopback(address))
         {
             return false;
         }

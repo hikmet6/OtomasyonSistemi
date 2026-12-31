@@ -90,6 +90,9 @@ public sealed class BranchTests(OtomasyonApiFactory factory) : IClassFixture<Oto
     [InlineData("300.1.1.1")]
     [InlineData("abc")]
     [InlineData("192.168.1.5/24")]
+    [InlineData("127.0.0.1")]
+    [InlineData("0.0.0.0/0")]
+    [InlineData("::1")]
     public async Task An_invalid_ip_range_is_refused(string range)
     {
         using var admin = await factory.SignedInAsAdministratorAsync();

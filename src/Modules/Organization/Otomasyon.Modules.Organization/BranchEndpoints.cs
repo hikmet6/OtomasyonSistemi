@@ -191,6 +191,13 @@ internal static class BranchEndpoints
                     $"\"{text}\" geçerli bir IP aralığı değil. Örnek: 192.168.1.0/24 ya da tek adres 203.0.113.7.");
             }
 
+            if (range.IncludesThisComputer)
+            {
+                return ApiProblems.Validation(
+                    "allowedIpRanges",
+                    $"\"{text}\" sunucunun kendi adresini de kapsıyor; işyerinin internetteki sabit IP adresini yazın. Örnek: 203.0.113.7.");
+            }
+
             if (!canonical.Contains(range.Format(), StringComparer.Ordinal))
             {
                 canonical.Add(range.Format());

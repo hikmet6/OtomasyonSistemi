@@ -59,6 +59,26 @@ public sealed class IpRangeTests
     [InlineData("fe80::1%eth0")]
     public void Text_that_is_not_a_network_is_refused(string text) => Assert.False(IpRange.TryParse(text, out _));
 
+    [Theory]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("127.0.0.0/8", true)]
+    [InlineData("127.20.0.0/16", true)]
+    [InlineData("0.0.0.0/0", true)]
+    [InlineData("64.0.0.0/2", true)]
+    [InlineData("::1", true)]
+    [InlineData("::/0", true)]
+    [InlineData("::/64", true)]
+    [InlineData("::ffff:127.0.0.1", true)]
+    [InlineData("128.0.0.0/8", false)]
+    [InlineData("192.168.1.0/24", false)]
+    [InlineData("2001:db8::/32", false)]
+    public void A_range_with_an_address_of_the_server_itself_is_recognised(string text, bool expected)
+    {
+        Assert.True(IpRange.TryParse(text, out var range));
+
+        Assert.Equal(expected, range.IncludesThisComputer);
+    }
+
     [Fact]
     public void Null_is_refused() => Assert.False(IpRange.TryParse(null, out _));
 

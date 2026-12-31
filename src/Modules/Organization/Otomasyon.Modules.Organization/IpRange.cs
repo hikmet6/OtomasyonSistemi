@@ -9,6 +9,14 @@ namespace Otomasyon.Modules.Organization;
 /// </summary>
 internal readonly record struct IpRange(IPAddress Network, int PrefixLength)
 {
+    private static readonly IpRange Loopback = new(new IPAddress([127, 0, 0, 0]), 8);
+
+    /// <summary>
+    /// Whether an address of the computer itself is in the range: nobody signs in from there, but what does not name its visitor
+    /// (a proxy set up wrongly) seems to, so such a range would let everybody in.
+    /// </summary>
+    public bool IncludesThisComputer => Contains(IPAddress.Loopback) || Loopback.Contains(Network) || Contains(IPAddress.IPv6Loopback);
+
     /// <summary>
     /// Reads a range. The address part must be the network address (no host bits set), so a typo like
     /// <c>192.168.1.5/24</c> is refused instead of silently meaning something else.
