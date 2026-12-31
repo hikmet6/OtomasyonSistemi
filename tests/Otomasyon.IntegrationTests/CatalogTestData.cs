@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
@@ -11,8 +12,8 @@ internal static class CatalogTestData
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    /// <summary>A code prefix no other test has used: a letter and five hex digits.</summary>
-    public static string NewPrefix() => "T" + Guid.NewGuid().ToString("N")[..5].ToUpperInvariant();
+    /// <summary>A code prefix no other test has used: a T and five letters or digits, the longest a prefix may be.</summary>
+    public static string NewPrefix() => "T" + RandomNumberGenerator.GetString("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 5);
 
     public static string NewName(string stem) => $"{stem} {Guid.NewGuid():N}";
 
