@@ -83,6 +83,7 @@ internal static class BinEndpoints
         BinKind? kind,
         string? q,
         bool? isActive,
+        string? prefix,
         IBranchDirectory branches,
         BinAccess access,
         InventoryDbContext db,
@@ -101,15 +102,20 @@ internal static class BinEndpoints
             return ApiProblems.Forbidden(ApiProblems.NoBranchAccess);
         }
 
+        if (!TryPrefix(prefix, out var letters))
+        {
+            return ApiProblems.Validation("prefix", "Raf harfi yalnızca A-Z harflerinden oluşabilir.");
+        }
+
         // Self-repair: a location whose creation hook failed gets its areas the first time it is looked at.
         await areas.EnsureAsync(branchId, cancellationToken);
 
-        var bins = await ListQuery(db, branchId, kind, q, isActive).Take(BinRules.MaxListed).ToListAsync(cancellationToken);
+        var bins = await ListQuery(db, branchId, kind, q, isActive, letters).Take(BinRules.MaxListed).ToListAsync(cancellationToken);
         return Results.Ok(bins.Select(b => directory.ToInfo(b, branch)).ToList());
     }
 
     /// <summary>A location's bin list query, ordered (the screen takes the first <see cref="BinRules.MaxListed"/>; the Excel export all).</summary>
-    internal static IQueryable<Bin> ListQuery(InventoryDbContext db, Guid branchId, BinKind? kind, string? q, bool? isActive)
+    internal static IQueryable<Bin> ListQuery(InventoryDbContext db, Guid branchId, BinKind? kind, string? q, bool? isActive, string? prefix)
     {
         var query = db.Bins.AsNoTracking().Where(b => b.BranchId == branchId);
         if (kind is { } wanted)
@@ -128,7 +134,20 @@ internal static class BinEndpoints
             query = query.Where(b => b.IsActive == active);
         }
 
+        if (prefix is not null)
+        {
+            // The screen's "Raf harfi": the letters before the first non-letter (A matches A01 and A-01, not AB01).
+            query = query.Where(b => b.Code == prefix || EF.Functions.Like(b.Code, prefix + "[^A-Z]%"));
+        }
+
         return BinDirectory.Ordered(query);
+    }
+
+    /// <summary>The letters of "Raf harfi" in capitals, null when none are given; false for anything else than a few letters.</summary>
+    internal static bool TryPrefix(string? text, out string? prefix)
+    {
+        prefix = string.IsNullOrWhiteSpace(text) ? null : text.Trim().ToUpperInvariant();
+        return prefix is null || (prefix.Length <= 10 && prefix.All(char.IsAsciiLetter));
     }
 
     private static async Task<IResult> GetAsync(Guid id, IBinDirectory bins, BinAccess access, CancellationToken cancellationToken)

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Otomasyon.Modules.Catalog.Contracts;
 
 namespace Otomasyon.Modules.Catalog;
 
@@ -17,7 +18,7 @@ internal static class BaseCodeRules
 {
     public const int CodeLength = 60;
     public const int TextValueLength = 100;
-    public const int ListCount = 500;
+    public const int ListCount = CatalogLists.BaseCodes;
 
     /// <summary>The largest absolute number value that fits the column (precision 18, scale 4).</summary>
     public const decimal MaxNumber = 99_999_999_999_999m;
@@ -35,7 +36,7 @@ internal static class ProductRules
     public const int MaxBarcodes = 20;
     public const int MaxAltCodes = 50;
     public const int MaxUnits = 10;
-    public const int ListCount = 200;
+    public const int ListCount = CatalogLists.Products;
 
     /// <summary>The length of the card's concurrency token (the size the SQL Server rowversion it replaced had).</summary>
     public const int RowVersionLength = 8;

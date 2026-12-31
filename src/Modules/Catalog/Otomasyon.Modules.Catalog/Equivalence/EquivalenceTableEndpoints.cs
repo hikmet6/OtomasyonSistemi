@@ -251,12 +251,19 @@ internal static class EquivalenceTableEndpoints
         return null;
     }
 
-    private static async Task<IResult> RulesAsync(Guid? categoryId, CatalogDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> RulesAsync(Guid? categoryId, string? q, CatalogDbContext db, CancellationToken cancellationToken)
     {
         var rows = db.CodeRules.AsNoTracking();
         if (categoryId is { } category)
         {
             rows = rows.Where(r => r.CategoryId == category);
+        }
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            // As it is written: the # of a pattern is a part of it.
+            var pattern = q.Trim().ToUpperInvariant();
+            rows = rows.Where(r => r.FromPattern.Contains(pattern) || r.ToPattern.Contains(pattern));
         }
 
         var list = await rows.OrderBy(r => r.FromPattern).Take(EquivalenceRules.ListCount).ToListAsync(cancellationToken);

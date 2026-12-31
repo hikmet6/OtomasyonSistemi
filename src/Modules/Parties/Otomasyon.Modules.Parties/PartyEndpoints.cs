@@ -22,9 +22,9 @@ internal static class PartyRules
     public const int EmailLength = 200;
     public const int AddressLength = 500;
 
-    /// <summary>How many suggestions a search returns, and how many cards the plain list returns.</summary>
+    /// <summary>How many suggestions a search returns to a box, and how many cards the list returns, searched or not.</summary>
     public const int SuggestionCount = 20;
-    public const int ListCount = 500;
+    public const int ListCount = PartyLists.Parties;
 
     public static string CodeFor(int number) => string.Create(CultureInfo.InvariantCulture, $"C-{number:D6}");
 }
@@ -48,10 +48,11 @@ internal static class PartyEndpoints
     /// and phone; needs <see cref="PartySearch.MinLength"/> characters. Without <c>q</c> it lists the cards by
     /// code. Rows are <see cref="PartyListItem"/>s; their tax number and phone are null without the details permission.
     /// <c>role</c> (<see cref="PartyRoles"/>) keeps customers or suppliers only, in SQL before the suggestion cap, so a
-    /// stock form's customer picker is never filled with suppliers (issue 11).
+    /// stock form's customer picker is never filled with suppliers (issue 11). <c>list</c> is the Cariler list asking: its
+    /// search has the list's cap and not that of the boxes.
     /// </summary>
     private static async Task<IResult> SearchAsync(
-        string? q, string? role, ClaimsPrincipal user, IAuthorizationService authorization, PartiesDbContext db, CancellationToken cancellationToken)
+        string? q, string? role, bool? list, ClaimsPrincipal user, IAuthorizationService authorization, PartiesDbContext db, CancellationToken cancellationToken)
     {
         var showDetails = await CanSeeDetailsAsync(user, authorization);
         var (query, field, message) = Query(q, role, showDetails, db);
@@ -62,7 +63,7 @@ internal static class PartyEndpoints
 
         return query is null
             ? Results.Ok(Array.Empty<PartyListItem>())
-            : Results.Ok(await ListItems(query.Take(q is null ? PartyRules.ListCount : PartyRules.SuggestionCount), showDetails, cancellationToken));
+            : Results.Ok(await ListItems(query.Take(q is null || list == true ? PartyRules.ListCount : PartyRules.SuggestionCount), showDetails, cancellationToken));
     }
 
     /// <summary>

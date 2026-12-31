@@ -139,8 +139,7 @@ internal sealed class BinExportSource(
         }
 
         var kind = context.Enum<BinKind>("kind") ?? BinKind.Shelf;
-        var prefix = context.Text("prefix")?.Trim().ToUpperInvariant();
-        if (prefix is not null && (prefix.Length > 10 || !prefix.All(char.IsAsciiLetter)))
+        if (!BinEndpoints.TryPrefix(context.Text("prefix"), out var prefix))
         {
             throw ExportContext.Refused("prefix");
         }
@@ -149,12 +148,7 @@ internal sealed class BinExportSource(
         var position = 0;
         foreach (var branch in visible)
         {
-            var query = BinEndpoints.ListQuery(db, branch.Id, kind, context.Text("q"), context.Flag("isActive"));
-            if (prefix is not null)
-            {
-                // The screen's "Raf harfi": the letters before the first non-letter (A matches A01 and A-01, not AB01).
-                query = query.Where(b => b.Code == prefix || EF.Functions.Like(b.Code, prefix + "[^A-Z]%"));
-            }
+            var query = BinEndpoints.ListQuery(db, branch.Id, kind, context.Text("q"), context.Flag("isActive"), prefix);
 
             var count = await query.CountAsync(cancellationToken);
             if (position + count <= skip)

@@ -1,3 +1,5 @@
+using Otomasyon.Modules.Catalog.Contracts;
+
 namespace Otomasyon.Modules.Catalog.Equivalence;
 
 /// <summary>Column lengths and limits of the equivalence tables.</summary>
@@ -16,5 +18,5 @@ internal static class EquivalenceRules
 
     /// <summary>The affix text a card row keeps: an unclassified run can be longer than any dictionary token.</summary>
     public const int ProductTokenLength = 60;
-    public const int ListCount = 500;
+    public const int ListCount = CatalogLists.Equivalence;
 }

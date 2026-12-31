@@ -26,7 +26,7 @@ internal static class EquivalentRows
 internal static class EquivalenceQueryEndpoints
 {
     /// <summary>The most rows one list of a card's equivalents returns.</summary>
-    public const int MaxEquivalents = 200;
+    public const int MaxEquivalents = CatalogLists.Equivalents;
 
     private const int MaxExamples = 5;
 
