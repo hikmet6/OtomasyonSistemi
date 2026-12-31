@@ -58,13 +58,13 @@
         <FacetChip T="TransferState" Value="TransferState.Difference">Farkı olan</FacetChip>
     </FacetChips>
 
-    @if (error is not null)
+    @if (paged.Error is not null)
     {
-        <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+        <MudAlert Severity="Severity.Error" Class="mb-2">@paged.Error</MudAlert>
     }
 
-    <LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
-    <MudTable Items="items" Loading="loading" Hover="true" Dense="true" T="TransferItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+    <LiveStaleBar Visible="paged.Changed" OnRefresh="paged.LoadAsync" />
+    <MudTable Items="paged.Items" Loading="paged.Loading" Hover="true" Dense="true" T="TransferItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
               OnRowClick="@(args => Navigation.NavigateTo($"/transferler/{args.Item!.Id}"))" RowClass="search-stock">
         <HeaderContent>
             <MudTh>Transfer</MudTh>
@@ -108,9 +108,9 @@
             <MudText>Bu süzgece uyan transfer yok.</MudText>
         </NoRecordsContent>
     </MudTable>
-    @if (items.Count < total)
+    @if (paged.Items.Count < paged.Total)
     {
-        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@items.Count / @total)</MudButton>
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
     }
 </AuthorizeView>
 
@@ -130,15 +130,9 @@
     private string? code;
     private TransferDirection direction = TransferDirection.All;
     private TransferState state = TransferState.Open;
-    private List<TransferItem> items = [];
-    private int total;
-    private bool loading = true;
-    private string? error;
-    private int generation;
     private (string? Durum, string? Yon) applied;
     private bool initialized;
-    private bool listChanged;
-    private readonly LiveListReload reload = new(PageSize);
+    private LivePagedList<TransferItem, TransferPage> paged = null!;
     private LiveRefresher? live;
 
     private TransferQuery Query(int skip) => new(state, direction, branchId, code, skip, PageSize);
@@ -148,11 +142,12 @@
     protected override async Task OnInitializedAsync()
     {
         TakeAddress();
-        live = new LiveRefresher(Live, [LiveTopic.Transfers], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(ReloadSilentlyAsync));
+        paged = new(PageSize, skip => Transfers.ListAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged);
+        live = new LiveRefresher(Live, [LiveTopic.Transfers], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(paged.ReloadSilentlyAsync));
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
-        await LoadAsync();
+        await paged.LoadAsync();
         initialized = true;
     }
 
@@ -162,7 +157,7 @@
         if (initialized && (Durum, Yon) != applied)
         {
             TakeAddress();
-            await LoadAsync();
+            await paged.LoadAsync();
         }
     }
 
@@ -185,108 +180,26 @@
     {
         branchId = value;
         await Location.RememberAsync(value);
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task CodeChangedAsync(string? value)
     {
         code = value;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task DirectionChangedAsync(TransferDirection value)
     {
         direction = value;
         WriteAddress();
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task StateChangedAsync(TransferState value)
     {
         state = value;
         WriteAddress();
-        await LoadAsync();
-    }
-
-    /// <summary>The first page; an answer overtaken by a newer filter is dropped.</summary>
-    private async Task LoadAsync()
-    {
-        var mine = ++generation;
-        loading = true;
-        listChanged = false;
-        reload.Loading();
-        var page = await Transfers.ListAsync(Query(0));
-        if (mine != generation)
-        {
-            return;
-        }
-
-        loading = false;
-        error = page.Succeeded ? null : page.ErrorText;
-        items = [.. page.Value?.Items ?? []];
-        total = page.Value?.Total ?? 0;
-        ReadAgainIfAsked();
-    }
-
-    /// <summary>
-    /// The live read (ADR 0014): the first page is read again under the same filters and replaces the list when it is in (a
-    /// failed read keeps it); once "Daha fazla" brought more, the list stays and the bar offers Yenile.
-    /// </summary>
-    private async Task ReloadSilentlyAsync()
-    {
-        switch (reload.Next(loading, items.Count))
-        {
-            case LiveReloadStep.Later:
-                return;
-            case LiveReloadStep.ShowBar:
-                listChanged = true;
-                StateHasChanged();
-                return;
-        }
-
-        var (mine, shown) = (generation, items.Count);
-        var page = await Transfers.ListAsync(Query(0));
-        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
-        {
-            error = null;
-            items = [.. page.Value!.Items];
-            total = page.Value.Total;
-        }
-
-        StateHasChanged();
-        ReadAgainIfAsked();
-    }
-
-    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
-    private void ReadAgainIfAsked()
-    {
-        if (reload.Again(loading))
-        {
-            _ = InvokeAsync(ReloadSilentlyAsync);
-        }
-    }
-
-    private async Task MoreAsync()
-    {
-        var mine = generation;
-        loading = true;
-        var page = await Transfers.ListAsync(Query(items.Count));
-        if (mine != generation)
-        {
-            return;
-        }
-
-        loading = false;
-        if (page.Succeeded)
-        {
-            items.AddRange(page.Value!.Items);
-            total = page.Value.Total;
-        }
-        else
-        {
-            error = page.ErrorText;
-        }
-
-        ReadAgainIfAsked();
+        await paged.LoadAsync();
     }
 }
