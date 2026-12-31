@@ -138,7 +138,7 @@ internal sealed partial class PutawayService
         }
 
         await RepairListAsync(id, cancellationToken);
-        return new PutawayOutcome<ShelveResult>(new ShelveResult(await ReadDetailAsync(id, cancellationToken), ToResult(posted)), null);
+        return new PutawayOutcome<ShelveResult>(new ShelveResult(await ReadDetailAsync(id, cancellationToken), StockOperations.ToResult(posted)), null);
     }
 
     /// <summary>
@@ -237,10 +237,6 @@ internal sealed partial class PutawayService
             new OperationResultLine(l.LineNo, l.ProductId, l.Quantity, l.FromBinId, l.ToBinId, l.BatchId, l.FromConditionId, l.ToConditionId))]);
         return new PutawayOutcome<ShelveResult>(new ShelveResult(await ReadDetailAsync(id, cancellationToken), result), null);
     }
-
-    private static StockOperationResult ToResult(PostedMovement posted) =>
-        new(posted.MovementId, posted.AlreadyPosted, [.. posted.Lines.Select(l =>
-            new OperationResultLine(l.LineNo, l.ProductId, l.Quantity, l.FromBinId, l.ToBinId, l.BatchId, l.FromConditionId, l.ToConditionId))]);
 
     /// <summary>
     /// The engine's refusal in the shelving form's words: the form has no lines (a source list's batches become several),
