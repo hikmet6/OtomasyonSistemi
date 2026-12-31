@@ -1147,6 +1147,73 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.Notification", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte>("DocumentKind")
+                        .HasColumnType("tinyint");
+
+                    b.Property<short>("Kind")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid?>("MovementId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("MovementId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Notifications_Departure")
+                        .HasFilter("[Kind] = 2");
+
+                    b.HasIndex("BranchId", "Id")
+                        .IsDescending(false, true);
+
+                    b.HasIndex("DocumentId", "Kind", "BranchId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Notifications_DocumentId_Kind_BranchId_Sequence");
+
+                    b.ToTable("Notifications", "inventory");
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.NotificationRead", b =>
+                {
+                    b.Property<long>("NotificationId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("ReadAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("NotificationId", "UserId");
+
+                    b.ToTable("NotificationReads", "inventory");
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.PickList", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2354,6 +2421,15 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ReceiptId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Inventory.Persistence.NotificationRead", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Inventory.Persistence.Notification", null)
+                        .WithMany()
+                        .HasForeignKey("NotificationId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
