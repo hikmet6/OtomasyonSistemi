@@ -50,9 +50,6 @@ public static class PutawayScreen
         return (remembered ?? (operable.Count > 0 ? operable[0] : null), null);
     }
 
-    /// <summary>Whether a list may be opened at a location; when the locations could not be read (null) the server decides.</summary>
-    public static bool MayOpenAt(IReadOnlyCollection<Guid>? operable, Guid branchId) => operable?.Contains(branchId) != false;
-
     /// <summary>The shelf the scan panel offers for a line (K3): the stored suggestion while it can be used, else the first current one.</summary>
     public static string? ShelfToOffer(PutawayLine? line) =>
         line is { SuggestionUsable: true } ? line.SuggestedBinCode : line?.Alternatives.FirstOrDefault()?.Code;

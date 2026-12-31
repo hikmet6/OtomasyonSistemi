@@ -217,7 +217,7 @@
 
     private PutawayDetail? detail;
     private string? error;
-    private HashSet<Guid>? operable;
+    private OperableBranches operable = new(null);
     private LiveRefresher? live;
 
     private readonly IdempotencyKeyHolder keys = new();
@@ -232,7 +232,7 @@
     private bool busy;
     private int productTurn;
 
-    private bool CanOperate => detail is { } shown && operable?.Contains(shown.Header.BranchId) != false;
+    private bool CanOperate => detail is { } shown && operable.Allows(shown.Header.BranchId);
 
     /// <summary>The A4 order: by the suggested shelf's sort key, then product code; lines with no suggestion last.</summary>
     public static IEnumerable<PutawayLine> PrintOrder(IEnumerable<PutawayLine> lines) =>
@@ -251,7 +251,7 @@
     protected override async Task OnParametersSetAsync()
     {
         var branches = await Inventory.GetBinBranchesAsync();
-        operable = branches.Succeeded ? [.. branches.Value!.Where(b => b.CanOperate).Select(b => b.BranchId)] : null;
+        operable = OperableBranches.Of(branches);
         await LoadAsync();
     }
 
