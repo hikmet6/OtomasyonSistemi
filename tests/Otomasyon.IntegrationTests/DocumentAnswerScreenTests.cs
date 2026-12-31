@@ -188,7 +188,8 @@ public sealed class DocumentAnswerScreenTests
         var step = place.Screen.ClickAsync("Kontrolü tamamla");
         place.State = 2;
         place.Signal();
-        await place.SettledAsync();
+        await place.UntilAsync(() => place.Reads == 2);
+        await place.ShowsAsync("ILK-2");
         place.Question.SetResult(true);
         place.Written(3);
         await step;
