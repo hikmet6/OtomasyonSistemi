@@ -32,4 +32,22 @@ public sealed class CrmLiveSignalTests(LiveHubApiFactory factory) : IClassFixtur
         await listener.WaitForNewAsync(ours, async () => (await http.PutAsJsonAsync($"{Activities(party)}/{made.Id}", Call("Yeni"), Ct)).EnsureSuccessStatusCode());
         await listener.WaitForNewAsync(ours, async () => (await http.DeleteAsync($"{Activities(party)}/{made.Id}", Ct)).EnsureSuccessStatusCode());
     }
+
+    /// <summary>A quote names itself; a new one nothing, since its id is not asked for in the address.</summary>
+    [Fact]
+    public async Task Every_write_of_a_quote_sends_it_and_a_refused_one_nothing()
+    {
+        var admin = await factory.AdministratorAsync();
+        var http = admin.Http;
+        var form = QuoteTestData.Form(await http.CreateCustomerAsync(), QuoteTestData.Text((await http.CreateUnitAsync()).Id));
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        using var refused = await http.PostAsJsonAsync(QuoteTestData.Quotes, form with { PartyId = Guid.NewGuid() }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        await listener.AssertNoneAsync(s => s.Topic == LiveTopic.Quotes);
+
+        QuoteDetail made = null!;
+        await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Quotes && s.DocumentId is null, async () => made = await http.CreateQuoteAsync(form));
+        await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Quotes && s.DocumentId == made.Id, async () => await http.SavedDraftAsync(made, form));
+    }
 }

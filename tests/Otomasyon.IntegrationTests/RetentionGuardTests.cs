@@ -29,6 +29,7 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         "inventory.Reservations", "inventory.CustomerOrderLines", "inventory.CustomerOrderEvents", "inventory.ProductAllocations",
         "inventory.PickLists", "inventory.PickListLines", "inventory.PickListPicks", "inventory.PutawayLists", "inventory.PutawayListLines",
         "catalog.Products", "parties.Parties", "crm.Contacts", "crm.Activities",
+        "crm.Quotes", "crm.QuoteRevisions", "crm.QuoteLines", "crm.QuoteEvents",
     ];
 
     /// <summary>No record of stock, sales, purchases or counts: the catalog's lists, people and rights, places, the jobs themselves and the migrations.</summary>
@@ -44,6 +45,7 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         "identity.RegisteredDeviceUsers", "identity.RolePermissions", "identity.UserFavorites", "identity.UserPermissions",
         "inventory.Bins", "inventory.StockReasons", "inventory.StorageConditions", "org.Branches", "org.Companies",
         "jobs.JobRuns", "jobs.JobSchedules",
+        "crm.QuoteSettings",
         "catalog.__EFMigrationsHistory", "crm.__EFMigrationsHistory", "identity.__EFMigrationsHistory", "inventory.__EFMigrationsHistory", "jobs.__EFMigrationsHistory",
         "org.__EFMigrationsHistory", "parties.__EFMigrationsHistory", "reporting.__EFMigrationsHistory",
     ];
@@ -190,13 +192,14 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         cost.EnsureSuccessStatusCode();
     }
 
-    /// <summary>A contact person of a customer and a visit to them.</summary>
+    /// <summary>A contact person of a customer, a visit to them and a quote.</summary>
     private static async Task CompanyCardAsync(StockWorld world)
     {
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         var person = await world.Admin.PostAsync<ContactInfo>($"/api/crm/parties/{customer.Id}/contacts", new SaveContactRequest("Ali Veli", IdempotencyKey: Key));
         await world.Admin.PostAsync<ActivityInfo>(
             $"/api/crm/parties/{customer.Id}/activities", new SaveActivityRequest(ActivityKind.Visit, DateTimeOffset.UtcNow, "Ziyaret", person.Id, IdempotencyKey: Key));
+        await world.Admin.CreateQuoteAsync(QuoteTestData.Form(customer.Id, QuoteTestData.Text((await world.Admin.CreateUnitAsync()).Id)));
     }
 
     /// <summary>A transfer taken over with goods nobody had written down.</summary>

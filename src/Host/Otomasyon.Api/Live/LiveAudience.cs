@@ -30,6 +30,7 @@ internal static class LiveAudience
     private static readonly string[] Jobs = [JobsPermissions.Manage];
     private static readonly string[] Catalog = [CatalogPermissions.ProductsView, CatalogPermissions.EquivalenceView];
     private static readonly string[] PartyCrm = [CrmPermissions.ContactsView, CrmPermissions.ActivitiesView];
+    private static readonly string[] Quotes = [CrmPermissions.QuotesView];
 
     /// <summary>The permissions of which a recipient needs one.</summary>
     public static IReadOnlyList<string> PermissionsFor(LiveTopic topic) => topic switch
@@ -46,6 +47,7 @@ internal static class LiveAudience
         LiveTopic.Jobs => Jobs,
         LiveTopic.Catalog => Catalog,
         LiveTopic.PartyCrm => PartyCrm,
+        LiveTopic.Quotes => Quotes,
         _ => [],
     };
 

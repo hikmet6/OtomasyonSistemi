@@ -45,6 +45,7 @@ public sealed class LiveAudienceTests
         { LiveTopic.Catalog, CatalogPermissions.EquivalenceView },
         { LiveTopic.PartyCrm, CrmPermissions.ContactsView },
         { LiveTopic.PartyCrm, CrmPermissions.ActivitiesView },
+        { LiveTopic.Quotes, CrmPermissions.QuotesView },
     };
 
     [Theory]

@@ -52,6 +52,18 @@ public sealed class StaleEditTests(OtomasyonApiFactory factory) : IClassFixture<
     }
 
     [Fact]
+    public async Task The_draft_of_a_quote()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var form = QuoteTestData.Form(await admin.CreateCustomerAsync());
+        var made = await admin.CreateQuoteAsync(form);
+
+        await AssertGuardedAsync(
+            admin, QuoteTestData.Draft(made.Id), async () => (await admin.QuoteAsync(made.Id)).Current.Then(r => (r.Subject!, r.RowVersion)),
+            (subject, version) => form with { Subject = subject, RowVersion = version }, "Teklif");
+    }
+
+    [Fact]
     public async Task A_unit()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();

@@ -23,11 +23,11 @@ internal static class CrmRules
         : null;
 
     /// <summary>
-    /// The id of what a form creates, made from its key, so the primary key refuses the same form a second time. These ids are
+    /// The id of what a form creates, made from its key and whom the key belongs to (a party; for a quote the company), so the primary key refuses the same form a second time. These ids are
     /// stored: neither the format nor a prefix may ever change (ADR 0009).
     /// </summary>
-    public static Guid IdOf(string prefix, Guid partyId, string key) =>
-        new(SHA256.HashData(Encoding.UTF8.GetBytes($"{prefix}:{partyId:D}:{key}")).AsSpan(0, 16));
+    public static Guid IdOf(string prefix, Guid ownerId, string key) =>
+        new(SHA256.HashData(Encoding.UTF8.GetBytes($"{prefix}:{ownerId:D}:{key}")).AsSpan(0, 16));
 
     /// <summary>The form with its texts trimmed and the empty ones null, or why it cannot be saved.</summary>
     public static (SaveContactRequest? Clean, CrmProblem? Problem) Check(SaveContactRequest request)
@@ -73,5 +73,5 @@ internal static class CrmRules
 
     private static bool IsEmail(string text) => MailAddress.TryCreate(text, out var address) && address.Address == text;
 
-    private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+    public static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 }

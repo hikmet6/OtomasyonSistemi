@@ -12,4 +12,8 @@ public static class CrmPermissions
 
     public const string ActivitiesView = "Crm.Activities.View";
     public const string ActivitiesManage = "Crm.Activities.Manage";
+
+    /// <summary>The quotes with their prices.</summary>
+    public const string QuotesView = "Crm.Quotes.View";
+    public const string QuotesManage = "Crm.Quotes.Manage";
 }

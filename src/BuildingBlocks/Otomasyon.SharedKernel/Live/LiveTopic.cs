@@ -45,7 +45,8 @@ public enum LiveTopic
     /// <summary>A scheduled job was saved, or a run of it started or ended (T2-14); it names nothing and belongs to no location.</summary>
     Jobs = 12,
 
-    // 13 is kept for the quotes of the CRM.
+    /// <summary>A quote was written (CRM): the document is the quote, none for a new one; no location.</summary>
+    Quotes = 13,
 
     /// <summary>A contact person or an activity of a company was written (CRM): the document is the party, no location.</summary>
     PartyCrm = 14,

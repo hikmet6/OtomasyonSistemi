@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Infrastructure.Auditing;
 using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Crm.Persistence;
+using Otomasyon.Modules.Crm.Quotes;
 using Otomasyon.Modules.Identity.Contracts;
 
 namespace Otomasyon.Modules.Crm;
@@ -20,6 +21,9 @@ public static class CrmModule
             .UseSqlServer(connectionString, sql => sql.MigrationsHistoryTable("__EFMigrationsHistory", CrmDbContext.Schema))
             .AddInterceptors(provider.GetRequiredService<AuditingInterceptor>()));
         services.AddScoped<CrmAccess>();
+        services.AddScoped<QuoteReader>();
+        services.AddScoped<QuoteWriter>();
+        services.AddScoped<QuoteSettingsStore>();
 
         string[] sales = [StartingRoles.BranchManager, StartingRoles.Sales];
         services.AddSingleton(new PermissionDefinition(
@@ -37,6 +41,12 @@ public static class CrmModule
         services.AddSingleton(new PermissionDefinition(
             CrmPermissions.ActivitiesManage, "CRM", "Aktiviteler", "Yönet",
             "Aktivite ekler; herkesin aktivitesini düzenler ve siler", sales));
+        services.AddSingleton(new PermissionDefinition(
+            CrmPermissions.QuotesView, "CRM", "Teklifler", "Görüntüle",
+            "Teklifleri fiyatlarıyla görür", sales));
+        services.AddSingleton(new PermissionDefinition(
+            CrmPermissions.QuotesManage, "CRM", "Teklifler", "Yönet",
+            "Teklif yazar ve taslağını değiştirir", sales));
 
         return services;
     }
@@ -46,13 +56,15 @@ public static class CrmModule
     {
         ContactEndpoints.Map(api);
         ActivityEndpoints.Map(api);
+        QuoteEndpoints.Map(api);
         return api;
     }
 
-    /// <summary>Applies the module's migrations.</summary>
+    /// <summary>Applies the module's migrations and writes the quote settings a new installation starts with; Organization comes first.</summary>
     public static async Task InitializeCrmModuleAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
     {
         await using var scope = services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<CrmDbContext>().Database.MigrateAsync(cancellationToken);
+        await scope.ServiceProvider.GetRequiredService<QuoteSettingsStore>().EnsureAsync(cancellationToken);
     }
 }
