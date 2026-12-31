@@ -20,7 +20,7 @@ public static class BaseCodeNotes
                 ? (read.BaseCode is null
                     ? ("Tam koddan ana kod okunamadı; gerekiyorsa ana kodu elle seçin (kart Elle işaretlenir).", Color.Warning)
                     : ("Tam koddan ana kod kesin okunamadı; kart Belirsiz kalır ve kaydedince ana kod açılmaz.", Color.Warning))
-                : WithoutSize(selected) is { } bare ? ($"{bare} ana kodunun ölçüsü girilmemiş; ölçü aramasında görünmez.", Color.Warning) : null;
+                : WithoutSize(selected) is { } bare ? ($"{bare} ana kodunun ölçüsü girilmemiş; ölçü aramasında görünmez. Ana Kodlar ekranından girin.", Color.Warning) : null;
         }
 
         var existing = known.FirstOrDefault(b => b.CanonicalCode == canonical);

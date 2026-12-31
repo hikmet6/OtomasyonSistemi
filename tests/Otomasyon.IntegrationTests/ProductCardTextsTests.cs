@@ -37,8 +37,8 @@ public sealed class ProductCardTextsTests
     [Fact]
     public void A_base_code_chosen_by_hand_only_says_that_it_has_no_dimensions()
     {
-        Assert.Equal(("6205 ana kodunun ölçüsü girilmemiş; ölçü aramasında görünmez.", Color.Warning), Note(Read(ParseStatus.Ambiguous), Bare));
-        Assert.Equal(("6205 ana kodunun ölçüsü girilmemiş; ölçü aramasında görünmez.", Color.Warning), Note(Read(ParseStatus.Manual), Bare));
+        Assert.Equal(("6205 ana kodunun ölçüsü girilmemiş; ölçü aramasında görünmez. Ana Kodlar ekranından girin.", Color.Warning), Note(Read(ParseStatus.Ambiguous), Bare));
+        Assert.Equal(("6205 ana kodunun ölçüsü girilmemiş; ölçü aramasında görünmez. Ana Kodlar ekranından girin.", Color.Warning), Note(Read(ParseStatus.Manual), Bare));
         Assert.Null(Note(Read(ParseStatus.Ambiguous), Sized));
         Assert.Null(Note(Read(ParseStatus.Ambiguous), Belt));
     }
