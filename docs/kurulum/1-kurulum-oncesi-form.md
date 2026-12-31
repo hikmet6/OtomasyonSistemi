@@ -54,7 +54,7 @@ Bu adresler iki işe yarar: sunucunun yönetimi yalnız bu yerlere açılır ve 
 ## Önceden verilecek kararlar
 | Karar | Yazın |
 |---|---|
-| Depoyu görebilecek satış personeli | |
+| Satış personeli depoyu görebilir mi | **Evet** (depoda Görüntüle). Adları: |
 | Hareket geri alma yetkisi kimde olacak | |
 | Yalnız işyerinden girecek kişiler | |
 | Logo hazır mı (yoksa geçici simge kalır) | |

@@ -262,7 +262,13 @@ Görmeniz gereken: `Yedek tamamlandı.`
 
 Açılış bir kart ve raf için **bir kez** yazılır. Yanlışı Raf Sayımı ile (gerekçe "Açılış stoğundaki hata"), eksiği **Stok Giriş** › Düzeltme girişi ile düzeltin.
 Açık ayırma, sipariş ve yoldaki mal açılıştan sonra belge olarak girilir.
-**Roller**'de: hareket geri alma yetkisi kimde olacak; depodan mal isteyecek satışçıya depoda **Görüntüle**.
+**Roller**'de: hareket geri alma yetkisi kimde olacak.
+### Satış personelinin depoyu görmesi
+**Kullanıcılar** ekranında her satışçının satırında **Lokasyon erişimi** düğmesine basın:
+- Kendi mağazası: **İşlem**
+- Depo: **Görüntüle**
+
+Böylece depodaki stoğu görür ve "Depodan getir" ile mal isteyebilir; depoda stok hareketi yapamaz. Yeni işe başlayan her satışçı için de yapılır.
 ### Personelin yalnız işyerinden girmesi (isteğe bağlı)
 1. **Lokasyonlar** ekranında her mağaza ve deponun **İzinli IP aralıkları** kutusuna kendi sabit IP adresini yazın.
 2. **Kullanıcılar** ekranında yalnız işyerinden girecek kişiyi düzenleyip "Yalnızca işyeri ağından giriş yapabilir" kutusunu işaretleyin.

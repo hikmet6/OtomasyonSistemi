@@ -48,7 +48,8 @@ Komutlar ve ayrıntılar yönetim kılavuzundadır; parantez içinde bölüm num
 - [ ] Açılış stoğu **Dene** ile hatasız, sonra **Onayla ve yaz**
 - [ ] Excel toplamı = Stok Durumu toplamı = sayım
 - [ ] Açık ayırma, sipariş ve yoldaki mal belge olarak girildi
-- [ ] Roller, lokasyon erişimleri ve izinli IP aralıkları ayarlandı
+- [ ] Roller ve izinli IP aralıkları ayarlandı
+- [ ] Her satışçıya kendi mağazasında **İşlem**, depoda **Görüntüle** erişimi verildi
 - [ ] Personelin cihazları onaylandı
 - [ ] Excel'e kayıt bırakıldı; eski dosya salt okunur saklandı
 

@@ -119,7 +119,8 @@ Bilgisayar:
 
 Kararlar ve bilgiler:
 - [ ] firma adı (`Organization:CompanyName`), ilk açılıştan önce
-- [ ] satış personelinin depoda **Görüntüle** erişimi (T2-08)
+- [x] satış personeli depoyu görür: depoda **Görüntüle** erişimi (T2-08; sahibinin kararı, 2027-01-01)
+- [ ] bu erişim canlı sistemde her satışçıya **Kullanıcılar** › **Lokasyon erişimi** ile verildi
 - [ ] alan adı ve VPS satın alma
 - [ ] sunucu dışı yedeğin yeri
 - [ ] PWA simgeleri için logo (yoksa geçici "OT" simgesi kalır)
