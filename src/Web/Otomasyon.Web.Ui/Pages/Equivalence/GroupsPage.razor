@@ -73,7 +73,12 @@
 
     private Task OnQueryChangedAsync(string? text) { query = text; return LoadAsync(); }
 
-    private async Task LoadAsync()
+    private Task LoadAsync() => ReadAsync([]);
+
+    /// <summary>The same question once more: rows that cannot be read again stay.</summary>
+    private Task ReloadAsync() => ReadAsync(groups);
+
+    private async Task ReadAsync(List<EquivalenceGroupSummary> kept)
     {
         var turn = read.Start();
         loading = true;
@@ -83,8 +88,7 @@
             return;
         }
 
-        error = result.Succeeded ? null : result.ErrorText;
-        groups = result.Succeeded ? [.. result.Value!] : [];
+        (groups, error) = ListRead.Of(result, kept);
         loading = false;
     }
 
@@ -97,8 +101,10 @@
         if (await dialog.Result is { Canceled: false })
         {
             Snackbar.Add("Grup kaydedildi.", Severity.Success);
-            await LoadAsync();
         }
+
+        // Also after "Vazgeç": whoever was refused because the record changed meanwhile opens it again as it is now.
+        await ReloadAsync();
     }
 
     private async Task MembersAsync(EquivalenceGroupSummary group)
@@ -109,8 +115,10 @@
         if (await dialog.Result is { Canceled: false })
         {
             Snackbar.Add("Grubun kartları kaydedildi.", Severity.Success);
-            await LoadAsync();
         }
+
+        // Also after "Vazgeç": whoever was refused because the record changed meanwhile opens it again as it is now.
+        await ReloadAsync();
     }
 
     private async Task DeleteAsync(EquivalenceGroupSummary group)
@@ -124,6 +132,6 @@
 
         var result = await Client.DeleteGroupAsync(group.Id);
         Snackbar.Add(result.Succeeded ? "Grup silindi." : result.ErrorText, result.Succeeded ? Severity.Success : Severity.Error);
-        await LoadAsync();
+        await ReloadAsync();
     }
 }

@@ -90,8 +90,7 @@
     {
         loading = true;
         var result = await Client.GetCategoriesAsync();
-        error = result.Succeeded ? null : result.ErrorText;
-        categories = result.Succeeded ? [.. result.Value!] : [];
+        (categories, error) = ListRead.Of(result, categories);
         rows = [.. CatalogNames.InTreeOrder(categories)];
         targets = CatalogNames.TargetsOf(categories);
         loading = false;

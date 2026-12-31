@@ -78,12 +78,16 @@
 
     private Task OnFilterChangedAsync(ProductChoice? choice) { filter = choice; return LoadAsync(); }
 
-    private async Task LoadAsync()
+    private Task LoadAsync() => ReadAsync([]);
+
+    /// <summary>The same question once more: rows that cannot be read again stay.</summary>
+    private Task ReloadAsync() => ReadAsync(overrides);
+
+    private async Task ReadAsync(List<EquivalenceOverrideSummary> kept)
     {
         loading = true;
         var result = await Client.GetOverridesAsync(filter?.Id);
-        error = result.Succeeded ? null : result.ErrorText;
-        overrides = result.Succeeded ? [.. result.Value!] : [];
+        (overrides, error) = ListRead.Of(result, kept);
         loading = false;
     }
 
@@ -103,8 +107,10 @@
         if (await dialog.Result is { Canceled: false })
         {
             Snackbar.Add("İstisna kaydedildi.", Severity.Success);
-            await LoadAsync();
         }
+
+        // Also after "Vazgeç": whoever was refused because the record changed meanwhile opens it again as it is now.
+        await ReloadAsync();
     }
 
     private async Task DeleteAsync(EquivalenceOverrideSummary pair)
@@ -119,6 +125,6 @@
 
         var result = await Client.DeleteOverrideAsync(pair.Id);
         Snackbar.Add(result.Succeeded ? "İstisna silindi." : result.ErrorText, result.Succeeded ? Severity.Success : Severity.Error);
-        await LoadAsync();
+        await ReloadAsync();
     }
 }

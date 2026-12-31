@@ -10,7 +10,7 @@
 <AuthorizeView Context="auth">
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
         <MudText Typo="Typo.h4">Ana Kod Eşleri</MudText>
-        <RecomputeBadge @ref="badge" Finished="LoadAsync" />
+        <RecomputeBadge @ref="badge" Finished="ReloadAsync" />
         <MudSpacer />
         <ExcelExportButton Key="ana-kod-esleri" Permission="@CatalogPermissions.EquivalenceExport" ImportKey="ana-kod-esleri" ImportPermission="@CatalogPermissions.EquivalenceImport" Query="ExportQuery" />
         <MudTextField T="string" Value="query" ValueChanged="OnQueryChangedAsync" Immediate="true" DebounceInterval="250" Label="Ara" Clearable="true"
@@ -139,7 +139,12 @@
 
     private Task OnQueryChangedAsync(string? text) { query = text; return LoadAsync(); }
 
-    private async Task LoadAsync()
+    private Task LoadAsync() => ReadAsync([], []);
+
+    /// <summary>The same question once more: rows that cannot be read again stay.</summary>
+    private Task ReloadAsync() => ReadAsync(aliases, rules);
+
+    private async Task ReadAsync(List<BaseCodeAliasSummary> keptAliases, List<BaseCodeRuleSummary> keptRules)
     {
         var turn = read.Start();
         loading = true;
@@ -150,9 +155,9 @@
             return;
         }
 
-        error = aliasResult.Succeeded ? ruleResult.Succeeded ? null : ruleResult.ErrorText : aliasResult.ErrorText;
-        aliases = aliasResult.Succeeded ? [.. aliasResult.Value!] : [];
-        rules = ruleResult.Succeeded ? [.. ruleResult.Value!] : [];
+        (aliases, var aliasError) = ListRead.Of(aliasResult, keptAliases);
+        (rules, var ruleError) = ListRead.Of(ruleResult, keptRules);
+        error = aliasError ?? ruleError;
         loading = false;
     }
 
@@ -176,8 +181,10 @@
         if (await dialog.Result is { Canceled: false })
         {
             Snackbar.Add("Kaydedildi.", Severity.Success);
-            await RefreshAsync();
         }
+
+        // Also after "Vazgeç": whoever was refused because the record changed meanwhile opens it again as it is now.
+        await RefreshAsync();
     }
 
     private Task DeleteAliasAsync(BaseCodeAliasSummary alias) => DeleteAsync($"{alias.FromCode} → {alias.ToCode} eşi", () => Client.DeleteBaseAliasAsync(alias.Id));
@@ -199,7 +206,7 @@
 
     private async Task RefreshAsync()
     {
-        await LoadAsync();
+        await ReloadAsync();
         if (badge is not null)
         {
             await badge.RefreshAsync();

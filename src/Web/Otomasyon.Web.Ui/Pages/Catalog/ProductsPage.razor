@@ -168,7 +168,12 @@
         return LoadAsync();
     }
 
-    private async Task LoadAsync()
+    private Task LoadAsync() => ReadAsync([]);
+
+    /// <summary>The same question once more: rows that cannot be read again stay.</summary>
+    private Task ReloadAsync() => ReadAsync(products);
+
+    private async Task ReadAsync(List<ProductSummary> kept)
     {
         var text = query?.Trim();
         searching = !string.IsNullOrEmpty(text) || categoryId is not null || brandId is not null || parseStatus is not null;
@@ -181,8 +186,7 @@
             return;
         }
 
-        error = result.Succeeded ? null : result.ErrorText;
-        products = result.Succeeded ? [.. result.Value!] : [];
+        (products, error) = ListRead.Of(result, kept);
         loading = false;
     }
 
@@ -206,7 +210,9 @@
         if (outcome is { Canceled: false })
         {
             Snackbar.Add(successMessage, Severity.Success);
-            await LoadAsync();
         }
+
+        // Also after "Vazgeç": whoever was refused because the record changed meanwhile opens it again as it is now.
+        await ReloadAsync();
     }
 }

@@ -74,8 +74,7 @@
     {
         loading = true;
         var result = await Operations.GetReasonsAsync(null, includeInactive: true);
-        error = result.Succeeded ? null : result.ErrorText;
-        reasons = result.Succeeded ? [.. result.Value!] : [];
+        (reasons, error) = ListRead.Of(result, reasons);
         loading = false;
     }
 

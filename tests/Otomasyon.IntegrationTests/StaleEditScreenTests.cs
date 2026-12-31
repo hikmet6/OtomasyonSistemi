@@ -6,6 +6,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Web.Ui.Catalog;
+using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
@@ -13,6 +14,7 @@ using Otomasyon.Web.Ui.Organization;
 using Otomasyon.Web.Ui.Pages.Bins;
 using Otomasyon.Web.Ui.Pages.Branches;
 using Otomasyon.Web.Ui.Pages.Catalog;
+using Otomasyon.Web.Ui.Pages.Equivalence;
 using Otomasyon.Web.Ui.Pages.Operations;
 using Otomasyon.Web.Ui.Pages.Parties;
 using Otomasyon.Web.Ui.Pages.Stock;
@@ -120,6 +122,74 @@ public sealed class StaleEditScreenTests
     public Task The_shelves_page() => AssertReadsAgainAsync<BinsPage, IInventoryClient, BinInfo>(
         InventoryPermissions.BinsManage, nameof(BinFormDialog.Bin), b => b.RowVersion, Shelves);
 
+    [Fact]
+    public Task The_products_page() => AssertReadsAgainAsync<ProductsPage, ICatalogClient, ProductSummary>(
+        CatalogPermissions.ProductsManage, nameof(ProductFormDialog.Product), p => p.RowVersion,
+        (name, version) => name switch
+        {
+            nameof(ICatalogClient.GetCategoriesAsync) => List(Bearings),
+            nameof(ICatalogClient.GetBrandsAsync) => List(new BrandSummary(Guid.NewGuid(), "SKF", true)),
+            nameof(ICatalogClient.GetUnitsAsync) => List(new UnitSummary(Guid.NewGuid(), "Adet", "ad")),
+            nameof(ICatalogClient.SearchProductsAsync) => List(new ProductSummary(
+                Guid.NewGuid(), "RLM-1", Bearings.Id, null, Guid.NewGuid(), "6205", "6205", "6205", Guid.NewGuid(), TrackingType.None, null, null, null, null, true,
+                [], [], [], [], DateTimeOffset.UnixEpoch, null, version())),
+            _ => null,
+        }, "Kartı düzenle");
+
+    [Fact]
+    public Task The_belt_profiles_page() => AssertReadsAgainAsync<BeltProfilesPage, ICatalogClient, BeltProfileSummary>(
+        CatalogPermissions.DefinitionsManage, nameof(BeltProfileFormDialog.Profile), p => p.RowVersion,
+        (name, version) => name == nameof(ICatalogClient.GetBeltProfilesAsync)
+            ? List(new BeltProfileSummary(Guid.NewGuid(), "SPA", "SPA", BeltKind.Timing, null, null, null, null, null, null, true, null, [], false, version()))
+            : null);
+
+    [Fact]
+    public Task The_affixes_page() => AssertReadsAgainAsync<AffixDictionaryPage, IEquivalenceClient, AffixDefinitionSummary>(
+        CatalogPermissions.EquivalenceManage, nameof(AffixFormDialog.Affix), a => a.RowVersion,
+        (name, version) => name switch
+        {
+            nameof(IEquivalenceClient.SearchAffixesAsync) => List(new AffixDefinitionSummary(
+                Guid.NewGuid(), "2RS", AffixPosition.Suffix, Bearings.Id, "Rulman", null, null, [], AffixEffect.Neutral, null, true, AffixSource.Manual, version())),
+            nameof(IEquivalenceClient.GetClassesAsync) => List(new EquivalenceClassInfo("KAPAK", 1)),
+            _ => Status(name),
+        });
+
+    [Fact]
+    public Task The_groups_page() => AssertReadsAgainAsync<GroupsPage, IEquivalenceClient, EquivalenceGroupSummary>(
+        CatalogPermissions.EquivalenceExceptionsManage, nameof(GroupFormDialog.Group), g => g.RowVersion, Groups);
+
+    /// <summary>The members' window is another one of the same row: refused, it opens again with what is stored now too.</summary>
+    [Fact]
+    public Task The_groups_page_after_the_members() => AssertReadsAgainAsync<GroupsPage, IEquivalenceClient, EquivalenceGroupSummary>(
+        CatalogPermissions.EquivalenceExceptionsManage, nameof(GroupMembersDialog.Group), g => g.RowVersion, Groups, "Kartlar");
+
+    private static object? Groups(string name, Func<byte[]> version) =>
+        name == nameof(IEquivalenceClient.GetGroupsAsync) ? List(new EquivalenceGroupSummary(Guid.NewGuid(), "Gres", null, 1, version())) : null;
+
+    private static object? Status(string name) =>
+        name == nameof(IEquivalenceClient.GetStatusAsync) ? ApiResult<EquivalenceStatus>.Success(new EquivalenceStatus(1, 0, 0)) : null;
+
+    /// <summary>A shelf that could not be deleted because it changed is shown as it is now, so the next try is about that one.</summary>
+    [Fact]
+    public async Task The_shelf_that_is_not_deleted()
+    {
+        var reads = 0;
+        await using var screen = ComponentRenderer.CreateFor([InventoryPermissions.BinsView, InventoryPermissions.BinsManage], services =>
+        {
+            AddPage(services);
+            services.AddSingleton(Fake.Of<IDialogService>((_, _) => Task.FromResult<object>(true)));
+            services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult(name == nameof(IInventoryClient.DeleteBinAsync)
+                ? ApiResult.Failed([Refusal])
+                : Shelves(name, () => [(byte)++reads])!)));
+        });
+        await screen.ShowAsync<BinsPage>([]);
+
+        await PressAsync(screen, "Sil");
+
+        Assert.Equal(2, reads);
+        Assert.Contains(screen.Service<ISnackbar>().ShownSnackbars, s => s.Message == Refusal);
+    }
+
     /// <summary>"Pasife al" on the row saves the whole shelf too: with the version of the row pressed, and refused it reads the list again.</summary>
     [Fact]
     public async Task The_shelf_row_that_is_made_inactive()
@@ -193,17 +263,28 @@ public sealed class StaleEditScreenTests
         Assert.Equal([("Yazdığım", Opened), ("Yazdığım", Opened)], sent);
     }
 
-    /// <summary>"Düzenle", "Vazgeç", "Düzenle": the second window gets the version read after the first was left.</summary>
+    /// <summary>
+    /// "Düzenle", "Vazgeç", "Düzenle": the second window gets the version read after the first was left. A list that cannot be
+    /// read again stays as it was and the page says so.
+    /// </summary>
     private static async Task AssertReadsAgainAsync<TPage, TClient, TRecord>(
-        string permission, string parameter, Func<TRecord, byte[]?> versionOf, Func<string, Func<byte[]>, object?> answer)
+        string permission, string parameter, Func<TRecord, byte[]?> versionOf, Func<string, Func<byte[]>, object?> answer, string button = "Düzenle")
         where TPage : IComponent
         where TClient : class
     {
         var reads = 0;
+        var lost = false;
         List<byte[]?> opened = [];
         await using var screen = ComponentRenderer.CreateFor([permission], services =>
         {
-            services.AddSingleton(Fake.Of<TClient>((name, _) => Task.FromResult(answer(name, () => [(byte)++reads]) ?? throw new NotSupportedException(name))));
+            // The page's own client last: it takes the place of this one.
+            services.AddSingleton(Fake.Of<ICatalogClient>((name, _) => Task.FromResult(
+                name == nameof(ICatalogClient.GetBrandsAsync) ? List(new BrandSummary(Guid.NewGuid(), "SKF", true)) : List(Bearings))));
+            services.AddSingleton(Fake.Of<TClient>((name, _) =>
+            {
+                var given = answer(name, () => [(byte)++reads]) ?? throw new NotSupportedException(name);
+                return Task.FromResult(lost ? Lost(given) : given);
+            }));
             AddPage(services);
             services.AddSingleton(Fake.Of<IDialogService>((_, args) =>
             {
@@ -211,13 +292,27 @@ public sealed class StaleEditScreenTests
                 return Task.FromResult<object>(Fake.Of<IDialogReference>((_, _) => Task.FromResult<object>(DialogResult.Cancel())));
             }));
         });
-        await screen.ShowAsync<TPage>([]);
+        var page = await screen.ShowAsync<TPage>([]);
 
-        await PressAsync(screen, "Düzenle");
-        await PressAsync(screen, "Düzenle");
+        await PressAsync(screen, button);
+        await PressAsync(screen, button);
 
         Assert.Equal([[1], [2]], opened);
+
+        lost = true;
+        await PressAsync(screen, button);
+        Assert.Contains($"Liste yeniden okunamadı; önceki hali gösteriliyor. {Unreached}", await screen.HtmlAsync(page), StringComparison.Ordinal);
+        lost = false;
+        await PressAsync(screen, button);
+        Assert.Equal([[1], [2], [3], [3]], opened);
+        Assert.DoesNotContain("Liste yeniden okunamadı", await screen.HtmlAsync(page), StringComparison.Ordinal);
     }
+
+    private const string Unreached = "Sunucuya ulaşılamadı.";
+
+    /// <summary>The same answer, but it never came.</summary>
+    private static object Lost(object given) =>
+        given.GetType().GetMethod(nameof(ApiResult.Failed), [typeof(IEnumerable<string>)])!.Invoke(null, [new[] { Unreached }])!;
 
     /// <summary>What a page needs around it: a computer's width (a phone's list has no edit buttons) and the Excel button's services, never used here.</summary>
     private static void AddPage(IServiceCollection services)

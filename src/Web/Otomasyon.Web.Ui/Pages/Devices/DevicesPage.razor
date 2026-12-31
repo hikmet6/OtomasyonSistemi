@@ -157,19 +157,24 @@
     {
         // Only to show names; without the right to view locations the column falls back to a plain mark.
         var branchResult = await Organization.GetBranchesAsync();
-        if (branchResult.Succeeded || !silent)
+        if (branchResult.Succeeded)
         {
-            branchNames = branchResult.Succeeded ? branchResult.Value!.ToDictionary(b => b.Id, b => b.Name) : [];
+            branchNames = branchResult.Value!.ToDictionary(b => b.Id, b => b.Name);
         }
 
         var result = await Client.GetDevicesAsync();
-        if (silent && !result.Succeeded)
+        if (!result.Succeeded)
         {
+            if (!silent)
+            {
+                error = pending.Count + registered.Count > 0 ? ListRead.Kept(result) : result.ErrorText;
+            }
+
             return;
         }
 
-        error = result.Succeeded ? null : result.ErrorText;
-        var devices = result.Succeeded ? result.Value! : [];
+        error = null;
+        var devices = result.Value!;
         pending = [.. devices.Where(d => d.Status == DeviceStatus.Pending)];
         registered = [.. devices.Where(d => d.Status != DeviceStatus.Pending)];
     }

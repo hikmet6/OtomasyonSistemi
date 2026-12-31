@@ -10,7 +10,7 @@
 <AuthorizeView Context="auth">
     <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-3" Wrap="Wrap.Wrap">
         <MudText Typo="Typo.h4">Ek Kod Sözlüğü</MudText>
-        <RecomputeBadge @ref="badge" Finished="LoadAsync" />
+        <RecomputeBadge @ref="badge" Finished="ReloadAsync" />
         <MudSpacer />
         <ExcelExportButton Key="ek-kod-sozlugu" Permission="@CatalogPermissions.EquivalenceExport" ImportKey="ek-kod-sozlugu" ImportPermission="@CatalogPermissions.EquivalenceImport" Query="ExportQuery" />
         @if (canManage(auth.User))
@@ -153,7 +153,12 @@
 
     private Task OnClassChangedAsync(string? code) { classCode = code; return LoadAsync(); }
 
-    private async Task LoadAsync()
+    private Task LoadAsync() => ReadAsync([]);
+
+    /// <summary>The same question once more: rows that cannot be read again stay.</summary>
+    private Task ReloadAsync() => ReadAsync(affixes);
+
+    private async Task ReadAsync(List<AffixDefinitionSummary> kept)
     {
         var request = ++latestRequest;
         loading = true;
@@ -164,9 +169,8 @@
             return;
         }
 
-        error = result.Succeeded ? null : result.ErrorText;
-        affixes = result.Succeeded ? [.. result.Value!] : [];
-        classes = classResult.Succeeded ? [.. classResult.Value!] : [];
+        (affixes, error) = ListRead.Of(result, kept);
+        classes = classResult.Succeeded ? [.. classResult.Value!] : classes;
         loading = false;
     }
 
@@ -184,8 +188,10 @@
         if (await dialog.Result is { Canceled: false })
         {
             Snackbar.Add(successMessage, Severity.Success);
-            await RefreshAsync();
         }
+
+        // Also after "Vazgeç": whoever was refused because the record changed meanwhile opens it again as it is now.
+        await RefreshAsync();
     }
 
     private async Task DeleteAsync(AffixDefinitionSummary affix)
@@ -234,7 +240,7 @@
 
     private async Task RefreshAsync()
     {
-        await LoadAsync();
+        await ReloadAsync();
         if (badge is not null)
         {
             await badge.RefreshAsync();

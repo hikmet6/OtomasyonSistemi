@@ -99,8 +99,7 @@
     {
         loading = true;
         var result = await Client.GetUsersAsync();
-        error = result.Succeeded ? null : result.ErrorText;
-        users = result.Succeeded ? [.. result.Value!] : [];
+        (users, error) = ListRead.Of(result, users);
         loading = false;
     }
 

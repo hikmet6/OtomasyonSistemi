@@ -207,7 +207,12 @@
         return LoadAsync();
     }
 
-    private async Task LoadAsync()
+    private Task LoadAsync() => ReadAsync([]);
+
+    /// <summary>The same question once more: rows that cannot be read again stay.</summary>
+    private Task ReloadAsync() => ReadAsync(baseCodes);
+
+    private async Task ReadAsync(List<BaseCodeSummary> kept)
     {
         var request = ++latestRequest;
         if (Unread.Any(null))
@@ -225,8 +230,7 @@
             return;
         }
 
-        error = result.Succeeded ? null : result.ErrorText;
-        baseCodes = result.Succeeded ? [.. result.Value!] : [];
+        (baseCodes, error) = ListRead.Of(result, kept);
         anyBelt = baseCodes.Any(b => b.Belt is not null);
         loading = false;
     }
@@ -250,6 +254,6 @@
         }
 
         // Also after "Vazgeç": whoever was refused because the record changed meanwhile opens it again as it is now.
-        await LoadAsync();
+        await ReloadAsync();
     }
 }

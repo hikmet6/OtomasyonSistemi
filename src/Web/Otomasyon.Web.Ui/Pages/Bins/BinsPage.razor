@@ -231,10 +231,13 @@
             Navigation.NavigateTo($"/raflar?lokasyon={value}", replace: true);
         }
 
-        await LoadBinsAsync();
+        await ReadBinsAsync(again: false);
     }
 
-    private async Task LoadBinsAsync()
+    /// <summary>The shelves of the same location once more: when they cannot be read again the ones shown stay.</summary>
+    private Task LoadBinsAsync() => ReadBinsAsync(again: true);
+
+    private async Task ReadBinsAsync(bool again)
     {
         if (branchId is not { } id)
         {
@@ -249,19 +252,30 @@
             return;
         }
 
+        if (again && !result.Succeeded)
+        {
+            (error, loading) = (areas.Count + shelves.Count > 0 ? ListRead.Kept(result) : result.ErrorText, false);
+            return;
+        }
+
         error = result.Succeeded ? null : result.ErrorText;
         var bins = result.Succeeded ? result.Value! : [];
         cut = bins.Count >= BinLists.Bins;
         areas = [.. bins.Where(b => b.Kind != BinKind.Shelf)];
-        ShowShelves([.. bins.Where(b => b.Kind == BinKind.Shelf)]);
-        prefixes = [.. shelves.Select(b => BinNames.LetterPrefix(b.Code)).Where(p => p.Length > 0).Distinct().Order(StringComparer.Ordinal)];
+        List<BinInfo> first = [.. bins.Where(b => b.Kind == BinKind.Shelf)];
+        prefixes = [.. first.Select(b => BinNames.LetterPrefix(b.Code)).Where(p => p.Length > 0).Distinct().Order(StringComparer.Ordinal)];
         loading = false;
-        await SearchCutListAsync();
+        if (!cut)
+        {
+            ShowShelves(first);
+        }
+
+        await SearchCutListAsync(again);
         await RefreshCountsAsync();
     }
 
     /// <summary>The shelves under the filters, from the server; a list that came whole is filtered here (<see cref="Visible"/>).</summary>
-    private async Task SearchCutListAsync()
+    private async Task SearchCutListAsync(bool again = false)
     {
         if (!cut || branchId is not { } id)
         {
@@ -276,8 +290,8 @@
             return;
         }
 
-        error = result.Succeeded ? null : result.ErrorText;
-        ShowShelves(result.Succeeded ? [.. result.Value!] : []);
+        (var found, error) = ListRead.Of(result, again ? shelves : []);
+        ShowShelves(found);
         loading = false;
     }
 
@@ -451,11 +465,13 @@
         if (result.Succeeded)
         {
             Snackbar.Add($"{bin.Code} silindi.", Severity.Success);
-            await LoadBinsAsync();
         }
         else
         {
             Snackbar.Add(result.ErrorText, Severity.Error);
         }
+
+        // Also when refused: the shelf may have been changed by somebody else, and the next try must be about that one.
+        await LoadBinsAsync();
     }
 }

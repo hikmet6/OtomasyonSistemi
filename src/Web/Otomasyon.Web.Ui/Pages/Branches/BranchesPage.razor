@@ -99,8 +99,7 @@
     {
         loading = true;
         var result = await Client.GetBranchesAsync();
-        error = result.Succeeded ? null : result.ErrorText;
-        branches = result.Succeeded ? [.. result.Value!] : [];
+        (branches, error) = ListRead.Of(result, branches);
         loading = false;
     }
 

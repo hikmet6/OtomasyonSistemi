@@ -71,8 +71,7 @@
     {
         loading = true;
         var result = await Client.GetUnitsAsync();
-        error = result.Succeeded ? null : result.ErrorText;
-        units = result.Succeeded ? [.. result.Value!] : [];
+        (units, error) = ListRead.Of(result, units);
         loading = false;
     }
 

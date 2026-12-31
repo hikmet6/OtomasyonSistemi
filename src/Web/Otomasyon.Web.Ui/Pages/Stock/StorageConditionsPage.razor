@@ -83,8 +83,7 @@
     {
         loading = true;
         var result = await Client.GetStorageConditionsAsync();
-        error = result.Succeeded ? null : result.ErrorText;
-        conditions = result.Succeeded ? [.. result.Value!] : [];
+        (conditions, error) = ListRead.Of(result, conditions);
         loading = false;
     }
 

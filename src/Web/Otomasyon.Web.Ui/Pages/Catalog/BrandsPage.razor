@@ -67,8 +67,7 @@
     {
         loading = true;
         var result = await Client.GetBrandsAsync();
-        error = result.Succeeded ? null : result.ErrorText;
-        brands = result.Succeeded ? [.. result.Value!] : [];
+        (brands, error) = ListRead.Of(result, brands);
         loading = false;
     }
 
