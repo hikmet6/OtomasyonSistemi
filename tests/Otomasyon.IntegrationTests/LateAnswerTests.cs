@@ -6,6 +6,7 @@ using MudBlazor.Extensions;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.SharedKernel;
 using Otomasyon.Web.Ui.Catalog;
 using Otomasyon.Web.Ui.Identity;
@@ -206,6 +207,42 @@ public sealed class LateAnswerTests
         Assert.Equal(3m, desk.Screen.Parts<QuantityField>()[0].Quantity);
     }
 
+    /// <summary>Stok Çıkış asks something for each line in turn: a line added or deleted before the answer came does not stop it.</summary>
+    [Theory]
+    [InlineData("location", "Satır ekle", 3)]
+    [InlineData("location", "Satırı sil", 1)]
+    [InlineData("customer", "Satır ekle", 3)]
+    [InlineData("customer", "Satırı sil", 1)]
+    [InlineData("refusal", "Satır ekle", 3)]
+    [InlineData("refusal", "Satırı sil", 1)]
+    public async Task An_exit_goes_on_when_its_lines_change_meanwhile(string asks, string button, int lines)
+    {
+        await using var desk = new Desk(InventoryPermissions.PriceView) { Available = 1 };
+        await desk.OpenAsync(typeof(StockExitPage));
+        await desk.ChooseProductAsync(Tracked);
+        await desk.Screen.TypeAsync("Miktar", "3");
+        await desk.Screen.ClickAsync("Satır ekle");
+        await desk.Screen.RunAsync(() => desk.Screen.Parts<ProductPicker>()[1].ValueChanged.InvokeAsync(Tracked));
+        await desk.Screen.TypeAsync("Miktar", "3", 1);
+
+        var answer = new TaskCompletionSource();
+        desk.PerLine = answer.Task;
+        var asking = asks switch
+        {
+            "location" => desk.ChooseLocationAsync(Shop),
+            "customer" => desk.Screen.RunAsync(() => desk.Screen.Parts<PartyPicker>().Single().ValueChanged.InvokeAsync(
+                new PartyListItem(Guid.NewGuid(), "C-1", "Çelik Makina", PartyKind.Company, true, false, true))),
+            _ => desk.Screen.ClickAsync("Kaydet"),
+        };
+        await desk.UntilAsync(() => desk.Waiting == 1);
+        await desk.Screen.ClickAsync(button);
+        answer.SetResult();
+        await asking;
+
+        Assert.Equal(lines, desk.Screen.Parts<ProductPicker>().Count);
+        Assert.Equal(2, desk.Waiting); // the second line was asked for too
+    }
+
     /// <summary>A shelf scanned while the shelves, or the locations, are read again moves the form to its location; the answer does not take it back.</summary>
     [Theory]
     [InlineData(true)]
@@ -310,13 +347,14 @@ public sealed class LateAnswerTests
     {
         private HtmlRootComponent root;
 
-        public Desk()
+        public Desk(params string[] more)
         {
             Conditions.SetResult();
             Screen = ComponentRenderer.CreateFor(
                 [
                     InventoryPermissions.StockEntryCreate, InventoryPermissions.StockMoveMove, InventoryPermissions.StockConditionChange, InventoryPermissions.DamagedMark,
                     InventoryPermissions.StockExitWaste, InventoryPermissions.StockExitSell, InventoryPermissions.StockView, InventoryPermissions.BinsView,
+                    .. more,
                 ],
                 services =>
                 {
@@ -359,6 +397,15 @@ public sealed class LateAnswerTests
         public Task Reasons { get; set; } = Task.CompletedTask;
 
         public Task Written { get; set; } = Task.CompletedTask;
+
+        /// <summary>What Stok Çıkış asks for each line (suggestion, last price).</summary>
+        public Task PerLine { get; set; } = Task.CompletedTask;
+
+        /// <summary>How often a line was asked for since <see cref="PerLine"/> was held back.</summary>
+        public int Waiting { get; private set; }
+
+        /// <summary>A post is refused for this much stock, instead of its answer being lost.</summary>
+        public decimal? Available { get; init; }
 
         public bool LocationsFail { get; set; }
 
@@ -430,15 +477,26 @@ public sealed class LateAnswerTests
                 case nameof(IStockOperationsClient.GetReasonsAsync):
                     await Reasons;
                     return Of<IReadOnlyList<StockReasonInfo>>([]);
+                case nameof(IStockOperationsClient.GetLastSalePriceAsync):
+                    await AskedAsync();
+                    return Of(new LastSalePriceResult(null));
                 case nameof(IStockOperationsClient.SuggestAsync):
+                    await AskedAsync();
                     return Of<IReadOnlyList<PickSuggestionInfo>>([new(Guid.NewGuid(), "AB77", (Guid)args[2]!, Guid.NewGuid(), Open.Id, new DateOnly(2026, 1, 1), 3, 5)]);
                 case nameof(IStockOperationsClient.PostAsync):
                     Sent.Add((StockOperationRequest)args[1]!);
                     await Written;
-                    return new ApiResult<StockOperationResult> { Errors = ["Sunucu yanıt vermedi."], NoAnswer = true };
+                    return Available is { } left ? new ApiResult<StockOperationResult> { Errors = ["Yeterli stok yok."], Available = left }
+                        : new ApiResult<StockOperationResult> { Errors = ["Sunucu yanıt vermedi."], NoAnswer = true };
                 default:
                     throw new NotSupportedException(name);
             }
+        }
+
+        private Task AskedAsync()
+        {
+            Waiting += PerLine == Task.CompletedTask ? 0 : 1;
+            return PerLine;
         }
 
         private async Task<object> StockAsync(string name, object?[] args)

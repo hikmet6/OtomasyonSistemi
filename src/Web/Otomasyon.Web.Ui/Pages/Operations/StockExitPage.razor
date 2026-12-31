@@ -246,10 +246,11 @@ else
         await LastPricesAsync();
     }
 
+    // What asks for each line in turn goes through a copy: a line may be added or deleted while an answer is awaited.
     private async Task LocationChangedAsync()
     {
         failure = null;
-        foreach (var line in lines)
+        foreach (var line in lines.ToList())
         {
             line.FromBin = null;
             await SuggestAsync(line);
@@ -350,7 +351,7 @@ else
 
     private async Task LastPricesAsync()
     {
-        foreach (var line in lines)
+        foreach (var line in lines.ToList())
         {
             await LastPriceAsync(line);
         }
@@ -448,7 +449,7 @@ else
         failure = result;
         if (result.Available is not null)
         {
-            foreach (var line in lines)
+            foreach (var line in lines.ToList())
             {
                 await SuggestAsync(line);
             }
