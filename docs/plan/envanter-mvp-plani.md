@@ -135,6 +135,7 @@ Repo boş (yalnızca `CLAUDE.md` ve `docs/agents/*` var), henüz git deposu değ
 - **Satış miktar raporları MVP'de:** Müşteri × Ürün, Ürün × Müşteri, Eşdeğer Grup Satışı (dönem filtreli).
 - **Fiyatlar opsiyonel:** Girilmişse raporlarda tutar kolonları çıkar ve fiyatsız satır sayısı belirtilir (`Inventory.Price.View` ile).
 - **Satış hızı** (30/90/365 gün) ve **Alım Önerisi** = aylık ortalama satış × hedef ay − satılabilir stok. Hedef ay kategori bazında ayarlanır, varsayılan 3. Talep eşdeğer grup bazında toplanır.
+  - **Not (2026-12-30, ADR 0025):** formül artık aylık ortalama satış × hedef ay + bekleyen sipariş − eldeki'dir; eldeki bütün lokasyonların toplamıdır ve satılabilirden geniştir. Hedef ay boş bırakılabilir: üst kategoriden, hiçbirinde yoksa 3.
 - **Diğer raporlar:** Stok Durumu (lokasyon/raf/parti/muhafaza), Raf İçeriği, Hareket Geçmişi, Min Altı / Maks Üstü, Hareketsiz Stok, Açık/Eski Muhafazalı Ürünler, Uyuşmazlıklar, Sayım Farkları ve Bulunamayanlar, Süresi Dolan Ayırmalar.
 
 ### 8. Excel içe/dışa aktarım (T1)

@@ -49,3 +49,5 @@ Blocked by: 02, 03, 04, 05, 06, 09, T1-16, T1-17
 **2026-12-30 — 10'dan devir (ADR 0023).** "Onay bekleyen sayım" bildirimi (S27) Gelenler ve Hasarlı sayımlarını da kapsar; bu sayımlarda yer onay beklerken kilitli değildir. Tam sayım için yeni Bekleyen İşler kaynağı eklenmedi.
 
 **2026-12-30 — 11'den devir (ADR 0024).** "Süresi Dolan Ayırmalar" raporu (`/suresi-dolan-ayirmalar`) eklendi; var olan "Süresi dolan ayırma" Bekleyen İşler kaynağı değişmedi, yeni kaynak ya da bildirim yok. Rapor, üstünde mal duran ayırmaları kart başına satırla listeler; sayısı rozetle aynı olmak zorunda değildir.
+
+**2026-12-30 — 12'den devir (ADR 0025).** Alım Önerisi okuma anında hesaplanır; bildirim ve Bekleyen İşler sayacı yoktur. İstenirse sayı `PurchaseSuggestionList.Total`'dır (`GET /api/reports/purchase-suggestion`); her çağrı bütün hesabı yapar (50.001 kartta yaklaşık 1,6 s), rozet için sık çağrılmamalı.

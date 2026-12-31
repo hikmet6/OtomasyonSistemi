@@ -150,13 +150,13 @@ Raflar ve **Gelenler**'deki miktardan **Tahsis**'in düşülmüş hali (`Availab
 Bir **Sipariş**'e yazılmış ama henüz raftan alınmamış miktar; **Satılabilir Stok**'tan düşülür. Stok hareketi değildir: raf, parti ve **Muhafaza Durumu** seçmez. **Bağlı transfer** açılırken miktarı gönderen lokasyonda transfere tahsis edilir. Lokasyondaki Raf + Gelenler'i hiçbir zaman aşmaz. Gelen mal kendiliğinden tahsis edilmez.
 
 **Tahsisli** (Allocated):
-Bir ürünün bir **Lokasyon**'da açık **Sipariş**'lere tahsis edilmiş toplamı, başka lokasyondaki siparişler için oradan çıkacak **Bağlı transfer**'lerinki dahil (`Allocated`, `ProductAllocations`); arama, **Raf Sorgula** ve **Stok Durumu** gösterir.
+Bir ürünün bir **Lokasyon**'da açık **Sipariş**'lere tahsis edilmiş toplamı, başka lokasyondaki siparişler için oradan çıkacak **Bağlı transfer**'lerinki dahil (`Allocated`, `ProductAllocations`); arama, **Raf Sorgula** ve **Stok Durumu** gösterir. **Alım Önerisi**'ndeki Tahsisli daha düşük olabilir: siparişin artık ihtiyaç duymadığı, transferin hâlâ tuttuğu miktar düşülür.
 
 **Bekleyen** (Waiting):
 **Sipariş** satırının henüz karşılanmamış miktarı: istenen − teslim edilen − belge **Alan**'ındaki − tahsisli − **Bağlı transfer** ile gelecek olan. Stok yetmeyen sipariş de kaydedilir; bekleyen mal gelince uyarılır.
 
 **Eldeki** (On hand, `OnHand`):
-**İkmal Önerisi**'nde ve **Min Altı / Maks Üstü**'nde bir ürünün bir **Lokasyon**'da min/maks ile karşılaştırılan miktarı: **Satılabilir Stok** + Yolda + İstenen. Yolda (`OnTheWay`): bu lokasyona gelen Yolda durumundaki **Transfer**'lerin **Yoldaki**'de duran malı (karar bekleyen eksik ve "Sevke ekle" ile eklenen fazla dahil). İstenen (`Requested`): bu lokasyona Hazırlanıyor durumundaki transferlerin satır miktarı; bunun **Gidecekler**'e toplanmış kısmı ayrıca eklenmez. Lokasyonun kendi **Ayrılanlar**, **Gidecekler** ve **Hasarlı** malı, **Kontrolde**, **Bekleyen** sipariş miktarı ve oradan çıkacak açık transferler sayılmaz. **Bağlı transfer**'in malı müşterinindir ve sayılmaz; yalnız siparişin artık istemediği fazlası sayılır. Alım Önerisi'nin eldeki tanımı bundan farklıdır.
+**İkmal Önerisi**'nde ve **Min Altı / Maks Üstü**'nde bir ürünün bir **Lokasyon**'da min/maks ile karşılaştırılan miktarı: **Satılabilir Stok** + Yolda + İstenen. Yolda (`OnTheWay`): bu lokasyona gelen Yolda durumundaki **Transfer**'lerin **Yoldaki**'de duran malı (karar bekleyen eksik ve "Sevke ekle" ile eklenen fazla dahil). İstenen (`Requested`): bu lokasyona Hazırlanıyor durumundaki transferlerin satır miktarı; bunun **Gidecekler**'e toplanmış kısmı ayrıca eklenmez. Lokasyonun kendi **Ayrılanlar**, **Gidecekler** ve **Hasarlı** malı, **Kontrolde**, **Bekleyen** sipariş miktarı ve oradan çıkacak açık transferler sayılmaz. **Bağlı transfer**'in malı müşterinindir ve sayılmaz; yalnız siparişin artık istemediği fazlası sayılır. **Alım Önerisi**'nin eldeki tanımı bundan farklıdır.
 
 **Gönderende boşta** (Free at the source, `Free`):
 **İkmal Önerisi**'nde gönderen **Lokasyon**'un yeni bir transfere verebileceği miktar: **Satılabilir Stok** eksi o lokasyondan çıkan Hazırlanıyor durumundaki **Transfer**'lerin henüz toplanmamış miktarı; sıfırın altına inmez. **Bağlı transfer**'in miktarı ayrıca düşülmez: tahsisi Satılabilir'den zaten düşmüştür. Gönderenin kendi min'i korunmaz.
@@ -324,7 +324,7 @@ Her **Bulunamadı işareti**nin, **Sayım Görevi**nin durumu ve sayımın buldu
 Bir **Lokasyon**'un **Raf**larının ve her rafta ne olduğunun raporu (`/raf-icerigi`); raf, raf harfi ya da **Alan** türüyle daraltılır.
 
 **Rapor Görünümü** (Reporting view):
-Raporların okuduğu, `reporting` şemasındaki salt okunur veritabanı view'i (`Movements`, `MovementLines`, `Documents`, `StockBalances`, `PendingReceipts`, `CategoryTree`); diğer modüllerin tablolarını yalnız okur (ADR 0013).
+Raporların okuduğu, `reporting` şemasındaki salt okunur veritabanı view'i (`Movements`, `MovementLines`, `Documents`, `StockBalances`, `PendingReceipts`, `CategoryTree`, `Allocations`, `SaleLines`, `Reservations`, `Conditions`, `Cards`, `Categories`); diğer modüllerin tablolarını yalnız okur (ADR 0013).
 
 ## Veri aktarımı
 
@@ -408,3 +408,13 @@ Raflarda ve **Gelenler**'de **Muhafaza Durumu** varsayılan ya da "Belirtilmemi�
 
 **Süresi Dolan Ayırmalar**:
 Son günü geçmiş **Ayırma**'ların **Ayrılanlar** ve **Gidecekler**'de hâlâ tuttuğu mal, belge ve kart başına bir satır. Son günün kendisinde süre dolmamıştır.
+
+**Alım Önerisi** (Purchase suggestion, `PurchaseSuggestionList`):
+Tedarikçiden ne kadar alınacağının raporu (`/alim-onerisi`, Excel'li); **Eşdeğer** küme ve temel birim başına bir satır, altında kartlar. Öneri = aylık ortalama satış (90 gün) × **Hedef ay** + **Bekleyen** − eldeki. Buradaki eldeki bütün lokasyonların toplamıdır: Raf + Gelenler − tahsis + müşteriye bağlı olmayan transfer malı + **Rafa geri alınacak** + **Kontrolde**; **Hasarlı** sayılmaz. **İkmal Önerisi**'nin **Eldeki**'sinden farklıdır. Stok yazmaz, saklanmaz (ADR 0025).
+_Avoid_: sipariş önerisi (**Sipariş** müşterinindir)
+
+**Satış hızı** (Sales speed, `Monthly30`, `Monthly90`, `Monthly365`):
+Son 30, 90 ve 365 günün aylık (30 gün) ortalama satışı. Satış geçmişi dönemden kısaysa geçmişin gününe, ama en az 30 güne bölünür.
+
+**Hedef ay** (Target months, `TargetMonths`):
+Bir kategoride kaç aylık satışın stokta tutulacağı: tam sayı, 0-120. Boşsa üst kategoriden, hiçbirinde yoksa 3; 0 stok tutulmaz.
