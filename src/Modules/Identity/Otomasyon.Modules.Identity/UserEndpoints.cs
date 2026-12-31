@@ -197,15 +197,21 @@ internal static class UserEndpoints
             WorkNetworkOnly = request.WorkNetworkOnly,
         };
 
+        // The user and its roles are two saves: when the second fails, no user without roles may stay and hold the name.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var result = await users.CreateAsync(user, request.Password);
         if (result.Succeeded && roleNames.Count > 0)
         {
             result = await users.AddToRolesAsync(user, roleNames);
         }
 
-        return result.Succeeded
-            ? Results.Created($"/api/users/{user.Id}", (await ToSummariesAsync([user], db, cancellationToken))[0])
-            : ApiProblems.From(result);
+        if (!result.Succeeded)
+        {
+            return ApiProblems.From(result);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Created($"/api/users/{user.Id}", (await ToSummariesAsync([user], db, cancellationToken))[0]);
     }
 
     private static async Task<IResult> EffectivePermissionsAsync(

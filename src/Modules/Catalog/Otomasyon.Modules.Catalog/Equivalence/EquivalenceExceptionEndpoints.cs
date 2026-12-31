@@ -194,16 +194,17 @@ internal static class EquivalenceExceptionEndpoints
             return Results.NotFound();
         }
 
+        if (RowVersions.IsStale(request.RowVersion, group.RowVersion))
+        {
+            return ApiProblems.Conflict(StaleGroupMessage);
+        }
+
         if (ApplyGroup(request, group) is { } problem)
         {
             return problem;
         }
 
         db.Entry(group).State = EntityState.Modified;
-        if (request.RowVersion is { } version)
-        {
-            db.Entry(group).Property(g => g.RowVersion).OriginalValue = version;
-        }
 
         try
         {

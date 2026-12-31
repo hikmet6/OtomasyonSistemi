@@ -110,6 +110,29 @@ public sealed class EquivalentsEndpointTests(OtomasyonApiFactory factory) : ICla
         Assert.Contains(b.Id, (await EquivalentsAsync(admin, a.Id)).Exact.Select(e => e.Id));
     }
 
+    /// <summary>The search shows such a card among the exact ones; the panel showed it there and once more as conditional.</summary>
+    [Fact]
+    public async Task A_conditional_exception_with_the_same_key_is_listed_once_among_the_exact_ones()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var bearings = await admin.BearingsAsync();
+        var a = await bearings.CardAsync("ORS", "6312");
+        var sameKey = await bearings.CardAsync("SKF", "6312");
+        var other = await bearings.CardAsync("ORS", "6313");
+        foreach (var card in new[] { sameKey, other })
+        {
+            await admin.PostAsync<EquivalenceOverrideSummary>("/api/equivalence/overrides", new SaveEquivalenceOverrideRequest(a.Id, card.Id, EquivalenceOverrideKind.Conditional));
+        }
+
+        var fromA = await EquivalentsAsync(admin, a.Id);
+        var fromSameKey = await EquivalentsAsync(admin, sameKey.Id);
+
+        Assert.Equal([(sameKey.Id, "Aynı anahtar")], fromA.Exact.Select(e => (e.Id, e.Reason!)));
+        Assert.Equal([(other.Id, "Kart istisnası")], fromA.Conditional.Select(e => (e.Id, e.Reason!)));
+        Assert.Equal([a.Id], fromSameKey.Exact.Select(e => e.Id));
+        Assert.Empty(fromSameKey.Conditional);
+    }
+
     [Fact]
     public async Task Equivalents_are_seen_with_the_product_view_permission_alone()
     {

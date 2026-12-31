@@ -68,6 +68,37 @@ public sealed class ExcelMinMaxImportTests(OtomasyonApiFactory factory) : IClass
     }
 
     [Fact]
+    public async Task A_belt_is_found_by_another_spelling_of_its_code_and_by_its_own_spelling_first()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        using (var load = await admin.PostAsync("/api/belt-profiles/load-defaults", null, Ct))
+        {
+            Assert.True(load.IsSuccessStatusCode);
+        }
+
+        var setup = await admin.CreateSetupAsync();
+        var branch = await admin.CreateBranchAsync();
+        var belts = await admin.CreateCategoryAsync(scheme: CodeScheme.Belt);
+        var written = await admin.CreateProductAsync(setup.ProductRequest("SPC 5300 Lw") with { CategoryId = belts.Id });
+        await admin.CreateProductAsync(setup.ProductRequest("SPB2000") with { CategoryId = belts.Id });
+        var exact = await admin.CreateProductAsync(setup.ProductRequest("SPB 2000 Lw") with { CategoryId = belts.Id });
+
+        // A code read as a belt means no card outside the belt categories.
+        await admin.CreateProductAsync(setup.ProductRequest("SPA 1500 Lw"));
+        var report = await admin.ImportAsync(Key, ExcelTestData.Xlsx(Headers,
+            ["", setup.Brand.Name, "SPC5300", branch.Code, "1", "4"],
+            ["", setup.Brand.Name, "spb-2000 lw", branch.Code, "2", "5"]));
+        var elsewhere = await admin.TryAsync(Key, ExcelTestData.Xlsx(Headers,
+            ["", setup.Brand.Name, "SPA1500", branch.Code, "1", "2"],
+            ["", (await admin.CreateBrandAsync()).Name, "SPC5300", branch.Code, "1", "2"]));
+
+        Assert.True(report.Committed, report.Describe());
+        Assert.Equal([new LocationLevel(branch.Id, 1, 4)], (await admin.CardAsync(written.Id)).LocationLevels);
+        Assert.Equal([new LocationLevel(branch.Id, 2, 5)], (await admin.CardAsync(exact.Id)).LocationLevels);
+        Assert.Equal([(2, "Tam kod"), (3, "Tam kod")], elsewhere.Issues.Select(i => (i.Row, i.Column!)));
+    }
+
+    [Fact]
     public async Task Bad_rows_are_reported_and_nothing_is_written()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();

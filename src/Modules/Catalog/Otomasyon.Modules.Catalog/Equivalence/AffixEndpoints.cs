@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Identity.Contracts;
@@ -123,15 +124,15 @@ internal static class AffixEndpoints
             return Results.NotFound();
         }
 
+        if (RowVersions.IsStale(request.RowVersion, affix.RowVersion))
+        {
+            return ApiProblems.Conflict(StaleMessage);
+        }
+
         var before = Scope(affix);
         if (await ApplyAsync(request, affix, db, cancellationToken) is { } problem)
         {
             return problem;
-        }
-
-        if (request.RowVersion is { } version)
-        {
-            db.Entry(affix).Property(a => a.RowVersion).OriginalValue = version;
         }
 
         try

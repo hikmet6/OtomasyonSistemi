@@ -53,6 +53,28 @@ public sealed class ExcelEquivalenceExceptionImportTests(OtomasyonApiFactory fac
     }
 
     [Fact]
+    public async Task An_exception_finds_a_belt_by_another_spelling_of_its_code()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        using (var load = await admin.PostAsync("/api/belt-profiles/load-defaults", null, Ct))
+        {
+            Assert.True(load.IsSuccessStatusCode);
+        }
+
+        var setup = await admin.CreateSetupAsync();
+        var belts = await admin.CreateCategoryAsync(scheme: CodeScheme.Belt);
+        var a = await admin.CreateProductAsync(setup.ProductRequest("SPC5300") with { CategoryId = belts.Id });
+        var b = await admin.CreateProductAsync(setup.ProductRequest("SPB 2000 Lw") with { CategoryId = belts.Id });
+
+        var report = await admin.ImportAsync("kart-istisnalari", ExcelTestData.Xlsx(OverrideHeaders,
+            ["", setup.Brand.Name, "SPC 5300 Lw", "", setup.Brand.Name, "SPB2000", "Koşullu", ""]));
+        var listed = await admin.GetFromJsonAsync<List<EquivalenceOverrideSummary>>($"/api/equivalence/overrides?productId={a.Id}", Ct);
+
+        Assert.True(report.Committed, report.Describe());
+        Assert.Equal(new[] { a.Id, b.Id }.Order(), Assert.Single(listed!).Then(o => new[] { o.ProductA.Id, o.ProductB.Id }).Order());
+    }
+
+    [Fact]
     public async Task Groups_open_at_their_first_row_and_members_are_only_added()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();

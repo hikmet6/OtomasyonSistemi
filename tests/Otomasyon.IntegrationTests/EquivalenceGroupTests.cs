@@ -37,6 +37,73 @@ public sealed class EquivalenceGroupTests(OtomasyonApiFactory factory) : IClassF
         Assert.Equal(2, listed.MemberCount);
     }
 
+    /// <summary>A Değil exception wins over the group, as in the search.</summary>
+    [Fact]
+    public async Task A_member_an_exception_says_is_not_equivalent_is_not_listed_under_the_group()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var grease = await admin.PostAsync<CategorySummary>(
+            "/api/categories", new SaveCategoryRequest(CatalogTestData.NewName("Gres"), CatalogTestData.NewPrefix(), EquivalenceMode: EquivalenceMode.Manual));
+        var setup = (await admin.CreateSetupAsync()) with { Category = grease };
+        var a = await admin.CreateProductAsync(setup.ProductRequest("LGEP 2/1"));
+        var not = await admin.CreateProductAsync(setup.ProductRequest("ENERGREASE EP2"));
+        var member = await admin.CreateProductAsync(setup.ProductRequest("MOBILUX EP2"));
+        var group = await admin.PostAsync<EquivalenceGroupSummary>("/api/equivalence/groups", new SaveEquivalenceGroupRequest(CatalogTestData.NewName("EP2")));
+        using var members = await admin.PutAsJsonAsync(
+            $"/api/equivalence/groups/{group.Id}/members", new SetEquivalenceGroupMembersRequest([a.Id, not.Id, member.Id]), Ct);
+        Assert.Equal(HttpStatusCode.OK, members.StatusCode);
+        await admin.PostAsync<EquivalenceOverrideSummary>("/api/equivalence/overrides", new SaveEquivalenceOverrideRequest(a.Id, not.Id, EquivalenceOverrideKind.NotEquivalent));
+
+        async Task<IEnumerable<Guid>> GroupOfAsync(Guid id) => (await admin.GetFromJsonAsync<ProductEquivalents>($"/api/products/{id}/equivalents", Ct))!.Group.Select(e => e.Id);
+
+        Assert.Equal([member.Id], await GroupOfAsync(a.Id));
+        Assert.Equal([member.Id], await GroupOfAsync(not.Id));
+        Assert.Equal(new[] { a.Id, not.Id }.Order(), (await GroupOfAsync(member.Id)).Order());
+    }
+
+    /// <summary>As in the search, the group comes before an Eşdeğer or a Koşullu exception between two of its members.</summary>
+    [Fact]
+    public async Task A_member_with_an_exception_of_its_own_is_listed_once_under_the_group()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (group, cards) = await GroupAsync(admin, 3);
+        using var members = await SetAsync(admin, group, cards, []);
+        Assert.Equal(HttpStatusCode.OK, members.StatusCode);
+        await admin.PostAsync<EquivalenceOverrideSummary>("/api/equivalence/overrides", new SaveEquivalenceOverrideRequest(cards[0], cards[1], EquivalenceOverrideKind.Conditional));
+        await admin.PostAsync<EquivalenceOverrideSummary>("/api/equivalence/overrides", new SaveEquivalenceOverrideRequest(cards[0], cards[2], EquivalenceOverrideKind.Equivalent));
+
+        var found = (await admin.GetFromJsonAsync<ProductEquivalents>($"/api/products/{cards[0]}/equivalents", Ct))!;
+
+        Assert.Equal(new[] { cards[1], cards[2] }.Order(), found.Group.Select(e => e.Id).Order());
+        Assert.Empty(found.Conditional);
+        Assert.Empty(found.Exact);
+    }
+
+    /// <summary>A category no longer kept by hand leaves its cards in their groups, and they are then read by their full codes too.</summary>
+    [Fact]
+    public async Task A_member_with_the_same_key_is_listed_once_under_the_group()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var category = await admin.PostAsync<CategorySummary>(
+            "/api/categories", new SaveCategoryRequest(CatalogTestData.NewName("Rulman"), CatalogTestData.NewPrefix(), EquivalenceMode: EquivalenceMode.Manual));
+        var setup = (await admin.CreateSetupAsync()) with { Category = category };
+        var a = await admin.CreateProductAsync(setup.ProductRequest("6204"));
+        var member = await admin.CreateProductAsync(setup.ProductRequest("6204") with { BrandId = (await admin.CreateBrandAsync()).Id });
+        var group = await admin.PostAsync<EquivalenceGroupSummary>("/api/equivalence/groups", new SaveEquivalenceGroupRequest(CatalogTestData.NewName("Grup")));
+        using var members = await SetAsync(admin, group.Id, [a.Id, member.Id], []);
+        Assert.Equal(HttpStatusCode.OK, members.StatusCode);
+        using var automatic = await admin.PutAsJsonAsync(
+            $"/api/categories/{category.Id}", new SaveCategoryRequest(category.Name, category.CodePrefix, RowVersion: category.RowVersion), Ct);
+        Assert.Equal(HttpStatusCode.OK, automatic.StatusCode);
+        await factory.RecomputeAsync();
+
+        var found = (await admin.GetFromJsonAsync<ProductEquivalents>($"/api/products/{a.Id}/equivalents", Ct))!;
+
+        Assert.Equal(ParseStatus.Parsed, found.Status);
+        Assert.Equal([member.Id], found.Group.Select(e => e.Id));
+        Assert.Empty(found.Exact);
+    }
+
     [Fact]
     public async Task Replacing_the_members_drops_the_others_and_a_card_in_another_group_must_leave_it_first()
     {

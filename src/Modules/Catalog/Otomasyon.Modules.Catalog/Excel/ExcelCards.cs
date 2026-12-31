@@ -6,14 +6,22 @@ using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Catalog.Excel;
 
-/// <summary>Finds the cards a file names, by İç kod or by Marka and Tam kod; loaded once per part.</summary>
-internal sealed class ExcelCards(CatalogDbContext db, ProductWriter writer, CatalogNames names)
+/// <summary>
+/// Finds the cards a file names, by İç kod or by Marka and Tam kod; loaded once per part. The files have no category, so a
+/// full code no card is written with is read as a belt code and looked for in the belt categories (<see cref="CardLookup"/>).
+/// </summary>
+internal sealed class ExcelCards(CatalogDbContext db, ProductWriter writer, CardLookup lookup)
 {
     private Dictionary<string, Guid> byInternalCode = new(StringComparer.Ordinal);
     private IReadOnlyDictionary<(Guid BrandId, string Normalized), Guid> byKey = new Dictionary<(Guid, string), Guid>();
+    private IReadOnlyDictionary<(Guid BrandId, string BeltCode), Guid> byBelt = new Dictionary<(Guid, string), Guid>();
 
-    public async Task LoadAsync(IEnumerable<(string InternalCode, string Brand, string Designation)> references, CancellationToken cancellationToken)
+    /// <param name="writing">Whether the part is about to be written: belt cards opened or renamed since the check are then read again.</param>
+    public async Task LoadAsync(
+        IEnumerable<(string InternalCode, string Brand, string Designation)> references, bool writing, CancellationToken cancellationToken)
     {
+        await lookup.LoadAsync(cancellationToken);
+        var names = lookup.Names;
         var list = references.ToList();
         var codes = list.Where(r => r.InternalCode.Length > 0).Select(r => ExcelValue.Upper(r.InternalCode)).Distinct().ToList();
         byInternalCode = new(StringComparer.Ordinal);
@@ -27,8 +35,11 @@ internal sealed class ExcelCards(CatalogDbContext db, ProductWriter writer, Cata
         }
 
         var keys = list.Where(r => r.InternalCode.Length == 0 && names.Brand(r.Brand).Brand is not null)
-            .Select(r => (names.Brand(r.Brand).Brand!.Id, CodeNormalizer.Normalize(r.Designation)));
-        byKey = await writer.FindByKeysAsync(keys, cancellationToken);
+            .Select(r => (BrandId: names.Brand(r.Brand).Brand!.Id, Normalized: CodeNormalizer.Normalize(r.Designation), r.Designation)).ToList();
+        byKey = await writer.FindByKeysAsync(keys.Select(k => (k.BrandId, k.Normalized)), cancellationToken);
+        byBelt = await lookup.BeltCardsAsync(
+            [.. keys.Where(k => !byKey.ContainsKey((k.BrandId, k.Normalized)) && lookup.BeltCode(k.Designation) is not null).Select(k => k.BrandId).Distinct()],
+            writing, cancellationToken);
     }
 
     /// <summary>The card the three cells name, or null with the issue added.</summary>
@@ -53,14 +64,15 @@ internal sealed class ExcelCards(CatalogDbContext db, ProductWriter writer, Cata
             return null;
         }
 
-        var (brand, problem) = names.Brand(row[brandColumn]);
+        var (brand, problem) = lookup.Names.Brand(row[brandColumn]);
         if (brand is null)
         {
             issues.Add(new(brandColumn, problem ?? CatalogNames.NotFound("Marka", row[brandColumn], "Tanımlar › Markalar'a")));
             return null;
         }
 
-        if (byKey.TryGetValue((brand.Id, CodeNormalizer.Normalize(row[designationColumn])), out var found))
+        if (byKey.TryGetValue((brand.Id, CodeNormalizer.Normalize(row[designationColumn])), out var found)
+            || (lookup.BeltCode(row[designationColumn]) is { } belt && byBelt.TryGetValue((brand.Id, belt), out found)))
         {
             return found;
         }

@@ -268,6 +268,13 @@ internal sealed class EquivalenceDefaultsLoader(CatalogDbContext db, ICompanyDir
             var (from, to) = (CodeNormalizer.Normalize(row.From), CodeNormalizer.Normalize(row.To));
             if (!aliases.Any(a => a.CategoryId == categoryId && (a.FromCode == from || (a.FromCode == to && a.ToCode == from))))
             {
+                if (EquivalenceTableRules.Chained(from, to, aliases.Where(a => a.CategoryId == categoryId).Select(a => (a.FromCode, a.ToCode))) is { } chained)
+                {
+                    skipped.Add(new SkippedDefault(
+                        row.Group, $"{row.From} → {row.To}", $"Eşler zincirlenemez: bu kategoride zaten {chained.From} → {chained.To} var."));
+                    continue;
+                }
+
                 db.BaseCodeAliases.Add(new BaseCodeAlias
                 {
                     Id = Guid.CreateVersion7(),

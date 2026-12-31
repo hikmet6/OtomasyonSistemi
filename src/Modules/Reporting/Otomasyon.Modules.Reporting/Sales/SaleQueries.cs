@@ -178,7 +178,7 @@ internal sealed class SaleQueries(
                 ? null
                 : await db.CategoryTree.Where(t => t.RootId == root).Select(t => t.DescendantId).ToHashSetAsync(cancellationToken)));
 
-        var code = filter.Text?.ToUpperInvariant();
+        var code = filter.Text is null ? null : CodeNormalizer.UpperTrimmed(filter.Text);
         var normalized = filter.Text is { } text ? CodeNormalizer.Normalize(text) : string.Empty;
         var buckets = sold
             .GroupBy(s => s.Key.ProductId, (_, sales) => (sales.First().Key, Sales: sales.ToList()))

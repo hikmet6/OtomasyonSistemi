@@ -76,13 +76,16 @@ internal sealed class CardLookup(CatalogDbContext db, BeltProfileSource profiles
     {
         var normalized = CodeNormalizer.Normalize(designation);
         if (category.Length > 0 && Names.Category(category).Category is { Scheme: CodeScheme.Belt }
-            && BeltCodeParser.Parse(designation, beltProfiles!) is ParsedBeltCode belt)
+            && BeltCode(designation) is { } belt)
         {
-            return (normalized, belt.CanonicalCode);
+            return (normalized, belt);
         }
 
         return (normalized, null);
     }
+
+    /// <summary>The belt code a full code is read as (SPC 5300 Lw = SPC5300), or null when it is not one.</summary>
+    public string? BeltCode(string designation) => (BeltCodeParser.Parse(designation, beltProfiles!) as ParsedBeltCode)?.CanonicalCode;
 
     /// <summary>
     /// The belt-category cards of these brands by (brand, belt canonical code). Each brand's cards are read and parsed once
@@ -155,7 +158,7 @@ internal sealed class CardLookup(CatalogDbContext db, BeltProfileSource profiles
         var rows = await query.AsNoTracking()
             .Select(p => new { p.Id, p.BrandId, p.Designation, p.CreatedAt, p.UpdatedAt }).ToListAsync(cancellationToken);
         return [.. rows.Select(r => new BeltRow(
-            r.Id, r.BrandId, (BeltCodeParser.Parse(r.Designation, beltProfiles!) as ParsedBeltCode)?.CanonicalCode,
+            r.Id, r.BrandId, BeltCode(r.Designation),
             r.UpdatedAt is { } updated && updated > r.CreatedAt ? updated : r.CreatedAt))];
     }
 

@@ -199,7 +199,11 @@ internal static class DeviceEndpoints
         || AccessEdits.Differs(opened.AllowedUserIds ?? [], device.AllowedUsers.Select(u => u.UserId));
 
     /// <summary>Takes a device out of use; its open sessions fail their next request.</summary>
-    private static async Task<IResult> RevokeAsync(
+    private static Task<IResult> RevokeAsync(
+        Guid id, DeviceCookie cookie, IdentityModuleDbContext db, EscalationGuard guard, CancellationToken cancellationToken) =>
+        db.OfDeviceAsync(id, () => RevokeHeldAsync(id, cookie, db, guard, cancellationToken), cancellationToken);
+
+    private static async Task<IResult> RevokeHeldAsync(
         Guid id, DeviceCookie cookie, IdentityModuleDbContext db, EscalationGuard guard, CancellationToken cancellationToken)
     {
         var device = await db.RegisteredDevices.Include(d => d.AllowedUsers).SingleOrDefaultAsync(d => d.Id == id, cancellationToken);

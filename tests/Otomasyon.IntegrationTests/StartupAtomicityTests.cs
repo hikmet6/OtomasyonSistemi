@@ -40,14 +40,36 @@ public sealed class StartupAtomicityTests
         Assert.Contains(all!.Single(r => r.Name == StartingRoles.Sales).Permissions, g => g.Key == ProbeKey);
     }
 
-    private static async Task DeleteProbeAsync(OtomasyonApiFactory factory)
+    [Fact]
+    public async Task A_startup_that_fails_while_giving_the_first_administrator_its_role_leaves_no_user_so_the_next_startup_creates_it()
+    {
+        await using var factory = new UserCreationAtomicityTests.Factory();
+
+        // As if nobody had been created yet: take the first administrator out, then fail the next startup.
+        _ = factory.Services;
+        Assert.True(await ExecuteAsync(factory, "DELETE FROM [identity].[AspNetUsers]") > 0);
+        factory.Roles.Fail = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => factory.Services.InitializeIdentityModuleAsync(Ct));
+
+        factory.Roles.Fail = false;
+        await factory.Services.InitializeIdentityModuleAsync(Ct);
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var user = Assert.Single((await admin.GetFromJsonAsync<List<UserSummary>>("/api/users", Ct))!);
+
+        Assert.Equal([StartingRoles.Administrator], user.Roles.Select(r => r.Name));
+    }
+
+    private static async Task DeleteProbeAsync(OtomasyonApiFactory factory) =>
+        Assert.Equal(1, await ExecuteAsync(factory, $"DELETE FROM [identity].[Permissions] WHERE [Key] = '{ProbeKey}'"));
+
+    private static async Task<int> ExecuteAsync(OtomasyonApiFactory factory, string sql)
     {
         var connectionString = factory.Services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>().GetConnectionString("Otomasyon");
         await using var connection = new Microsoft.Data.SqlClient.SqlConnection(connectionString);
         await connection.OpenAsync(Ct);
         await using var command = connection.CreateCommand();
-        command.CommandText = $"DELETE FROM [identity].[Permissions] WHERE [Key] = '{ProbeKey}'";
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
+        command.CommandText = sql;
+        return await command.ExecuteNonQueryAsync(Ct);
     }
 
     /// <summary>Names the Sales role, but throws while enumerated once armed (after the host has started).</summary>

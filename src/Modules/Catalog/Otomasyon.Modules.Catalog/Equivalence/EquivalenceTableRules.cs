@@ -83,7 +83,7 @@ internal static class EquivalenceTableRules
             return Refuse("fromCode", "Bu iki kod zaten eş (ters yönde).");
         }
 
-        if (list.FirstOrDefault(o => o.From == to || o.To == from) is { From.Length: > 0 } chained)
+        if (Chained(from, to, list) is { } chained)
         {
             return Refuse("toCode", $"Eşler zincirlenemez: bu kategoride zaten {chained.From} → {chained.To} var; eşi doğrudan son koda yazın.");
         }
@@ -97,6 +97,10 @@ internal static class EquivalenceTableRules
 
         static (string, string, string?, string?, string?) Refuse(string field, string message) => (string.Empty, string.Empty, null, field, message);
     }
+
+    /// <summary>The pair of the category (<paramref name="others"/>) that <paramref name="from"/> → <paramref name="to"/> would chain with, or null: pairs are never followed twice.</summary>
+    public static (string From, string To)? Chained(string from, string to, IEnumerable<(string From, string To)> others) =>
+        others.FirstOrDefault(o => o.From == to || o.To == from) is { From.Length: > 0 } chained ? chained : null;
 
     /// <summary>The rule's normalized patterns with its note, or the refusal: both patterns filled, different and with as many <c>#</c>.</summary>
     public static (string From, string To, string? Note, string? Field, string? Message) Rule(SaveBaseCodeRuleRequest request)

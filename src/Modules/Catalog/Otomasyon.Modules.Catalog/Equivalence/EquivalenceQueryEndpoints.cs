@@ -42,8 +42,9 @@ internal static class EquivalenceQueryEndpoints
     /// <summary>
     /// Exact: the same key under the same root, parsed, plus Eşdeğer exceptions, minus Değil ones. Conditional: a key
     /// one or two class relations or Koşullu base-code pairs away, plus Koşullu exceptions, minus the exact ones and
-    /// Değil ones. Group: the other members of the card's group. A card that is not parsed matches only by exception
-    /// and group.
+    /// Değil ones. Of a card read two ways both come per reading, beside the exceptions no reading lists. Group: the
+    /// other members of the card's group, minus Değil ones; they are in no other list. A card that is not parsed matches only by
+    /// exception and group.
     /// </summary>
     private static async Task<IResult> EquivalentsAsync(Guid id, CatalogDbContext db, EquivalenceSnapshots snapshots, CancellationToken cancellationToken)
     {
@@ -60,8 +61,20 @@ internal static class EquivalenceQueryEndpoints
             .Select(o => new { Other = o.ProductAId == id ? o.ProductBId : o.ProductAId, o.Kind })
             .ToListAsync(cancellationToken);
         var not = pairs.Where(p => p.Kind == EquivalenceOverrideKind.NotEquivalent).Select(p => p.Other).ToList();
-        var equivalentByHand = pairs.Where(p => p.Kind == EquivalenceOverrideKind.Equivalent).Select(p => p.Other).ToList();
-        var conditionalByHand = pairs.Where(p => p.Kind == EquivalenceOverrideKind.Conditional).Select(p => p.Other).ToList();
+
+        var group = new List<EquivalentProduct>();
+        if (card.EquivalenceGroupId is { } groupId)
+        {
+            var name = await db.EquivalenceGroups.AsNoTracking().Where(g => g.Id == groupId).Select(g => g.Name).SingleAsync(cancellationToken);
+            group = await EquivalentRows.QueryAsync(
+                db.Products.Where(p => p.EquivalenceGroupId == groupId && p.Id != id && !not.Contains(p.Id)), $"Grup: {name}", MaxEquivalents, cancellationToken);
+        }
+
+        // The group comes before the exceptions and the keys, as in the search: a member stands under it alone.
+        var grouped = group.Select(e => e.Id).ToHashSet();
+        var equivalentByHand = pairs.Where(p => p.Kind == EquivalenceOverrideKind.Equivalent && !grouped.Contains(p.Other)).Select(p => p.Other).ToList();
+        var conditionalByHand = pairs.Where(p => p.Kind == EquivalenceOverrideKind.Conditional && !grouped.Contains(p.Other)).Select(p => p.Other).ToList();
+        List<Guid> notKeyed = [.. not, .. grouped, .. equivalentByHand];
 
         var exact = new List<EquivalentProduct>();
         var conditional = new List<EquivalentProduct>();
@@ -70,7 +83,7 @@ internal static class EquivalenceQueryEndpoints
         {
             var dictionary = await snapshots.GetAsync(db, null, null, cancellationToken);
             var (sameKey, nearKey) = await KeyedAsync(
-                db, id, root, key, dictionary, [.. not, .. equivalentByHand], [.. not, .. equivalentByHand, .. conditionalByHand], cancellationToken);
+                db, id, root, key, dictionary, notKeyed, [.. notKeyed, .. conditionalByHand], cancellationToken);
             exact.AddRange(sameKey);
             conditional.AddRange(nearKey);
         }
@@ -85,7 +98,7 @@ internal static class EquivalenceQueryEndpoints
                 foreach (var cut in cuts)
                 {
                     var (sameKey, nearKey) = cut is { Status: ParseStatus.Parsed, Key: { } cutKey }
-                        ? await KeyedAsync(db, id, readRoot, cutKey, dictionary, not, not, cancellationToken)
+                        ? await KeyedAsync(db, id, readRoot, cutKey, dictionary, notKeyed, notKeyed, cancellationToken)
                         : ([], []);
                     readings.Add(new EquivalentReading(cut.Label, cut.Key, sameKey, nearKey));
                 }
@@ -93,16 +106,11 @@ internal static class EquivalenceQueryEndpoints
         }
 
         exact.InsertRange(0, await EquivalentRows.QueryAsync(db.Products.Where(p => equivalentByHand.Contains(p.Id)), "Kart istisnası", MaxEquivalents, cancellationToken));
-        var conditionalExceptions = conditionalByHand.Except(not).ToList();
+        // A Koşullu card with the same key is one of the exact ones already, or stands under a reading, as in the search.
+        var listed = exact.Take(MaxEquivalents).Concat((readings ?? []).SelectMany(r => r.Exact.Concat(r.Conditional))).Select(e => e.Id);
+        var conditionalExceptions = conditionalByHand.Except(not).Except(listed).ToList();
         conditional.InsertRange(0, await EquivalentRows.QueryAsync(
             db.Products.Where(p => conditionalExceptions.Contains(p.Id)), "Kart istisnası", MaxEquivalents, cancellationToken));
-
-        var group = new List<EquivalentProduct>();
-        if (card.EquivalenceGroupId is { } groupId)
-        {
-            var name = await db.EquivalenceGroups.AsNoTracking().Where(g => g.Id == groupId).Select(g => g.Name).SingleAsync(cancellationToken);
-            group = await EquivalentRows.QueryAsync(db.Products.Where(p => p.EquivalenceGroupId == groupId && p.Id != id), $"Grup: {name}", MaxEquivalents, cancellationToken);
-        }
 
         return Results.Ok(new ProductEquivalents(
             card.EquivalenceKey, card.ParseStatus, [.. exact.Take(MaxEquivalents)], [.. conditional.Take(MaxEquivalents)], group, readings));

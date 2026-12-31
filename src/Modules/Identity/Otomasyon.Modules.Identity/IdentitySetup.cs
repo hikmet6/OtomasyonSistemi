@@ -151,8 +151,12 @@ internal static class IdentitySetup
         }
 
         var admin = new AppUser { UserName = bootstrap.UserName, FullName = bootstrap.FullName ?? bootstrap.UserName };
+
+        // The user and its role are two saves: a user left without the role would keep every later startup from trying again.
+        await using var transaction = await provider.GetRequiredService<IdentityModuleDbContext>().Database.BeginTransactionAsync(cancellationToken);
         EnsureSucceeded(await users.CreateAsync(admin, bootstrap.Password), "create the first administrator");
         EnsureSucceeded(await users.AddToRoleAsync(admin, AdministratorRole), "give the first administrator its role");
+        await transaction.CommitAsync(cancellationToken);
     }
 
     private static void EnsureSucceeded(IdentityResult result, string action)

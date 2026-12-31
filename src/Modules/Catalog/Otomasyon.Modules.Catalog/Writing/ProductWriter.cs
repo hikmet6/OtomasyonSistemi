@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Equivalence;
 using Otomasyon.Modules.Catalog.Persistence;
@@ -67,6 +68,11 @@ internal sealed class ProductWriter(
             return WriteError.NotFound;
         }
 
+        if (RowVersions.IsStale(request.RowVersion, product.RowVersion))
+        {
+            return WriteError.Conflict(StaleMessage);
+        }
+
         if (await StockLockAsync(product, request, cancellationToken) is { } locked)
         {
             return locked;
@@ -79,11 +85,6 @@ internal sealed class ProductWriter(
 
         // Even when only a barcode or a level changed, the card itself counts as changed (who and when).
         db.Entry(product).State = EntityState.Modified;
-        if (request.RowVersion is { } version)
-        {
-            db.Entry(product).Property(p => p.RowVersion).OriginalValue = version;
-        }
-
         product.RowVersion = ProductRules.NewRowVersion();
 
         try

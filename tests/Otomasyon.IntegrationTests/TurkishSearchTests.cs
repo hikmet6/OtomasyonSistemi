@@ -6,6 +6,7 @@ using Otomasyon.Modules.Catalog;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Parties;
 using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.Modules.Reporting.Contracts;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -102,6 +103,47 @@ public sealed class TurkishSearchTests(OtomasyonApiFactory factory) : IClassFixt
             var found = await admin.GetFromJsonAsync<List<ProductSummary>>($"/api/products?q={Uri.EscapeDataString(query)}", Ct);
             Assert.Contains(found!, p => p.Id == product.Id);
         }
+    }
+
+    /// <summary>The product picker folds these letters; the product list, its Excel file and the reports must find the same card.</summary>
+    [Theory]
+    [InlineData("ı")]
+    [InlineData("İ")]
+    public async Task An_internal_code_typed_with_a_turkish_i_is_found_in_the_product_list_and_the_reports(string letter)
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var prefix = $"I{CatalogTestData.NewPrefix()[1..]}";
+        var category = await world.Admin.CreateCategoryAsync(prefix);
+        var card = await world.Admin.CreateProductAsync(new SaveProductRequest(category.Id, null, world.Brand.Id, "6204", null, world.Piece.Id));
+        await world.ReceiveAsync(card.Id, "AA01", 5);
+        await world.SellAsync(card.Id, "AA01", 2);
+        var typed = Uri.EscapeDataString(letter + card.InternalCode[1..].ToLowerInvariant());
+
+        Assert.StartsWith("I", card.InternalCode, StringComparison.Ordinal);
+        (string Where, IEnumerable<Guid> Found)[] places =
+        [
+            ("products", (await world.Admin.GetFromJsonAsync<List<ProductSummary>>($"/api/products?q={typed}", Ct))!.Select(p => p.Id)),
+            ("stock status", (await world.Admin.StockStatusAsync($"?q={typed}")).Items.Select(r => r.ProductId)),
+            ("balances", (await world.Admin.StockBalancesAsync($"?q={typed}")).Items.Select(r => r.ProductId)),
+            ("sales", (await world.Admin.ReportAsync<SaleGroupList>($"/reports/sales/groups?q={typed}")).Items.SelectMany(g => g.Members).Select(m => m.ProductId)),
+            ("purchase", (await world.Admin.ReportAsync<PurchaseSuggestionList>($"/reports/purchase-suggestion?all=true&text={typed}")).Items.SelectMany(r => r.Cards).Select(c => c.ProductId)),
+        ];
+        Assert.Empty(places.Where(p => !p.Found.SequenceEqual([card.Id])).Select(p => p.Where));
+    }
+
+    [Theory]
+    [InlineData("ı")]
+    [InlineData("İ")]
+    public async Task A_base_code_rule_is_found_by_its_pattern_typed_with_a_turkish_i(string letter)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var category = await admin.CreateCategoryAsync();
+        var rule = await admin.PostAsync<BaseCodeRuleSummary>("/api/equivalence/base-rules", new SaveBaseCodeRuleRequest(category.Id, "NKI##", "NKX##"));
+
+        var found = await admin.GetFromJsonAsync<List<BaseCodeRuleSummary>>(
+            $"/api/equivalence/base-rules?categoryId={category.Id}&q={Uri.EscapeDataString($"nk{letter}#")}", Ct);
+
+        Assert.Equal([rule.Id], found!.Select(r => r.Id));
     }
 
     [Fact]
