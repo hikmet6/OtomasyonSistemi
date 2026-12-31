@@ -88,7 +88,7 @@ internal static class ProductEndpoints
         else if (text.Length > 0)
         {
             var normalized = CodeNormalizer.Normalize(text);
-            var upper = text.ToUpperInvariant();
+            var upper = CodeNormalizer.UpperTrimmed(text);
             var folded = SearchText.Fold(text);
             if (folded.Length == 0)
             {

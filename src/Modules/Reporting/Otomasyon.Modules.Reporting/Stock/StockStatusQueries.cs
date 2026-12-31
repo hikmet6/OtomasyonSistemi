@@ -384,7 +384,7 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
 
         if (filter.Text is { } text)
         {
-            var code = text.ToUpperInvariant();
+            var code = CodeNormalizer.UpperTrimmed(text);
             var normalized = CodeNormalizer.Normalize(text);
             query = normalized.Length == 0
                 ? query.Where(r => r.InternalCode!.Contains(code))

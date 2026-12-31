@@ -288,7 +288,7 @@ internal static class EquivalenceTableEndpoints
         if (!string.IsNullOrWhiteSpace(q))
         {
             // As it is written: the # of a pattern is a part of it.
-            var pattern = q.Trim().ToUpperInvariant();
+            var pattern = CodeNormalizer.UpperTrimmed(q);
             rows = rows.Where(r => r.FromPattern.Contains(pattern) || r.ToPattern.Contains(pattern));
         }
 
