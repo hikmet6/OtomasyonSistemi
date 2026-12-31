@@ -94,9 +94,9 @@
                     <MudTd DataLabel="Birim fiyat">
                         <div class="cell-value">
                             @(context.HasMixedPrices ? "Farklı fiyatlar" : context.UnitPrice is null ? "—" : $"{SalePriceScreen.PriceText(context.UnitPrice, context.Currency)} / {context.BaseUnitName}")
-                            @if (context.Rate is { } rate)
+                            @if (SalePriceScreen.RatesText(context) is { Length: > 0 } rates)
                             {
-                                <span class="mud-text-secondary"> · kur @SalePriceScreen.Rate(rate)</span>
+                                <span class="mud-text-secondary"> · @rates</span>
                             }
                             @if (context.LacksRate)
                             {
@@ -161,9 +161,20 @@
 
     private async Task RatesAsync()
     {
-        if (await SlipRatesDialog.ShowAsync(Dialogs, detail!) is not null)
+        var write = answers.Ask();
+        if (await SlipRatesDialog.ShowAsync(Dialogs, detail!) is not { } written || written.Header.Id != Id)
         {
-            await LoadAsync();
+            return;
+        }
+
+        if (answers.TakesWritten(write, out var readAgain))
+        {
+            (detail, error) = (written, null);
+        }
+
+        if (readAgain)
+        {
+            await ReloadSilentlyAsync();
         }
     }
 

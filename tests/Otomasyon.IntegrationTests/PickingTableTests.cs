@@ -104,12 +104,24 @@ public sealed class PickingTableTests(OtomasyonApiFactory factory) : IClassFixtu
         Assert.Contains(SaleModel.PriceSequenceIndex, await RefusedAsync(Correction(1)), StringComparison.Ordinal);
         Assert.Contains("CK_SalePriceCorrections_Values", await RefusedAsync(Correction(2, -1)), StringComparison.Ordinal);
         Assert.Contains("CK_SalePriceCorrections_Values", await RefusedAsync(Correction(0)), StringComparison.Ordinal);
+        var rate = Correction(2);
+        (rate.RateOnly, rate.Currency, rate.Rate) = (true, "USD", 41);
+        Assert.Contains("CK_SalePriceCorrections_Values", await RefusedAsync(rate), StringComparison.Ordinal); // a rate alone says no price
+        rate.UnitPrice = null;
+        var empty = Correction(3);
+        empty.UnitPrice = null;
+        Assert.Contains("CK_SalePriceCorrections_Values", await RefusedAsync(empty), StringComparison.Ordinal);
+        await world.InventoryAsync(async db =>
+        {
+            db.Add(rate);
+            return await db.SaveChangesAsync(Ct);
+        });
         await world.InventoryAsync(async db =>
         {
             var update = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlAsync($"UPDATE inventory.SalePriceCorrections SET UnitPrice = 1 WHERE MovementId = {movement}", Ct));
             var delete = await Assert.ThrowsAsync<SqlException>(() => db.Database.ExecuteSqlAsync($"DELETE FROM inventory.SalePriceCorrections WHERE MovementId = {movement}", Ct));
             Assert.Equal((50001, 50001), (update.Number, delete.Number));
-            (await db.SalePriceCorrections.SingleAsync(c => c.MovementId == movement, Ct)).UnitPrice = 1;
+            (await db.SalePriceCorrections.SingleAsync(c => c.MovementId == movement && c.RateOnly, Ct)).Rate = 42;
             return await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(Ct));
         });
     }

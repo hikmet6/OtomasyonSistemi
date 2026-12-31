@@ -125,8 +125,11 @@ internal sealed partial class SalePriceService(
             return (new SalePriceWritten(await DetailAsync(sale, cancellationToken), sale.BranchId), null);
         }
 
-        db.SalePriceCorrections.Add(Correction(
-            await company.GetCompanyIdAsync(cancellationToken), movementId, productId, current, wanted, SplitFactor(sale.Lines, units), note));
+        // Only another rate: the price is not written again, so no amount moves by what a price per base unit rounds away.
+        var companyId = await company.GetCompanyIdAsync(cancellationToken);
+        db.SalePriceCorrections.Add(current.UnitPrice == basePrice && CurrencyRules.Normalize(current.Currency) == wanted.Currency
+            ? RateAlone(companyId, movementId, productId, current.Sequence + 1, sale.Price.Rates.Single(r => r.Currency == wanted.Currency), wanted.Rate, note)
+            : Correction(companyId, movementId, productId, current, wanted, SplitFactor(sale.Lines, units), note));
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -166,6 +169,24 @@ internal sealed partial class SalePriceService(
             CreatedBy = user.UserId,
         };
     }
+
+    /// <summary>The row that writes the exchange rate of a currency in the place of <paramref name="standing"/> and no price.</summary>
+    private SalePriceCorrection RateAlone(Guid companyId, Guid movementId, Guid productId, int sequence, SaleRate standing, decimal? rate, string? note) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        CompanyId = companyId,
+        MovementId = movementId,
+        ProductId = productId,
+        Sequence = sequence,
+        RateOnly = true,
+        Currency = standing.Currency,
+        Rate = rate,
+        PreviousCurrency = standing.Standing.Count == 1 ? standing.Currency : null,
+        PreviousRate = standing.Rate,
+        Note = note,
+        CreatedAt = clock.GetUtcNow(),
+        CreatedBy = user.UserId,
+    };
 
     /// <summary>
     /// The unit of the lines the ledger split over balances: they name it but not how many of it, so the reports need its
@@ -264,7 +285,10 @@ internal sealed partial class SalePriceService(
                     g.Sum(l => l.Quantity)))],
             [.. sale.Price.Corrections.OrderByDescending(c => c.Sequence).Select(c => new SalePriceChange(
                 c.Sequence, c.UnitPrice, c.Currency, c.Rate, c.PreviousUnitPrice, c.PreviousCurrency, c.PreviousRate, c.Note, c.CreatedAt,
-                c.CreatedBy is { } by ? names.GetValueOrDefault(by)?.FullName : null))],
+                c.CreatedBy is { } by ? names.GetValueOrDefault(by)?.FullName : null)
+                {
+                    RateOnly = c.RateOnly,
+                })],
             [.. units.OrderByDescending(u => u.IsBase).ThenBy(u => u.Factor).Select(u => new ProductFormUnit(u.UnitId, u.Name, u.Factor))]);
     }
 }

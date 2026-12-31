@@ -55,7 +55,7 @@ internal static class StockOperationReadEndpoints
         Guid partyId, Guid productId, InventoryDbContext db, IProductCatalog catalog, BinAccess access, CancellationToken cancellationToken)
     {
         var visible = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToList();
-        var corrections = db.SalePriceCorrections.AsNoTracking();
+        var corrections = db.SalePriceCorrections.AsNoTracking().Where(c => !c.RateOnly);
         var last = await (
             from l in db.StockMovementLines.AsNoTracking()
             join m in db.StockMovements on l.MovementId equals m.Id
@@ -77,9 +77,16 @@ internal static class StockOperationReadEndpoints
             .Where(c => c.MovementId == last.MovementId && c.ProductId == productId)
             .OrderByDescending(c => c.Sequence)
             .FirstOrDefaultAsync(cancellationToken);
+        // A rate written alone since is the rate of every line in its currency.
+        var (currency, since) = (corrected?.Currency ?? last.PriceCurrency, corrected?.Sequence ?? 0);
+        var alone = await db.SalePriceCorrections.AsNoTracking()
+            .Where(c => c.RateOnly && c.MovementId == last.MovementId && c.ProductId == productId && c.Currency == currency && c.Sequence > since)
+            .OrderByDescending(c => c.Sequence)
+            .FirstOrDefaultAsync(cancellationToken);
+        var rate = alone is not null ? alone.Rate : corrected is not null ? corrected.Rate : last.PriceRate;
         var lines = await db.StockMovementLines.AsNoTracking()
             .Where(l => l.MovementId == last.MovementId && l.ProductId == productId
-                && (corrected != null || (l.UnitPrice == last.UnitPrice && l.PriceCurrency == last.PriceCurrency && l.PriceRate == last.PriceRate
+                && (corrected != null || (l.UnitPrice == last.UnitPrice && l.PriceCurrency == last.PriceCurrency && (alone != null || l.PriceRate == last.PriceRate)
                     && l.EnteredUnitId == last.EnteredUnitId)))
             .Select(l => new { l.Quantity, l.EnteredUnitId })
             .ToListAsync(cancellationToken);
@@ -91,8 +98,8 @@ internal static class StockOperationReadEndpoints
         var quantity = Math.Round(lines.Sum(l => l.Quantity) / factor, 3);
         var date = IstanbulDate.Of(last.CreatedAt);
         return Results.Ok(new LastSalePriceResult(corrected is null
-            ? new LastSalePrice(last.UnitPrice!.Value, last.PriceCurrency ?? CurrencyRules.Default, last.PriceRate, unitId, date, quantity)
+            ? new LastSalePrice(last.UnitPrice!.Value, last.PriceCurrency ?? CurrencyRules.Default, rate, unitId, date, quantity)
             : new LastSalePrice(
-                BasePrice.InUnit(corrected.UnitPrice, factor), corrected.Currency, corrected.Rate, unitId, date, quantity)));
+                BasePrice.InUnit(corrected.UnitPrice!.Value, factor), corrected.Currency, rate, unitId, date, quantity)));
     }
 }

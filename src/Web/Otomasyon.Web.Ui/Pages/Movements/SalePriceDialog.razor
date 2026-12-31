@@ -21,11 +21,11 @@
             <MudText Typo="Typo.subtitle1" Class="mb-2">
                 Geçerli fiyat: <b>@(shown.UnitPrice is null ? "girilmedi" : SalePriceScreen.KeptPriceText(shown.UnitPrice, shown.Currency))</b> (1 @shown.BaseUnitName)
             </MudText>
-            @if (shown is { Sequence: 0, Written.Count: > 1 })
+            @if (SalePriceScreen.SoldAt(shown) is { Count: > 1 } prices)
             {
                 <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
                     Bu satışta ürün farklı fiyatlarla yazıldı:
-                    @string.Join(", ", shown.Written.Select(w => $"{SalePriceScreen.KeptPriceText(w.UnitPrice, w.Currency)} / {w.UnitName}")).
+                    @string.Join(", ", prices.Select(w => $"{SalePriceScreen.KeptPriceText(w.UnitPrice, w.Currency)} / {w.UnitName}")).
                     Yazacağınız fiyat hepsinin yerine geçer.
                 </MudAlert>
             }
@@ -40,8 +40,15 @@
                             <tr>
                                 <td>@CountTexts.Moment(change.CreatedAt)</td>
                                 <td>@(change.CreatedByName ?? MovementTexts.None)</td>
-                                <td>@SalePriceScreen.KeptPriceText(change.PreviousUnitPrice, change.PreviousCurrency, change.PreviousRate)</td>
-                                <td>@SalePriceScreen.KeptPriceText(change.UnitPrice, change.Currency, change.Rate)</td>
+                                @if (change.RateOnly)
+                                {
+                                    <td colspan="2">@SalePriceScreen.RateChangeText(change)</td>
+                                }
+                                else
+                                {
+                                    <td>@SalePriceScreen.KeptPriceText(change.PreviousUnitPrice, change.PreviousCurrency, change.PreviousRate)</td>
+                                    <td>@SalePriceScreen.KeptPriceText(change.UnitPrice, change.Currency, change.Rate)</td>
+                                }
                                 <td>@change.Note</td>
                             </tr>
                         }
@@ -129,6 +136,8 @@
     [Parameter, EditorRequired]
     public Guid ProductId { get; set; }
 
+    private static readonly DialogOptions opened = new() { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+
     private static readonly string[] boxes = ["unitPrice", "unitId", "rate", "note"];
 
     private SalePriceDetail? detail;
@@ -154,7 +163,7 @@
     {
         var dialog = await dialogs.ShowAsync<SalePriceDialog>($"Satış fiyatı · {internalCode}",
             new DialogParameters { [nameof(MovementId)] = movementId, [nameof(ProductId)] = productId },
-            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+            opened);
         return await dialog.Result is { Canceled: false };
     }
 
@@ -220,6 +229,7 @@
 
         busy = true;
         failure = null;
+        await MudDialog.HoldAsync(held: true, opened);
         var result = await Operations.SetSalePriceAsync(MovementId, ProductId, new SetSalePriceRequest(
             shown.Sequence, unitPrice, unitId, currency, currency == OperationTexts.DefaultCurrency ? null : rate, string.IsNullOrWhiteSpace(note) ? null : note.Trim()));
         busy = false;
@@ -230,6 +240,7 @@
         else
         {
             failure = result;
+            await MudDialog.HoldAsync(held: false, opened);
             if (result.Fields.ContainsKey("sequence"))
             {
                 // Someone wrote the price meanwhile (409): show the price that stands now above, and leave what was typed in the boxes.

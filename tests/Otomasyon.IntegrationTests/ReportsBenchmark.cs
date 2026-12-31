@@ -158,6 +158,17 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
         await Measure($"Alım Önerisi, all rows, first page ({everyRow} rows)", "/api/reports/purchase-suggestion?all=true&take=50", 2000);
         await Measure("Alım Önerisi, all rows: category and text", $"/api/reports/purchase-suggestion?all=true&categoryId={child.Id}&text=62&take=50", 2000);
 
+        // The slips and the rates written after the delivery (CRM-09): a quarter of the sales is in a foreign currency.
+        var slips = await SellAbroadAsync();
+        report.AppendLine(CultureInfo.InvariantCulture, $"Slips: {slips}");
+        var open = (await admin.GetFromJsonAsync<DeliveryNoteList>("/api/delivery-notes?missingRate=true&take=1", Ct))!.Total;
+        await Measure("Teslim Fişleri, first page (all locations, no date)", "/api/delivery-notes?take=50", 500);
+        await Measure($"Teslim Fişleri, Kuru girilmemiş, first page (all locations, no date, {open} slips)", "/api/delivery-notes?missingRate=true&take=50", 500);
+        await Measure("Teslim Fişleri, Kuru girilmemiş: location", $"/api/delivery-notes?missingRate=true&branchId={second.Branch.Id}&take=50", 500);
+        await Measure("With corrections: Müşteri × Ürün, 90 days", "/api/reports/sales/by-customer?from=2026-09-01&to=2026-11-29&take=50", 500);
+        await Measure("With corrections: Müşteri × Ürün, one year", "/api/reports/sales/by-customer?from=2026-01-01&to=2026-12-31&take=50", 1500);
+        await Measure("With corrections: Ayrıntılı Liste, first page", "/api/reports/movement-lines?take=50", 300);
+
         // Reads while 16 writes run.
         var spread = await first.BearingAsync();
         var shelves = await ShelfIdsAsync(first.Branch.Id, "K-A");
@@ -580,6 +591,36 @@ public sealed class ReportsBenchmark(OtomasyonApiFactory factory) : IClassFixtur
             """;
         await db.Database.ExecuteSqlRawAsync(sql, Ct);
     }
+
+    /// <summary>
+    /// A slip for every sale, a quarter of them in USD: nine in ten of those got their rate alone afterwards, one in ten of these had
+    /// its price corrected before. The lines are rewritten with their trigger off, which only a test may.
+    /// </summary>
+    private Task<string> SellAbroadAsync() => InScopeAsync(async services =>
+    {
+        var db = services.GetRequiredService<InventoryDbContext>();
+        db.Database.SetCommandTimeout(TimeSpan.FromMinutes(10));
+        return await db.Database.SqlQueryRaw<string>("""
+            SET NOCOUNT ON;
+            SELECT m.Id, m.CompanyId, m.BranchId, COALESCE(m.PartyId, NEWID()) AS PartyId, m.CreatedAt, ROW_NUMBER() OVER (ORDER BY m.CreatedAt, m.Id) AS n
+                INTO #s FROM inventory.StockMovements m WHERE m.Kind = 3;
+            CREATE UNIQUE CLUSTERED INDEX IX_s ON #s (Id);
+            DISABLE TRIGGER ALL ON inventory.StockMovementLines;
+            UPDATE l SET PriceCurrency = 'USD' FROM inventory.StockMovementLines l JOIN #s s ON s.Id = l.MovementId WHERE s.n % 4 = 0;
+            ENABLE TRIGGER ALL ON inventory.StockMovementLines;
+            INSERT INTO inventory.DeliveryNotes (Id, CompanyId, Code, BranchId, PartyId, MovementId, CreatedAt)
+                SELECT NEWID(), CompanyId, CONCAT('TF-', 900000 + n), BranchId, PartyId, Id, CreatedAt FROM #s;
+            SELECT DISTINCT s.*, l.ProductId INTO #f FROM #s s JOIN inventory.StockMovementLines l ON l.MovementId = s.Id WHERE s.n % 4 = 0;
+            INSERT INTO inventory.SalePriceCorrections (Id, CompanyId, MovementId, ProductId, Sequence, UnitPrice, Currency, CreatedAt)
+                SELECT NEWID(), CompanyId, Id, ProductId, 1, 25, 'USD', CreatedAt FROM #f WHERE n / 4 % 10 = 1;
+            INSERT INTO inventory.SalePriceCorrections (Id, CompanyId, MovementId, ProductId, Sequence, RateOnly, Currency, Rate, PreviousCurrency, CreatedAt)
+                SELECT NEWID(), CompanyId, Id, ProductId, CASE WHEN n / 4 % 10 = 1 THEN 2 ELSE 1 END, 1, 'USD', 41.5, 'USD', CreatedAt FROM #f WHERE n / 4 % 10 <> 0;
+            UPDATE STATISTICS inventory.SalePriceCorrections;
+            SELECT CONCAT((SELECT COUNT(*) FROM inventory.DeliveryNotes), ' slips, ', (SELECT COUNT(*) FROM #f), ' foreign lines, ',
+                (SELECT COUNT(*) FROM inventory.SalePriceCorrections WHERE RateOnly = 1), ' rates alone, ',
+                (SELECT COUNT(*) FROM inventory.SalePriceCorrections WHERE RateOnly = 0), ' prices') AS [Value];
+            """).AsAsyncEnumerable().SingleAsync(Ct);
+    });
 
     /// <summary>The arrivals of a location (T2-06): <paramref name="count"/> transfers of one line taken over from the first location over the year.</summary>
     private async Task FillArrivalsAsync(StockWorld first, StockWorld receiving, int count)

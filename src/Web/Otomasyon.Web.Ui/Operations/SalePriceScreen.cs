@@ -19,13 +19,17 @@ public static class SalePriceScreen
             return (InUnit(sale, null), null);
         }
 
-        if (sale is { Sequence: 0, Written: [{ UnitPrice: { } written }] })
+        if (sale.UnitPrice is not null && SoldAt(sale) is [{ UnitPrice: { } written }])
         {
             return (OperationTexts.Plain(written), unit.UnitId);
         }
 
         return (InUnit(sale, unit.UnitId), unit.UnitId);
     }
+
+    /// <summary>The prices it was sold at, while none was written since; the same price at another exchange rate is no other price.</summary>
+    public static IReadOnlyList<SaleWrittenPrice> SoldAt(SalePriceDetail sale) =>
+        sale.Sequence > sale.History.Count(h => h.RateOnly) ? [] : [.. sale.Written.DistinctBy(w => (w.UnitPrice, w.Currency, w.UnitName))];
 
     /// <summary>The price that stands, per one of the product's units (null is the base unit).</summary>
     public static decimal? InUnit(SalePriceDetail sale, Guid? unitId) => sale.UnitPrice is not { } each ? null
@@ -81,6 +85,16 @@ public static class SalePriceScreen
     /// <summary>A price of the history with its rate, for a rate may be all that a write changed: "10,00 USD · kur 41,5".</summary>
     public static string KeptPriceText(decimal? price, string? currency, decimal? rate) =>
         KeptPriceText(price, currency) + (price is not null && rate is { } known ? $" · kur {Rate(known)}" : string.Empty);
+
+    /// <summary>A write of the exchange rate alone in the history: "Kur (USD): 40 → 41,5".</summary>
+    public static string RateChangeText(SalePriceChange change) =>
+        $"Kur ({change.Currency}): {(change.PreviousCurrency is null ? "farklı kurlar" : RateOrNone(change.PreviousRate))} → {RateOrNone(change.Rate)}";
+
+    private static string RateOrNone(decimal? rate) => rate is { } known ? Rate(known) : "yok";
+
+    /// <summary>The rates beside a price of the slip: "kur 41,5", or each with its currency; empty when there is none to show.</summary>
+    public static string RatesText(DeliveryNoteLine line) => string.Join(" · ", line.Rates.Where(r => r.IsWritten)
+        .Select(r => $"{(line.Rates.Count > 1 ? r.Currency + " " : string.Empty)}{(r is { Rate: null, Lacks: false } ? string.Empty : "kur ")}{DeliveryNoteTexts.Rate(r)}"));
 
     /// <summary>
     /// What the button beside a written price says: who may write it corrects it, the others see its history when there is

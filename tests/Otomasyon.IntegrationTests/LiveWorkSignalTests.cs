@@ -117,7 +117,7 @@ public sealed class LiveWorkSignalTests(LiveHubApiFactory factory) : IClassFixtu
         await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Stock && s.ProductIds.Contains(product.Id) && s.BranchIds.Contains(world.Branch.Id), async () =>
         {
             using var written = await world.Admin.PostAsJsonAsync(
-                $"/api/delivery-notes/{sale.DeliveryNoteId}/rates", new SetSlipRatesRequest([new("USD", 41)], [new(product.Id, 0)]), Ct);
+                $"/api/delivery-notes/{sale.DeliveryNoteId}/rates", new SetSlipRatesRequest([new("USD", 41)], [new(product.Id, "USD", 0)]), Ct);
             Assert.Equal(HttpStatusCode.OK, written.StatusCode);
         });
     }

@@ -23,7 +23,11 @@
                 </MudItem>
             }
         </MudGrid>
-        <MudTable Items="form.Lines" Dense="true" T="DeliveryNoteLine" Breakpoint="Breakpoint.Sm">
+        @if (form.NothingText is { } nothing)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@nothing</MudAlert>
+        }
+        <MudTable Items="form.Rows" Dense="true" T="SlipRateRow" Breakpoint="Breakpoint.Sm">
             <HeaderContent>
                 <MudTh>Ürün</MudTh>
                 <MudTh>Miktar</MudTh>
@@ -31,19 +35,19 @@
                 <MudTh>Şimdiki kur</MudTh>
             </HeaderContent>
             <RowTemplate>
-                <MudTd DataLabel="Ürün"><div class="cell-value"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></div></MudTd>
-                <MudTd DataLabel="Miktar">@SalePriceScreen.QuantityText(context)</MudTd>
-                <MudTd DataLabel="Birim fiyat">@SalePriceScreen.PriceText(context.UnitPrice, context.Currency) / @context.BaseUnitName</MudTd>
-                <MudTd DataLabel="Şimdiki kur">@(context.Rate is { } rate ? SalePriceScreen.Rate(rate) : DeliveryNoteTexts.NoRate)</MudTd>
+                <MudTd DataLabel="Ürün"><div class="cell-value"><b>@context.Line.Designation</b> <span class="mud-text-secondary">@context.Line.InternalCode</span></div></MudTd>
+                <MudTd DataLabel="Miktar">@SalePriceScreen.QuantityText(context.Line)</MudTd>
+                <MudTd DataLabel="Birim fiyat">@context.PriceText</MudTd>
+                <MudTd DataLabel="Şimdiki kur">@DeliveryNoteTexts.Rate(context.Rate)</MudTd>
             </RowTemplate>
         </MudTable>
         @if (form.LeftOut.Count > 0)
         {
             <MudAlert Severity="Severity.Info" Dense="true" Class="mt-2">
-                Kuru buradan yazılamayanlar:
-                @foreach (var line in form.LeftOut)
+                Kuru bir bölümünde yazılmış olanlar; hepsine tek kur yazmak için "Yazılmış kurları da değiştir"i seçin:
+                @foreach (var row in form.LeftOut)
                 {
-                    <div @key="line.ProductId"><b>@line.Designation</b> <span>@line.InternalCode</span>: @SlipRateForm.LeftOutText(line)</div>
+                    <div @key="(row.Line.ProductId, row.Rate.Currency)"><b>@row.Line.Designation</b> <span>@row.Line.InternalCode</span> (@row.Rate.Currency)</div>
                 }
             </MudAlert>
         }
@@ -72,11 +76,13 @@
     private ApiResult? failure;
     private bool busy;
 
+    private static readonly DialogOptions opened = new() { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+
     /// <summary>Opens the window from a slip; the slip with its rates when they were written.</summary>
     public static async Task<DeliveryNoteDetail?> ShowAsync(IDialogService dialogs, DeliveryNoteDetail note)
     {
         var dialog = await dialogs.ShowAsync<SlipRatesDialog>($"Kur gir · {note.Header.Code}",
-            new DialogParameters { [nameof(Note)] = note }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+            new DialogParameters { [nameof(Note)] = note }, opened);
         return await dialog.Result is { Canceled: false, Data: DeliveryNoteDetail written } ? written : null;
     }
 
@@ -106,6 +112,7 @@
         }
 
         (busy, failure, sent) = (true, null, request);
+        await MudDialog.HoldAsync(held: true, opened);
         var result = await Client.SetRatesAsync(form.Note.Header.Id, request);
         if (result.Succeeded)
         {
@@ -121,5 +128,6 @@
         }
 
         busy = false;
+        await MudDialog.HoldAsync(held: false, opened);
     }
 }

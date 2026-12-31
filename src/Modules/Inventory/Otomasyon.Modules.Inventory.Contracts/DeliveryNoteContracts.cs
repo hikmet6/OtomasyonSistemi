@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Otomasyon.Modules.Inventory.Contracts;
 
 /// <summary>Permission keys of the delivery slips (Stok › Teslim Fişi).</summary>
@@ -21,6 +23,16 @@ public static class DeliveryNoteTexts
 
     /// <summary>A price in a foreign currency was written without its exchange rate.</summary>
     public const string NoRate = "Kur yok";
+
+    /// <summary>What one rate beside a price does not say: that one is missing, that the lines have different ones, or the rates of several currencies.</summary>
+    public static string? RateState(DeliveryNoteLine line) =>
+        line.LacksRate ? NoRate
+        : line.Rates is [{ Rate: not null }] or [] ? null
+        : string.Join(" · ", line.Rates.Select(r => $"{r.Currency} {Rate(r)}"));
+
+    /// <summary>"41,5", or why there is no one rate.</summary>
+    public static string Rate(DeliveryNoteRate rate) =>
+        rate.Rate is { } known ? known.ToString("0.######", CultureInfo.GetCultureInfo("tr-TR")) : !rate.IsWritten ? NoRate : rate.Lacks ? "bir bölümünde yok" : "farklı kurlar";
 
     public static string Source(bool ofOrder) => ofOrder ? OfOrder : Counter;
 }
@@ -50,6 +62,12 @@ public sealed record DeliveryNoteItem(
     public bool LacksRate { get; init; }
 }
 
+/// <summary>
+/// A foreign currency a product of a slip was sold in, with the exchange rate that stands; empty when there is none or the lines
+/// have different ones. <see cref="Lacks"/>: a line of it has no rate; <see cref="IsWritten"/>: a line of it has one.
+/// </summary>
+public sealed record DeliveryNoteRate(string Currency, decimal? Rate, bool Lacks, bool IsWritten);
+
 public sealed record DeliveryNoteList(int Total, IReadOnlyList<DeliveryNoteItem> Items);
 
 /// <summary>
@@ -71,7 +89,11 @@ public sealed record DeliveryNoteLine(
 
     public string? Currency { get; init; }
 
+    /// <summary>The exchange rate that stands when there is only one; <see cref="Rates"/> has them all.</summary>
     public decimal? Rate { get; init; }
+
+    /// <summary>The rates of its foreign currencies: none for a price in liras, several when it was sold in several.</summary>
+    public IReadOnlyList<DeliveryNoteRate> Rates { get; init; } = [];
 
     /// <summary>The product was sold at more than one price in this slip and none has replaced them.</summary>
     public bool HasMixedPrices { get; init; }
@@ -84,13 +106,10 @@ public sealed record DeliveryNoteLine(
     /// <summary>How often the price was written since the sale; "Kur gir" sends it back.</summary>
     public int PriceSequence { get; init; }
 
-    /// <summary>The price is in a foreign currency and has no exchange rate; false once the sale was reversed.</summary>
-    public bool LacksRate { get; init; }
+    /// <summary>A price of it is in a foreign currency and has no exchange rate; false once the sale was reversed.</summary>
+    public bool LacksRate => Rates.Any(r => r.Lacks);
 
-    /// <summary>
-    /// The caller may write the rate alone, which leaves the price and the amount as they are; only on a slip read by itself. Not so
-    /// for a product at several prices, or one whose amount the price per base unit does not give to the kuruş.
-    /// </summary>
+    /// <summary>It has a foreign price and the caller may write its rate, which leaves prices and amounts as they are; only on a slip read by itself.</summary>
     public bool CanWriteRate { get; init; }
 }
 

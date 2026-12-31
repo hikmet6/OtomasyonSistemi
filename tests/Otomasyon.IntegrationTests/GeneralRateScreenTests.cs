@@ -101,7 +101,7 @@ public sealed class GeneralRateScreenTests
         "Depo", null,
         [.. lines.Select((l, i) => new DeliveryNoteLine(Guid.NewGuid(), $"K{i}", $"D{i}", $"K{i}", "SKF", 24, "Adet", null, null)
         {
-            UnitPrice = 10, Currency = l.Currency, Rate = l.Rate, LacksRate = l.Rate is null, CanWriteRate = true, CanWritePrice = true,
+            UnitPrice = 10, Currency = l.Currency, Rate = l.Rate, Rates = [new(l.Currency, l.Rate, l.Rate is null, l.Rate is not null)], CanWriteRate = true, CanWritePrice = true,
         })]);
 
     private static SalePriceDetail Sale(string currency = "USD", decimal? rate = null) => new(

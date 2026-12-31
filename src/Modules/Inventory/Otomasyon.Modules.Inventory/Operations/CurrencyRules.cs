@@ -39,7 +39,7 @@ internal static class CurrencyRules
 
         if (code == Default)
         {
-            return ("rate", "TL fiyatına kur yazılmaz.");
+            return ("rate", SalePriceRules.LiraRateMessage);
         }
 
         return MovementRules.IsRate(rate.Value) ? null : ("rate", MovementRules.RateMessage);

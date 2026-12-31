@@ -2,6 +2,13 @@ using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.Web.Ui.Operations;
 
+/// <summary>A product of the slip in one of the foreign currencies it was sold in: it gets one rate.</summary>
+public sealed record SlipRateRow(DeliveryNoteLine Line, DeliveryNoteRate Rate)
+{
+    /// <summary>"8,3333 USD / Adet"; a product sold at several prices keeps them all.</summary>
+    public string PriceText => Line.HasMixedPrices ? $"Farklı fiyatlar ({Rate.Currency})" : $"{SalePriceScreen.PriceText(Line.UnitPrice, Line.Currency)} / {Line.BaseUnitName}";
+}
+
 /// <summary>
 /// What "Kur gir" of a slip decides without a page: which currencies it asks for, and which products get their rate. A rate leaves
 /// the price and the amount as they are.
@@ -11,24 +18,36 @@ public sealed class SlipRateForm(DeliveryNoteDetail note)
     private readonly Dictionary<string, decimal?> rates = [];
     private readonly HashSet<string> touched = [];
 
+    /// <summary>Whether the window was opened with every rate written: there is only that to change.</summary>
+    private readonly bool openedFull = !RowsOf(note).Any(r => r.Rate.Lacks);
+
     /// <summary>The slip as last read; another reading leaves what was typed.</summary>
     public DeliveryNoteDetail Note { get; set; } = note;
 
     /// <summary>Rates that are written already are changed too. So from the start when none is missing: nothing else is left to do.</summary>
-    public bool Replace { get; set; } = !note.Lines.Any(l => l is { CanWriteRate: true, LacksRate: true });
+    public bool Replace { get; set; } = !RowsOf(note).Any(r => r.Rate.Lacks);
 
-    /// <summary>The choice says something only when there are rates to change, and lines without one beside them.</summary>
-    public bool OffersReplace => Note.Lines.Any(l => l is { CanWriteRate: true, LacksRate: false }) && Note.Lines.Any(l => l is { CanWriteRate: true, LacksRate: true });
+    /// <summary>
+    /// The choice is there when some rates are written and some are not, and also when a colleague wrote the missing ones while the
+    /// window was open: without it nothing could be done there any more (review 09, M-2).
+    /// </summary>
+    public bool OffersReplace => All.Any(r => r.Rate.IsWritten) && (!openedFull || All.Any(r => !r.Rate.IsWritten));
 
-    /// <summary>The products that get the rate of their currency once it is typed.</summary>
-    public IReadOnlyList<DeliveryNoteLine> Lines => [.. Note.Lines.Where(l => l.CanWriteRate && (l.LacksRate || Replace))];
+    private IEnumerable<SlipRateRow> All => RowsOf(Note);
 
-    /// <summary>The products with a foreign price that would be among <see cref="Lines"/>, but take no rate here.</summary>
-    public IReadOnlyList<DeliveryNoteLine> LeftOut =>
-        [.. Note.Lines.Where(l => !l.CanWriteRate && (l.LacksRate || (Replace && l.Currency is { } currency && currency != OperationTexts.DefaultCurrency)))];
+    /// <summary>What gets the rate of its currency once it is typed. A rate is per product and currency, so one that some of its lines have is only replaced.</summary>
+    public IReadOnlyList<SlipRateRow> Rows => [.. All.Where(r => Replace || !r.Rate.IsWritten)];
+
+    /// <summary>Lacks a rate, but another line of the product has one, which would be replaced with it.</summary>
+    public IReadOnlyList<SlipRateRow> LeftOut => Replace ? [] : [.. All.Where(r => r.Rate is { Lacks: true, IsWritten: true })];
+
+    /// <summary>Why the window asks for no rate; null while it does or <see cref="LeftOut"/> says it.</summary>
+    public string? NothingText => Rows.Count > 0 || LeftOut.Count > 0 ? null
+        : All.Any() ? "Kurların hepsi yazılmış. Değiştirmek için \"Yazılmış kurları da değiştir\"i seçin."
+        : "Bu fişte kur yazılabilecek ürün yok.";
 
     /// <summary>The currencies to ask for, in the order the program names them.</summary>
-    public IReadOnlyList<string> Currencies => [.. OperationTexts.Currencies.Where(c => Lines.Any(l => l.Currency == c))];
+    public IReadOnlyList<string> Currencies => [.. OperationTexts.Currencies.Where(c => Rows.Any(r => r.Rate.Currency == c))];
 
     public decimal? this[string currency]
     {
@@ -44,7 +63,7 @@ public sealed class SlipRateForm(DeliveryNoteDetail note)
     /// Whether the empty box of a currency takes the general rate by itself: a rate is missing, and nobody has typed there. Where the
     /// window only changes rates that are written it stays empty, or one press would write over them.
     /// </summary>
-    public bool Prefills(string currency) => !touched.Contains(currency) && Lines.Any(l => l.LacksRate && l.Currency == currency);
+    public bool Prefills(string currency) => !touched.Contains(currency) && Rows.Any(r => r.Rate is { IsWritten: false } && r.Rate.Currency == currency);
 
     public void Use(string currency, decimal rate) => rates[currency] = rate;
 
@@ -54,12 +73,10 @@ public sealed class SlipRateForm(DeliveryNoteDetail note)
         var typed = Currencies.Where(c => this[c] is not null).ToList();
         return typed.Count == 0 ? null : new SetSlipRatesRequest(
             [.. typed.Select(c => new SlipRate(c, this[c]))],
-            [.. Lines.Where(l => typed.Contains(l.Currency!)).Select(l => new SlipRateLine(l.ProductId, l.PriceSequence))],
+            [.. Rows.Where(r => typed.Contains(r.Rate.Currency)).Select(r => new SlipRateLine(r.Line.ProductId, r.Rate.Currency, r.Line.PriceSequence))],
             Replace);
     }
 
-    /// <summary>Why a product without a rate gets none here.</summary>
-    public static string LeftOutText(DeliveryNoteLine line) =>
-        line.HasMixedPrices ? "farklı fiyatlarla satıldı; kuru \"Fiyatı düzelt\" ile tek fiyat yazılarak girilir."
-        : "kur tek başına yazılırsa tutarı kuruş oynar; \"Fiyatı düzelt\" ile yazın.";
+    private static IEnumerable<SlipRateRow> RowsOf(DeliveryNoteDetail note) =>
+        note.Lines.Where(l => l.CanWriteRate).SelectMany(l => l.Rates.Select(r => new SlipRateRow(l, r)));
 }

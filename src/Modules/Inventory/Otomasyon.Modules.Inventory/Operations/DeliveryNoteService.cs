@@ -148,7 +148,7 @@ internal sealed class DeliveryNoteService(
             }
 
             var lacking = db.LackingRate();
-            query = query.Where(n => lacking.Any(x => x.MovementId == n.MovementId));
+            query = query.Where(n => lacking.Contains(n.MovementId));
         }
 
         if (filter.BranchId is { } branch)
@@ -204,10 +204,10 @@ internal sealed class DeliveryNoteService(
         }
 
         var movementIds = notes.Select(n => n.MovementId).ToList();
-        var reversed = (await db.StockMovements.AsNoTracking()
-            .Where(m => m.ReversesMovementId != null && movementIds.Contains(m.ReversesMovementId.Value))
-            .Select(m => m.ReversesMovementId!.Value).ToListAsync(cancellationToken)).ToHashSet();
-        var lacking = (await LackingRateAsync(movementIds, cancellationToken)).Select(x => x.MovementId).ToHashSet();
+        var reversed = await ReversedAsync(movementIds, cancellationToken);
+        HashSet<Guid> lacking = await operations.MayAsync(InventoryPermissions.PriceView)
+            ? [.. await db.LackingRate().Where(id => movementIds.Contains(id)).Distinct().ToListAsync(cancellationToken)]
+            : [];
         var products = await db.StockMovementLines.AsNoTracking().Where(l => movementIds.Contains(l.MovementId))
             .GroupBy(l => l.MovementId)
             .Select(g => new { g.Key, Count = g.Select(l => l.ProductId).Distinct().Count() })
@@ -234,11 +234,11 @@ internal sealed class DeliveryNoteService(
         })];
     }
 
-    /// <summary>What of these movements lacks an exchange rate; nothing for a caller who may not see prices.</summary>
-    private async Task<HashSet<LackedRate>> LackingRateAsync(IReadOnlyCollection<Guid> movementIds, CancellationToken cancellationToken) =>
-        await operations.MayAsync(InventoryPermissions.PriceView)
-            ? [.. await db.LackingRate().Where(x => movementIds.Contains(x.MovementId)).Distinct().ToListAsync(cancellationToken)]
-            : [];
+    /// <summary>Which of these movements were undone.</summary>
+    private async Task<HashSet<Guid>> ReversedAsync(IReadOnlyCollection<Guid> movementIds, CancellationToken cancellationToken) =>
+        [.. await db.StockMovements.AsNoTracking()
+            .Where(m => m.ReversesMovementId != null && movementIds.Contains(m.ReversesMovementId.Value))
+            .Select(m => m.ReversesMovementId!.Value).ToListAsync(cancellationToken)];
 
     /// <summary>What these movements gave out, per product in the order written, with the price that stands when the caller may see prices.</summary>
     private async Task<Dictionary<Guid, List<DeliveryNoteLine>>> LinesAsync(IReadOnlyCollection<Guid> movementIds, CancellationToken cancellationToken)
@@ -258,7 +258,7 @@ internal sealed class DeliveryNoteService(
         var prices = await operations.MayAsync(InventoryPermissions.PriceView)
             ? await SalePriceReader.ReadAsync(db, catalog, movementIds, cancellationToken)
             : null;
-        var lacking = await LackingRateAsync(movementIds, cancellationToken);
+        var reversed = prices is null ? [] : await ReversedAsync(movementIds, cancellationToken);
 
         return rows.GroupBy(r => r.MovementId).ToDictionary(m => m.Key, m => m
             .GroupBy(r => r.ProductId)
@@ -287,12 +287,11 @@ internal sealed class DeliveryNoteService(
                 {
                     UnitPrice = price.Current.UnitPrice,
                     Currency = price.Current.UnitPrice is null ? null : price.Current.Currency,
-                    Rate = price.Current.Rate,
+                    Rate = price.Rates is [var only] ? only.Rate : null,
+                    Rates = [.. price.Rates.Select(r => new DeliveryNoteRate(r.Currency, r.Rate, r.Lacks && !reversed.Contains(m.Key), r.IsWritten))],
                     HasMixedPrices = price.IsMixed,
                     PriceSequence = price.Current.Sequence,
-                    LacksRate = lacking.Contains(new LackedRate { MovementId = m.Key, ProductId = g.Key }),
-                    CanWriteRate = price.Current.UnitPrice is { } each && CurrencyRules.Normalize(price.Current.Currency) != CurrencyRules.Default
-                        && SalePriceService.KeepsAmount(price, each),
+                    CanWriteRate = price.Rates.Count > 0,
                 };
             })
             .ToList());

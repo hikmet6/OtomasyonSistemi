@@ -20,8 +20,13 @@ public sealed class SlipRateTests(OtomasyonApiFactory factory) : IClassFixture<O
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<DeliveryNoteDetail> SlipAsync(HttpClient client, Guid id) =>
-        (await client.GetFromJsonAsync<DeliveryNoteDetail>($"/api/delivery-notes/{id}", Ct))!;
+    /// <summary>The slip; that a rate is missing is read in SQL for its head and its list, and from the rates themselves for its lines.</summary>
+    private static async Task<DeliveryNoteDetail> SlipAsync(HttpClient client, Guid id)
+    {
+        var slip = (await client.GetFromJsonAsync<DeliveryNoteDetail>($"/api/delivery-notes/{id}", Ct))!;
+        Assert.Equal(slip.Lines.Any(l => l.LacksRate), slip.Header.LacksRate);
+        return slip;
+    }
 
     private static Task<HttpResponseMessage> SendAsync(HttpClient client, Guid id, SetSlipRatesRequest request) =>
         client.PostAsJsonAsync($"/api/delivery-notes/{id}/rates", request, Ct);
@@ -47,7 +52,8 @@ public sealed class SlipRateTests(OtomasyonApiFactory factory) : IClassFixture<O
 
     /// <summary>The products of the slip as the window sends them.</summary>
     private static SlipRateLine[] Lines(DeliveryNoteDetail slip, params Guid[] products) =>
-        [.. products.Select(p => new SlipRateLine(p, slip.Lines.Single(l => l.ProductId == p).PriceSequence))];
+        [.. slip.Lines.Where(l => products.Contains(l.ProductId)).OrderBy(l => Array.IndexOf(products, l.ProductId))
+            .SelectMany(l => l.Rates.Select(r => new SlipRateLine(l.ProductId, r.Currency, l.PriceSequence)))];
 
     private static SetSlipRatesRequest Usd(decimal rate, SlipRateLine[] lines, bool replace = false) => new([new SlipRate("USD", rate)], lines, replace);
 
@@ -56,6 +62,29 @@ public sealed class SlipRateTests(OtomasyonApiFactory factory) : IClassFixture<O
 
     private static async Task<IReadOnlyList<ReportAmount>> AmountsAsync(StockWorld world) =>
         (await world.Admin.ReportAsync<SaleList>($"/reports/sales/by-customer?branchId={world.Branch.Id}")).Totals.Amounts!;
+
+    /// <summary>All the reports read of the sales of a card but the rate, to the last digit: each line, and the money of each currency.</summary>
+    private static async Task<List<string>> ReportedAsync(StockWorld world, Guid[] products)
+    {
+        var ids = string.Join(',', products);
+        return await world.InventoryAsync(db => db.Database.SqlQuery<string>($"""
+            SELECT CONCAT('sale|', LineId, '|', Quantity, '|', Amount, '|', Currency) AS [Value] FROM reporting.SaleLines WHERE ProductId IN (SELECT value FROM STRING_SPLIT({ids}, ','))
+            UNION ALL SELECT CONCAT('sales|', COUNT(*), '|', SUM(Amount), '|', Currency) FROM reporting.SaleLines WHERE ProductId IN (SELECT value FROM STRING_SPLIT({ids}, ',')) GROUP BY Currency
+            UNION ALL SELECT CONCAT('line|', LineId, '|', Quantity, '|', EnteredQuantity, '|', EnteredUnitId, '|', UnitPrice, '|', PriceCurrency) FROM reporting.MovementLines WHERE ProductId IN (SELECT value FROM STRING_SPLIT({ids}, ','))
+            UNION ALL SELECT CONCAT('lines|', SUM(UnitPrice * COALESCE(EnteredQuantity, Quantity)), '|', PriceCurrency) FROM reporting.MovementLines WHERE ProductId IN (SELECT value FROM STRING_SPLIT({ids}, ',')) GROUP BY PriceCurrency
+            """).OrderBy(v => v).ToListAsync(Ct));
+    }
+
+    /// <summary>The currency and the rate of each line as the history of movements shows them, in the order of the lines.</summary>
+    private static async Task<List<(string?, decimal?)>> RatesAsync(StockWorld world, Guid movementId) =>
+        [.. (await world.Admin.MovementAsync(movementId)).Lines.OrderBy(l => l.LineNo).Select(l => (l.SalePrice?.Currency, l.SalePrice?.Rate))];
+
+    private static async Task<SalePriceDetail> PricedAsync(StockWorld world, Guid movementId, Guid productId, SetSalePriceRequest request)
+    {
+        using var response = await world.Admin.PostAsJsonAsync($"/api/stock/movements/{movementId}/sale-price/{productId}", request, Ct);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Ct));
+        return (await response.Content.ReadFromJsonAsync<SalePriceDetail>(Ct))!;
+    }
 
     private static Task<StockOperationResult> SellAsync(StockWorld world, Guid customer, params OperationLine[] lines) =>
         world.Admin.OperatedAsync("/stock/sales", new StockOperationRequest(StockOperationTestData.NewKey(), lines, world.Branch.Id, customer));
@@ -102,7 +131,7 @@ public sealed class SlipRateTests(OtomasyonApiFactory factory) : IClassFixture<O
         Assert.Equal(amounts, await AmountsAsync(world));
         Assert.Equal([new("TRY", 100m), new("USD", 100_000.09m), new("EUR", 29.97m)], amounts);
         Assert.All(await CorrectionsAsync(world, delivered.MovementId), c =>
-            Assert.Equal((c.PreviousUnitPrice, c.PreviousCurrency, (decimal?)null), ((decimal?)c.UnitPrice, (string?)c.Currency, c.PreviousRate)));
+            Assert.Equal((true, (decimal?)null, (decimal?)null, (string?)c.Currency, (decimal?)null), (c.RateOnly, c.UnitPrice, c.PreviousUnitPrice, c.PreviousCurrency, c.PreviousRate)));
     }
 
     /// <summary>A counter sale keeps the price of the box, and one card can be on it in two units.</summary>
@@ -125,6 +154,138 @@ public sealed class SlipRateTests(OtomasyonApiFactory factory) : IClassFixture<O
         Assert.All(boxes, l => Assert.Equal(new ReportPrice(100m, "USD", 41m), l.SalePrice));
     }
 
+    /// <summary>
+    /// No rate moves an amount by any digit, on no slip and in no report (design 13, review 09 I-1): not for rolls of 30.000 mm, whose
+    /// price per mm times their length is not the price again, nor for a card at two prices or in two currencies.
+    /// </summary>
+    [Theory]
+    [InlineData("two roll cards")]
+    [InlineData("a box of 12")]
+    [InlineData("two prices")]
+    [InlineData("two currencies")]
+    [InlineData("a price corrected before")]
+    public async Task No_amount_of_any_report_moves_with_a_rate(string what)
+    {
+        var rolls = what == "two roll cards";
+        var (world, unit, p, customer) = await StockedAsync(2, factor: rolls ? 30_000 : 12, stock: rolls ? 3_000_000 : 30_000);
+        OperationLine[] lines = what switch
+        {
+            "two roll cards" => [new(p[0], 40, unit, UnitPrice: 100, Currency: "USD"), new(p[1], 40, unit, UnitPrice: 100, Currency: "USD")],
+            "a box of 12" => [new(p[0], 1, unit, UnitPrice: 100, Currency: "USD"), new(p[1], 1000, unit, UnitPrice: 100, Currency: "USD")],
+            "two prices" => [new(p[0], 7, unit, UnitPrice: 100, Currency: "USD"), new(p[0], 140, UnitPrice: 8.3333m, Currency: "USD"), new(p[1], 1, UnitPrice: 5, Currency: "USD")],
+            "two currencies" => [new(p[0], 7, unit, UnitPrice: 100, Currency: "USD"), new(p[0], 5, UnitPrice: 9.99m, Currency: "EUR"), new(p[0], 2, UnitPrice: 300), new(p[1], 1, UnitPrice: 5, Currency: "EUR")],
+            _ => [new(p[0], 7, unit, UnitPrice: 100, Currency: "USD", Rate: 39), new(p[1], 3, unit, UnitPrice: 100, Currency: "USD")],
+        };
+        var sale = await SellAsync(world, customer, lines);
+        var id = sale.DeliveryNoteId!.Value;
+        if (what == "a price corrected before")
+        {
+            await PricedAsync(world, sale.MovementId, p[0], new SetSalePriceRequest(0, 101, unit, "USD"));
+        }
+
+        var (before, amounts) = (await ReportedAsync(world, p), await AmountsAsync(world));
+        if (rolls)
+        {
+            Assert.Equal([new ReportAmount("USD", 8_000m)], amounts);
+        }
+
+        foreach (var (usd, eur) in new[] { (41.5m, 48.25m), (42.123456m, 49m) }) // the second replaces the first
+        {
+            var slip = await SlipAsync(world.Admin, id);
+            Assert.All(slip.Lines, l => Assert.True(l.CanWriteRate));
+            var asked = slip.Lines.SelectMany(l => l.Rates).Select(r => r.Currency).Distinct();
+            var after = await WrittenAsync(world.Admin, id, new(
+                [.. asked.Select(c => new SlipRate(c, c == "USD" ? usd : eur))], Lines(slip, p), Replace: true));
+
+            Assert.Equal(before, await ReportedAsync(world, p));
+            Assert.Equal(amounts, await AmountsAsync(world));
+            Assert.False((await SlipAsync(world.Admin, id)).Header.LacksRate);
+            Assert.Equal(slip.Lines.Select(l => (l.UnitPrice, l.Currency, l.HasMixedPrices)), after.Lines.Select(l => (l.UnitPrice, l.Currency, l.HasMixedPrices)));
+            Assert.All(await RatesAsync(world, sale.MovementId), r => Assert.Equal(r.Item1 switch { "USD" => usd, "EUR" => eur, _ => null }, r.Item2));
+        }
+    }
+
+    /// <summary>A new price ends the rate of before it, and a rate written after it goes to the new price.</summary>
+    [Fact]
+    public async Task A_price_written_after_a_rate_has_its_own_rate_and_takes_another_one()
+    {
+        var (world, roll, p, customer) = await StockedAsync(1, factor: 30_000, stock: 3_000_000);
+        var sale = await SellAsync(world, customer, new OperationLine(p[0], 40, roll, UnitPrice: 100, Currency: "USD"));
+        var id = sale.DeliveryNoteId!.Value;
+        await WrittenAsync(world.Admin, id, Usd(41, [new(p[0], "USD", 0)]));
+
+        // The window opens with the price of the roll although a rate was written since, and the same price sent back is no new one.
+        var same = await PricedAsync(world, sale.MovementId, p[0], new SetSalePriceRequest(1, 100, roll, "USD", 42, " geç geldi "));
+        Assert.Equal((100m, (Guid?)roll), Otomasyon.Web.Ui.Operations.SalePriceScreen.Start(same));
+        Assert.Equal((0.00333333m, 42m, 2), (same.UnitPrice!.Value, same.Rate!.Value, same.Sequence));
+        Assert.Equal([(true, null, 41m, 42m, "geç geldi"), (true, null, null, 41m, null)], same.History.Select(h => (h.RateOnly, h.UnitPrice, h.PreviousRate, h.Rate, h.Note)));
+        Assert.Equal([new ReportAmount("USD", 4_000m)], await AmountsAsync(world));
+
+        var priced = await PricedAsync(world, sale.MovementId, p[0], new SetSalePriceRequest(2, 90, roll, "USD"));
+        Assert.Equal((0.003m, null, 3), (priced.UnitPrice, priced.Rate, priced.Sequence));
+        Assert.Equal((false, 0.00333333m, 42m), (priced.History[0].RateOnly, priced.History[0].PreviousUnitPrice!.Value, priced.History[0].PreviousRate!.Value));
+        Assert.Equal([("USD", null)], await RatesAsync(world, sale.MovementId));
+        var (before, slip) = (await ReportedAsync(world, p), await SlipAsync(world.Admin, id));
+        Assert.True(slip.Header.LacksRate);
+
+        await WrittenAsync(world.Admin, id, Usd(43, Lines(slip, p)));
+        Assert.Equal(before, await ReportedAsync(world, p));
+        Assert.Equal([("USD", 43m)], await RatesAsync(world, sale.MovementId));
+
+        // The rate is taken away again, and the slip says so.
+        await PricedAsync(world, sale.MovementId, p[0], new SetSalePriceRequest(4, 90, roll, "USD"));
+        Assert.True((await SlipAsync(world.Admin, id)).Header.LacksRate);
+        Assert.Equal([("USD", null)], await RatesAsync(world, sale.MovementId));
+        Assert.Equal(before, await ReportedAsync(world, p));
+
+        // In liras now: the rates of before mean nothing.
+        await PricedAsync(world, sale.MovementId, p[0], new SetSalePriceRequest(5, 4000, roll));
+        slip = await SlipAsync(world.Admin, id);
+        Assert.Equal((false, false, null), (slip.Header.LacksRate, slip.Lines[0].CanWriteRate, slip.Lines[0].Rate));
+        Assert.Equal([("TRY", null)], await RatesAsync(world, sale.MovementId));
+    }
+
+    /// <summary>One price at two rates is one price (review 09, M-3); the rate goes to all of its lines, over a written one only when asked.</summary>
+    [Fact]
+    public async Task Lines_that_differ_only_in_their_rate_have_one_price()
+    {
+        var (world, _, p, customer) = await StockedAsync(1);
+        var sale = await SellAsync(world, customer,
+            new OperationLine(p[0], 1, UnitPrice: 10, Currency: "USD", Rate: 40), new OperationLine(p[0], 2, UnitPrice: 10, Currency: "USD"));
+        var id = sale.DeliveryNoteId!.Value;
+        var slip = await SlipAsync(world.Admin, id);
+
+        var line = Assert.Single(slip.Lines);
+        Assert.Equal((10m, "USD", null, false, true), (line.UnitPrice!.Value, line.Currency, line.Rate, line.HasMixedPrices, line.LacksRate));
+        Assert.Equal([new DeliveryNoteRate("USD", null, true, true)], line.Rates);
+        await RefusedAsync(HttpStatusCode.BadRequest, world.Admin, id, Usd(41, Lines(slip, p)), SalePriceRules.HasRateMessage);
+        var after = await WrittenAsync(world.Admin, id, Usd(41, Lines(slip, p), replace: true));
+
+        Assert.Equal([new DeliveryNoteRate("USD", 41, false, true)], after.Lines[0].Rates);
+        Assert.Null(Assert.Single(await CorrectionsAsync(world, sale.MovementId)).PreviousCurrency); // there was no one rate before
+    }
+
+    [Fact]
+    public async Task The_last_sale_price_has_the_rate_that_stands()
+    {
+        var (world, box, p, customer) = await StockedAsync(1);
+        var sale = await SellAsync(world, customer,
+            new OperationLine(p[0], 1, box, UnitPrice: 100, Currency: "USD", Rate: 40), new OperationLine(p[0], 2, box, UnitPrice: 100, Currency: "USD"), new OperationLine(p[0], 1));
+
+        async Task<(decimal, string, decimal?, decimal?)> LastAsync() =>
+            (await world.Admin.GetFromJsonAsync<LastSalePriceResult>($"/api/stock/last-sale-price?partyId={customer}&productId={p[0]}", Ct))!.Price is { } last
+                ? (last.UnitPrice, last.Currency, last.Rate, last.Quantity) : default;
+        Assert.Equal((100m, "USD", null, 2m), await LastAsync());
+
+        await WrittenAsync(world.Admin, sale.DeliveryNoteId!.Value, Usd(41, [new(p[0], "USD", 0)], replace: true));
+        Assert.Equal((100m, "USD", 41m, 3m), await LastAsync()); // one rate for all of them, and the line without a price has none
+
+        await PricedAsync(world, sale.MovementId, p[0], new SetSalePriceRequest(1, 110, box, "USD", 42));
+        Assert.Equal((42m, 37m), ((await LastAsync()).Item3, (await LastAsync()).Item4));
+        await WrittenAsync(world.Admin, sale.DeliveryNoteId!.Value, Usd(43, [new(p[0], "USD", 2)], replace: true));
+        Assert.Equal((9.16666667m, "USD", 43m, 37m), await LastAsync());
+    }
+
     /// <summary>A box taken from two batches: the ledger keeps the unit of its parts but not how large it is, and the history still shows the price of the box.</summary>
     [Fact]
     public async Task A_box_split_over_two_batches_is_still_read_per_box()
@@ -137,48 +298,11 @@ public sealed class SlipRateTests(OtomasyonApiFactory factory) : IClassFixture<O
         var amounts = await AmountsAsync(world);
 
         await WrittenAsync(world.Admin, slip.Header.Id, new([new("EUR", 48)], Lines(slip, p)));
-        await WrittenAsync(world.Admin, slip.Header.Id, new([new("EUR", 49)], [new(p[0], 1)], Replace: true));
+        await WrittenAsync(world.Admin, slip.Header.Id, new([new("EUR", 49)], [new(p[0], "EUR", 1)], Replace: true));
 
         Assert.All((await world.Admin.MovementAsync(sale.MovementId)).Lines, l => Assert.Equal(new ReportPrice(1400, "EUR", 49), l.SalePrice));
-        Assert.Equal([12m, 12m], (await CorrectionsAsync(world, sale.MovementId)).Select(c => c.EnteredFactor));
         Assert.Equal(amounts, await AmountsAsync(world));
         Assert.Equal([new ReportAmount("EUR", 2800m)], amounts);
-    }
-
-    /// <summary>30.000 mm a roll at 100: eight decimals per mm do not give a thousand rolls back, so the rate alone is not written there.</summary>
-    [Fact]
-    public async Task What_a_rate_alone_would_move_by_a_kurus_is_refused_with_everything_else()
-    {
-        var (world, roll, p, customer) = await StockedAsync(2, factor: 30_000, stock: 30_000_000);
-        var sale = await SellAsync(world, customer,
-            new OperationLine(p[0], 1000, roll, UnitPrice: 100, Currency: "USD"), new OperationLine(p[1], 1, UnitPrice: 5, Currency: "USD"));
-        var id = sale.DeliveryNoteId!.Value;
-        var slip = await SlipAsync(world.Admin, id);
-
-        Assert.Equal([(true, false), (true, true)], p.Select(x => slip.Lines.Single(l => l.ProductId == x)).Select(l => (l.LacksRate, l.CanWriteRate)));
-        await RefusedAsync(HttpStatusCode.BadRequest, world.Admin, id, Usd(41, Lines(slip, p)), SalePriceRules.AmountMovesMessage);
-        Assert.Empty(await CorrectionsAsync(world, sale.MovementId));
-        Assert.Equal([new ReportAmount("USD", 100_005m)], await AmountsAsync(world));
-    }
-
-    [Fact]
-    public async Task A_product_at_two_prices_keeps_them_and_the_others_get_the_rate()
-    {
-        var (world, _, p, customer) = await StockedAsync(2);
-        var sale = await SellAsync(world, customer,
-            new OperationLine(p[0], 1, UnitPrice: 10, Currency: "USD"), new OperationLine(p[0], 1, UnitPrice: 12, Currency: "USD"),
-            new OperationLine(p[1], 1, UnitPrice: 5, Currency: "USD"));
-        var id = sale.DeliveryNoteId!.Value;
-        var slip = await SlipAsync(world.Admin, id);
-        var mixed = slip.Lines.Single(l => l.ProductId == p[0]);
-        Assert.Equal((true, true, false), (mixed.HasMixedPrices, mixed.LacksRate, mixed.CanWriteRate));
-
-        await RefusedAsync(HttpStatusCode.BadRequest, world.Admin, id, Usd(41, Lines(slip, p)), SalePriceRules.NoSinglePriceMessage);
-        Assert.Empty(await CorrectionsAsync(world, sale.MovementId));
-        var after = await WrittenAsync(world.Admin, id, Usd(41, Lines(slip, p[1])));
-
-        Assert.Equal([true, false], p.Select(x => after.Lines.Single(l => l.ProductId == x).LacksRate));
-        Assert.Equal([new ReportAmount("USD", 27m)], await AmountsAsync(world));
     }
 
     [Fact]
@@ -258,7 +382,7 @@ public sealed class SlipRateTests(OtomasyonApiFactory factory) : IClassFixture<O
         var (world, _, p, customer) = await StockedAsync(1);
         var sale = await SellAsync(world, customer, new OperationLine(p[0], 1, UnitPrice: 5, Currency: "USD"));
         var id = sale.DeliveryNoteId!.Value;
-        var form = Usd(41, [new(p[0], 0)]);
+        var form = Usd(41, [new(p[0], "USD", 0)]);
         var elsewhere = await StockWorld.CreateAsync(factory, world.Admin, true, "AA01");
         using var seller = await world.OperatorAsync([DeliveryNotePermissions.View, InventoryPermissions.PriceView]);
         using var blind = await world.OperatorAsync([DeliveryNotePermissions.View, InventoryPermissions.PriceChange]);
@@ -289,7 +413,7 @@ public sealed class SlipRateTests(OtomasyonApiFactory factory) : IClassFixture<O
         var sale = await SellAsync(world, customer,
             new OperationLine(p[0], 1, UnitPrice: 5, Currency: "USD"), new OperationLine(p[1], 1, UnitPrice: 5), new OperationLine(p[2], 1));
         var id = sale.DeliveryNoteId!.Value;
-        SlipRateLine[] line = [new(p[0], 0)];
+        SlipRateLine[] line = [new(p[0], "USD", 0)];
 
         foreach (var (request, field) in new (SetSlipRatesRequest, string)[]
         {
@@ -305,9 +429,11 @@ public sealed class SlipRateTests(OtomasyonApiFactory factory) : IClassFixture<O
             (new([new("USD", 41), new("EUR", 48)], line), "rates[1].rate"),
             (new([new("EUR", 48)], line), "lines[0].productId"),
             (Usd(41, [.. line, .. line]), "lines[1].productId"),
-            (Usd(41, [.. line, new(p[1], 0)]), "lines[1].productId"), // liras
-            (Usd(41, [.. line, new(p[2], 0)]), "lines[1].productId"), // no price
-            (Usd(41, [.. line, new(Guid.NewGuid(), 0)]), "lines[1].productId"),
+            (Usd(41, [.. line, new(p[1], "TRY", 0)]), "lines[1].productId"),
+            (Usd(41, [.. line, new(p[1], null, 0)]), "lines[1].productId"),
+            (Usd(41, [.. line, new(p[1], "USD", 0)]), "lines[1].productId"), // sold in liras
+            (Usd(41, [.. line, new(p[2], "USD", 0)]), "lines[1].productId"), // no price
+            (Usd(41, [.. line, new(Guid.NewGuid(), "USD", 0)]), "lines[1].productId"),
         })
         {
             using var response = await SendAsync(world.Admin, id, request);
@@ -327,7 +453,7 @@ public sealed class SlipRateTests(OtomasyonApiFactory factory) : IClassFixture<O
         var slip = await SlipAsync(world.Admin, sale.DeliveryNoteId!.Value);
 
         Assert.Equal((false, false, false), (slip.Header.LacksRate, slip.Lines[0].LacksRate, slip.Lines[0].CanWriteRate));
-        await RefusedAsync(HttpStatusCode.BadRequest, world.Admin, slip.Header.Id, Usd(41, Lines(slip, p)), SalePriceRules.ReversedMessage);
+        await RefusedAsync(HttpStatusCode.BadRequest, world.Admin, slip.Header.Id, Usd(41, [new(p[0], "USD", 0)]), SalePriceRules.ReversedMessage);
         Assert.Empty(await CorrectionsAsync(world, sale.MovementId));
     }
 
@@ -339,13 +465,15 @@ public sealed class SlipRateTests(OtomasyonApiFactory factory) : IClassFixture<O
         var rated = await SellAsync(world, customer, new OperationLine(p[0], 1, UnitPrice: 5, Currency: "USD", Rate: 40));
         var open = await SellAsync(world, customer, new OperationLine(p[0], 1, UnitPrice: 5, Currency: "USD"), new OperationLine(p[1], 1, UnitPrice: 5));
         var filled = await SellAsync(world, customer, new OperationLine(p[0], 1, UnitPrice: 5, Currency: "EUR"));
-        await WrittenAsync(world.Admin, filled.DeliveryNoteId!.Value, new([new("EUR", 48)], [new(p[0], 0)]));
+        await WrittenAsync(world.Admin, filled.DeliveryNoteId!.Value, new([new("EUR", 48)], [new(p[0], "EUR", 0)]));
         var turned = await SellAsync(world, customer, new OperationLine(p[0], 1, UnitPrice: 5));
         using (var foreign = await world.Admin.PostAsJsonAsync($"/api/stock/movements/{turned.MovementId}/sale-price/{p[0]}", new SetSalePriceRequest(0, 5, Currency: "EUR"), Ct))
         {
             Assert.Equal(HttpStatusCode.OK, foreign.StatusCode);
         }
 
+        var both = await SellAsync(world, customer, new OperationLine(p[0], 1, UnitPrice: 5, Currency: "USD"), new OperationLine(p[0], 1, UnitPrice: 6, Currency: "EUR"));
+        await WrittenAsync(world.Admin, both.DeliveryNoteId!.Value, new([new("USD", 41.5m), new("EUR", 48)], [new(p[0], "USD", 0), new(p[0], "EUR", 0)]));
         var undone = await SellAsync(world, customer, new OperationLine(p[0], 1, UnitPrice: 5, Currency: "USD"));
         await world.ReverseAsync(undone.MovementId, "Yanlış");
         using var blind = await world.OperatorAsync([DeliveryNotePermissions.View, DeliveryNotePermissions.Export]);
@@ -356,11 +484,13 @@ public sealed class SlipRateTests(OtomasyonApiFactory factory) : IClassFixture<O
         Assert.Equal([turned.DeliveryNoteCode!, open.DeliveryNoteCode!], missing.Items.Select(n => n.Code));
         Assert.Equal(2, missing.Total);
         Assert.Equal(missing.Items.Select(n => n.Id), all.Items.Where(n => n.LacksRate).Select(n => n.Id));
-        Assert.Equal((6, true), (all.Total, all.Items.Any(n => n.Id == rated.DeliveryNoteId || n.Id == lira.DeliveryNoteId)));
+        Assert.Equal((7, true), (all.Total, all.Items.Any(n => n.Id == rated.DeliveryNoteId || n.Id == lira.DeliveryNoteId)));
 
         var (rows, _) = await ReportExportTests.FileAsync(world.Admin, "teslim-fisleri", here + "&missingRate=true");
         Assert.Equal([turned.DeliveryNoteCode!, open.DeliveryNoteCode!, open.DeliveryNoteCode!], ReportExportTests.Column(rows, "Fiş no"));
         Assert.Equal([DeliveryNoteTexts.NoRate, DeliveryNoteTexts.NoRate, string.Empty], ReportExportTests.Column(rows, "Kur durumu"));
+        (rows, _) = await ReportExportTests.FileAsync(world.Admin, "teslim-fisleri", here);
+        Assert.Contains("USD 41,5 · EUR 48", ReportExportTests.Column(rows, "Kur durumu"));
 
         // Whether a price lacks a rate is said to nobody who may not see the price, not even by a filter.
         Assert.DoesNotContain((await ListAsync(blind, here)).Items, n => n.LacksRate);

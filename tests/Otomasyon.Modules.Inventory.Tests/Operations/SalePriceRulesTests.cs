@@ -28,35 +28,44 @@ public sealed class SalePriceRulesTests
     public void A_price_per_entered_unit_becomes_a_price_per_base_unit(int price, int factor, string expected) =>
         Assert.Equal(decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture), SalePriceRules.ToBase(price, factor));
 
-    /// <summary>What the reports count before and after a correction that keeps the price that stands (1.000 boxes, belts in mm).</summary>
-    [Theory]
-    [InlineData("100", 12, 12_000, true)] // 99.999,99996 is 100.000,0000 to four decimals
-    [InlineData("9.99", 7, 7_000, true)]
-    [InlineData("100", 30_000, 30_000_000, false)] // 99.999,90
-    [InlineData("0.0125", 1, 7, true)]
-    [InlineData("0", 12, 12_000, true)]
-    [InlineData("999999999", 1, 999_999_999, true)]
-    public void A_correction_with_the_same_price_keeps_the_amount_or_is_known_not_to(string price, int factor, int quantity, bool keeps)
+    /// <summary>A rate written alone never touches the price: that stays the last one written, or the one of the lines.</summary>
+    [Fact]
+    public void A_rate_alone_leaves_the_price_that_stands_and_goes_to_its_currency()
     {
-        var line = new SaleLinePrice(decimal.Parse(price, System.Globalization.CultureInfo.InvariantCulture), "USD", null, factor, quantity);
+        SaleLinePrice[] roll = [new(100, "USD", null, 30_000, 1_200_000)];
+        SaleCorrection first = new(1, null, "USD", 41, RateOnly: true), price = new(2, 0.004m, "USD", 40), later = new(3, null, "USD", 42, RateOnly: true);
 
-        Assert.Equal(keeps, SalePriceRules.KeepsAmount([line], SalePriceRules.Current([line], []).UnitPrice!.Value));
-    }
-
-    /// <summary>A piece typed with four decimals beside its box: few of them come to the same kuruş, many do not.</summary>
-    [Theory]
-    [InlineData(6, true)]
-    [InlineData(140, false)] // 1.166,662 and 1.166,66667
-    public void Lines_in_two_units_keep_their_amount_only_to_the_kurus(int pieces, bool keeps)
-    {
-        SaleLinePrice[] lines = [new(100, "USD", null, 12, 12), new(8.3333m, "USD", null, 1, pieces)];
-
-        Assert.Equal(keeps, SalePriceRules.KeepsAmount(lines, SalePriceRules.Current(lines, []).UnitPrice!.Value));
+        Assert.Equal(new SalePrice(0.00333333m, "USD", 41, 1), SalePriceRules.Current(roll, [first]));
+        Assert.Equal(new SalePrice(0.004m, "USD", 40, 2), SalePriceRules.Current(roll, [first, price])); // the rate of before the price is over
+        Assert.Equal(new SalePrice(0.004m, "USD", 42, 3), SalePriceRules.Current(roll, [later, price, first]));
+        Assert.Equal(new SalePrice(0.004m, "USD", null, 4), SalePriceRules.Current(roll, [first, price, later, new(4, null, "USD", null, RateOnly: true)])); // taken away
+        Assert.Equal(new SalePrice(0.004m, "EUR", null, 4), SalePriceRules.Current(roll, [first, new(4, 0.004m, "EUR", null)])); // another currency
     }
 
     [Fact]
-    public void An_amount_too_large_to_work_out_is_not_said_to_stay() =>
-        Assert.False(SalePriceRules.KeepsAmount([new(99_999_999_999_999m, "USD", null, 0.000001m, 999_999_999_999_999m)], 99_999_999_999_999m));
+    public void Every_foreign_currency_of_the_lines_has_its_own_rate()
+    {
+        SaleLinePrice[] lines = [new(10, "USD", 40, 1, 1), new(10, "USD", null, 1, 1), new(12, "EUR", null, 1, 1), new(300, "TRY", null, 1, 1), new(null, null, null, 1, 1)];
+
+        Assert.Equal([("USD", null, true, true), ("EUR", null, true, false)], Read([]));
+        Assert.Equal([("USD", 41m, false, true), ("EUR", null, true, false)], Read([new(1, null, "USD", 41, RateOnly: true)]));
+        Assert.Equal([("USD", 41m, false, true), ("EUR", 48m, false, true)], Read([new(1, null, "USD", 41, RateOnly: true), new(2, null, "EUR", 48, RateOnly: true)]));
+        Assert.Equal([("EUR", null, true, false)], Read([new(1, null, "USD", 41, RateOnly: true), new(2, 5, "EUR", null)]));
+        Assert.Empty(Read([new(1, 5, "TRY", null)]));
+
+        List<(string, decimal?, bool, bool)> Read(SaleCorrection[] corrections) =>
+            [.. SalePriceRules.Rates(lines, corrections).Select(r => (r.Currency, r.Rate, r.Lacks, r.IsWritten))];
+    }
+
+    /// <summary>Lines that differ only in their exchange rate were not sold at different prices (review 09, M-3).</summary>
+    [Fact]
+    public void Another_rate_is_no_other_price()
+    {
+        SaleLinePrice[] lines = [new(10, "USD", 40, 1, 1), new(10, "USD", null, 1, 1)];
+
+        Assert.Equal(new SalePrice(10, "USD", null, 0), SalePriceRules.Current(lines, []));
+        Assert.Equal(new SalePrice(10, "USD", 41, 1), SalePriceRules.Current(lines, [new(1, null, "USD", 41, RateOnly: true)]));
+    }
 
     [Fact]
     public void Only_a_sale_and_a_delivery_have_a_price_to_correct()
@@ -76,7 +85,7 @@ public sealed class SalePriceRulesTests
         Assert.Equal(new SalePrice(2, "TRY", null, 0), SalePriceRules.Current(sameInBase, []));
         Assert.Equal(new SalePrice(null, null, null, 0), SalePriceRules.Current(mixed, []));
         Assert.Equal(new SalePrice(null, null, null, 0), SalePriceRules.Current([new(null, null, null, 1, 1)], []));
-        Assert.Equal(new SalePrice(7, "USD", 41, 2), SalePriceRules.Current(mixed, [new(9, "TRY", null, 1), new(7, "USD", 41, 2)]));
+        Assert.Equal(new SalePrice(7, "USD", 41, 2), SalePriceRules.Current(mixed, [new(1, 9, "TRY", null), new(2, 7, "USD", 41)]));
     }
 
     /// <summary>A price is typed with four decimals, so one agreed per box cannot be typed exactly per piece: the two are the same price.</summary>
@@ -136,7 +145,7 @@ public sealed class SalePriceRulesTests
         Assert.True(SalePriceRules.HasPrice([new(100, "TRY", null, 1, 1), new(90, "TRY", null, 1, 1)], []));
         Assert.True(SalePriceRules.HasPrice([new(100, "TRY", null, 1, 1), new(null, null, null, 1, 1)], []));
         Assert.False(SalePriceRules.HasPrice([new(null, null, null, 1, 1)], []));
-        Assert.True(SalePriceRules.HasPrice([new(null, null, null, 1, 1)], [new(0, "TRY", null, 1)]));
+        Assert.True(SalePriceRules.HasPrice([new(null, null, null, 1, 1)], [new(1, 0, "TRY", null)]));
         Assert.True(SalePriceRules.HasPrice([new(0, "TRY", null, 1, 1)], [])); // Given away is a price.
     }
 

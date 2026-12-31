@@ -44,7 +44,7 @@ internal sealed class DeliveryNoteExportSource(DeliveryNoteService notes, Invent
             [
                 n.Note.Code, n.Note.CreatedAt, DeliveryNoteTexts.Source(n.Note.OrderId is not null), n.Note.IsCancelled ? DeliveryNoteTexts.Cancelled : null,
                 n.Note.BranchCode, n.Note.PartyCode, n.Note.PartyName, n.Note.OrderCode, n.Note.ReceivedBy, n.Note.CreatedByName,
-                l.InternalCode, l.Designation, l.BrandName, l.Quantity, l.BaseUnitName, l.UnitPrice, l.Currency, l.Rate, l.LacksRate ? DeliveryNoteTexts.NoRate : null,
+                l.InternalCode, l.Designation, l.BrandName, l.Quantity, l.BaseUnitName, l.UnitPrice, l.Currency ?? (l.Rates is [var one] ? one.Currency : null), l.Rate, DeliveryNoteTexts.RateState(l),
             ])));
         }, cancellationToken);
 }

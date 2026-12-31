@@ -441,8 +441,11 @@
         || (signal.DocumentId is { } named && detail?.Fetches.Any(f => f.TransferId == named) == true)
         || (signal.Topic == LiveTopic.Picking && detail is { } listed && LiveMatch.Concerns(signal, listed.Header.BranchId))
         || (signal.Topic == LiveTopic.Reservations && signal.DocumentId is null && signal.ProductIds.Count == 0)
-        || (detail is { Header: { Type: CustomerOrderType.Order, IsOpen: true } header } shown
+        || (detail is { Header: var header } shown && (header is { Type: CustomerOrderType.Order, IsOpen: true } || LacksSlipRate(signal, shown))
             && LiveMatch.Concerns(signal, header.BranchId) && LiveMatch.TouchesAny(signal, shown.Lines.Select(l => l.ProductId)));
+
+    /// <summary>"Kur gir" of a slip says only that a price of its products was written; the order may be closed by then (review 09, M-4).</summary>
+    private static bool LacksSlipRate(LiveSignal signal, OrderDetail shown) => signal.Topic == LiveTopic.Stock && shown.DeliveryNotes.Any(n => n.LacksRate);
 
     private bool disposed;
 

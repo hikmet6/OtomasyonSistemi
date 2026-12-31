@@ -2,11 +2,13 @@ namespace Otomasyon.Modules.Inventory.Contracts;
 
 /// <summary>
 /// One write of a written sale's price (Fiyat düzeltmesi, T2-04 K25), per base unit: the price written, the one it replaced
-/// (empty when there was none or the lines had different ones), why, and who wrote it when. Only added, never changed.
+/// (empty when there was none or the lines had different ones), why, and who wrote it when. Only added, never changed. One that
+/// is <see cref="RateOnly"/> names no price: it wrote the exchange rate of <see cref="Currency"/> in the place of
+/// <see cref="PreviousRate"/> (<see cref="PreviousCurrency"/> is empty when the lines had different rates).
 /// </summary>
 public sealed record SalePriceChange(
     int Sequence,
-    decimal UnitPrice,
+    decimal? UnitPrice,
     string Currency,
     decimal? Rate,
     decimal? PreviousUnitPrice,
@@ -14,7 +16,10 @@ public sealed record SalePriceChange(
     decimal? PreviousRate,
     string? Note,
     DateTimeOffset CreatedAt,
-    string? CreatedByName);
+    string? CreatedByName)
+{
+    public bool RateOnly { get; init; }
+}
 
 /// <summary>
 /// A price the ledger lines of a sale were written with, per the unit they were entered in, and how much (in base units) was
@@ -61,11 +66,11 @@ public sealed record SetSalePriceRequest(
 /// <summary>The exchange rate of the invoice's day for one foreign currency: how many TRY one of it is.</summary>
 public sealed record SlipRate(string? Currency, decimal? Rate);
 
-/// <summary>A product of the slip that gets the rate of its currency, with the <see cref="DeliveryNoteLine.PriceSequence"/> the caller read.</summary>
-public sealed record SlipRateLine(Guid ProductId, int Sequence);
+/// <summary>A product of the slip that gets the rate of one of its currencies, with the <see cref="DeliveryNoteLine.PriceSequence"/> the caller read.</summary>
+public sealed record SlipRateLine(Guid ProductId, string? Currency, int Sequence);
 
 /// <summary>
 /// "Kur gir" (<c>POST /api/delivery-notes/{id}/rates</c>): writes a rate to the foreign prices of a slip and nothing else, all of
-/// <see cref="Lines"/> or none. A line that has another rate is only written with <see cref="Replace"/>. Sent again it writes nothing more.
+/// <see cref="Lines"/> or none. Another rate that is there is only replaced with <see cref="Replace"/>. Sent again it writes nothing more.
 /// </summary>
 public sealed record SetSlipRatesRequest(IReadOnlyList<SlipRate>? Rates, IReadOnlyList<SlipRateLine>? Lines, bool Replace = false);

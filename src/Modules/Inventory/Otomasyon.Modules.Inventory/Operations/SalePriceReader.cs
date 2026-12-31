@@ -11,18 +11,13 @@ namespace Otomasyon.Modules.Inventory.Operations;
 internal sealed record SaleProductPrice(
     SalePrice Current, IReadOnlyList<SaleLinePrice> Written, IReadOnlyList<SalePriceCorrection> Corrections)
 {
+    /// <summary>The exchange rates that stand, one entry for each foreign currency.</summary>
+    public IReadOnlyList<SaleRate> Rates { get; } = SalePriceRules.Rates(Written, SalePriceReader.Of(Corrections));
+
     public bool HasPrice => Corrections.Count > 0 || Written.Any(l => l.UnitPrice is not null);
 
     /// <summary>The lines carry different prices and no correction has replaced them.</summary>
     public bool IsMixed => Current.UnitPrice is null && HasPrice;
-}
-
-/// <summary>A product of a movement whose foreign price has no exchange rate.</summary>
-internal sealed record LackedRate
-{
-    public Guid MovementId { get; init; }
-
-    public Guid ProductId { get; init; }
 }
 
 /// <summary>
@@ -62,7 +57,7 @@ internal static class SalePriceReader
                         l.UnitPrice, l.PriceCurrency, l.PriceRate, Factor(l.ProductId, l.Quantity, l.EnteredQuantity, l.EnteredUnitId), l.Quantity)).ToList();
                     var corrected = corrections[g.Key].ToList();
                     return new SaleProductPrice(
-                        SalePriceRules.Current(written, [.. corrected.Select(c => new SalePrice(c.UnitPrice, c.Currency, c.Rate, c.Sequence))]),
+                        SalePriceRules.Current(written, Of(corrected)),
                         written,
                         corrected);
                 });
@@ -74,22 +69,34 @@ internal static class SalePriceReader
     }
 
     /// <summary>
-    /// The products of a sale or a delivery that still counts whose price is in a foreign currency and has no exchange rate: of the
-    /// latest correction, else of any line it was written with. The one rule of the slip, its list, its filter and its file.
+    /// The movements that still count with a price that stands in a foreign currency and has no exchange rate, one entry for each such
+    /// line or correction: <see cref="SalePriceRules.Rates"/> in SQL, for the list of slips, its filter and its file.
     /// </summary>
-    public static IQueryable<LackedRate> LackingRate(this InventoryDbContext db)
+    public static IQueryable<Guid> LackingRate(this InventoryDbContext db)
     {
-        var corrections = db.SalePriceCorrections;
+        var all = db.SalePriceCorrections.AsNoTracking();
+        var prices = all.Where(c => !c.RateOnly);
+        var alone = all.Where(c => c.RateOnly);
         var written = db.StockMovementLines.AsNoTracking()
-            .Where(l => l.UnitPrice != null && l.PriceRate == null && l.PriceCurrency != null && l.PriceCurrency != "" && l.PriceCurrency != CurrencyRules.Default
-                && !corrections.Any(c => c.MovementId == l.MovementId && c.ProductId == l.ProductId))
-            .Select(l => new LackedRate { MovementId = l.MovementId, ProductId = l.ProductId });
-        var corrected = corrections.AsNoTracking()
-            .Where(c => c.Rate == null && c.Currency != CurrencyRules.Default
-                && !corrections.Any(later => later.MovementId == c.MovementId && later.ProductId == c.ProductId && later.Sequence > c.Sequence))
-            .Select(c => new LackedRate { MovementId = c.MovementId, ProductId = c.ProductId });
-        return written.Concat(corrected).Where(x => !db.StockMovements.Any(m => m.ReversesMovementId == x.MovementId));
+            .Where(l => l.UnitPrice != null && l.PriceCurrency != null && l.PriceCurrency != "" && l.PriceCurrency != CurrencyRules.Default
+                && !prices.Any(p => p.MovementId == l.MovementId && p.ProductId == l.ProductId)
+                && (l.PriceRate == null || alone.Any(c => c.MovementId == l.MovementId && c.ProductId == l.ProductId && c.Currency == l.PriceCurrency))
+                && !alone.Any(c => c.MovementId == l.MovementId && c.ProductId == l.ProductId && c.Currency == l.PriceCurrency && c.Rate != null
+                    && !alone.Any(later => later.MovementId == c.MovementId && later.ProductId == c.ProductId && later.Currency == c.Currency && later.Sequence > c.Sequence)))
+            .Select(l => l.MovementId);
+        var corrected = prices
+            .Where(p => p.Currency != CurrencyRules.Default
+                && !prices.Any(later => later.MovementId == p.MovementId && later.ProductId == p.ProductId && later.Sequence > p.Sequence)
+                && (p.Rate == null || alone.Any(c => c.MovementId == p.MovementId && c.ProductId == p.ProductId && c.Currency == p.Currency && c.Sequence > p.Sequence))
+                && !alone.Any(c => c.MovementId == p.MovementId && c.ProductId == p.ProductId && c.Currency == p.Currency && c.Sequence > p.Sequence && c.Rate != null
+                    && !alone.Any(later => later.MovementId == c.MovementId && later.ProductId == c.ProductId && later.Currency == c.Currency && later.Sequence > c.Sequence)))
+            .Select(p => p.MovementId);
+        return written.Concat(corrected).Where(id => !db.StockMovements.Any(m => m.ReversesMovementId == id));
     }
+
+    /// <summary>The stored writes as the rules read them.</summary>
+    public static IReadOnlyCollection<SaleCorrection> Of(IEnumerable<SalePriceCorrection> corrections) =>
+        [.. corrections.Select(c => new SaleCorrection(c.Sequence, c.UnitPrice, c.Currency, c.Rate, c.RateOnly))];
 
     /// <summary>The price of a product of a movement in what <see cref="ReadAsync"/> read; none when it is not in it.</summary>
     public static SaleProductPrice Of(
