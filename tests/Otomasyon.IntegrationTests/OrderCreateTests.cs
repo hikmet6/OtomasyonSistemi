@@ -8,6 +8,7 @@ using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Parties.Contracts;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -111,6 +112,8 @@ public sealed class OrderCreateTests(OtomasyonApiFactory factory) : IClassFixtur
         var serial = await world.BearingAsync(tracking: TrackingType.Serial);
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         var supplier = await world.Admin.CreatePartyAsync(isSupplier: true);
+        var passive = await world.Admin.PostAsync<PartySummary>(
+            "/api/parties", new SavePartyRequest(CatalogTestData.NewName("Cari"), PartyKind.Company, IsCustomer: true, IsActive: false));
         var form = OrderTestData.Order(world, customer.Id, new OperationLine(product.Id, 1));
 
         async Task<(string, string)> RefusedAsync(CreateOrderRequest request)
@@ -121,6 +124,8 @@ public sealed class OrderCreateTests(OtomasyonApiFactory factory) : IClassFixtur
 
         Assert.Equal(("partyId", OperationRules.CustomerRequiredMessage), await RefusedAsync(form with { PartyId = Guid.Empty }));
         Assert.Equal(("partyId", StockOperations.NotCustomerMessage), await RefusedAsync(form with { PartyId = supplier.Id }));
+        Assert.Equal(("partyId", "Cari bulunamadı."), await RefusedAsync(form with { PartyId = Guid.NewGuid() }));
+        Assert.Equal(("partyId", "Pasif bir cari seçilemez."), await RefusedAsync(form with { PartyId = passive.Id }));
         Assert.Equal(("branchId", OperationRules.LocationRequiredMessage), await RefusedAsync(form with { BranchId = Guid.Empty }));
         Assert.Equal(("expiresAt", ReservationRules.NoExpiryMessage), await RefusedAsync(form with { ExpiresAt = OrderTestData.Today.AddDays(2) }));
         Assert.Equal(("deliveryDate", OrderRules.PastDeliveryMessage), await RefusedAsync(form with { DeliveryDate = OrderTestData.Today.AddDays(-1) }));
