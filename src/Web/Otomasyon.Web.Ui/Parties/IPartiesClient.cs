@@ -34,7 +34,7 @@ public interface IPartiesClient
 
     Task<ApiResult<PartySummary>> UpdateAsync(Guid id, SavePartyRequest request);
 
-    /// <summary>"Müşteriye çevir": the candidate becomes a customer, whatever else was changed on the card meanwhile.</summary>
+    /// <summary>"Müşteriye çevir": the candidate becomes a customer, whatever else was changed on the card meanwhile; refused when it is no candidate any more.</summary>
     Task<ApiResult<PartySummary>> MakeCustomerAsync(Guid id);
 }
 
@@ -44,6 +44,7 @@ public static class CandidateTexts
     public const string Candidate = "Aday";
     public const string MakeCustomer = "Müşteriye çevir";
     public const string Made = "Cari artık müşteri.";
+    public const string WasCustomer = "Müşteri olmuş bir cari yeniden aday yapılamaz.";
 
     public static async Task<bool> ConfirmAsync(IDialogService dialogs, string title) =>
         await dialogs.ShowMessageBoxAsync(MakeCustomer, $"{title} müşteri yapılsın mı? Müşteri yeniden aday yapılamaz.", yesText: MakeCustomer, cancelText: "Vazgeç") == true;

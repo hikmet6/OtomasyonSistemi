@@ -4,22 +4,23 @@ using Otomasyon.Modules.Parties.Persistence;
 
 namespace Otomasyon.Modules.Parties;
 
-/// <summary>Makes a candidate a customer. An edit written at the same moment is not lost: the card is read again and the flag set on what it is then.</summary>
+/// <summary>
+/// Makes a candidate a customer. An edit written at the same moment is not lost: the card is read again and the flag set on what it is
+/// then, as often as it takes. A try fails only when another save went through, so the tries end with the edits.
+/// </summary>
 internal sealed class PartyConversion(PartiesDbContext db) : IPartyConversion
 {
-    private const int Attempts = 5;
-
-    public async Task<PartyReference?> MakeCustomerAsync(Guid id, CancellationToken cancellationToken = default)
+    public async Task<PartyConversionResult> MakeCustomerAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        for (var attempt = 1; ; attempt++)
+        while (true)
         {
             var party = await db.Parties.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
             if (party is null)
             {
-                return null;
+                return new(PartyConversionOutcome.NotFound);
             }
 
-            if (!party.IsCustomer)
+            if (party.IsCandidate)
             {
                 db.Attach(party);
                 try
@@ -28,7 +29,7 @@ internal sealed class PartyConversion(PartiesDbContext db) : IPartyConversion
                     party.IsCandidate = false;
                     await db.SaveChangesAsync(cancellationToken);
                 }
-                catch (DbUpdateConcurrencyException) when (attempt < Attempts)
+                catch (DbUpdateConcurrencyException)
                 {
                     continue;
                 }
@@ -38,7 +39,9 @@ internal sealed class PartyConversion(PartiesDbContext db) : IPartyConversion
                 }
             }
 
-            return new PartyReference(party.Id, party.Code, party.Title, party.IsSupplier, party.IsActive, party.IsCustomer, party.IsCandidate);
+            return new(
+                party.IsCustomer ? PartyConversionOutcome.Customer : PartyConversionOutcome.NotCandidate,
+                new PartyReference(party.Id, party.Code, party.Title, party.IsSupplier, party.IsActive, party.IsCustomer, party.IsCandidate));
         }
     }
 }

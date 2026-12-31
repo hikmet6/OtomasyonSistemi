@@ -12,7 +12,7 @@ using Otomasyon.Modules.Parties.Persistence;
 namespace Otomasyon.Modules.Parties.Persistence.Migrations
 {
     [DbContext(typeof(PartiesDbContext))]
-    [Migration("20261231231127_PartyCandidate")]
+    [Migration("20261231232536_PartyCandidate")]
     partial class PartyCandidate
     {
         /// <inheritdoc />
@@ -107,6 +107,16 @@ namespace Otomasyon.Modules.Parties.Persistence.Migrations
                     b.Property<Guid?>("UpdatedBy")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("WasCustomer")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("WasSupplier")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.HasKey("Id");
 
                     b.HasIndex("Title");
@@ -118,7 +128,7 @@ namespace Otomasyon.Modules.Parties.Persistence.Migrations
 
                     b.ToTable("Parties", "parties", t =>
                         {
-                            t.HasCheckConstraint("CK_Parties_Candidate", "NOT ([IsCandidate] = 1 AND [IsCustomer] = 1)");
+                            t.HasCheckConstraint("CK_Parties_Candidate", "[IsCandidate] = 0 OR ([IsCustomer] = 0 AND [WasCustomer] = 0)");
                         });
                 });
 #pragma warning restore 612, 618

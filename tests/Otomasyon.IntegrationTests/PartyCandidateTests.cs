@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -12,10 +13,10 @@ using Otomasyon.Modules.Parties.Contracts;
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>"Aday müşteri" (CRM-02): how a card becomes a candidate and a customer, what leaves its state alone, and who still refuses it.</summary>
-public sealed class PartyCandidateTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+public sealed partial class PartyCandidateTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
     private const string Both = "Bir cari aynı anda hem müşteri hem aday müşteri olamaz.";
-    private const string Again = "Müşteri yeniden aday müşteri yapılamaz.";
+    private const string Again = "Müşteri olmuş bir cari yeniden aday müşteri yapılamaz.";
     private const string Retail = "Perakende carisi aday müşteri yapılamaz.";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -59,6 +60,29 @@ public sealed class PartyCandidateTests(OtomasyonApiFactory factory) : IClassFix
         Assert.True(stored.IsSupplier);
     }
 
+    /// <summary>Taking "Müşteri" off the card first is no way round; saving it as a candidate stays refused after any number of saves.</summary>
+    [Fact]
+    public async Task Whoever_was_a_customer_never_becomes_a_candidate()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var made = await CandidateAsync(admin);
+        await ConvertAsync(made.Id);
+        foreach (var card in new[] { await admin.CreatePartyAsync(isSupplier: false), made })
+        {
+            for (var save = 0; save < 2; save++)
+            {
+                using var saved = await PutAsync(admin, card, Request());
+                Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+            }
+
+            using var response = await PutAsync(admin, card, Request() with { IsCandidate = true });
+
+            Assert.Equal(("isCandidate", Again), await StockOperationTestData.FieldErrorAsync(response));
+            var stored = await GetAsync(admin, card.Id);
+            Assert.Equal(("-", true), (StateOf(stored), stored.WasCustomer));
+        }
+    }
+
     [Fact]
     public async Task A_new_card_is_not_both()
     {
@@ -70,16 +94,23 @@ public sealed class PartyCandidateTests(OtomasyonApiFactory factory) : IClassFix
     }
 
     [Fact]
-    public async Task The_database_takes_no_card_that_is_both()
+    public async Task The_database_takes_no_candidate_that_is_or_was_a_customer()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
         var card = await CandidateAsync(admin);
+        var former = await admin.CreatePartyAsync(isSupplier: false);
+        using var saved = await PutAsync(admin, former, Request());
 
         await using var scope = factory.Services.CreateAsyncScope();
         var refused = await Assert.ThrowsAsync<SqlException>(() =>
             Database(scope).Database.ExecuteSqlAsync($"UPDATE parties.Parties SET IsCustomer = 1 WHERE Id = {card.Id}", Ct));
 
+        var again = await Assert.ThrowsAsync<SqlException>(() =>
+            Database(scope).Database.ExecuteSqlAsync($"UPDATE parties.Parties SET IsCandidate = 1 WHERE Id = {former.Id}", Ct));
+
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         Assert.Contains("CK_Parties_Candidate", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("CK_Parties_Candidate", again.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -116,6 +147,22 @@ public sealed class PartyCandidateTests(OtomasyonApiFactory factory) : IClassFix
         Assert.Equal("M", StateOf(await GetAsync(admin, opened.Id)));
     }
 
+    /// <summary>A caller that sends no version writes over the conversion, as over any other edit: the card is neither, but it was a customer.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    public async Task A_late_save_without_a_version_takes_the_customer_off_but_not_the_fact(bool? candidate)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var card = await CandidateAsync(admin);
+        await ConvertAsync(card.Id);
+
+        using var late = await PutAsync(admin, card, Request() with { IsCandidate = candidate });
+
+        var stored = await GetAsync(admin, card.Id);
+        Assert.Equal((HttpStatusCode.OK, "-", true), (late.StatusCode, StateOf(stored), stored.WasCustomer));
+    }
+
     [Fact]
     public async Task Becoming_a_customer_changes_nothing_else_and_may_be_repeated()
     {
@@ -127,11 +174,59 @@ public sealed class PartyCandidateTests(OtomasyonApiFactory factory) : IClassFix
         var after = await GetAsync(admin, card.Id);
         var again = await ConvertAsync(card.Id);
 
-        Assert.Equal(new PartyReference(card.Id, card.Code, card.Title, IsSupplier: true, IsActive: false, IsCustomer: true), first);
+        Assert.Equal(new PartyReference(card.Id, card.Code, card.Title, IsSupplier: true, IsActive: false, IsCustomer: true), first.Party);
+        Assert.Equal(PartyConversionOutcome.Customer, first.Outcome);
         Assert.Equal(first, again);
-        Assert.Equal(card with { IsCustomer = true, IsCandidate = false, UpdatedAt = after.UpdatedAt, RowVersion = after.RowVersion }, after);
+        Assert.Equal(card with { IsCustomer = true, IsCandidate = false, WasCustomer = true, UpdatedAt = after.UpdatedAt, RowVersion = after.RowVersion }, after);
         Assert.Equal(after, await GetAsync(admin, card.Id));
-        Assert.Null(await ConvertAsync(Guid.NewGuid()));
+        Assert.Equal(new(PartyConversionOutcome.NotFound), await ConvertAsync(Guid.NewGuid()));
+    }
+
+    /// <summary>The owner chose "Müşteri değil" while the button was still on somebody's screen.</summary>
+    [Fact]
+    public async Task A_card_that_is_neither_is_not_made_a_customer()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var card = await admin.PostAsync<PartySummary>("/api/parties", Request());
+
+        var result = await ConvertAsync(card.Id);
+        using var pressed = await admin.PostAsync($"/api/parties/{card.Id}/make-customer", null, Ct);
+
+        Assert.Equal((PartyConversionOutcome.NotCandidate, card.Id), (result.Outcome, result.Party!.Id));
+        Assert.Equal(HttpStatusCode.Conflict, pressed.StatusCode);
+        Assert.Contains("aday müşteri değil", await pressed.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.Equal(card, await GetAsync(admin, card.Id));
+    }
+
+    /// <summary>Somebody saves the card just before each of the conversion's first writes: it neither throws nor loses the last edit.</summary>
+    [Fact]
+    public async Task A_conversion_goes_on_after_every_edit_that_gets_in_before_it()
+    {
+        const int Edits = 8;
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var card = await CandidateAsync(admin);
+        var (writes, editing) = (0, false);
+        PartyConversionResult result;
+        using (var commands = new CommandCounter(factory, "PartiesDbContext"))
+        {
+            commands.Before = text =>
+            {
+                if (editing || !text.Contains("UPDATE [parties].[Parties]", StringComparison.Ordinal) || ++writes > Edits)
+                {
+                    return;
+                }
+
+                editing = true;
+                var saved = Task.Run(() => PutAsync(admin, card, Request() with { Phone = $"0216 {writes}", IsCandidate = true }), Ct).GetAwaiter().GetResult();
+                editing = false;
+                Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+            };
+            result = await ConvertAsync(card.Id);
+        }
+
+        var after = await GetAsync(admin, card.Id);
+        Assert.Equal((Edits + 1, PartyConversionOutcome.Customer), (writes, result.Outcome));
+        Assert.Equal(("M", $"0216 {Edits}", true), (StateOf(after), after.Phone, after.IsSupplier));
     }
 
     [Fact]
@@ -144,7 +239,7 @@ public sealed class PartyCandidateTests(OtomasyonApiFactory factory) : IClassFix
 
             var found = await StartLine.RunAsync(8, _ => ConvertAsync(card.Id));
 
-            Assert.All(found, party => Assert.True(party is { IsCustomer: true, IsCandidate: false }));
+            Assert.All(found, party => Assert.True(party.Party is { IsCustomer: true, IsCandidate: false }));
         }
     }
 
@@ -225,6 +320,19 @@ public sealed class PartyCandidateTests(OtomasyonApiFactory factory) : IClassFix
     }
 
     [Fact]
+    public async Task Goods_come_in_from_a_candidate_only_when_it_is_a_supplier()
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "AA01");
+        var (only, supplier) = (await CandidateAsync(world.Admin), await CandidateAsync(world.Admin, supplier: true));
+
+        using var refused = await world.Admin.OpenReceiptAsync(ReceiptTestData.Open(world, supplierId: only.Id));
+        var opened = await world.Admin.OpenedReceiptAsync(ReceiptTestData.Open(world, supplierId: supplier.Id));
+
+        Assert.Equal("supplierId", (await StockOperationTestData.FieldErrorAsync(refused)).Field);
+        Assert.Equal(supplier.Id, opened.SupplierId);
+    }
+
+    [Fact]
     public async Task Other_modules_are_told_who_is_a_candidate()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
@@ -240,7 +348,10 @@ public sealed class PartyCandidateTests(OtomasyonApiFactory factory) : IClassFix
         Assert.Equal((true, false), (byCode[candidate.Code].IsCandidate, byCode[customer.Code].IsCandidate));
     }
 
-    /// <summary>The column comes to a filled table: every card is what it was, to its version, and nobody is a candidate.</summary>
+    /// <summary>
+    /// The columns come to a filled table: nobody is a candidate, the roles of today are remembered, and all else is what it was; only
+    /// the version of a card with a role moves.
+    /// </summary>
     [Fact]
     public async Task The_migration_leaves_every_card_as_it_was()
     {
@@ -259,18 +370,24 @@ public sealed class PartyCandidateTests(OtomasyonApiFactory factory) : IClassFix
         var own = migrations.FindIndex(m => m.EndsWith("_PartyCandidate", StringComparison.Ordinal));
         var before = await RowsAsync(db);
         await migrator.MigrateAsync(migrations[own - 1], Ct);
-        Assert.Equal(before.Select(row => row.Replace(",\"IsCandidate\":false", string.Empty, StringComparison.Ordinal)), await RowsAsync(db));
+        Assert.Equal(before.Select(row => Own().Replace(row, string.Empty)), await RowsAsync(db));
 
         await migrator.MigrateAsync(cancellationToken: Ct);
 
         Assert.Equal(5, before.Count);
         Assert.All(before, row => Assert.Contains("\"IsCandidate\":false", row, StringComparison.Ordinal));
         Assert.Equal(before, await RowsAsync(db));
+        Assert.Equal([(true, false), (true, false), (false, true), (true, true), (false, false)], before.Select(row => (Has(row, "WasCustomer"), Has(row, "WasSupplier"))));
+
+        static bool Has(string row, string flag) => row.Contains($"\"{flag}\":true", StringComparison.Ordinal);
     }
+
+    [GeneratedRegex(",\"(IsCandidate|WasCustomer|WasSupplier)\":(true|false)")]
+    private static partial Regex Own();
 
     private static async Task<List<string>> RowsAsync(DbContext db)
     {
-        var columns = await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sys.columns WHERE object_id = OBJECT_ID('parties.Parties')").ToListAsync(Ct);
+        var columns = await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sys.columns WHERE object_id = OBJECT_ID('parties.Parties') AND name <> 'RowVersion'").ToListAsync(Ct);
         var list = string.Join(", ", columns.Order(StringComparer.Ordinal).Select(c => $"p.[{c}]"));
 #pragma warning disable EF1002 // The column names are the table's own.
         return await db.Database.SqlQueryRaw<string>(
@@ -296,7 +413,7 @@ public sealed class PartyCandidateTests(OtomasyonApiFactory factory) : IClassFix
 
     private static async Task<PartySummary> GetAsync(HttpClient client, Guid id) => (await client.GetFromJsonAsync<PartySummary>($"/api/parties/{id}", Ct))!;
 
-    private async Task<PartyReference?> ConvertAsync(Guid id)
+    private async Task<PartyConversionResult> ConvertAsync(Guid id)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<IPartyConversion>().MakeCustomerAsync(id, Ct);

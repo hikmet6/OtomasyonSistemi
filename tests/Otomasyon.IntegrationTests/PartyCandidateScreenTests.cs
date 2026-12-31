@@ -55,15 +55,31 @@ public sealed class PartyCandidateScreenTests
     }
 
     [Fact]
-    public async Task A_new_card_starts_as_a_customer_and_a_customer_cannot_choose_to_be_a_candidate()
+    public async Task A_new_card_starts_as_a_customer_and_whoever_was_one_cannot_choose_to_be_a_candidate()
     {
-        await using var place = new Place(customer: true, candidate: false);
+        await using var place = new Place(customer: false, candidate: false, was: true);
         await place.OpenWindowAsync(null);
         Assert.Equal((CustomerSide.Customer, false), (Side(place).Value, CandidateChoice(place).Disabled));
+        Assert.False(Explained());
 
         await place.Screen.ClickAsync("Vazgeç");
         await place.OpenWindowAsync(place.Card);
-        Assert.True(CandidateChoice(place).Disabled);
+        Assert.Equal((CustomerSide.None, true, true), (Side(place).Value, CandidateChoice(place).Disabled, Explained()));
+
+        bool Explained() => place.Screen.Parts<MudText>().Any(t => t.Typo == Typo.caption);
+    }
+
+    /// <summary>The list ignores a text that is too short, and so does its file; the API would refuse it.</summary>
+    [Fact]
+    public async Task The_export_leaves_out_a_text_the_list_does_not_search()
+    {
+        await using var place = new Place(customer: false, candidate: true);
+        await place.ShowAsync<PartiesPage>([]);
+        await place.Screen.TypeAsync("Ara", "çe");
+        await place.Screen.RunAsync(() => place.Screen.Parts<FacetChips<string>>().Single().SelectedChanged.InvokeAsync(PartyRoles.Candidate));
+
+        Assert.Equal((null, "candidate"), place.Listed[^1]);
+        Assert.Equal("role=candidate", place.Screen.Parts<ExcelExportButton>().Single().Query!()?.TrimStart('?'));
     }
 
     [Fact]
@@ -135,9 +151,9 @@ public sealed class PartyCandidateScreenTests
     {
         private bool drawn;
 
-        public Place(bool customer, bool candidate, bool manages = true)
+        public Place(bool customer, bool candidate, bool manages = true, bool? was = null)
         {
-            Card = new(Id, "C-000007", "Çelik Rulman", PartyKind.Company, null, null, null, null, null, customer, true, true, DateTimeOffset.UnixEpoch, null, Opened, candidate);
+            Card = new(Id, "C-000007", "Çelik Rulman", PartyKind.Company, null, null, null, null, null, customer, true, true, DateTimeOffset.UnixEpoch, null, Opened, candidate, was ?? customer);
             Screen = ComponentRenderer.CreateFor([PartiesPermissions.PartiesView, .. manages ? [PartiesPermissions.PartiesManage] : Array.Empty<string>()], services =>
             {
                 services.AddCascadingValue(_ => Breakpoint.Lg);

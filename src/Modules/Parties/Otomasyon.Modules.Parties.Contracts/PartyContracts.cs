@@ -29,7 +29,8 @@ public sealed record PartySummary(
     DateTimeOffset CreatedAt,
     DateTimeOffset? UpdatedAt,
     byte[]? RowVersion = null,
-    bool IsCandidate = false)
+    bool IsCandidate = false,
+    bool WasCustomer = false)
 {
     private readonly VersionBytes version = new(RowVersion);
 
@@ -58,10 +59,13 @@ public sealed record PartyListItem(
 /// Creates or changes a party card. <see cref="TaxNumber"/> is a 10-digit VKN or an 11-digit TCKN, both
 /// checked by their official check digits; a company (Firma) can only have a VKN.
 /// </summary>
-/// <remarks><see cref="RowVersion"/> is the version the editor opened; when the card has changed since, the update is refused with 409.</remarks>
+/// <remarks>
+/// <see cref="RowVersion"/> is the version the editor opened; when the card has changed since, the update is refused with 409.
+/// Without it the save overwrites whatever the card is by then, a customer made meanwhile included.
+/// </remarks>
 /// <param name="IsCandidate">
 /// "Aday müşteri": not a customer yet, so not together with <paramref name="IsCustomer"/>, which ends it. Null leaves the card as it is;
-/// a customer never becomes a candidate again.
+/// a card that was ever a customer never becomes a candidate.
 /// </param>
 public sealed record SavePartyRequest(
     string Title,
@@ -127,10 +131,24 @@ public interface IPartyDirectory
 public interface IPartyConversion
 {
     /// <summary>
-    /// Makes the card a customer and ends its candidacy; nothing else of it changes. A customer stays as it is, so the call may be
-    /// repeated. The card afterwards, or null when there is none with this id.
+    /// Makes a candidate a customer; nothing else of the card changes. A customer stays as it is, so the call may be repeated. A card
+    /// that is neither (the owner chose "Müşteri değil") is not touched. An edit of the card at the same moment is kept and never throws.
     /// </summary>
-    Task<PartyReference?> MakeCustomerAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<PartyConversionResult> MakeCustomerAsync(Guid id, CancellationToken cancellationToken = default);
+}
+
+/// <param name="Party">The card as it is after the call; null only when it is <see cref="PartyConversionOutcome.NotFound"/>.</param>
+public sealed record PartyConversionResult(PartyConversionOutcome Outcome, PartyReference? Party = null);
+
+public enum PartyConversionOutcome
+{
+    /// <summary>The card is a customer: made one now, or one already.</summary>
+    Customer,
+
+    /// <summary>Neither a candidate nor a customer; left as it is.</summary>
+    NotCandidate,
+
+    NotFound,
 }
 
 /// <summary>The role filter of the party search (<c>GET /api/parties?role=</c>).</summary>
@@ -146,8 +164,8 @@ public static class PartyRoles
     public const string Quotable = "quotable";
 
     /// <summary>
-    /// Every card but one that is only a candidate: the filter of a report, where a candidate has no record. A candidate that is a
-    /// supplier too is among them.
+    /// Every card but a candidate that was never a supplier: the filter of a report, where such a card has no record. A candidate that
+    /// is or once was a supplier may have receipts, so it is among them.
     /// </summary>
     public const string Recorded = "recorded";
 }

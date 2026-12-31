@@ -103,7 +103,7 @@
 
 @code {
     /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
-    private string? ExportQuery() => ExcelQuery.Of(("q", query), ("role", Role));
+    private string? ExportQuery() => ExcelQuery.Of(("q", Searched), ("role", Role));
 
     private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
         user => user.HasPermission(PartiesPermissions.PartiesManage);
@@ -143,6 +143,9 @@
 
     private string? Role => role.Length > 0 ? role : null;
 
+    /// <summary>The text the list and the export search for; null while it is too short.</summary>
+    private string? Searched => query?.Trim() is { Length: >= PartySearch.MinLength } text ? text : null;
+
     private Task RoleChangedAsync(string? chosen)
     {
         role = chosen ?? string.Empty;
@@ -151,12 +154,12 @@
 
     private async Task LoadAsync()
     {
-        var trimmed = query?.Trim() ?? string.Empty;
-        searching = trimmed.Length >= PartySearch.MinLength;
+        var text = Searched;
+        searching = text is not null;
         var request = ++latestRequest;
         loading = true;
 
-        var result = await Client.ListAsync(searching ? trimmed : null, Role);
+        var result = await Client.ListAsync(text, Role);
         if (request != latestRequest)
         {
             return;

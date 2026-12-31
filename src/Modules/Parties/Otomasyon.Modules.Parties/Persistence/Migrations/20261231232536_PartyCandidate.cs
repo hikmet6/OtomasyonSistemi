@@ -18,11 +18,30 @@ namespace Otomasyon.Modules.Parties.Persistence.Migrations
                 nullable: false,
                 defaultValue: false);
 
+            migrationBuilder.AddColumn<bool>(
+                name: "WasCustomer",
+                schema: "parties",
+                table: "Parties",
+                type: "bit",
+                nullable: false,
+                defaultValue: false);
+
+            migrationBuilder.AddColumn<bool>(
+                name: "WasSupplier",
+                schema: "parties",
+                table: "Parties",
+                type: "bit",
+                nullable: false,
+                defaultValue: false);
+
+            // The cards of today remember the roles they have; one that lost a role before cannot be told.
+            migrationBuilder.Sql("UPDATE [parties].[Parties] SET [WasCustomer] = [IsCustomer], [WasSupplier] = [IsSupplier] WHERE [IsCustomer] = 1 OR [IsSupplier] = 1;");
+
             migrationBuilder.AddCheckConstraint(
                 name: "CK_Parties_Candidate",
                 schema: "parties",
                 table: "Parties",
-                sql: "NOT ([IsCandidate] = 1 AND [IsCustomer] = 1)");
+                sql: "[IsCandidate] = 0 OR ([IsCustomer] = 0 AND [WasCustomer] = 0)");
         }
 
         /// <inheritdoc />
@@ -35,6 +54,16 @@ namespace Otomasyon.Modules.Parties.Persistence.Migrations
 
             migrationBuilder.DropColumn(
                 name: "IsCandidate",
+                schema: "parties",
+                table: "Parties");
+
+            migrationBuilder.DropColumn(
+                name: "WasCustomer",
+                schema: "parties",
+                table: "Parties");
+
+            migrationBuilder.DropColumn(
+                name: "WasSupplier",
                 schema: "parties",
                 table: "Parties");
         }

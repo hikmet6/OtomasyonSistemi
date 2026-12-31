@@ -34,9 +34,13 @@
             <MudText Typo="Typo.subtitle2" Class="mt-3">Müşteri durumu</MudText>
             <MudRadioGroup T="CustomerSide" @bind-Value="side">
                 <MudRadio T="CustomerSide" Value="CustomerSide.Customer" Color="Color.Primary">Müşteri</MudRadio>
-                <MudRadio T="CustomerSide" Value="CustomerSide.Candidate" Color="Color.Primary" Disabled="@(Party?.IsCustomer == true)">Aday müşteri</MudRadio>
+                <MudRadio T="CustomerSide" Value="CustomerSide.Candidate" Color="Color.Primary" Disabled="wasCustomer">Aday müşteri</MudRadio>
                 <MudRadio T="CustomerSide" Value="CustomerSide.None" Color="Color.Primary">Müşteri değil</MudRadio>
             </MudRadioGroup>
+            @if (wasCustomer)
+            {
+                <MudText Typo="Typo.caption">@CandidateTexts.WasCustomer</MudText>
+            }
             <MudCheckBox T="bool" @bind-Value="isSupplier" Label="Tedarikçi" Color="Color.Primary" />
 
             @if (isEdit)
@@ -88,6 +92,8 @@
     }
 
     private bool isEdit => Party is not null;
+
+    private bool wasCustomer => Party?.WasCustomer == true;
 
     protected override void OnInitialized()
     {

@@ -22,7 +22,7 @@
     [Parameter]
     public EventCallback<PartyListItem?> ValueChanged { get; set; }
 
-    /// <summary><see cref="PartyRoles.Customer"/> or <see cref="PartyRoles.Supplier"/>; null for every party but one that is only a candidate (a report filter).</summary>
+    /// <summary><see cref="PartyRoles.Customer"/> or <see cref="PartyRoles.Supplier"/>; null for <see cref="PartyRoles.Recorded"/> (a report filter).</summary>
     [Parameter, EditorRequired]
     public string? Role { get; set; } = PartyRoles.Customer;
 

@@ -50,7 +50,7 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
         new(KindColumn, Description: "Firma ya da Şahıs (boşsa yeni caride Firma).", Example: "Firma"),
         new(CustomerColumn, ExcelColumnKind.Boolean, Description: "Evet / Hayır.", Example: "Evet"),
         new(CandidateColumn, ExcelColumnKind.Boolean,
-            Description: "Aday müşteri: Evet / Hayır (boşsa durum değişmez). Müşteri Evet ise aday müşteri de olamaz; adayı müşteri yapmak için Müşteri mi sütununa Evet yazın.",
+            Description: "Aday müşteri: Evet / Hayır (boşsa durum değişmez). Müşteri olan ya da daha önce müşteri olmuş cari aday olamaz; adayı müşteri yapmak için Müşteri mi sütununa Evet yazın.",
             Example: "Hayır"),
         new(SupplierColumn, ExcelColumnKind.Boolean, Description: "Evet / Hayır.", Example: "Hayır"),
         new(TaxNumberColumn, ExcelColumnKind.Code,

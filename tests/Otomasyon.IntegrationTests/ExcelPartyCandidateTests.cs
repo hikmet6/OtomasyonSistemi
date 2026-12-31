@@ -7,7 +7,7 @@ namespace Otomasyon.IntegrationTests;
 public sealed class ExcelPartyCandidateTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
     private const string Both = "Bir cari aynı anda hem müşteri hem aday müşteri olamaz.";
-    private const string Again = "Müşteri yeniden aday müşteri yapılamaz.";
+    private const string Again = "Müşteri olmuş bir cari yeniden aday müşteri yapılamaz.";
 
     private static readonly string[] Headers = ["Kod", "Unvan", "Müşteri mi", "Aday"];
 
@@ -58,6 +58,20 @@ public sealed class ExcelPartyCandidateTests(OtomasyonApiFactory factory) : ICla
         Assert.Equal((0, card is null ? 1 : 0, from == expected ? 1 : 0), (dry.Invalid, dry.Created, dry.Unchanged));
         await admin.ImportAsync("cariler", file, "&mode=update");
         Assert.Equal(expected, StateOf(await FindAsync(admin, title)));
+    }
+
+    /// <summary>A first file takes "Müşteri" off the card, a second one still cannot make it a candidate.</summary>
+    [Fact]
+    public async Task Two_files_do_not_make_a_customer_a_candidate_either()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var card = await CardAsync(admin, CatalogTestData.NewName("Exceladay"), "M");
+        await admin.ImportAsync("cariler", ExcelTestData.Xlsx(Headers, [card.Code, "", "Hayır", ""]), "&mode=update");
+
+        var report = await admin.TryAsync("cariler", ExcelTestData.Xlsx(Headers, [card.Code, "", "", "Evet"]), "&mode=update");
+
+        var issue = Assert.Single(report.Issues);
+        Assert.Equal((1, "Aday", Again), (report.Invalid, issue.Column, issue.Message));
     }
 
     /// <summary>A file from before the column: a candidate stays one through any other change.</summary>

@@ -118,10 +118,10 @@ internal sealed class PartyWriter(PartiesDbContext db, ICompanyDirectory company
         return null;
     }
 
-    /// <summary>Why the card cannot be a candidate (Aday): "Perakende" never is one, and a customer does not become one again.</summary>
+    /// <summary>Why the card cannot be a candidate (Aday): "Perakende" never is one, nor a card that is or ever was a customer.</summary>
     private static string? CandidateProblem(SavePartyRequest request, Party? party) =>
         party is not null && party.Id == RetailParty.IdFor(party.CompanyId) ? $"{RetailParty.Title} carisi aday müşteri yapılamaz."
-        : party is { IsCustomer: true } ? "Müşteri yeniden aday müşteri yapılamaz."
+        : party is { WasCustomer: true } ? "Müşteri olmuş bir cari yeniden aday müşteri yapılamaz."
         : request.IsCustomer ? "Bir cari aynı anda hem müşteri hem aday müşteri olamaz."
         : null;
 

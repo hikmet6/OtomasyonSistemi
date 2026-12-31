@@ -33,6 +33,7 @@ internal static class PartyRules
 internal static class PartyEndpoints
 {
     private const string StaleMessage = "Cari kartı siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+    private const string NotCandidateMessage = "Cari artık aday müşteri değil; müşteri yapmak için kartı düzenleyin.";
 
     public static void Map(IEndpointRouteBuilder api)
     {
@@ -100,7 +101,7 @@ internal static class PartyEndpoints
                 parties = parties.Where(p => p.IsCustomer || p.IsCandidate);
                 break;
             case PartyRoles.Recorded:
-                parties = parties.Where(p => !p.IsCandidate || p.IsSupplier);
+                parties = parties.Where(p => !p.IsCandidate || p.WasSupplier);
                 break;
             default:
                 return (null, "role", $"Rol {PartyRoles.Customer}, {PartyRoles.Candidate}, {PartyRoles.Quotable}, {PartyRoles.Supplier} ya da {PartyRoles.Recorded} olmalı.");
@@ -203,19 +204,15 @@ internal static class PartyEndpoints
         return Results.Ok(ToSummary(party));
     }
 
-    /// <summary>"Müşteriye çevir": a candidate becomes a customer; a repeat answers the same card.</summary>
+    /// <summary>"Müşteriye çevir": a candidate becomes a customer; a repeat answers the same card, and one that is neither is refused.</summary>
     private static async Task<IResult> MakeCustomerAsync(Guid id, IPartyConversion conversion, PartiesDbContext db, CancellationToken cancellationToken)
     {
-        try
+        return (await conversion.MakeCustomerAsync(id, cancellationToken)).Outcome switch
         {
-            return await conversion.MakeCustomerAsync(id, cancellationToken) is null
-                ? Results.NotFound()
-                : Results.Ok(ToSummary(await db.Parties.AsNoTracking().SingleAsync(p => p.Id == id, cancellationToken)));
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return ApiProblems.Conflict(StaleMessage);
-        }
+            PartyConversionOutcome.NotFound => Results.NotFound(),
+            PartyConversionOutcome.NotCandidate => ApiProblems.Conflict(NotCandidateMessage),
+            _ => Results.Ok(ToSummary(await db.Parties.AsNoTracking().SingleAsync(p => p.Id == id, cancellationToken))),
+        };
     }
 
     private static Task<List<PartyListItem>> ListItems(IQueryable<Party> query, bool showDetails, CancellationToken cancellationToken) =>
@@ -226,5 +223,5 @@ internal static class PartyEndpoints
 
     internal static PartySummary ToSummary(Party p) =>
         new(p.Id, p.Code, p.Title, p.Kind, p.TaxNumber, p.TaxOffice, p.Phone, p.Email, p.Address,
-            p.IsCustomer, p.IsSupplier, p.IsActive, p.CreatedAt, p.UpdatedAt, p.RowVersion, p.IsCandidate);
+            p.IsCustomer, p.IsSupplier, p.IsActive, p.CreatedAt, p.UpdatedAt, p.RowVersion, p.IsCandidate, p.WasCustomer);
 }
