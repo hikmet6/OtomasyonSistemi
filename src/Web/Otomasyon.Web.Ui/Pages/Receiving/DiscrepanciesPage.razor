@@ -58,14 +58,14 @@
     <FacetChip T="DiscrepancyState" Value="DiscrepancyState.All">Tümü</FacetChip>
 </FacetChips>
 
-@if (error is not null)
+@if (paged.Error is not null)
 {
-    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    <MudAlert Severity="Severity.Error" Class="mb-2">@paged.Error</MudAlert>
 }
 
-<LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
+<LiveStaleBar Visible="paged.Changed" OnRefresh="paged.LoadAsync" />
 
-<MudTable Items="rows" Loading="loading" Hover="true" Dense="true" T="DiscrepancyRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+<MudTable Items="paged.Items" Loading="paged.Loading" Hover="true" Dense="true" T="DiscrepancyRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
           OnRowClick="args => Open(args.Item!.ReceiptId)" RowClass="search-stock">
     <HeaderContent>
         <MudTh>Mal kabul</MudTh>
@@ -102,9 +102,9 @@
         <MudText>Bu süzgece uyan uyuşmazlık yok.</MudText>
     </NoRecordsContent>
 </MudTable>
-@if (rows.Count < total)
+@if (paged.Items.Count < paged.Total)
 {
-    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@rows.Count / @total)</MudButton>
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
 }
 
 @code {
@@ -118,14 +118,8 @@
     private DateTime? to;
     private ProductStockForm? product;
     private DiscrepancyState state = DiscrepancyState.Open;
-    private List<DiscrepancyRow> rows = [];
-    private int total;
-    private bool loading = true;
-    private string? error;
-    private int generation;
     private LiveRefresher? live;
-    private bool listChanged;
-    private readonly LiveListReload reload = new(PageSize);
+    private LivePagedList<DiscrepancyRow, DiscrepancyList> paged = null!;
 
     private static DateOnly? Day(DateTime? value) => value is { } date ? DateOnly.FromDateTime(date) : null;
 
@@ -135,11 +129,12 @@
 
     protected override async Task OnInitializedAsync()
     {
-        live = new LiveRefresher(Live, [LiveTopic.Receiving], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
+        paged = new(PageSize, skip => Receipts.GetDiscrepanciesAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged, moreClearsError: true);
+        live = new LiveRefresher(Live, [LiveTopic.Receiving], _ => true, () => InvokeAsync(paged.ReloadSilentlyAsync));
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     public void Dispose() => live?.Dispose();
@@ -150,120 +145,42 @@
     {
         branchId = value;
         await Location.RememberAsync(value);
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task TypeChangedAsync(DiscrepancyType? value)
     {
         type = value;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task SupplierChangedAsync(PartyListItem? value)
     {
         supplier = value;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task FromChangedAsync(DateTime? value)
     {
         from = value;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task ToChangedAsync(DateTime? value)
     {
         to = value;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task ProductChangedAsync(ProductStockForm? value)
     {
         product = value;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task StateChangedAsync(DiscrepancyState value)
     {
         state = value;
-        await LoadAsync();
-    }
-
-    private async Task LoadAsync()
-    {
-        var mine = ++generation;
-        loading = true;
-        listChanged = false;
-        reload.Loading();
-        var page = await Receipts.GetDiscrepanciesAsync(Query(0));
-        if (mine != generation)
-        {
-            return;
-        }
-
-        loading = false;
-        error = page.Succeeded ? null : page.ErrorText;
-        rows = page.Succeeded ? [.. page.Value!.Items] : [];
-        total = page.Value?.Total ?? 0;
-        ReadAgainIfAsked();
-    }
-
-    /// <summary>
-    /// The live read (K15, ADR 0014): the first page again under the same filters, quietly; past the first page the
-    /// "Liste değişti · Yenile" bar instead. A load or "Daha fazla" in flight is never dropped: the read waits for it.
-    /// </summary>
-    private async Task ReloadSilentlyAsync()
-    {
-        switch (reload.Next(loading, rows.Count))
-        {
-            case LiveReloadStep.Later:
-                return;
-            case LiveReloadStep.ShowBar:
-                listChanged = true;
-                StateHasChanged();
-                return;
-        }
-
-        var (mine, shown) = (generation, rows.Count);
-        var page = await Receipts.GetDiscrepanciesAsync(Query(0));
-        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, rows.Count))
-        {
-            error = null;
-            rows = [.. page.Value!.Items];
-            total = page.Value.Total;
-        }
-
-        StateHasChanged();
-        ReadAgainIfAsked();
-    }
-
-    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
-    private void ReadAgainIfAsked()
-    {
-        if (reload.Again(loading))
-        {
-            _ = InvokeAsync(ReloadSilentlyAsync);
-        }
-    }
-
-    private async Task MoreAsync()
-    {
-        var mine = generation;
-        loading = true;
-        var page = await Receipts.GetDiscrepanciesAsync(Query(rows.Count));
-        if (mine != generation)
-        {
-            return;
-        }
-
-        loading = false;
-        error = page.Succeeded ? null : page.ErrorText;
-        if (page.Succeeded)
-        {
-            rows.AddRange(page.Value!.Items);
-            total = page.Value.Total;
-        }
-
-        ReadAgainIfAsked();
+        await paged.LoadAsync();
     }
 }
