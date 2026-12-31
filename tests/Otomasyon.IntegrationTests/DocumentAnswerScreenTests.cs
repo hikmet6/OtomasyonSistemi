@@ -11,6 +11,7 @@ using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Operations;
+using Otomasyon.Web.Ui.Pages.Deliveries;
 using Otomasyon.Web.Ui.Pages.Orders;
 using Otomasyon.Web.Ui.Pages.Picking;
 using Otomasyon.Web.Ui.Pages.Putaway;
@@ -29,9 +30,12 @@ public sealed class DocumentAnswerScreenTests
 {
     public static TheoryData<string> Pages => [nameof(OrderDetailPage), nameof(ReceiptDetailPage), nameof(PutawayDetailPage), nameof(PickListDetailPage), nameof(TransferDetailPage)];
 
+    /// <summary>The delivery slip as well: its write, a corrected price, answers without the slip, which is then read.</summary>
+    public static TheoryData<string> AllPages => [.. Pages, nameof(DeliveryNotePage)];
+
     /// <summary>The page stays when the address goes to another document; the first one's answer is not the second's.</summary>
     [Theory]
-    [MemberData(nameof(Pages))]
+    [MemberData(nameof(AllPages))]
     public async Task The_late_answer_of_another_document_is_dropped(string page)
     {
         await using var place = new Place(page);
@@ -50,7 +54,7 @@ public sealed class DocumentAnswerScreenTests
 
     /// <summary>A live read asked before the user's write brings the document as it was before it.</summary>
     [Theory]
-    [MemberData(nameof(Pages))]
+    [MemberData(nameof(AllPages))]
     public async Task A_live_read_asked_before_a_write_does_not_bring_the_old_state_back(string page)
     {
         await using var place = new Place(page);
@@ -91,7 +95,7 @@ public sealed class DocumentAnswerScreenTests
 
     /// <summary>A live read begun during a write may have seen either side of it: what the write says is shown, and the document read once more.</summary>
     [Theory]
-    [MemberData(nameof(Pages))]
+    [MemberData(nameof(AllPages))]
     public async Task A_live_read_begun_during_a_write_neither_brings_the_old_state_back_nor_is_lost(string page)
     {
         await using var place = new Place(page);
@@ -244,7 +248,7 @@ public sealed class DocumentAnswerScreenTests
             Screen = ComponentRenderer.CreateFor(
                 [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate, InventoryPermissions.ReservationsDeliver,
                  PutawayPermissions.View, PutawayPermissions.Perform, PickListPermissions.View, PickListPermissions.Execute,
-                 TransferPermissions.View, TransferPermissions.Receive],
+                 TransferPermissions.View, TransferPermissions.Receive, DeliveryNotePermissions.View, InventoryPermissions.PriceView],
                 services =>
                 {
                     services.AddSingleton<ILiveTransport>(live);
@@ -276,6 +280,7 @@ public sealed class DocumentAnswerScreenTests
                         return Fake.Of<IDialogReference>(async (_, _) => DialogResult.Ok(await written.Task));
                     }));
                     services.AddSingleton(Fake.Of<ITransfersClient>((_, args) => ReadAsync<TransferDetail>((Guid)args[0]!)));
+                    services.AddSingleton(Fake.Of<IDeliveryNotesClient>((_, args) => ReadAsync<DeliveryNoteDetail>((Guid)args[0]!)));
                     services.AddSingleton(Fake.Of<IStockOperationsClient>((name, _) => throw new NotSupportedException(name)));
                     services.AddSingleton(Fake.Of<IStockClient>((name, _) => throw new NotSupportedException(name)));
                     services.AddSingleton(Fake.Of<IPartiesClient>((name, _) => throw new NotSupportedException(name)));
@@ -313,6 +318,7 @@ public sealed class DocumentAnswerScreenTests
             nameof(ReceiptDetailPage) => await Screen.ShowAsync<ReceiptDetailPage>(new() { ["Id"] = IdOf(document) }),
             nameof(PutawayDetailPage) => await Screen.ShowAsync<PutawayDetailPage>(new() { ["Id"] = IdOf(document) }),
             nameof(TransferDetailPage) => await Screen.ShowAsync<TransferDetailPage>(new() { ["Id"] = IdOf(document) }),
+            nameof(DeliveryNotePage) => await Screen.ShowAsync<DeliveryNotePage>(new() { ["Id"] = IdOf(document) }),
             _ => await Screen.ShowAsync<PickListDetailPage>(new() { ["Id"] = IdOf(document) }),
         };
 
@@ -326,6 +332,7 @@ public sealed class DocumentAnswerScreenTests
                 nameof(ReceiptDetailPage) => Screen.Root<ReceiptDetailPage>().SetParametersAsync(given),
                 nameof(PutawayDetailPage) => Screen.Root<PutawayDetailPage>().SetParametersAsync(given),
                 nameof(TransferDetailPage) => Screen.Root<TransferDetailPage>().SetParametersAsync(given),
+                nameof(DeliveryNotePage) => Screen.Root<DeliveryNotePage>().SetParametersAsync(given),
                 _ => Screen.Root<PickListDetailPage>().SetParametersAsync(given),
             });
         }
@@ -337,6 +344,7 @@ public sealed class DocumentAnswerScreenTests
             {
                 nameof(OrderDetailPage) or nameof(ReceiptDetailPage) => "Bilgileri düzenle",
                 nameof(TransferDetailPage) => TransferTexts.Cancel,
+                nameof(DeliveryNotePage) => "Fiyatı düzelt",
                 _ => "Listeyi kapat",
             });
             await UntilAsync(() => opened);
@@ -429,6 +437,9 @@ public sealed class DocumentAnswerScreenTests
                     Controlled ? [new ReceiptDiscrepancyDetail(Guid.NewGuid(), Guid.NewGuid(), Product, "RLM-1", "6205", DiscrepancyType.Short, 1, DiscrepancyStatus.ReturnPending, null, null, null, null, null, null, "u")] : []),
                 nameof(TransferDetailPage) => new TransferDetail(
                     new TransferItem(id, code, Depo, "DEPO", Guid.NewGuid(), "MGZ", TransferStatus.Preparing, null, default, "Ayşe", null, null, 0), [], null, null, null) { CanSend = true },
+                nameof(DeliveryNotePage) => new DeliveryNoteDetail(
+                    new DeliveryNoteItem(id, code, Depo, "DEPO", Guid.NewGuid(), "C-1", "Çelik Makina", null, null, Guid.NewGuid(), null, default, "Ayşe", false, 1), "Depo", null,
+                    [new DeliveryNoteLine(Product, "RLM-1", "6205", "Rulman", "SKF", 5, "Adet", null, null) { UnitPrice = 10, Currency = "TRY", CanWritePrice = true }]),
                 nameof(PutawayDetailPage) => new PutawayDetail(
                     new PutawayListItem(id, code, Depo, "DEPO", DocumentRef.None, default, null, true, null, null, null, 0, 0, 0, 0, null), []),
                 _ => new PickListDetail(

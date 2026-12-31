@@ -3,6 +3,7 @@
 @inject IDeliveryNotesClient Notes
 @inject IDialogService Dialogs
 @inject LiveUpdates Live
+@using Otomasyon.Web.Ui.Operations
 @implements IDisposable
 
 @* A delivery slip (T2-04, K13, K21): what was given to whom. A user who may see prices sees the price that stands now and
@@ -105,6 +106,7 @@
     private DeliveryNoteDetail? detail;
     private string? error;
     private LiveRefresher? live;
+    private readonly DocumentAnswers answers = new();
 
     // Its movement was reversed or a price of it corrected, here or on another device.
     protected override void OnInitialized() =>
@@ -118,7 +120,13 @@
 
     private async Task LoadAsync()
     {
-        var result = await Notes.GetAsync(Id);
+        var (asked, read) = (Id, answers.Ask());
+        var result = await Notes.GetAsync(asked);
+        if (asked != Id || !answers.Takes(read, result.Succeeded))
+        {
+            return;
+        }
+
         detail = result.Value;
         error = result.Succeeded ? null : result.ErrorText;
     }
@@ -126,9 +134,9 @@
     /// <summary>The live read: the slip is replaced when the new one is in; a failed read keeps what is shown.</summary>
     private async Task ReloadSilentlyAsync()
     {
-        var shown = Id;
-        var result = await Notes.GetAsync(shown);
-        if (result.Succeeded && shown == Id)
+        var (asked, read) = (Id, answers.Ask());
+        var result = await Notes.GetAsync(asked);
+        if (result.Succeeded && asked == Id && answers.Takes(read))
         {
             (detail, error) = (result.Value, null);
             StateHasChanged();
