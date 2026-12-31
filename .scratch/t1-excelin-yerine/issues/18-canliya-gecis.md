@@ -88,6 +88,10 @@ ADR 0006
 - Göçler yeni bir şema ekler: `jobs`.
 - Bir iş çalışırken servis yeniden başlatılırsa (dağıtım dahil) çalışma "Yarıda kaldı" olur ve kendiliğinden yinelenmez; kalanı sonraki çalışma siler.
 
+**2026-12-31 — eski pencereden kayıt (ADR 0028).**
+- 5 yeni göç: `CardRowVersions` ve `EquivalenceRowVersions` (Catalog), `CardRowVersion` (Parties), `BranchRowVersion` (Organization), `DefinitionRowVersions` (Inventory). Gerçek verinin bir kopyasında 2026-12-31'de denendi.
+- Cihaz kurtarma komutu, kalan tek yönetici işyeri ağıyla kısıtlı olduğunda da işe yaramalıdır.
+
 **2026-12-31 — sahipte kalan denemeler (T1 ve T2'nin bütün iş kayıtlarından toplandı).** Yalnız gerçek cihazda yapılabilenler; kod ve testler hazırdır.
 
 Gerçek yazıcı (A4):
