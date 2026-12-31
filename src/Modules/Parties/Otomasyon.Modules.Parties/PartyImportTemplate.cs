@@ -41,6 +41,24 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
     public const string AddressColumn = "Adres";
     public const string ActiveColumn = "Aktif";
 
+    public static readonly IReadOnlyList<ExcelColumn> AllColumns =
+    [
+        new(CodeColumn, ExcelColumnKind.Code, IsKey: true,
+            Description: "Var olan carinin kodu (C-000001). Yeni cari için boş bırakın; kodu sistem verir.", Example: "C-000001"),
+        new(TitleColumn, Required: true, Description: $"Cari unvanı; yeni caride zorunlu, en çok {PartyRules.TitleLength} karakter.", Example: "ÖRNEK RULMAN LTD. ŞTİ."),
+        new(KindColumn, Description: "Firma ya da Şahıs (boşsa yeni caride Firma).", Example: "Firma"),
+        new(CustomerColumn, ExcelColumnKind.Boolean, Description: "Evet / Hayır.", Example: "Evet"),
+        new(SupplierColumn, ExcelColumnKind.Boolean, Description: "Evet / Hayır.", Example: "Hayır"),
+        new(TaxNumberColumn, ExcelColumnKind.Code,
+            Description: "VKN (10 hane) ya da şahıs için TCKN (11 hane); kontrol hanesi denetlenir. Başka bir caride kayıtlı numara uyarıyla yazılır.",
+            Example: "1234567890"),
+        new(TaxOfficeColumn, Description: "Vergi dairesi.", Example: "Kadıköy"),
+        new(PhoneColumn, ExcelColumnKind.Code, Description: "Telefon.", Example: "0216 555 00 00"),
+        new(EmailColumn, Description: "E-posta adresi.", Example: "satis@ornek.com"),
+        new(AddressColumn, Description: "Adres.", Example: "İstanbul"),
+        new(ActiveColumn, ExcelColumnKind.Boolean, Description: "Evet / Hayır (boşsa yeni caride Evet).", Example: "Evet"),
+    ];
+
     public const string PersonalIgnored =
         "Vergi no, vergi dairesi, telefon, e-posta ve adres sütunları yok sayıldı: cari detaylarını görme izniniz yok (KVKK). Kayıtlı değerler korunur.";
 
@@ -66,23 +84,7 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
 
     public string Title => "Cariler";
 
-    public IReadOnlyList<ExcelColumn> Columns { get; } =
-    [
-        new(CodeColumn, ExcelColumnKind.Code, IsKey: true,
-            Description: "Var olan carinin kodu (C-000001). Yeni cari için boş bırakın; kodu sistem verir.", Example: "C-000001"),
-        new(TitleColumn, Required: true, Description: $"Cari unvanı; yeni caride zorunlu, en çok {PartyRules.TitleLength} karakter.", Example: "ÖRNEK RULMAN LTD. ŞTİ."),
-        new(KindColumn, Description: "Firma ya da Şahıs (boşsa yeni caride Firma).", Example: "Firma"),
-        new(CustomerColumn, ExcelColumnKind.Boolean, Description: "Evet / Hayır.", Example: "Evet"),
-        new(SupplierColumn, ExcelColumnKind.Boolean, Description: "Evet / Hayır.", Example: "Hayır"),
-        new(TaxNumberColumn, ExcelColumnKind.Code,
-            Description: "VKN (10 hane) ya da şahıs için TCKN (11 hane); kontrol hanesi denetlenir. Başka bir caride kayıtlı numara uyarıyla yazılır.",
-            Example: "1234567890"),
-        new(TaxOfficeColumn, Description: "Vergi dairesi.", Example: "Kadıköy"),
-        new(PhoneColumn, ExcelColumnKind.Code, Description: "Telefon.", Example: "0216 555 00 00"),
-        new(EmailColumn, Description: "E-posta adresi.", Example: "satis@ornek.com"),
-        new(AddressColumn, Description: "Adres.", Example: "İstanbul"),
-        new(ActiveColumn, ExcelColumnKind.Boolean, Description: "Evet / Hayır (boşsa yeni caride Evet).", Example: "Evet"),
-    ];
+    public IReadOnlyList<ExcelColumn> Columns => AllColumns;
 
     public string ImportPermission => PartiesPermissions.PartiesImport;
 
