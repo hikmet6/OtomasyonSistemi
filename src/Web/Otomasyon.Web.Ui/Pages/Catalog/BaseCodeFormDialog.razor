@@ -54,13 +54,17 @@
                         }
                     }
                 }
-                else if (categoryId is not null)
+                else if (categoryId is not null && !CategoryUnread)
                 {
                     <MudText Typo="Typo.body2" Class="mt-3">Bu kategorinin özellik şablonu boş.</MudText>
                 }
             }
         </MudForm>
 
+        @if (CategoryUnread)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mt-3">Kategoriler okunamadı; ana kodun ölçüleri gösterilemediği için kaydedilemez. Sayfayı yenileyip yeniden açın.</MudAlert>
+        }
         @if (error is not null)
         {
             <MudAlert Severity="Severity.Error" Class="mt-3">@error</MudAlert>
@@ -68,7 +72,7 @@
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || CategoryUnread)" OnClick="SaveAsync">Kaydet</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -110,6 +114,9 @@
     private CancellationTokenSource? typing;
 
     private bool isEdit => BaseCode is not null;
+
+    /// <summary>The category is not among those the page read, so the sizes are unknown here: a save, which replaces them all, would empty them.</summary>
+    private bool CategoryUnread => categoryId is { } id && Categories.All(c => c.Id != id);
 
     private bool IsBelt => Categories.FirstOrDefault(c => c.Id == categoryId)?.CodeScheme == CodeScheme.Belt;
 
