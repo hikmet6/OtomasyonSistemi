@@ -312,7 +312,7 @@ _Avoid_: eksik bildirimi, stok düzeltme
 Henüz müşteri olmayan, teklif verilebilen **Cari**; ekranda "Aday müşteri". Aynı zamanda tedarikçi olabilir, aynı anda müşteri olamaz; satış ve siparişte seçilemez. Elle, "Müşteriye çevir" ile ya da tekliften açılan ilk siparişle müşteri olur; geri dönmez.
 _Avoid_: potansiyel müşteri, lead
 
-**Firma Kartı** (Company card, `/cariler/{id}`):
+**Firma Kartı** (Company card, `/cari-kartlar/{id}`):
 Bir **Cari**'nin sayfası: başlık bilgileri, **İlgili Kişi**'ler, **Aktivite**'ler ve **Teklif**'ler. Her bölüm kendi görme izniyle görünür.
 _Avoid_: müşteri kartı
 

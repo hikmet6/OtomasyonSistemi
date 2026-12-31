@@ -26,7 +26,8 @@ internal sealed class HttpCrmClient(HttpClient http) : ICrmClient
     public Task<ApiResult<ActivityInfo>> UpdateActivityAsync(Guid partyId, Guid activityId, SaveActivityRequest request) =>
         api.SendAsync<ActivityInfo>(HttpMethod.Put, $"{Activities(partyId)}/{activityId}", request);
 
-    public Task<ApiResult> DeleteActivityAsync(Guid partyId, Guid activityId) => api.DeleteAsync($"{Activities(partyId)}/{activityId}");
+    public Task<ApiResult> DeleteActivityAsync(Guid partyId, Guid activityId, DeleteActivityRequest request) =>
+        api.SendAsync(HttpMethod.Delete, $"{Activities(partyId)}/{activityId}", request);
 
     private static string Contacts(Guid partyId) => $"api/crm/parties/{partyId}/contacts";
 

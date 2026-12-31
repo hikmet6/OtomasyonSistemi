@@ -10,6 +10,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Jobs.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.Web.Ui.Crm;
 using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Navigation;
 using Otomasyon.Web.Ui.Pending;
@@ -70,6 +71,17 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
     {
         Assert.Equal(["bildirimler"], ScreenCatalog.VisibleTo(_ => false).Select(e => e.Key));
         Assert.Equal(ScreenCatalog.All.Count, ScreenCatalog.VisibleTo(AllKeys.Contains).Count());
+    }
+
+    /// <summary>The menu marks a link on the pages under it too, unless another screen of the menu lives there.</summary>
+    [Fact]
+    public void Cari_Kartlar_stays_lit_on_a_company_card()
+    {
+        var list = ScreenCatalog.Find("cari-kartlar")!;
+
+        Assert.StartsWith(list.Route + "/", CrmTexts.CardAddress(Guid.NewGuid()), StringComparison.Ordinal);
+        Assert.False(ScreenCatalog.MatchesExactly(list));
+        Assert.True(ScreenCatalog.MatchesExactly(ScreenCatalog.Find("sayim")!));
     }
 
     /// <summary>One row per condition of 16a's menu: the keys that show the entry, and that one key less hides it.</summary>

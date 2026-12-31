@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Infrastructure.Persistence;
@@ -16,6 +17,7 @@ namespace Otomasyon.Modules.Crm;
 internal static class ActivityEndpoints
 {
     private const string StaleMessage = "Aktivite siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+    private const string ChangedBeforeDeleteMessage = "Aktivite bu sırada başka biri tarafından değiştirildi, silinmedi. Yeni halini okuyup gerekiyorsa yeniden silin.";
     private const string DeletedMessage = "Bu aktivite kaydedildikten sonra silinmiş.";
 
     public static void Map(IEndpointRouteBuilder api)
@@ -145,11 +147,13 @@ internal static class ActivityEndpoints
     }
 
     /// <summary>
-    /// The row stays with its kind, its time and who deleted it; the text and the person's name are personal data and go
-    /// (KVKK). One that is deleted already is not found.
+    /// The row stays with its kind, its time and who deleted it; the text, the person's name and the link to the person are
+    /// personal data and go (KVKK). Nothing brings them back, so a text changed since the caller read it is not deleted (409).
+    /// One that is deleted already is not found.
     /// </summary>
     private static async Task<IResult> DeleteAsync(
-        Guid id, Guid activityId, ICurrentUser user, CrmDbContext db, TimeProvider clock, CancellationToken cancellationToken)
+        Guid id, Guid activityId, [FromBody] DeleteActivityRequest request, ICurrentUser user, CrmDbContext db, TimeProvider clock,
+        CancellationToken cancellationToken)
     {
         var activity = await db.Activities.SingleOrDefaultAsync(a => a.Id == activityId && a.PartyId == id, cancellationToken);
         if (activity is null)
@@ -157,15 +161,20 @@ internal static class ActivityEndpoints
             return Results.NotFound();
         }
 
+        if (RowVersions.IsStale(request.RowVersion, activity.RowVersion))
+        {
+            return ApiProblems.Conflict(ChangedBeforeDeleteMessage);
+        }
+
         (activity.DeletedAt, activity.DeletedBy) = (clock.GetUtcNow(), user.UserId);
-        (activity.Text, activity.ContactName) = (string.Empty, null);
+        (activity.Text, activity.ContactId, activity.ContactName) = (string.Empty, null, null);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {
-            return ApiProblems.Conflict(StaleMessage);
+            return ApiProblems.Conflict(ChangedBeforeDeleteMessage);
         }
 
         return Results.NoContent();
@@ -173,7 +182,8 @@ internal static class ActivityEndpoints
 
     /// <summary>
     /// Copies a checked form onto the row. The person is looked up only when another one is chosen, so the name written then
-    /// stays. Who may not see the persons cannot choose one either, and leaves the one written.
+    /// stays. Who may not see the persons cannot choose one either, and leaves the one written; so does a form that was opened
+    /// before the caller got that right and names nobody.
     /// </summary>
     private static async Task<CrmProblem?> CopyAsync(
         SaveActivityRequest clean, Activity activity, bool seesContacts, CrmDbContext db, CancellationToken cancellationToken)
@@ -185,7 +195,7 @@ internal static class ActivityEndpoints
                 return new("contactId", "İlgili kişileri görme yetkiniz yok; kişi seçmeden kaydedin.");
             }
         }
-        else if (clean.ContactId != activity.ContactId)
+        else if (clean.ContactId != activity.ContactId && (clean.ContactShown || clean.ContactId is not null))
         {
             string? name = null;
             if (clean.ContactId is { } chosen)
@@ -229,7 +239,7 @@ internal static class ActivityEndpoints
         [
             .. rows.Select(a => new ActivityInfo(
                 a.Id, a.PartyId, a.Kind, a.OccurredAt, seesContacts ? a.ContactId : null, seesContacts ? a.ContactName : null, a.Text,
-                a.CreatedAt, NameOf(a.CreatedBy), a.UpdatedAt, NameOf(a.UpdatedBy), a.RowVersion)),
+                a.CreatedAt, NameOf(a.CreatedBy), a.UpdatedAt, NameOf(a.UpdatedBy), a.RowVersion, seesContacts)),
         ];
     }
 }

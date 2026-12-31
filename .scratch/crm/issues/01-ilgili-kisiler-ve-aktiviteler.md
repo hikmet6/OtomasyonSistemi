@@ -6,7 +6,7 @@ Blocked by: yok
 ## Kapsam
 
 - Crm modülü (`crm` şeması, `.Contracts`, birim testleri).
-- `/cariler/{id}` Firma Kartı: başlık (unvan, kod, tür, Müşteri/Tedarikçi/Pasif çipleri, izin varsa detaylar), İlgili Kişiler ve Aktiviteler bölümleri. Cariler listesinde ad karta gider; düzenleme penceresi listeden ve karttan açılır.
+- `/cari-kartlar/{id}` Firma Kartı: başlık (unvan, kod, tür, Müşteri/Tedarikçi/Pasif çipleri, izin varsa detaylar), İlgili Kişiler ve Aktiviteler bölümleri. Cariler listesinde ad karta gider; düzenleme penceresi listeden ve karttan açılır.
 - İlgili kişi: ad (zorunlu), görevi, cep, telefon, e-posta, not; "Pasife al".
 - Aktivite: tür, İstanbul günü ve saati, isteğe bağlı kişi, metin; düzeltme ve gizleyerek silme.
 - İzinler `Crm.Contacts.View/Details/Manage`, `Crm.Activities.View/Manage`; canlı konu `PartyCrm = 14`.

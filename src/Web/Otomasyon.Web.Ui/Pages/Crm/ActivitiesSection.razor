@@ -120,7 +120,7 @@
         }
 
         busy = true;
-        var result = await Client.DeleteActivityAsync(PartyId, activity.Id);
+        var result = await Client.DeleteActivityAsync(PartyId, activity.Id, new(activity.RowVersion));
         busy = false;
         if (disposed)
         {

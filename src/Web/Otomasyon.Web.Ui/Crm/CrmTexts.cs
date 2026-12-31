@@ -10,7 +10,8 @@ public static class CrmTexts
     /// <summary>Under every free text about a person or a company (KVKK).</summary>
     public const string SensitiveHint = "Sağlık, din, siyasi görüş gibi hassas kişisel bilgileri yazmayın.";
 
-    public static string CardAddress(Guid partyId) => $"/cariler/{partyId}";
+    /// <summary>The one place that writes the address of a company card.</summary>
+    public static string CardAddress(Guid partyId) => $"/cari-kartlar/{partyId}";
 
     public static string KindOf(ActivityKind kind) => kind switch
     {

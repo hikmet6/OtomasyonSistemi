@@ -23,5 +23,5 @@ public interface ICrmClient
 
     Task<ApiResult<ActivityInfo>> UpdateActivityAsync(Guid partyId, Guid activityId, SaveActivityRequest request);
 
-    Task<ApiResult> DeleteActivityAsync(Guid partyId, Guid activityId);
+    Task<ApiResult> DeleteActivityAsync(Guid partyId, Guid activityId, DeleteActivityRequest request);
 }

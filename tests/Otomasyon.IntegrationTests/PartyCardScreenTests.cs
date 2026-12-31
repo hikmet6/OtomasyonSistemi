@@ -20,6 +20,7 @@ namespace Otomasyon.IntegrationTests;
 public sealed class PartyCardScreenTests
 {
     private const string Refusal = "Kayıt siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+    private const string NotRead = "Cari okunamadı.";
     private static readonly Guid Party = Guid.NewGuid();
     private static readonly byte[] Opened = [1, 2, 3, 4, 5, 6, 7, 8];
 
@@ -82,7 +83,9 @@ public sealed class PartyCardScreenTests
         Assert.Empty(place.Contacts);
 
         await place.Screen.TypeAsync("Ad soyad", "Zeynep Ak");
+        place.Loses = true;
         await place.Screen.ClickAsync("Kaydet");
+        place.Loses = false;
         await place.Screen.ClickAsync("Kaydet");
         await place.Screen.TypeAsync("Görevi", "Müdür");
         place.Refuses = false;
@@ -118,6 +121,85 @@ public sealed class PartyCardScreenTests
         Assert.Equal((ActivityKind.Visit, Gone.Id, "Depo gezildi"), (activity.Kind, activity.ContactId, activity.Text));
         Assert.Equal(new DateTimeOffset(2026, 12, 31, 11, 30, 0, TimeSpan.Zero), activity.OccurredAt.ToUniversalTime());
         Assert.Equal(Opened, activity.RowVersion);
+    }
+
+    /// <summary>The person was hidden when the record was read: the form says so instead of sending "nobody".</summary>
+    [Fact]
+    public async Task An_edit_says_whether_the_person_was_shown()
+    {
+        await using var place = new Place(Everything);
+        place.Page = _ => new([Visit with { ContactId = null, ContactName = null, ContactShown = false }], 1);
+        await place.OpenAsync();
+
+        await place.PressIconAsync("Aktiviteyi düzenle");
+        await place.Screen.ClickAsync("Kaydet");
+
+        var sent = Assert.Single(place.Activities);
+        Assert.Equal((null, false), (sent.ContactId, sent.ContactShown));
+    }
+
+    /// <summary>Neither Esc nor the backdrop closes a window that sends; left meanwhile, the page neither speaks nor reads.</summary>
+    [Theory]
+    [InlineData("Kişiyi düzenle")]
+    [InlineData("Aktiviteyi düzenle")]
+    public async Task A_window_is_held_while_it_saves_and_the_left_page_stays_quiet(string button)
+    {
+        await using var place = new Place(Everything) { Refuses = false };
+        await place.OpenAsync();
+        await place.PressIconAsync(button);
+        Assert.True(place.Window.Options.CloseOnEscapeKey ?? true);
+        var answer = new TaskCompletionSource();
+        place.Write = answer.Task;
+
+        var saving = place.Screen.ClickAsync("Kaydet");
+        await place.UntilAsync(() => place.Window.Options is { CloseOnEscapeKey: false, BackdropClick: false });
+        Assert.True(place.Screen.Button("Vazgeç", first: false).Disabled);
+        await place.Screen.LeaveAsync<PartyCardPage>();
+        place.Calls.Clear();
+        answer.SetResult();
+        await saving;
+
+        await place.UntilAsync(() => place.Screen.Parts<MudDialogContainer>().Count == 0);
+        Assert.Empty(place.Calls);
+        Assert.Empty(place.Screen.Service<ISnackbar>().ShownSnackbars);
+    }
+
+    [Fact]
+    public async Task A_deletion_answered_after_the_page_was_left_is_quiet()
+    {
+        await using var place = new Place(Everything);
+        await place.OpenAsync();
+        var answer = new TaskCompletionSource();
+        place.Write = answer.Task;
+        await place.PressIconAsync("Aktiviteyi sil");
+        await place.Screen.ClickAsync("Sil");
+        await place.UntilAsync(() => place.Deleted.Count == 1);
+
+        await place.Screen.LeaveAsync<PartyCardPage>();
+        place.Calls.Clear();
+        answer.SetResult();
+        await place.Screen.RunAsync(() => Task.CompletedTask);
+
+        Assert.Empty(place.Calls);
+        Assert.Empty(place.Screen.Service<ISnackbar>().ShownSnackbars);
+    }
+
+    [Fact]
+    public async Task The_error_of_one_card_goes_when_the_next_is_asked_for()
+    {
+        await using var place = new Place(Everything) { CardFails = true };
+        Assert.Contains(NotRead, await place.OpenAsync(), StringComparison.Ordinal);
+        var late = new TaskCompletionSource();
+        (place.Card, place.CardFails) = (late.Task, false);
+
+        var next = place.Screen.RunAsync(() => place.Screen.Root<PartyCardPage>().SetParametersAsync(
+            ParameterView.FromDictionary(new Dictionary<string, object?> { [nameof(PartyCardPage.Id)] = Guid.NewGuid() })));
+        Assert.DoesNotContain(NotRead, await place.HtmlAsync(), StringComparison.Ordinal);
+        Assert.NotEmpty(place.Screen.Parts<MudProgressLinear>());
+
+        late.SetResult();
+        await next;
+        Assert.Contains("Çelik Rulman", await place.HtmlAsync(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -164,7 +246,25 @@ public sealed class PartyCardScreenTests
         await place.PressIconAsync("Aktiviteyi sil");
         await place.Screen.ClickAsync("Sil");
 
-        await place.UntilAsync(() => place.Calls.Contains(nameof(ICrmClient.DeleteActivityAsync)));
+        await place.UntilAsync(() => place.Deleted.Count > 0);
+        Assert.Equal((Party, Visit.Id, new DeleteActivityRequest(Opened)), Assert.Single(place.Deleted));
+    }
+
+    /// <summary>A colleague's new activity moved the rows on by one: the next page begins with a row that is shown already.</summary>
+    [Fact]
+    public async Task A_row_that_comes_again_with_the_next_page_is_shown_once()
+    {
+        ActivityInfo[] all = [.. Enumerable.Range(1, ActivityLimits.PageSize + 1).Select(i => Visit with { Id = Guid.NewGuid(), Text = $"Kayıt {i:00}." })];
+        await using var place = new Place(Everything);
+        place.Page = skip => skip == 0 ? new(all[..ActivityLimits.PageSize], all.Length) : new(all[(ActivityLimits.PageSize - 1)..], all.Length + 1);
+        await place.OpenAsync();
+
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudButton>().Single(b => b.Class?.Contains("search-more", StringComparison.Ordinal) == true).OnClick.InvokeAsync(new()));
+
+        var html = await place.HtmlAsync();
+        Assert.All(all, a => Assert.Equal(2, html.Split(a.Text).Length));
+        Assert.DoesNotContain("Daha fazla göster", html, StringComparison.Ordinal);
+        Assert.Contains(LiveTexts.Refresh, html, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -215,7 +315,7 @@ public sealed class PartyCardScreenTests
 
         var html = await screen.HtmlAsync(await screen.ShowAsync<PartiesPage>([]));
 
-        Assert.Contains($"href=\"/cariler/{Party}\"", html, StringComparison.Ordinal);
+        Assert.Matches($"<a[^>]*(touch-link[^>]*href=\"/cari-kartlar/{Party}\"|href=\"/cari-kartlar/{Party}\"[^>]*touch-link)", html);
     }
 
     private sealed class Place : IAsyncDisposable
@@ -228,16 +328,23 @@ public sealed class PartyCardScreenTests
             services.AddCascadingValue(_ => Breakpoint.Lg);
             services.AddSingleton<TimeProvider>(new Standing());
             services.AddSingleton<ILiveTransport>(Live);
-            services.AddSingleton(Fake.Of<IPartiesClient>(async (_, _) =>
+            services.AddSingleton(Fake.Of<IPartiesClient>(async (_, args) =>
             {
+                var fails = CardFails;
                 await Card;
-                return ApiResult<PartySummary>.Success(
-                    new(Party, "C-000007", "Çelik Rulman", PartyKind.Company, "1111111114", "Kadıköy", null, null, null, true, false, false, Now, null, Opened));
+                return fails ? ApiResult<PartySummary>.Failed([NotRead]) : ApiResult<PartySummary>.Success(
+                    new((Guid)args[0]!, "C-000007", "Çelik Rulman", PartyKind.Company, "1111111114", "Kadıköy", null, null, null, true, false, false, Now, null, Opened));
             }));
-            services.AddSingleton(Fake.Of<ICrmClient>((name, args) =>
+            services.AddSingleton(Fake.Of<ICrmClient>(async (name, args) =>
             {
                 Calls.Add(name);
-                return Task.FromResult(Answer(name, args));
+                var answer = Answer(name, args);
+                if (!name.StartsWith("Get", StringComparison.Ordinal))
+                {
+                    await Write;
+                }
+
+                return answer;
             }));
         });
 
@@ -251,10 +358,25 @@ public sealed class PartyCardScreenTests
 
         public List<SaveActivityRequest> Activities { get; } = [];
 
+        /// <summary>The activities after so many.</summary>
+        public Func<int, ActivityPage> Page { get; set; } = _ => new([Visit], 1);
+
         /// <summary>The party card is answered once this is done.</summary>
         public Task Card { get; set; } = Task.CompletedTask;
 
+        public bool CardFails { get; set; }
+
+        /// <summary>Whatever is written is answered once this is done.</summary>
+        public Task Write { get; set; } = Task.CompletedTask;
+
+        public List<(Guid Party, Guid Activity, DeleteActivityRequest Request)> Deleted { get; } = [];
+
         public bool Refuses { get; set; } = true;
+
+        /// <summary>No answer comes for a person that is saved.</summary>
+        public bool Loses { get; set; }
+
+        public IMudDialogInstance Window => Screen.Parts<MudDialogContainer>().Single();
 
         private object Answer(string name, object?[] args)
         {
@@ -263,12 +385,14 @@ public sealed class PartyCardScreenTests
                 case nameof(ICrmClient.GetContactsAsync):
                     return ApiResult<IReadOnlyList<ContactInfo>>.Success([Ali, Gone]);
                 case nameof(ICrmClient.GetActivitiesAsync):
-                    return ApiResult<ActivityPage>.Success(new([Visit], 1));
+                    return ApiResult<ActivityPage>.Success(Page((int)args[1]!));
                 case nameof(ICrmClient.DeleteActivityAsync):
+                    Deleted.Add(((Guid)args[0]!, (Guid)args[1]!, (DeleteActivityRequest)args[2]!));
                     return ApiResult.Ok;
                 case nameof(ICrmClient.CreateContactAsync) or nameof(ICrmClient.UpdateContactAsync):
                     Contacts.Add((SaveContactRequest)args[^1]!);
-                    return Refuses ? ApiResult<ContactInfo>.Failed([Refusal]) : ApiResult<ContactInfo>.Success(Ali);
+                    return Loses ? ApiResult<ContactInfo>.Failed(new ApiResult { Errors = ["Sunucuya ulaşılamadı."], NoAnswer = true })
+                        : Refuses ? ApiResult<ContactInfo>.Failed([Refusal]) : ApiResult<ContactInfo>.Success(Ali);
                 case nameof(ICrmClient.CreateActivityAsync) or nameof(ICrmClient.UpdateActivityAsync):
                     Activities.Add((SaveActivityRequest)args[^1]!);
                     return Refuses ? ApiResult<ActivityInfo>.Failed([Refusal]) : ApiResult<ActivityInfo>.Success(Visit);

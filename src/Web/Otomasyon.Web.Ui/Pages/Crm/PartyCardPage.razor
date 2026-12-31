@@ -1,4 +1,4 @@
-@page "/cariler/{Id:guid}"
+@page "/cari-kartlar/{Id:guid}"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + PartiesPermissions.PartiesView)]
 @inject IPartiesClient Parties
 @inject IDialogService Dialogs
@@ -94,7 +94,7 @@
     {
         if (card?.Id != Id)
         {
-            card = null;
+            (card, error) = (null, null);
             await LoadAsync();
         }
     }

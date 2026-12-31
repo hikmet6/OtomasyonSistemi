@@ -13,8 +13,8 @@ public enum ActivityKind
 
 /// <summary>
 /// Something that happened with a company. <see cref="ContactName"/> is the person's name as it was when chosen; it and
-/// <see cref="ContactId"/> are null for callers without <see cref="CrmPermissions.ContactsView"/>. A record that was changed
-/// carries when and by whom.
+/// <see cref="ContactId"/> are null for callers without <see cref="CrmPermissions.ContactsView"/>, and then
+/// <see cref="ContactShown"/> is false. A record that was changed carries when and by whom.
 /// </summary>
 public sealed record ActivityInfo(
     Guid Id,
@@ -28,7 +28,8 @@ public sealed record ActivityInfo(
     string? CreatedByName,
     DateTimeOffset? UpdatedAt,
     string? UpdatedByName,
-    byte[]? RowVersion = null)
+    byte[]? RowVersion = null,
+    bool ContactShown = true)
 {
     private readonly VersionBytes version = new(RowVersion);
 
@@ -43,6 +44,8 @@ public sealed record ActivityPage(IReadOnlyList<ActivityInfo> Items, int Total);
 /// <remarks>
 /// <see cref="RowVersion"/> is the version the editor opened; when the record has changed since, the update is refused with 409.
 /// <see cref="IdempotencyKey"/> is required when creating: the same key for the same company answers the record it made before.
+/// <see cref="ContactShown"/> is what the opened <see cref="ActivityInfo"/> said: when false, a null <see cref="ContactId"/>
+/// leaves the person on the record.
 /// </remarks>
 public sealed record SaveActivityRequest(
     ActivityKind Kind,
@@ -50,7 +53,11 @@ public sealed record SaveActivityRequest(
     string Text,
     Guid? ContactId = null,
     byte[]? RowVersion = null,
-    string? IdempotencyKey = null);
+    string? IdempotencyKey = null,
+    bool ContactShown = true);
+
+/// <summary>Deletes an activity as it was read; when the record has changed since, it stays and the answer is 409.</summary>
+public sealed record DeleteActivityRequest(byte[]? RowVersion);
 
 public static class ActivityLimits
 {

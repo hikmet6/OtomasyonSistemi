@@ -48,7 +48,7 @@
         </HeaderContent>
         <RowTemplate>
             <MudTd DataLabel="Kod">@context.Code</MudTd>
-            <MudTd DataLabel="Unvan"><MudLink Href="@CrmTexts.CardAddress(context.Id)">@context.Title</MudLink></MudTd>
+            <MudTd DataLabel="Unvan"><MudLink Href="@CrmTexts.CardAddress(context.Id)" Class="touch-link">@context.Title</MudLink></MudTd>
             <MudTd DataLabel="Tür">@PartyNames.KindOf(context.Kind)</MudTd>
             @if (canSeeDetails(auth.User))
             {

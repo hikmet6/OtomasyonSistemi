@@ -30,6 +30,28 @@ public sealed class CrmActivityTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal("take", (await StockOperationTestData.FieldErrorAsync(wrong)).Field);
     }
 
+    /// <summary>The window writes whole minutes, so equal times are common: the pages still hold every record once, in one order.</summary>
+    [Fact]
+    public async Task Records_of_the_same_minute_keep_their_order_over_the_pages()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var party = (await admin.CreatePartyAsync(isSupplier: false)).Id;
+        var at = DateTimeOffset.UtcNow.AddHours(-1);
+        List<Guid> made = [];
+        for (var i = 0; i < 5; i++)
+        {
+            made.Add((await admin.CreateActivityAsync(party, Call() with { OccurredAt = at })).Id);
+        }
+
+        List<Guid> read = [];
+        for (var skip = 0; skip < 5; skip += 2)
+        {
+            read.AddRange((await admin.ActivitiesAsync(party, $"?skip={skip}&take=2")).Items.Select(a => a.Id));
+        }
+
+        Assert.Equal(Enumerable.Reverse(made), read);
+    }
+
     [Fact]
     public async Task An_edit_says_who_and_when_and_keeps_the_name_written_then()
     {
@@ -84,8 +106,8 @@ public sealed class CrmActivityTests(OtomasyonApiFactory factory) : IClassFixtur
         var (user, colleague) = await factory.SignedInWithAsync(admin, "silen." + Guid.NewGuid().ToString("N")[..8], CrmPermissions.ActivitiesManage);
         using var client = colleague;
 
-        using var deleted = await colleague.DeleteAsync($"{Activities(party)}/{made.Id}", Ct);
-        using var again = await colleague.DeleteAsync($"{Activities(party)}/{made.Id}", Ct);
+        using var deleted = await colleague.DeleteActivityAsync(party, made.Id, made.RowVersion);
+        using var again = await colleague.DeleteActivityAsync(party, made.Id, made.RowVersion);
         using var edited = await admin.PutAsJsonAsync($"{Activities(party)}/{made.Id}", Call(), Ct);
         using var resent = await admin.PostAsJsonAsync(Activities(party), request, Ct);
 
@@ -95,8 +117,42 @@ public sealed class CrmActivityTests(OtomasyonApiFactory factory) : IClassFixtur
         var page = await admin.ActivitiesAsync(party);
         Assert.Equal((0, 0), (page.Items.Count, page.Total));
         Assert.Equal(1, await ReportingModuleTests.ScalarAsync(factory,
-            $"SELECT COUNT(*) FROM crm.Activities WHERE Id = '{made.Id}' AND Text = N'' AND ContactName IS NULL AND Kind = {(int)ActivityKind.Phone} "
+            $"SELECT COUNT(*) FROM crm.Activities WHERE Id = '{made.Id}' AND Text = N'' AND ContactName IS NULL AND ContactId IS NULL AND Kind = {(int)ActivityKind.Phone} "
             + $"AND DATEDIFF(second, OccurredAt, '{request.OccurredAt:O}') = 0 AND DeletedBy = '{user.Id}' AND DeletedAt IS NOT NULL"));
+    }
+
+    /// <summary>A text corrected since the caller read the record is not lost to a deletion agreed to before.</summary>
+    [Fact]
+    public async Task A_record_changed_since_it_was_read_is_not_deleted()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var party = (await admin.CreatePartyAsync(isSupplier: false)).Id;
+        var made = await admin.CreateActivityAsync(party, Call("yanlış giriş"));
+        using var corrected = await admin.PutAsJsonAsync($"{Activities(party)}/{made.Id}", Call("Depo gezildi"), Ct);
+
+        using var refused = await admin.DeleteActivityAsync(party, made.Id, made.RowVersion);
+        var stored = Assert.Single((await admin.ActivitiesAsync(party)).Items);
+        using var deleted = await admin.DeleteActivityAsync(party, made.Id, stored.RowVersion);
+
+        Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.NoContent), (refused.StatusCode, deleted.StatusCode));
+        Assert.Contains("silinmedi", await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.Equal("Depo gezildi", stored.Text);
+        Assert.Empty((await admin.ActivitiesAsync(party)).Items);
+    }
+
+    [Fact]
+    public async Task An_activity_is_not_found_under_another_company()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var party = (await admin.CreatePartyAsync(isSupplier: false)).Id;
+        var other = (await admin.CreatePartyAsync(isSupplier: false)).Id;
+        var made = await admin.CreateActivityAsync(party);
+
+        using var saved = await admin.PutAsJsonAsync($"{Activities(other)}/{made.Id}", Call("Başka"), Ct);
+        using var deleted = await admin.DeleteActivityAsync(other, made.Id, made.RowVersion);
+
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound), (saved.StatusCode, deleted.StatusCode));
+        Assert.Equal(made, Assert.Single((await admin.ActivitiesAsync(party)).Items));
     }
 
     [Fact]
@@ -128,11 +184,31 @@ public sealed class CrmActivityTests(OtomasyonApiFactory factory) : IClassFixtur
         using var saved = await client.PutAsJsonAsync($"{Activities(party)}/{made.Id}", new SaveActivityRequest(seen.Kind, seen.OccurredAt, "Düzeltildi", seen.ContactId, seen.RowVersion), Ct);
         using var chosen = await client.PostAsJsonAsync(Activities(party), Call(contact: person.Id), Ct);
 
-        Assert.Equal((null, null), (seen.ContactId, seen.ContactName));
+        Assert.Equal((null, null, false), (seen.ContactId, seen.ContactName, seen.ContactShown));
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         Assert.Equal("contactId", (await StockOperationTestData.FieldErrorAsync(chosen)).Field);
         var stored = Assert.Single((await admin.ActivitiesAsync(party)).Items);
         Assert.Equal(("Düzeltildi", person.Id, "Ali Veli"), (stored.Text, stored.ContactId, stored.ContactName));
+    }
+
+    /// <summary>The right to see the persons came after the form was opened: the person it never showed stays, unless another is chosen.</summary>
+    [Fact]
+    public async Task A_form_that_did_not_show_the_person_does_not_take_it_away()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var party = (await admin.CreatePartyAsync(isSupplier: false)).Id;
+        var (ali, zeynep) = (await admin.CreateContactAsync(party), await admin.CreateContactAsync(party, Person("Zeynep Ak")));
+        var made = await admin.CreateActivityAsync(party, Call(contact: ali.Id));
+        async Task<(Guid?, string?)> SavedAsync(SaveActivityRequest request)
+        {
+            using var saved = await admin.PutAsJsonAsync($"{Activities(party)}/{made.Id}", request, Ct);
+            var info = (await saved.Content.ReadFromJsonAsync<ActivityInfo>(Ct))!;
+            return (info.ContactId, info.ContactName);
+        }
+
+        Assert.Equal((ali.Id, "Ali Veli"), await SavedAsync(Call("Düzeltildi") with { ContactShown = false }));
+        Assert.Equal((zeynep.Id, "Zeynep Ak"), await SavedAsync(Call(contact: zeynep.Id) with { ContactShown = false }));
+        Assert.Equal((null, null), await SavedAsync(Call()));
     }
 
     [Fact]
@@ -147,10 +223,10 @@ public sealed class CrmActivityTests(OtomasyonApiFactory factory) : IClassFixtur
         using var read = await other.GetAsync(Activities(party), Ct);
         using var create = await viewer.PostAsJsonAsync(Activities(party), Call(), Ct);
         using var update = await viewer.PutAsJsonAsync($"{Activities(party)}/{made.Id}", Call(), Ct);
-        using var delete = await viewer.DeleteAsync($"{Activities(party)}/{made.Id}", Ct);
+        using var delete = await viewer.DeleteActivityAsync(party, made.Id, made.RowVersion);
 
         Assert.All([read, create, update, delete], r => Assert.Equal(HttpStatusCode.Forbidden, r.StatusCode));
-        Assert.Equal(made, Assert.Single((await viewer.ActivitiesAsync(party)).Items));
+        Assert.Equal(made with { ContactShown = false }, Assert.Single((await viewer.ActivitiesAsync(party)).Items));
     }
 
     private async Task<HttpClient> SignedInAsync(HttpClient admin, params string[] permissions) =>

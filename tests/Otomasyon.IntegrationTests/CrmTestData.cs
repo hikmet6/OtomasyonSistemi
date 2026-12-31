@@ -24,6 +24,13 @@ internal static class CrmTestData
     public static Task<ActivityInfo> CreateActivityAsync(this HttpClient client, Guid party, SaveActivityRequest? request = null) =>
         client.PostAsync<ActivityInfo>(Activities(party), request ?? Call());
 
+    /// <summary>Deletes the record as it was read under <paramref name="version"/>.</summary>
+    public static async Task<HttpResponseMessage> DeleteActivityAsync(this HttpClient client, Guid party, Guid activity, byte[]? version)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"{Activities(party)}/{activity}") { Content = JsonContent.Create(new DeleteActivityRequest(version)) };
+        return await client.SendAsync(request, Ct);
+    }
+
     public static async Task<List<ContactInfo>> ContactsAsync(this HttpClient client, Guid party) =>
         (await client.GetFromJsonAsync<List<ContactInfo>>(Contacts(party), Ct))!;
 

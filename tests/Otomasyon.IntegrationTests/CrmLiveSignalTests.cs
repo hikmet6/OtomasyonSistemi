@@ -30,7 +30,7 @@ public sealed class CrmLiveSignalTests(LiveHubApiFactory factory) : IClassFixtur
         await listener.WaitForNewAsync(ours, async () => (await http.PutAsJsonAsync($"{Contacts(party)}/{person.Id}", Person("Yeni"), Ct)).EnsureSuccessStatusCode());
         await listener.WaitForNewAsync(ours, async () => made = await http.CreateActivityAsync(party));
         await listener.WaitForNewAsync(ours, async () => (await http.PutAsJsonAsync($"{Activities(party)}/{made.Id}", Call("Yeni"), Ct)).EnsureSuccessStatusCode());
-        await listener.WaitForNewAsync(ours, async () => (await http.DeleteAsync($"{Activities(party)}/{made.Id}", Ct)).EnsureSuccessStatusCode());
+        await listener.WaitForNewAsync(ours, async () => (await http.DeleteActivityAsync(party, made.Id, version: null)).EnsureSuccessStatusCode());
     }
 
     /// <summary>A quote names itself; a new one nothing, since its id is not asked for in the address.</summary>

@@ -120,7 +120,7 @@
 
         (busy, error) = (true, null);
         await MudDialog.HoldAsync(true, options);
-        var request = new SaveActivityRequest(kind, IstanbulTime.At(DateOnly.FromDateTime(typedDay), typedTime), text, contactId, Activity?.RowVersion);
+        var request = new SaveActivityRequest(kind, IstanbulTime.At(DateOnly.FromDateTime(typedDay), typedTime), text, contactId, Activity?.RowVersion, ContactShown: Activity?.ContactShown ?? true);
         var result = Activity is null
             ? await Client.CreateActivityAsync(PartyId, request with { IdempotencyKey = keys.KeyFor(request) })
             : await Client.UpdateActivityAsync(PartyId, Activity.Id, request);
