@@ -12,7 +12,7 @@
     <DialogContent>
         <MudSwitch T="bool" Value="enabled" ValueChanged="on => enabled = on" Color="Color.Primary" Label="Açık" Disabled="busy" />
 
-        <MudSelect T="JobFrequency" Value="frequency" ValueChanged="chosen => frequency = chosen" Label="Sıklık" Disabled="busy"
+        <MudSelect T="JobFrequency" Value="frequency" ValueChanged="chosen => (frequency, error) = (chosen, null)" Label="Sıklık" Disabled="busy"
                    Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3">
             @foreach (var option in Enum.GetValues<JobFrequency>())
             {
@@ -40,7 +40,7 @@
             </MudSelect>
         }
 
-        <MudTextField T="string" @bind-Value="time" Label="Saat" Placeholder="03:00" MaxLength="5" HelperText="@JobTexts.Zone" Disabled="busy"
+        <MudTextField T="string" Value="time" ValueChanged="text => (time, error) = (text, null)" Label="Saat" Placeholder="03:00" MaxLength="5" HelperText="@JobTexts.Zone" Disabled="busy"
                       Validation="@((string? text) => TimeProblem(text))" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
 
         @if (Job.Setting is { } setting)
@@ -141,7 +141,7 @@
             return;
         }
 
-        typed = value;
+        (typed, error) = (value, null);
         DropCount();
         if (SettingProblem is null)
         {
@@ -220,11 +220,13 @@
                 return;
             }
 
-            error = answer.ErrorText;
+            error = answer.NoAnswer ? $"{answer.ErrorText} {JobTexts.MayHaveSaved} pencereyi kapatıp karta bakın." : answer.ErrorText;
             if (closed && !answer.Succeeded)
             {
                 // The person went to another page and the window with it.
-                Snackbar.Add($"{Job.Name}: ayarlar kaydedilmedi. {error}", Severity.Warning);
+                Snackbar.Add(
+                    answer.NoAnswer ? $"{Job.Name}: {answer.ErrorText} {JobTexts.MayHaveSaved} işin kartına bakın." : $"{Job.Name}: ayarlar kaydedilmedi. {error}",
+                    Severity.Warning);
             }
         }
 
@@ -238,8 +240,7 @@
     /// <summary>Asks only when the job begins to delete by itself, or deletes younger records than before.</summary>
     private async Task<bool> AgreedAsync(SaveJobRequest request)
     {
-        var opening = request.Enabled && !Job.Enabled;
-        if (!opening && !(request.Enabled && (Job.SettingValue is null || request.Setting < Job.SettingValue) && Job.Setting is not null))
+        if (!(request.Enabled && (!Job.Enabled || request.Setting < (Job.SettingValue ?? int.MaxValue))))
         {
             return true;
         }
@@ -257,7 +258,8 @@
         }
 
         return await Dialogs.ShowMessageBoxAsync(
-            opening ? "İşi açmayı onaylayın" : "Süreyi kısaltmayı onaylayın", JobTexts.PlanQuestion(answer.Value!.Count), yesText: "Onayla", cancelText: "Vazgeç") == true
+            Job.Enabled ? "Süreyi kısaltmayı onaylayın" : "İşi açmayı onaylayın", JobTexts.PlanQuestion(answer.Value!.Count), yesText: "Onayla", cancelText: "Vazgeç",
+            options: new DialogOptions { CloseOnEscapeKey = true }) == true
             && !closed;
     }
 }

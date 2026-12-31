@@ -23,6 +23,7 @@ public sealed class JobScreenTests
     private const string Months = "Kapanışından bu yana";
     private const string Changed = "Ayarlar bu arada değişti. Güncel ayarlara bakıp yeniden deneyin.";
     private const string Lost = "Sunucuya ulaşılamadı.";
+    private const string Running = "Bu iş şu anda çalışıyor. Bitmesini bekleyin.";
     private const string Range = "Kapanışından bu yana 1 ile 120 ay arasında olmalı.";
 
     /// <summary>03:00 in Istanbul on the first of January.</summary>
@@ -348,6 +349,59 @@ public sealed class JobScreenTests
         Says(await place.HtmlAsync(), ": 36 ay");
     }
 
+    /// <summary>The server may have saved: neither the window nor the card pretends to know.</summary>
+    [Fact]
+    public async Task A_save_without_an_answer_may_have_worked()
+    {
+        await using var place = new Place(Job()) { Desk = { Save = Task.FromResult(NoAnswer) } };
+        await place.EditAsync();
+        await place.Screen.ClickAsync("Kaydet");
+        Says(await place.WindowAsync(), $"{Lost} Ayarlar kaydedilmiş olabilir; pencereyi kapatıp karta bakın.");
+
+        // The card may be an old one now, so a reading that fails is said.
+        place.Desk.ListFails = true;
+        await place.Screen.ClickAsync("Vazgeç");
+        await place.UntilAsync(() => place.HtmlAsync().GetAwaiter().GetResult().Contains(Lost, StringComparison.Ordinal));
+        Says(await place.HtmlAsync(), Lists, "Yeniden dene");
+    }
+
+    [Fact]
+    public async Task A_window_left_without_an_answer_does_not_say_that_nothing_was_saved()
+    {
+        await using var place = new Place(Job(enabled: true));
+        await place.EditAsync();
+        var save = new TaskCompletionSource<ApiResult<JobSummary>>();
+        place.Desk.Save = save.Task;
+        var press = place.Screen.ClickAsync("Kaydet");
+
+        await place.Screen.LeaveAsync<MudDialogProvider>();
+        save.SetResult(NoAnswer);
+        await press;
+
+        Assert.Equal([$"{Lists}: {Lost} Ayarlar kaydedilmiş olabilir; işin kartına bakın."], place.Said);
+    }
+
+    [Theory]
+    [InlineData("setting")]
+    [InlineData("time")]
+    [InlineData("frequency")]
+    public async Task The_message_in_the_window_goes_when_a_box_is_changed(string changed)
+    {
+        await using var place = new Place(Job()) { Desk = { Save = Task.FromResult(ApiResult<JobSummary>.Failed([Changed])) } };
+        await place.EditAsync();
+        await place.Screen.ClickAsync("Kaydet");
+        Says(await place.WindowAsync(), Changed);
+
+        await (changed switch
+        {
+            "setting" => place.TypeAsync("24"),
+            "time" => place.Screen.TypeAsync("Saat", "04:30"),
+            _ => place.ChooseAsync(JobFrequency.Weekly),
+        });
+
+        Assert.DoesNotContain(Changed, await place.WindowAsync(), StringComparison.Ordinal);
+    }
+
     // ---- Şimdi çalıştır
 
     [Fact]
@@ -416,6 +470,66 @@ public sealed class JobScreenTests
         Assert.True(html.IndexOf(Lists, StringComparison.Ordinal) < html.IndexOf(Changed, StringComparison.Ordinal));
         Says(html, ": 36 ay");
         Assert.DoesNotContain("İş başlatıldı.", place.Said);
+    }
+
+    [Fact]
+    public async Task A_refusal_goes_when_the_run_has_ended()
+    {
+        await using var place = new Place(Job()) { Desk = { Start = Task.FromResult(ApiResult<JobRunItem>.Failed([Running])) } };
+        await RefusedAsync(place, Running, Job(last: Run(status: JobRunStatus.Running)));
+
+        // Still going, and a reading that fails says nothing about it.
+        Says(await place.SignalAsync(), Running);
+        place.Desk.ListFails = true;
+        Says(await place.SignalAsync(), Running);
+
+        (place.Desk.ListFails, place.Desk.Jobs) = (false, [Job(last: Run())]);
+        Assert.DoesNotContain(Running, await place.SignalAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_refusal_goes_when_the_settings_are_saved()
+    {
+        await using var place = new Place(Job()) { Desk = { Start = Task.FromResult(ApiResult<JobRunItem>.Failed([Changed])) } };
+        await RefusedAsync(place, Changed, Job(setting: 36));
+
+        await place.AskAsync("Düzenle", 1);
+        await place.AnswerAsync("Vazgeç");
+        await place.SettleAsync();
+        Says(await place.HtmlAsync(), Changed);
+
+        await place.AskAsync("Düzenle", 1);
+        await place.AnswerAsync("Kaydet");
+        await place.UntilAsync(() => place.Said.Contains("Ayarlar kaydedildi."));
+        await place.SettleAsync();
+        Assert.DoesNotContain(Changed, await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>A start by hand that is refused; <paramref name="after"/> is the card as the reading behind it brings it.</summary>
+    private static async Task RefusedAsync(Place place, string refusal, JobSummary after)
+    {
+        await place.ShowAsync();
+        await place.AskAsync(RunNow, 1);
+        place.Desk.Jobs = [after];
+        await place.AnswerAsync("Çalıştır");
+        await place.UntilAsync(() => place.HtmlAsync().GetAwaiter().GetResult().Contains(refusal, StringComparison.Ordinal));
+        await place.SettleAsync();
+    }
+
+    /// <summary>Esc closes a question like "Vazgeç".</summary>
+    [Fact]
+    public async Task Esc_closes_both_questions()
+    {
+        await using var place = new Place(Job());
+        await place.ShowAsync();
+        await place.AskAsync(RunNow, 1);
+        Assert.True(Assert.Single(place.Windows).Options.CloseOnEscapeKey);
+        await place.AnswerAsync("Vazgeç");
+
+        await place.AskAsync("Düzenle", 1);
+        await place.SwitchAsync(true);
+        await place.AskAsync("Kaydet", 2);
+        Assert.Single(place.Windows, window => window.Options.CloseOnEscapeKey == true);
     }
 
     [Fact]
@@ -499,6 +613,14 @@ public sealed class JobScreenTests
 
     // ---- Geçmiş
 
+    /// <summary>A run that died gets its end from the repair, perhaps days later: how long it took is not known.</summary>
+    [Fact]
+    public void An_interrupted_run_has_no_duration()
+    {
+        Assert.Equal("—", JobTexts.Duration(Run(status: JobRunStatus.Interrupted)));
+        Assert.Equal("1 dk 15 sn", JobTexts.Duration(Run(status: JobRunStatus.Failed)));
+    }
+
     [Fact]
     public async Task The_history_names_who_when_and_how_it_ended()
     {
@@ -555,6 +677,8 @@ public sealed class JobScreenTests
         await place.Screen.ClickAsync("Yeniden dene");
         Says(await place.HtmlAsync(), "Henüz çalışmadı.");
     }
+
+    private static ApiResult<JobSummary> NoAnswer => ApiResult<JobSummary>.Failed(new ApiResult { Errors = [Lost], NoAnswer = true });
 
     private static ApiResult<JobPreview> Count(int count) => ApiResult<JobPreview>.Success(new(count, null));
 
@@ -642,7 +766,7 @@ public sealed class JobScreenTests
 
         public ComponentRenderer Screen { get; }
 
-        public IReadOnlyList<MudDialogContainer> Windows => Screen.Parts<MudDialogContainer>();
+        public IReadOnlyList<IMudDialogInstance> Windows => Screen.Parts<MudDialogContainer>();
 
         public IReadOnlyList<string> Said => [.. Screen.Service<ISnackbar>().ShownSnackbars.Select(s => s.Message!)];
 

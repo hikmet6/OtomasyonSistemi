@@ -33,23 +33,27 @@
         </HeaderContent>
         <RowTemplate>
             <MudTd DataLabel="Başlangıç">
-                @JobTexts.Time(context.StartedAt)
-                @if (JobTexts.Late(context) is { } late)
-                {
-                    <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@late</MudText>
-                }
+                <div class="cell-value">
+                    @JobTexts.Time(context.StartedAt)
+                    @if (JobTexts.Late(context) is { } late)
+                    {
+                        <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@late</MudText>
+                    }
+                </div>
             </MudTd>
             <MudTd DataLabel="Tür">@(context.Trigger == JobRunTrigger.Manual ? "Elle" : "Planlı")</MudTd>
             <MudTd DataLabel="Kim">@(context.StartedBy ?? "—")</MudTd>
-            <MudTd DataLabel="Süre">@JobTexts.Duration(context)</MudTd>
+            <MudTd DataLabel="Süre" Class="cell-nowrap">@JobTexts.Duration(context)</MudTd>
             <MudTd DataLabel="Silinen">@(context.Status == JobRunStatus.Running ? "—" : JobTexts.Count(context.Count))</MudTd>
-            <MudTd DataLabel="Süre ayarı">@JobTexts.SettingOf(Job.Setting, context.Setting)</MudTd>
+            <MudTd DataLabel="Süre ayarı" Class="cell-nowrap">@JobTexts.SettingOf(Job.Setting, context.Setting)</MudTd>
             <MudTd DataLabel="Sonuç">
-                @JobTexts.StatusOf(context.Status)
-                @if (context.Error is not null)
-                {
-                    <MudText Typo="Typo.caption" Class="d-block" Color="Color.Error">@context.Error</MudText>
-                }
+                <div class="cell-value">
+                    @JobTexts.StatusOf(context.Status)
+                    @if (context.Error is not null)
+                    {
+                        <MudText Typo="Typo.caption" Class="d-block" Color="Color.Error">@context.Error</MudText>
+                    }
+                </div>
             </MudTd>
         </RowTemplate>
     </MudTable>

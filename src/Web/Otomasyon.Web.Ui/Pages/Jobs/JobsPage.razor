@@ -46,18 +46,21 @@
                     <MudText Typo="Typo.body2">@setting.Label: @JobTexts.SettingOf(setting, job.SettingValue)</MudText>
                 }
                 <MudText Typo="Typo.body2">@JobTexts.Next(job)</MudText>
-                <MudText Typo="Typo.body2">@JobTexts.LastRun(job.LastRun)</MudText>
-                @if (job.LastRun is { } last)
-                {
-                    @if (JobTexts.Late(last) is { } late)
+                @* Always there, so that a screen reader hears how a run ended. *@
+                <div role="status">
+                    <MudText Typo="Typo.body2">@JobTexts.LastRun(job.LastRun)</MudText>
+                    @if (job.LastRun is { } last)
                     {
-                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@late</MudText>
+                        @if (JobTexts.Late(last) is { } late)
+                        {
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@late</MudText>
+                        }
+                        @if (last.Error is not null)
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Error">@last.Error</MudText>
+                        }
                     }
-                    @if (last.Error is not null)
-                    {
-                        <MudText Typo="Typo.body2" Color="Color.Error">@last.Error</MudText>
-                    }
-                }
+                </div>
 
                 <div class="job-actions mt-3">
                     <MudButton Class="touch-target" Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Edit"
@@ -86,7 +89,7 @@
     /// <summary>The cards whose start is under way, from the reading of the count to the answer.</summary>
     private readonly HashSet<string> starting = [];
 
-    /// <summary>What the last press of "Şimdi çalıştır" was refused for, by card.</summary>
+    /// <summary>What the last press of "Şimdi çalıştır" was refused for, by card; gone once a run then going has ended, or the settings are saved.</summary>
     private readonly Dictionary<string, string> refusals = [];
 
     private IReadOnlyList<JobSummary>? jobs;
@@ -131,6 +134,11 @@
 
         if (answer.Succeeded)
         {
+            foreach (var ended in (jobs ?? []).Where(JobTexts.IsRunning).Where(old => !answer.Value!.Any(now => now.Key == old.Key && JobTexts.IsRunning(now))))
+            {
+                refusals.Remove(ended.Key);
+            }
+
             (jobs, error, shown) = (answer.Value!, null, turn);
         }
         else if (!silent)
@@ -146,13 +154,15 @@
         var saved = await dialog.Result is { Canceled: false };
         if (saved)
         {
+            refusals.Remove(job.Key);
             Snackbar.Add("Ayarlar kaydedildi.", Severity.Success);
         }
 
-        // Also after "Vazgeç": whoever was refused because the settings changed finds the new ones on the card.
+        // Also after "Vazgeç": whoever was refused because the settings changed finds the new ones on the card. A reading that fails is
+        // said, because the card may then be older than what was saved.
         if (!left)
         {
-            await ReadAsync(silent: true);
+            await ReadAsync(silent: false);
         }
     }
 
@@ -182,7 +192,8 @@
                 return;
             }
 
-            if (await Dialogs.ShowMessageBoxAsync(JobTexts.RunNow, JobTexts.RunQuestion(job.Name, count.Value!.Count), yesText: "Çalıştır", cancelText: "Vazgeç") != true)
+            if (await Dialogs.ShowMessageBoxAsync(JobTexts.RunNow, JobTexts.RunQuestion(job.Name, count.Value!.Count), yesText: "Çalıştır", cancelText: "Vazgeç",
+                options: new DialogOptions { CloseOnEscapeKey = true }) != true)
             {
                 return;
             }

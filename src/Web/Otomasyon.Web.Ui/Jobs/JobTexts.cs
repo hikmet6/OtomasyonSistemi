@@ -24,6 +24,9 @@ public static class JobTexts
     /// <summary>A start that got no answer: the server may have begun.</summary>
     public const string MayHaveStarted = "İş başlamış olabilir; geçmişine bakın.";
 
+    /// <summary>A save that got no answer: the server may have written it.</summary>
+    public const string MayHaveSaved = "Ayarlar kaydedilmiş olabilir;";
+
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
 
     public static IReadOnlyList<DayOfWeek> Weekdays { get; } =
@@ -80,10 +83,10 @@ public static class JobTexts
     /// <summary>Said of a run that began well after its hour; null for the others.</summary>
     public static string? Late(JobRunItem run) => run is { Late: true, PlannedFor: { } planned } ? $"Geç çalıştı: planlanan {Time(planned)}" : null;
 
-    /// <summary>How long a run took; none while it runs.</summary>
+    /// <summary>How long a run took; none while it runs, nor when it was cut: the end written then may be that of a repair days later.</summary>
     public static string Duration(JobRunItem run)
     {
-        if (run.FinishedAt is not { } end)
+        if (run.Status == JobRunStatus.Interrupted || run.FinishedAt is not { } end)
         {
             return "—";
         }

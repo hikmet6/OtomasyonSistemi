@@ -775,6 +775,11 @@ code {
     }
 }
 
+/* A number with its unit ("1 sn’den az", "999 ay") stays on one line, however narrow the column is. */
+.cell-nowrap {
+    white-space: nowrap;
+}
+
 /* Toplama (T2-04): a line's "Topla" is a full touch target; a row of "Toplananları gir" stands in one line on a computer
    and in a small block on a phone. */
 .pick-line-action {
