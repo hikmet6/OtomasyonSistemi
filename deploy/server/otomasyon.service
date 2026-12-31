@@ -1,0 +1,51 @@
+[Unit]
+Description=Otomasyon stock management
+After=network.target mssql-server.service
+Wants=mssql-server.service
+# After a reboot SQL Server may need longer than the application waits: keep trying.
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=otomasyon
+Group=otomasyon
+WorkingDirectory=/opt/otomasyon/current
+ExecStart=/usr/bin/dotnet Otomasyon.Api.dll
+Environment=ASPNETCORE_URLS=http://127.0.0.1:5000
+Environment=DOTNET_NOLOGO=true
+EnvironmentFile=/etc/otomasyon/otomasyon.env
+SyslogIdentifier=otomasyon
+
+Restart=on-failure
+RestartSec=10
+# The host gives running requests 30 seconds; a scheduled job's database batch may need longer.
+TimeoutStopSec=90
+SuccessExitStatus=143
+
+StateDirectory=otomasyon otomasyon/keys
+StateDirectoryMode=0750
+UMask=0077
+
+# https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html
+# MemoryDenyWriteExecute is left out on purpose: the .NET JIT writes and runs memory.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
