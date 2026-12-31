@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -98,25 +97,28 @@ public sealed class DevSeedEndpointTests(OtomasyonApiFactory factory) : IClassFi
 }
 
 /// <summary>Outside development the seed endpoint is not mapped at all.</summary>
-public sealed class DevSeedOutsideDevelopmentTests(DevSeedOutsideDevelopmentTests.ProductionApiFactory factory)
-    : IClassFixture<DevSeedOutsideDevelopmentTests.ProductionApiFactory>
+public sealed class DevSeedOutsideDevelopmentTests(SiteApiFactory factory) : IClassFixture<SiteApiFactory>
 {
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
     [Fact]
     public async Task Outside_development_the_seed_does_not_exist()
     {
-        using var admin = await factory.SignedInAsAdministratorAsync();
+        using var client = SiteApiFactory.PlainClient();
+        using var login = await client.SendAsync(factory.ProxiedLogin(OtomasyonApiFactory.AdminUserName, OtomasyonApiFactory.AdminPassword), Ct);
+        var cookies = SiteApiFactory.CookiesOf(login);
 
-        using var response = await admin.PostAsync("/api/dev/stock/seed", null, TestContext.Current.CancellationToken);
+        using var me = await SendAsync(HttpMethod.Get, "/api/auth/me");
+        using var seed = await SendAsync(HttpMethod.Post, "/api/dev/stock/seed");
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
+        Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, seed.StatusCode);
 
-    public sealed class ProductionApiFactory : OtomasyonApiFactory
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path)
         {
-            base.ConfigureWebHost(builder);
-            builder.UseEnvironment("Production");
+            using var request = factory.Proxied(method, path);
+            request.Headers.Add("Cookie", cookies);
+            return await client.SendAsync(request, Ct);
         }
     }
 }
