@@ -203,6 +203,7 @@
     private bool busy;
     private LiveRefresher? live;
     private bool disposed;
+    private readonly DocumentAnswers answers = new();
 
     /// <summary>
     /// The "Toplama listesi aç" whose answer was lost, as it was sent: pressed again the same request goes, and a read that
@@ -215,7 +216,7 @@
 
     // The transfer itself, a picking for it and an undone one: all name it. The order it fetches goods for names itself.
     protected override void OnInitialized() =>
-        live = new LiveRefresher(Live, [LiveTopic.Transfers, LiveTopic.Reservations, LiveTopic.Picking], s => TransferScreen.Concerns(s, Id, detail), () => InvokeAsync(ReloadSilentlyAsync));
+        live = new LiveRefresher(Live, [LiveTopic.Transfers, LiveTopic.Reservations, LiveTopic.Picking], s => TransferScreen.Concerns(s, Id, detail), () => InvokeAsync(() => ReloadSilentlyAsync()));
 
     public void Dispose()
     {
@@ -236,10 +237,10 @@
             return;
         }
 
-        var asked = Id;
+        var (asked, read) = (Id, answers.Ask());
         TakeLostList();
         var result = await Transfers.GetAsync(asked);
-        if (Left(asked))
+        if (Left(asked) || !answers.Takes(read, result.Succeeded))
         {
             return;
         }
@@ -248,16 +249,44 @@
         error = result.Succeeded ? null : result.ErrorText;
     }
 
-    /// <summary>The live read: a failed one keeps what is shown (ADR 0014).</summary>
-    private async Task ReloadSilentlyAsync()
+    /// <summary>The live read: a failed one keeps what is shown (ADR 0014), and speaks only when it <paramref name="says"/>.</summary>
+    private async Task ReloadSilentlyAsync(bool says = false)
     {
-        var asked = Id;
+        var (asked, read) = (Id, answers.Ask());
         var result = await Transfers.GetAsync(asked);
-        if (result.Succeeded && !Left(asked))
+        if (Left(asked))
+        {
+            return;
+        }
+
+        if (result.Succeeded && answers.Takes(read))
         {
             error = null;
             Show(result.Value!);
             StateHasChanged();
+        }
+        else if (says && !result.Succeeded)
+        {
+            Snackbar.Add(result.ErrorText, Severity.Warning);
+        }
+    }
+
+    /// <summary>
+    /// Shows the transfer as a step asked as <paramref name="write"/> left it. When a live read crossed the step it is read once more:
+    /// the newer state stays, whichever answer came last (SOLID-10 E-bug-3).
+    /// </summary>
+    private async Task ShowWrittenAsync(int write, TransferDetail value)
+    {
+        var taken = answers.TakesWritten(write, out var readAgain);
+        if (taken)
+        {
+            Show(value);
+        }
+
+        if (readAgain)
+        {
+            StateHasChanged();
+            await ReloadSilentlyAsync(says: !taken);
         }
     }
 
@@ -297,7 +326,7 @@
             return;
         }
 
-        var asked = Id;
+        var (asked, turn) = (Id, answers.Ask());
         busy = true;
         var read = await Transfers.GetAsync(asked);
         busy = false;
@@ -312,8 +341,14 @@
             return;
         }
 
-        Show(read.Value!);
-        var written = await Dialogs.ShowStepAsync<TDialog>(title, read.Value!, surplus);
+        if (answers.Takes(turn))
+        {
+            Show(read.Value!);
+        }
+
+        // A live read that overtook this one brought the newer transfer.
+        var write = answers.Ask();
+        var written = await Dialogs.ShowStepAsync<TDialog>(title, detail!, surplus);
         if (Left(asked))
         {
             return;
@@ -321,9 +356,9 @@
 
         if (written is not null)
         {
-            Show(written.Transfer);
             var said = doneFor?.Invoke(written) ?? done;
             Snackbar.Add(TransferTexts.WithSlip(written.AlreadyPosted ? $"{said} (bu işlem daha önce kaydedilmişti)." : $"{said}.", written.Slip), Severity.Success);
+            await ShowWrittenAsync(write, written.Transfer);
         }
         else
         {

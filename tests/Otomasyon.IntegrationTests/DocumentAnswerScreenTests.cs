@@ -15,6 +15,7 @@ using Otomasyon.Web.Ui.Pages.Orders;
 using Otomasyon.Web.Ui.Pages.Picking;
 using Otomasyon.Web.Ui.Pages.Putaway;
 using Otomasyon.Web.Ui.Pages.Receiving;
+using Otomasyon.Web.Ui.Pages.Transfers;
 using Otomasyon.Web.Ui.Parties;
 using Otomasyon.Web.Ui.Search;
 
@@ -26,7 +27,7 @@ namespace Otomasyon.IntegrationTests;
 /// </summary>
 public sealed class DocumentAnswerScreenTests
 {
-    public static TheoryData<string> Pages => [nameof(OrderDetailPage), nameof(ReceiptDetailPage), nameof(PutawayDetailPage), nameof(PickListDetailPage)];
+    public static TheoryData<string> Pages => [nameof(OrderDetailPage), nameof(ReceiptDetailPage), nameof(PutawayDetailPage), nameof(PickListDetailPage), nameof(TransferDetailPage)];
 
     /// <summary>The page stays when the address goes to another document; the first one's answer is not the second's.</summary>
     [Theory]
@@ -59,7 +60,7 @@ public sealed class DocumentAnswerScreenTests
         await place.UntilAsync(() => place.Reads == 2);
         place.Release();
 
-        var write = place.WriteAsync();
+        var write = await place.BeginWriteAsync();
         place.State = 2;
         place.Written(2);
         await write;
@@ -77,7 +78,7 @@ public sealed class DocumentAnswerScreenTests
     {
         await using var place = new Place(page);
         await place.OpenAsync("ILK");
-        var write = place.WriteAsync();
+        var write = await place.BeginWriteAsync();
         place.State = 3;
         place.Signal();
         await place.UntilAsync(() => place.Reads == 2);
@@ -95,7 +96,7 @@ public sealed class DocumentAnswerScreenTests
     {
         await using var place = new Place(page);
         await place.OpenAsync("ILK");
-        var write = place.WriteAsync();
+        var write = await place.BeginWriteAsync();
         var late = place.Hold();
         place.Signal();
         await place.UntilAsync(() => place.Reads == 2);
@@ -122,7 +123,7 @@ public sealed class DocumentAnswerScreenTests
         {
             await using var place = new Place(page);
             await place.OpenAsync("ILK");
-            var write = place.WriteAsync();
+            var write = await place.BeginWriteAsync();
             var late = place.Hold();
             place.Signal();
             await place.UntilAsync(() => place.Reads == 2);
@@ -148,7 +149,7 @@ public sealed class DocumentAnswerScreenTests
     {
         await using var place = new Place(page);
         await place.OpenAsync("ILK");
-        var write = place.WriteAsync();
+        var write = await place.BeginWriteAsync();
         await place.GoAsync("IKINCI");
         place.Written(2);
         await write;
@@ -235,13 +236,15 @@ public sealed class DocumentAnswerScreenTests
         private readonly TaskCompletionSource<object> written = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private Task answers = Task.CompletedTask;
         private HtmlRootComponent root;
+        private bool opened;
 
         public Place(string page)
         {
             this.page = page;
             Screen = ComponentRenderer.CreateFor(
                 [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate, InventoryPermissions.ReservationsDeliver,
-                 PutawayPermissions.View, PutawayPermissions.Perform, PickListPermissions.View, PickListPermissions.Execute],
+                 PutawayPermissions.View, PutawayPermissions.Perform, PickListPermissions.View, PickListPermissions.Execute,
+                 TransferPermissions.View, TransferPermissions.Receive],
                 services =>
                 {
                     services.AddSingleton<ILiveTransport>(live);
@@ -262,10 +265,17 @@ public sealed class DocumentAnswerScreenTests
                     services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name == nameof(IInventoryClient.GetBinBranchesAsync)
                         ? ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new(Depo, "DEPO", "Depo", true, 2, 2)])
                         : ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([]))));
-                    services.AddSingleton(Fake.Of<IDialogService>(async (name, _) => name == nameof(IDialogService.ShowMessageBoxAsync)
-                        ? await Question!.Task
-                        : Fake.Of<IDialogReference>(async (_, _) => DialogResult.Ok(await written.Task))));
-                    services.AddSingleton(Fake.Of<ITransfersClient>((name, _) => throw new NotSupportedException(name)));
+                    services.AddSingleton(Fake.Of<IDialogService>(async (name, _) =>
+                    {
+                        if (name == nameof(IDialogService.ShowMessageBoxAsync))
+                        {
+                            return await Question!.Task;
+                        }
+
+                        opened = true;
+                        return Fake.Of<IDialogReference>(async (_, _) => DialogResult.Ok(await written.Task));
+                    }));
+                    services.AddSingleton(Fake.Of<ITransfersClient>((_, args) => ReadAsync<TransferDetail>((Guid)args[0]!)));
                     services.AddSingleton(Fake.Of<IStockOperationsClient>((name, _) => throw new NotSupportedException(name)));
                     services.AddSingleton(Fake.Of<IStockClient>((name, _) => throw new NotSupportedException(name)));
                     services.AddSingleton(Fake.Of<IPartiesClient>((name, _) => throw new NotSupportedException(name)));
@@ -302,6 +312,7 @@ public sealed class DocumentAnswerScreenTests
             nameof(OrderDetailPage) => await Screen.ShowAsync<OrderDetailPage>(new() { ["Id"] = IdOf(document) }),
             nameof(ReceiptDetailPage) => await Screen.ShowAsync<ReceiptDetailPage>(new() { ["Id"] = IdOf(document) }),
             nameof(PutawayDetailPage) => await Screen.ShowAsync<PutawayDetailPage>(new() { ["Id"] = IdOf(document) }),
+            nameof(TransferDetailPage) => await Screen.ShowAsync<TransferDetailPage>(new() { ["Id"] = IdOf(document) }),
             _ => await Screen.ShowAsync<PickListDetailPage>(new() { ["Id"] = IdOf(document) }),
         };
 
@@ -314,20 +325,44 @@ public sealed class DocumentAnswerScreenTests
                 nameof(OrderDetailPage) => Screen.Root<OrderDetailPage>().SetParametersAsync(given),
                 nameof(ReceiptDetailPage) => Screen.Root<ReceiptDetailPage>().SetParametersAsync(given),
                 nameof(PutawayDetailPage) => Screen.Root<PutawayDetailPage>().SetParametersAsync(given),
+                nameof(TransferDetailPage) => Screen.Root<TransferDetailPage>().SetParametersAsync(given),
                 _ => Screen.Root<PickListDetailPage>().SetParametersAsync(given),
             });
         }
 
-        public Task WriteAsync() => Screen.ClickAsync(page is nameof(OrderDetailPage) or nameof(ReceiptDetailPage) ? "Bilgileri düzenle" : "Listeyi kapat");
+        /// <summary>Opens the window of a write; the task it answers with ends when the write was answered and shown.</summary>
+        public async Task<Task> BeginWriteAsync()
+        {
+            var write = Screen.ClickAsync(page switch
+            {
+                nameof(OrderDetailPage) or nameof(ReceiptDetailPage) => "Bilgileri düzenle",
+                nameof(TransferDetailPage) => TransferTexts.Cancel,
+                _ => "Listeyi kapat",
+            });
+            await UntilAsync(() => opened);
+            if (page == nameof(TransferDetailPage))
+            {
+                // Its windows open over the transfer read for them; the tests count the other reads.
+                Reads--;
+            }
 
-        /// <summary>The write of <see cref="WriteAsync"/>, begun at the first document, is answered with this state of it.</summary>
+            return write;
+        }
+
+        /// <summary>The write of <see cref="BeginWriteAsync"/>, begun at the first document, is answered with this state of it.</summary>
         public void Written(int state)
         {
             var document = Document(IdOf("ILK"), state);
-            written.SetResult(document is OrderDetail order ? new OrderOperationResult(order, null) : document);
+            written.SetResult(document switch
+            {
+                OrderDetail order => new OrderOperationResult(order, null),
+                TransferDetail transfer => new TransferStepDone(transfer),
+                _ => document,
+            });
         }
 
-        public void Signal() => live.Send(new LiveSignal(page == nameof(ReceiptDetailPage) ? LiveTopic.Receiving : LiveTopic.Stock, [], [], [], Wide: true));
+        public void Signal() => live.Send(new LiveSignal(
+            page switch { nameof(ReceiptDetailPage) => LiveTopic.Receiving, nameof(TransferDetailPage) => LiveTopic.Transfers, _ => LiveTopic.Stock }, [], [], [], Wide: true));
 
         /// <summary>A read asked from now on is answered when the test says, with the document as it stood when it was asked.</summary>
         public TaskCompletionSource Hold()
@@ -392,6 +427,8 @@ public sealed class DocumentAnswerScreenTests
                     id, code, Depo, "DEPO", Guid.NewGuid(), "Rulman A.Ş.", null, default, null, Controlled ? ReceiptStatus.Controlled : ReceiptStatus.AwaitingControl, "Durum", null, null, null, null, null, null, default, null,
                     $"v{state}", true, true, false, [new ReceiptLineDetail(Guid.NewGuid(), 1, Product, "RLM-1", "6205", "Adet", false, null, null, null, 5, 5, 0, "s")],
                     Controlled ? [new ReceiptDiscrepancyDetail(Guid.NewGuid(), Guid.NewGuid(), Product, "RLM-1", "6205", DiscrepancyType.Short, 1, DiscrepancyStatus.ReturnPending, null, null, null, null, null, null, "u")] : []),
+                nameof(TransferDetailPage) => new TransferDetail(
+                    new TransferItem(id, code, Depo, "DEPO", Guid.NewGuid(), "MGZ", TransferStatus.Preparing, null, default, "Ayşe", null, null, 0), [], null, null, null) { CanSend = true },
                 nameof(PutawayDetailPage) => new PutawayDetail(
                     new PutawayListItem(id, code, Depo, "DEPO", DocumentRef.None, default, null, true, null, null, null, 0, 0, 0, 0, null), []),
                 _ => new PickListDetail(
