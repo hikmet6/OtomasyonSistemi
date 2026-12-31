@@ -167,7 +167,7 @@ internal static class ExcelEndpoints
         return Results.File(builder.ToArray(), ExcelContentType, $"{template.Title}.xlsx");
     }
 
-    private static async Task<IResult> ImportAsync(
+    private static Task<IResult> ImportAsync(
         string key,
         bool? commit,
         string? mode,
@@ -180,45 +180,11 @@ internal static class ExcelEndpoints
         ICurrentUser currentUser,
         IHostApplicationLifetime lifetime,
         ExcelWorkGate gate,
-        CancellationToken cancellationToken)
-    {
-        var (template, refusal) = await FindAsync(key, templates, permissions, cancellationToken);
-        if (template is null)
-        {
-            return refusal!;
-        }
-
-        var (file, fileRefusal) = await ReadFileAsync(request, cancellationToken);
-        if (file is null)
-        {
-            return fileRefusal!;
-        }
-
-        await using (file)
-        {
-            var importMode = string.Equals(mode, "update", StringComparison.OrdinalIgnoreCase) ? ImportMode.AddAndUpdate : ImportMode.AddOnly;
-
-            // Once writing starts only the host's shutdown stops it, not the browser going away (issue 13 fix round).
-            var importRequest = new ImportRequest(
-                importMode, commit == true, expectedHash, await companies.GetCompanyIdAsync(cancellationToken), currentUser.UserId,
-                permissions, Parameters(request), lifetime.ApplicationStopping);
-            using var slot = await gate.EnterAsync(cancellationToken);
-            if (slot is null)
-            {
-                return SystemBusy();
-            }
-
-            ImportRun run;
-            try
-            {
-                run = await engine.RunAsync(template, file, importRequest, cancellationToken);
-            }
-            catch (ImportParameterException exception)
-            {
-                return Validation("parameter", exception.Message);
-            }
-
-            return run.Status switch
+        CancellationToken cancellationToken) =>
+        // Once writing starts only the host's shutdown stops it, not the browser going away (issue 13 fix round).
+        RunAsync(
+            key, mode, commit == true, expectedHash, request, templates, permissions, engine, companies, currentUser, gate, lifetime.ApplicationStopping,
+            (_, run) => run.Status switch
             {
                 ImportRunStatus.Done => Results.Ok(run.Report),
                 // The page tells a changed file by the field, not by the text (fix round, platform N3).
@@ -227,11 +193,10 @@ internal static class ExcelEndpoints
                 ImportRunStatus.Busy =>
                     Results.Problem(statusCode: StatusCodes.Status409Conflict, title: run.Error),
                 _ => Validation("file", run.Error!),
-            };
-        }
-    }
+            },
+            cancellationToken);
 
-    private static async Task<IResult> ErrorReportAsync(
+    private static Task<IResult> ErrorReportAsync(
         string key,
         string? mode,
         HttpRequest request,
@@ -241,6 +206,33 @@ internal static class ExcelEndpoints
         ICompanyDirectory companies,
         ICurrentUser currentUser,
         ExcelWorkGate gate,
+        CancellationToken cancellationToken) =>
+        RunAsync(
+            key, mode, false, null, request, templates, permissions, engine, companies, currentUser, gate, CancellationToken.None,
+            (template, run) => run.Status == ImportRunStatus.Done
+                ? Results.File(
+                    ImportReportWorkbook.Build(template.Title, run.Sheet!, run.AllIssues), ExcelContentType, $"{template.Title} hata raporu.xlsx")
+                : Validation("file", run.Error!),
+            cancellationToken);
+
+    /// <summary>
+    /// Runs the uploaded file through its template, for the import and its error report alike, so the report describes the
+    /// check the import makes. The file and the slot are held until <paramref name="answer"/> has built the response.
+    /// </summary>
+    private static async Task<IResult> RunAsync(
+        string key,
+        string? mode,
+        bool commit,
+        string? expectedHash,
+        HttpRequest request,
+        IEnumerable<IImportTemplate> templates,
+        IImportPermissions permissions,
+        ImportEngine engine,
+        ICompanyDirectory companies,
+        ICurrentUser currentUser,
+        ExcelWorkGate gate,
+        CancellationToken stopping,
+        Func<IImportTemplate, ImportRun, IResult> answer,
         CancellationToken cancellationToken)
     {
         var (template, refusal) = await FindAsync(key, templates, permissions, cancellationToken);
@@ -259,7 +251,8 @@ internal static class ExcelEndpoints
         {
             var importMode = string.Equals(mode, "update", StringComparison.OrdinalIgnoreCase) ? ImportMode.AddAndUpdate : ImportMode.AddOnly;
             var importRequest = new ImportRequest(
-                importMode, false, null, await companies.GetCompanyIdAsync(cancellationToken), currentUser.UserId, permissions, Parameters(request));
+                importMode, commit, expectedHash, await companies.GetCompanyIdAsync(cancellationToken), currentUser.UserId,
+                permissions, Parameters(request), stopping);
             using var slot = await gate.EnterAsync(cancellationToken);
             if (slot is null)
             {
@@ -276,13 +269,7 @@ internal static class ExcelEndpoints
                 return Validation("parameter", exception.Message);
             }
 
-            if (run.Status != ImportRunStatus.Done)
-            {
-                return Validation("file", run.Error!);
-            }
-
-            var bytes = ImportReportWorkbook.Build(template.Title, run.Sheet!, run.AllIssues);
-            return Results.File(bytes, ExcelContentType, $"{template.Title} hata raporu.xlsx");
+            return answer(template, run);
         }
     }
 
