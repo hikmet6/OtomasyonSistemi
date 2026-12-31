@@ -56,7 +56,7 @@ Ayrıntı: `sorular.md`.
 | 08 | Liste, Excel ve ana sayfa | 07 |
 | 09 | Kuru sonradan girme | yok |
 | 10 | Genel kur ve kur önerisi | 09 |
-| 11 | Teklifte müşteriye özel iskonto | 04; kuralı sahip sorusu S72 |
+| 11 | Teklifte müşteriye özel iskonto | 04 |
 | 12 | Son denetim | 01–11 |
 
 09 yalnız Inventory'dedir ve öbürlerinden bağımsız yürür.
