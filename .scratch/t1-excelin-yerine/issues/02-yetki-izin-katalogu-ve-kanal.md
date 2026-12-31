@@ -1,6 +1,6 @@
 # 02 – Yetki: izin kataloğu, roller, kişisel izin, kanal
 
-Status: needs-triage
+Status: resolved
 Blocked by: 01
 
 ## Kapsam

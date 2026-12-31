@@ -1,6 +1,6 @@
 # 04 – Toplama listesi, Gidecekler ve teslim
 
-Status: ready-for-human
+Status: resolved
 Blocked by: 03
 
 ## Kapsam

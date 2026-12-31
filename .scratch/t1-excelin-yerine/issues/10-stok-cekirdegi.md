@@ -1,6 +1,6 @@
 # 10 – Stok çekirdeği
 
-Status: needs-triage
+Status: resolved
 Blocked by: 05, 09
 
 ## Kapsam

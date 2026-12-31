@@ -1,6 +1,6 @@
 # 10 – Dönemsel tam sayım
 
-Status: ready-for-human
+Status: resolved
 Blocked by: 05
 
 ## Kapsam

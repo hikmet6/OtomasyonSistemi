@@ -1,6 +1,6 @@
 # 12 – Satış hızı ve alım önerisi
 
-Status: ready-for-human
+Status: resolved
 Blocked by: 06, 11
 
 ## Kapsam

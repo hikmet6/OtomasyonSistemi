@@ -1,6 +1,6 @@
 # 14 – Zamanlanmış işler ve saklama süreleri
 
-Status: ready-for-human
+Status: resolved
 Blocked by: 09, 13
 
 Sahibin isteği (2026-12-29, S34 cevabında): "Sistemde çeşitli job'lar kurabilir miyim, mesela 12 ayı dolduran dağıtım listesi verilerini sil gibi. Belirleyeceğim saatlerde bu job'lar çalışsa, aynı SAP sisteminde olduğu gibi."

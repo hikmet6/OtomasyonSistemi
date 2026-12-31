@@ -1,6 +1,6 @@
 # 14 – Açılış stoğu aktarımı
 
-Status: needs-triage
+Status: resolved
 Blocked by: 10, 13
 
 ## Kapsam

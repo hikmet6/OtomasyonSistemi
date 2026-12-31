@@ -1,6 +1,6 @@
 # 01 – Mal kabul ve uyuşmazlık
 
-Status: ready-for-human
+Status: resolved
 Blocked by: T1-05, T1-10, T1-11
 
 ## Kapsam

@@ -1,6 +1,6 @@
 # 05 – Katalog çekirdeği
 
-Status: needs-triage
+Status: resolved
 Blocked by: 02
 
 ## Kapsam

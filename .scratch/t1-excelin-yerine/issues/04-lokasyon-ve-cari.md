@@ -1,6 +1,6 @@
 # 04 – Lokasyon ve cari
 
-Status: needs-triage
+Status: resolved
 Blocked by: 02
 
 ## Kapsam

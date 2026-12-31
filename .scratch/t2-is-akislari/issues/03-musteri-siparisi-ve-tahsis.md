@@ -1,6 +1,6 @@
 # 03 – Müşteri siparişi ve tahsis
 
-Status: ready-for-human
+Status: resolved
 Blocked by: T1-11
 
 ## Kapsam

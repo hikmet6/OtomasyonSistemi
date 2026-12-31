@@ -1,6 +1,6 @@
 # 09 – Dağıtım listesi ve rafa geri al
 
-Status: ready-for-human
+Status: resolved
 Blocked by: 04, 08
 
 ## Kapsam

@@ -1,6 +1,6 @@
 # 08 – Arama ve Raf Sorgula
 
-Status: ready-for-human
+Status: resolved
 Blocked by: 07, 09, 10
 
 ## Kapsam

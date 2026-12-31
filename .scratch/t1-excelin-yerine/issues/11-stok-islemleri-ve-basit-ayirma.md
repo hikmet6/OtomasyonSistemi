@@ -1,6 +1,6 @@
 # 11 – Stok işlemleri ve basit ayırma
 
-Status: needs-triage
+Status: resolved
 Blocked by: 04, 10
 
 ## Kapsam

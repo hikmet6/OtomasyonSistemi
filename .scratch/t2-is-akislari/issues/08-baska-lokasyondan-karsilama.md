@@ -1,6 +1,6 @@
 # 08 – Başka lokasyondan karşılama ve depodan getir
 
-Status: ready-for-human
+Status: resolved
 Blocked by: 04, 06
 
 ## Kapsam

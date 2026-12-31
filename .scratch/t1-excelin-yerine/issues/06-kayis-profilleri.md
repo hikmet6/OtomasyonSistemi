@@ -1,6 +1,6 @@
 # 06 – Kayış profilleri
 
-Status: needs-triage
+Status: resolved
 Blocked by: 05
 
 ## Kapsam

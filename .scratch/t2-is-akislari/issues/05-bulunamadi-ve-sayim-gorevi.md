@@ -1,6 +1,6 @@
 # 05 – Bulunamadı ve sayım görevi
 
-Status: ready-for-human
+Status: resolved
 Blocked by: 04, T1-12
 
 ## Kapsam

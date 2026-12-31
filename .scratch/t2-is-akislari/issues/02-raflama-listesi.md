@@ -1,6 +1,6 @@
 # 02 – Raflama listesi
 
-Status: ready-for-human
+Status: resolved
 Blocked by: 01
 
 ## Kapsam

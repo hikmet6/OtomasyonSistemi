@@ -1,6 +1,6 @@
 # 15 – Hareket geçmişi ve stok durumu
 
-Status: needs-triage
+Status: resolved
 Blocked by: 10
 
 ## Kapsam

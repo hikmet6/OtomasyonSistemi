@@ -1,6 +1,6 @@
 # 07 – İkmal önerisi ve min/maks raporu
 
-Status: ready-for-human
+Status: resolved
 Blocked by: 06, T1-13
 
 ## Kapsam

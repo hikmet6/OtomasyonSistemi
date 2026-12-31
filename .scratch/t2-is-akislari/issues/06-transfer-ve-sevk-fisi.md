@@ -1,6 +1,6 @@
 # 06 – Transfer ve sevk fişi
 
-Status: ready-for-human
+Status: resolved
 Blocked by: 02, 04
 
 ## Kapsam

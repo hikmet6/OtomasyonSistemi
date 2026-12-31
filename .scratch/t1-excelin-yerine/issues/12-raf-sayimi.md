@@ -1,6 +1,6 @@
 # 12 – Raf sayımı
 
-Status: needs-triage
+Status: resolved
 Blocked by: 10
 
 ## Kapsam

@@ -1,6 +1,6 @@
 # 11 – Satış miktar raporları ve diğer raporlar
 
-Status: ready-for-human
+Status: resolved
 Blocked by: 01, 04, 05, T1-15
 
 ## Kapsam

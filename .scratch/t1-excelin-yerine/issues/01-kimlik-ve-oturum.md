@@ -1,6 +1,6 @@
 # 01 – Kimlik ve oturum
 
-Status: needs-triage
+Status: resolved
 
 ## Kapsam
 

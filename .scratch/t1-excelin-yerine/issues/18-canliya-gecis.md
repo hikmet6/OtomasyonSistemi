@@ -87,3 +87,27 @@ ADR 0006
 - Bir iş açılacaksa gece yedeği **03:00'ten önce** alınır (ör. 02:00): işin o gece sildiği kayıtlar yedekte bulunur. İşin saati ekrandan değiştirilirse yedek yine ondan önce olmalı.
 - Göçler yeni bir şema ekler: `jobs`.
 - Bir iş çalışırken servis yeniden başlatılırsa (dağıtım dahil) çalışma "Yarıda kaldı" olur ve kendiliğinden yinelenmez; kalanı sonraki çalışma siler.
+
+**2026-12-31 — sahipte kalan denemeler (T1 ve T2'nin bütün iş kayıtlarından toplandı).** Yalnız gerçek cihazda yapılabilenler; kod ve testler hazırdır.
+
+Gerçek yazıcı (A4):
+- [ ] raf etiketi sayfası; basılan etiket iPhone kamerasıyla okunur (T1-09)
+- [ ] toplama listesi ve üstündeki "Yok" sütunu (T2-04, 05)
+- [ ] teslim fişi (T2-04), sevk fişi (T2-06), dağıtım listesi (T2-09)
+
+iPhone (HTTPS gerekir: geçici tünel ya da canlı adres):
+- [ ] kamerayla tarama, toplama, raflama ve sayım (T1-16, T2-02, 04, 10)
+- [ ] sayı tuş takımında virgülle miktar ve fiyat (T2-04)
+- [ ] bir "Bulunamadı" işareti (T2-05)
+- [ ] Safari ve ana ekran uygulaması ayrı cihaz olarak onaya düşer (T1-03)
+- [ ] iki cihaz arasında canlı güncelleme; arka plandan dönünce yenilenme (T1-17)
+
+Bilgisayar:
+- [ ] Min/Maks Excel dosyası gerçek Excel'de açılır, doldurulur ve geri yüklenir (T2-07)
+
+Kararlar ve bilgiler:
+- [ ] firma adı (`Organization:CompanyName`), ilk açılıştan önce
+- [ ] satış personelinin depoda **Görüntüle** erişimi (T2-08)
+- [ ] alan adı ve VPS satın alma
+- [ ] sunucu dışı yedeğin yeri
+- [ ] PWA simgeleri için logo (yoksa geçici "OT" simgesi kalır)

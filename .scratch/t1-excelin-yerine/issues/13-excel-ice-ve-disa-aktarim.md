@@ -1,6 +1,6 @@
 # 13 – Excel içe ve dışa aktarım
 
-Status: needs-triage
+Status: resolved
 Blocked by: 04, 05, 07, 09
 
 ## Kapsam

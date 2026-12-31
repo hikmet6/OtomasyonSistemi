@@ -1,6 +1,6 @@
 # 13 – Bildirimler ve Bekleyen İşler
 
-Status: ready-for-human
+Status: resolved
 Blocked by: 02, 03, 04, 05, 06, 09, T1-16, T1-17
 
 ## Kapsam

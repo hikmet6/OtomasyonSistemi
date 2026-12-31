@@ -1,6 +1,6 @@
 # 07 – Eşdeğerlik motoru ve tabloları
 
-Status: needs-triage
+Status: resolved
 Blocked by: 05, 06
 
 ## Kapsam

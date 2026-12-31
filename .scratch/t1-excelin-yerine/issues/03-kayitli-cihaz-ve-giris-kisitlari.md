@@ -1,6 +1,6 @@
 # 03 – Kayıtlı cihaz ve giriş kısıtları
 
-Status: needs-triage
+Status: resolved
 Blocked by: 01, 02
 
 ## Kapsam

@@ -1,6 +1,6 @@
 # 16 – Arayüz kabuğu ve ana sayfa
 
-Status: needs-triage
+Status: resolved
 Blocked by: 02
 
 ## Kapsam

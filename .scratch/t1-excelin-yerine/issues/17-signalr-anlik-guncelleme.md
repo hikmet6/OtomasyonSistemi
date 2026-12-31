@@ -1,6 +1,6 @@
 # 17 – SignalR ile anlık güncelleme
 
-Status: needs-triage
+Status: resolved
 Blocked by: 10
 
 ## Kapsam
