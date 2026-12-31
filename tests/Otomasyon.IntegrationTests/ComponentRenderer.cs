@@ -155,6 +155,19 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
         return links.Count > 0 && links.All(link => link.Any(a => a.AttributeName == "__internal_stopPropagation_onclick" && a.AttributeValue is true));
     });
 
+    /// <summary>Follows the one link to <paramref name="address"/> as far as the page hears of it: the browser itself goes there.</summary>
+    public Task FollowAsync(string address) => Dispatcher.InvokeAsync(() =>
+    {
+        var handler = components.SelectMany(id =>
+        {
+            var frames = Frames(id);
+            return Enumerable.Range(0, frames.Count).Where(i => frames[i] is { FrameType: RenderTreeFrameType.Element, ElementName: "a" })
+                .Select(i => frames.Skip(i + 1).TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute).ToList());
+        }).Single(link => link.Any(a => a.AttributeName == "href" && a.AttributeValue as string == address))
+            .Single(a => a.AttributeName == "onclick").AttributeEventHandlerId;
+        return DispatchEventAsync(handler, null, new MouseEventArgs());
+    });
+
     /// <summary>Taps the one row (a paper the page listens to) that names <paramref name="text"/>.</summary>
     public Task TapAsync(string text)
     {

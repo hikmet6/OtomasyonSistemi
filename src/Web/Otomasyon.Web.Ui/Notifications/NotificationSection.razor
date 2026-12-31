@@ -1,0 +1,74 @@
+@implements IDisposable
+@inject NotificationFeed Feed
+
+@* "Bildirimler" in the bell's menu (T2-13, R12, R16): the latest few, marking all, and the way to the page. Opening the menu marks
+   nothing. Everything that can be pressed is an item of the menu, since its keys (↓/↑) reach nothing else; a link of the menu waits for
+   no answer before it goes to its document. *@
+<div class="d-flex align-center px-4 pt-2" style="gap: 8px">
+    <MudText Typo="Typo.subtitle2">@NotificationTexts.Title</MudText>
+    @if (Feed.Unread is > 0 and var unread)
+    {
+        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ma-0">@unread okunmamış</MudChip>
+    }
+</div>
+@if (!Feed.Loaded)
+{
+    <MudText Typo="Typo.body2" Class="px-4 py-2 mud-text-secondary">@NotificationTexts.Loading</MudText>
+}
+else if (Feed.Error is { } failure)
+{
+    <div class="px-4 py-2" role="alert">
+        <MudText Typo="Typo.body2" Color="Color.Error">@NotificationTexts.Unreadable</MudText>
+        <MudText Typo="Typo.caption" Color="Color.Error">@failure</MudText>
+    </div>
+    <MudMenuItem Label="Yeniden dene" AutoClose="false" Icon="@Icons.Material.Filled.Refresh" OnClick="Feed.RefreshAsync" />
+}
+else if (Feed.Latest.Count == 0)
+{
+    <MudText Typo="Typo.body2" Class="px-4 py-2 mud-text-secondary">@NotificationTexts.Nothing</MudText>
+}
+else
+{
+    @foreach (var item in Feed.Latest)
+    {
+        <MudMenuItem Href="@MovementTexts.DocumentLink(item.DocumentKind, item.DocumentId)" Icon="@NotificationTexts.Icon(item.Kind)" OnClick="() => Open(item)">
+            <NotificationLine Item="item" />
+        </MudMenuItem>
+    }
+    <MudMenuItem Label="@NotificationTexts.ReadAll" AutoClose="false" Icon="@Icons.Material.Filled.DoneAll" Disabled="@(marking || Feed.Unread is not > 0)"
+                 OnClick="MarkAllAsync" />
+    @if (markError is not null)
+    {
+        <div class="px-4 pb-2" role="alert">
+            <MudText Typo="Typo.caption" Color="Color.Error">@NotificationTexts.ReadAllFailed: @markError</MudText>
+        </div>
+    }
+}
+<MudMenuItem Href="@NotificationTexts.Path" Icon="@Icons.Material.Filled.Notifications" aria-label="Tümü: bütün bildirimler">Tümü</MudMenuItem>
+<MudDivider />
+
+@code {
+    private bool marking;
+    private string? markError;
+
+    protected override void OnInitialized() => Feed.Changed += Redraw;
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+
+    // Not awaited: the menu closes, and the link goes, whatever the answer is. One that could not be marked stays unread.
+    private void Open(NotificationItem item) => _ = Feed.MarkReadAsync(item);
+
+    private async Task MarkAllAsync()
+    {
+        if (marking || Feed.Latest.Count == 0)
+        {
+            return;
+        }
+
+        (marking, markError) = (true, null);
+        var answer = await Feed.MarkAllAsync(Feed.Latest[0].Id);
+        (marking, markError) = (false, answer.Succeeded ? null : answer.ErrorText);
+    }
+
+    public void Dispose() => Feed.Changed -= Redraw;
+}

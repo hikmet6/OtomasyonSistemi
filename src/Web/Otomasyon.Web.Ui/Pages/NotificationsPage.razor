@@ -1,0 +1,211 @@
+@page "/bildirimler"
+@attribute [Authorize]
+@implements IDisposable
+@inject INotificationsClient Client
+@inject NotificationFeed Feed
+@inject LiveUpdates Live
+@inject TimeProvider Clock
+
+@* Bildirimler (T2-13, R12, R13, R16): what the person was told in the last 30 days at all their locations, the newest first. Looking
+   marks nothing; opening one marks it on the way to its document. *@
+<PageTitle>@NotificationTexts.Title</PageTitle>
+
+<MudText Typo="Typo.h4">@NotificationTexts.Title</MudText>
+<MudText Typo="Typo.body2" Class="mb-3 mud-text-secondary">Son 30 gün, bütün lokasyonlarınız</MudText>
+
+@if (rows.Count > 0)
+{
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.DoneAll" Class="mb-2" Disabled="@(marking || !AnyUnread)"
+               OnClick="MarkAllAsync">@NotificationTexts.ReadAll</MudButton>
+}
+@if (markError is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2" role="alert">@NotificationTexts.ReadAllFailed: @markError</MudAlert>
+}
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2" role="alert">@NotificationTexts.Unreadable: @error</MudAlert>
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Disabled="loading" OnClick="LoadAsync">Yeniden dene</MudButton>
+}
+
+<LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
+
+@if (loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+@if (rows.Count > 0)
+{
+    <MudPaper Outlined="true">
+        <ul class="notification-list">
+            @foreach (var item in rows)
+            {
+                <li @key="item.Id">
+                    <a class="notification-link" href="@MovementTexts.DocumentLink(item.DocumentKind, item.DocumentId)" @onclick="() => Open(item)">
+                        <MudIcon Icon="@NotificationTexts.Icon(item.Kind)" Size="Size.Small" Class="notification-icon" />
+                        <NotificationLine Item="item" />
+                    </a>
+                </li>
+            }
+        </ul>
+    </MudPaper>
+}
+else if (!loading && error is null)
+{
+    <MudText Class="mud-text-secondary">@NotificationTexts.Nothing</MudText>
+}
+
+@if (moreError is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mt-2" role="alert">@moreError</MudAlert>
+}
+@if (next is not null)
+{
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster</MudButton>
+}
+
+@code {
+    private const int PageSize = 20;
+
+    /// <summary>The most the server gives at once.</summary>
+    private const int MostRows = 50;
+
+    /// <summary>What changes the list: a new notification or one read elsewhere, and the work whose end makes one done.</summary>
+    private static readonly LiveTopic[] Topics =
+        [LiveTopic.Notifications, LiveTopic.Reservations, LiveTopic.Transfers, LiveTopic.Receiving, LiveTopic.Counts, LiveTopic.Stock];
+
+    private readonly LiveListReload reload = new(PageSize);
+    private List<NotificationItem> rows = [];
+    private long? next;
+    private bool loading = true;
+    private bool marking;
+    private bool listChanged;
+    private string? error;
+    private string? moreError;
+    private string? markError;
+    private int generation;
+    private LiveRefresher? live;
+
+    private bool AnyUnread => Feed.Unread > 0 || rows.Any(Feed.IsUnread);
+
+    protected override async Task OnInitializedAsync()
+    {
+        live = new LiveRefresher(Live, Topics, _ => true, () => InvokeAsync(ReloadSilentlyAsync), Clock);
+        Feed.Changed += Redraw;
+        await LoadAsync();
+    }
+
+    public void Dispose()
+    {
+        live?.Dispose();
+        Feed.Changed -= Redraw;
+    }
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+
+    // Not awaited: the browser follows the link whatever the answer is. One that could not be marked stays unread.
+    private void Open(NotificationItem item) => _ = Feed.MarkReadAsync(item);
+
+    /// <summary>Reads everything up to the newest one shown here; the list stays where it is.</summary>
+    private async Task MarkAllAsync()
+    {
+        (marking, markError) = (true, null);
+        var answer = await Feed.MarkAllAsync(rows[0].Id);
+        (marking, markError) = (false, answer.Succeeded ? null : answer.ErrorText);
+    }
+
+    private void Apply(NotificationPage page)
+    {
+        (rows, next, error, moreError) = ([.. page.Items], page.Next, null, null);
+    }
+
+    /// <summary>The first page; an answer overtaken by a newer load is dropped.</summary>
+    private async Task LoadAsync()
+    {
+        var mine = ++generation;
+        (loading, listChanged) = (true, false);
+        reload.Loading();
+        var page = await Client.ListAsync(null, PageSize);
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        if (page.Succeeded)
+        {
+            Apply(page.Value!);
+        }
+        else
+        {
+            (rows, next, moreError, error) = ([], null, null, page.ErrorText);
+        }
+
+        ReadAgainIfAsked();
+    }
+
+    /// <summary>
+    /// The live read (ADR 0014): the first page again, quietly. Past the first page the rows stay and the "Liste değişti · Yenile" bar
+    /// comes, but only when what is shown did change: most of the signals that can end a notification's work end none of these.
+    /// </summary>
+    private async Task ReloadSilentlyAsync()
+    {
+        var step = reload.Next(loading, rows.Count);
+        if (step == LiveReloadStep.Later || listChanged)
+        {
+            return;
+        }
+
+        var (mine, shown) = (generation, rows.Count);
+        var page = await Client.ListAsync(null, step == LiveReloadStep.Read ? PageSize : Math.Min(shown, MostRows));
+        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, rows.Count))
+        {
+            if (step == LiveReloadStep.Read)
+            {
+                Apply(page.Value!);
+            }
+            else
+            {
+                listChanged = !page.Value!.Items.Select(Shown).SequenceEqual(rows.Take(MostRows).Select(Shown));
+            }
+        }
+
+        StateHasChanged();
+        ReadAgainIfAsked();
+    }
+
+    private (long, string, string?, bool) Shown(NotificationItem item) => (item.Id, item.Text, item.DoneText, Feed.IsUnread(item));
+
+    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight.
+    private void ReadAgainIfAsked()
+    {
+        if (reload.Again(loading))
+        {
+            _ = InvokeAsync(ReloadSilentlyAsync);
+        }
+    }
+
+    private async Task MoreAsync()
+    {
+        var mine = generation;
+        (loading, moreError) = (true, null);
+        var page = await Client.ListAsync(next, PageSize);
+        if (mine != generation)
+        {
+            return;
+        }
+
+        loading = false;
+        if (page.Succeeded)
+        {
+            (rows, next) = ([.. rows, .. page.Value!.Items], page.Value.Next);
+        }
+        else
+        {
+            moreError = page.ErrorText;
+        }
+
+        ReadAgainIfAsked();
+    }
+}

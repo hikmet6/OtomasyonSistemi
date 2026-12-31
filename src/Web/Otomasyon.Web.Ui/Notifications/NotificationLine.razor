@@ -1,0 +1,20 @@
+@using Otomasyon.Web.Ui.Operations
+@inject NotificationFeed Feed
+
+@* One notification as the bell and Bildirimler write it (T2-13, R5, R16): bold while it calls for the person, muted with its word once
+   its work is done. Bold is said in words to who hears the screen. *@
+<span class="@Look">
+    @if (Feed.IsUnread(Item))
+    {
+        <span class="mud-sr-only">@NotificationTexts.UnreadMark: </span>
+    }
+    <span class="notification-text">@Item.Text</span>
+    <span class="notification-when">@OperationTexts.Time(Item.CreatedAt)@(Item.DoneText is { } done ? $" · {done}" : string.Empty)</span>
+</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public NotificationItem Item { get; set; } = default!;
+
+    private string Look => Feed.IsUnread(Item) ? "notification-line notification-unread" : Item.DoneText is not null ? "notification-line notification-done" : "notification-line";
+}

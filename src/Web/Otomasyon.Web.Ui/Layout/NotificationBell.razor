@@ -1,15 +1,23 @@
 @implements IDisposable
 @inject PendingWork Pending
+@inject NotificationFeed Feed
 
-@* The bell (issue 16b, K6 d): its badge is Bekleyen İşler's total, its list the same rows with their links. Nothing is
-   stored or marked read here; issue 17 makes it live. *@
-<MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true" aria-label="@PendingTexts.Title">
+@* The bell (issue 16b, K6 d; T2-13, R9): its number is Bekleyen İşler's total, each piece of work once; unread notifications are not
+   added to it and show as a dot. Its panel has the notifications, then the rows of the work with their links. *@
+<MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true" PopoverClass="bell-panel" aria-label="@PanelLabel">
     <ActivatorContent Context="menu">
-        <MudBadge Content="@Pending.Total" Visible="@(Pending.Total > 0)" Color="Color.Error" Overlap="true" Max="99">
-            <MudIconButton Icon="@Icons.Material.Filled.Notifications" Color="Color.Inherit" aria-label="@BellLabel" OnClick="@(e => menu.ToggleAsync(e))" />
-        </MudBadge>
+        <span class="bell-activator">
+            <MudBadge Content="@Pending.Total" Visible="@(Pending.Total > 0)" Color="Color.Error" Overlap="true" Max="99">
+                <MudIconButton Icon="@Icons.Material.Filled.Notifications" Color="Color.Inherit" aria-label="@BellLabel" OnClick="@(e => menu.ToggleAsync(e))" />
+            </MudBadge>
+            @if (Feed.Unread is > 0)
+            {
+                <span class="bell-dot" aria-hidden="true"></span>
+            }
+        </span>
     </ActivatorContent>
     <ChildContent>
+        <NotificationSection />
         <MudText Typo="Typo.subtitle2" Class="px-4 pt-2">@PendingTexts.Title</MudText>
         @if (Pending.Rows.Count == 0)
         {
@@ -18,7 +26,7 @@
         @foreach (var row in Pending.Rows)
         {
             <MudMenuItem Href="@(row.Error is null ? row.Source.Route : null)" Class="@(row.Highlight ? "pending-locked" : null)">
-                <div class="pending-line bell-line">
+                <div class="pending-line">
                     <span class="pending-text">
                         @row.Source.Title
                         @if (row.Note is { } note)
@@ -31,19 +39,29 @@
             </MudMenuItem>
         }
         <MudDivider />
-        <MudMenuItem OnClick="RefreshAsync" AutoClose="false" Icon="@Icons.Material.Filled.Refresh">Yenile</MudMenuItem>
+        <MudMenuItem Label="Yenile" OnClick="RefreshAsync" AutoClose="false" Icon="@Icons.Material.Filled.Refresh" />
         <MudMenuItem Href="@PendingRoutes.Tasks" Icon="@Icons.Material.Filled.PendingActions">Tümünü gör</MudMenuItem>
     </ChildContent>
 </MudMenu>
 
 @code {
-    private string BellLabel => Pending.Total > 0 ? $"{PendingTexts.Title}: {Pending.Total}" : PendingTexts.Title;
+    private const string PanelLabel = $"{NotificationTexts.Title} ve {PendingTexts.Title}";
 
-    protected override void OnInitialized() => Pending.Changed += Redraw;
+    private string BellLabel => NotificationTexts.Bell(Pending.Total > 0 ? $"{PendingTexts.Title}: {Pending.Total}" : PendingTexts.Title, Feed);
+
+    protected override void OnInitialized()
+    {
+        Pending.Changed += Redraw;
+        Feed.Changed += Redraw;
+    }
 
     private void Redraw() => _ = InvokeAsync(StateHasChanged);
 
-    private Task RefreshAsync() => Pending.RefreshAsync();
+    private Task RefreshAsync() => Task.WhenAll(Pending.RefreshAsync(), Feed.RefreshAsync());
 
-    public void Dispose() => Pending.Changed -= Redraw;
+    public void Dispose()
+    {
+        Pending.Changed -= Redraw;
+        Feed.Changed -= Redraw;
+    }
 }

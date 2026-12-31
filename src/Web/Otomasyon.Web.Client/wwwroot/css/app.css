@@ -481,8 +481,102 @@ code {
     }
 }
 
-.bell-line {
-    min-width: 240px;
+/* The bell (T2-13): the number of the waiting work above, the dot of unread notifications below it. The panel is as wide as the screen
+   allows and its text wraps; on a phone it takes the whole width, since the bell does not stand at the edge. */
+.bell-activator {
+    position: relative;
+    display: inline-flex;
+}
+
+.bell-dot {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid var(--mud-palette-appbar-background);
+    background-color: var(--mud-palette-warning);
+    pointer-events: none;
+}
+
+.bell-panel {
+    width: min(400px, calc(100vw - 24px));
+}
+
+.bell-panel .mud-menu-item-text {
+    min-width: 0;
+}
+
+@media (max-width: 599.98px) {
+    .bell-panel.mud-popover-open {
+        left: 12px !important;
+        right: 12px;
+        width: auto;
+    }
+}
+
+/* Bildirimler (T2-13): what calls for the person is bold, finished work muted. A long text wraps, also in a word without a space. */
+.notification-line {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.notification-text,
+.notification-when {
+    display: block;
+}
+
+.notification-when {
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.notification-unread .notification-text {
+    font-weight: 700;
+}
+
+.notification-done .notification-text {
+    color: var(--mud-palette-text-secondary);
+}
+
+.notification-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.notification-list > li + li {
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+.notification-link {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    min-height: 48px;
+    padding: 10px 12px;
+    color: inherit;
+    text-decoration: none;
+}
+
+.notification-link:hover,
+.notification-link:focus-visible {
+    background-color: var(--mud-palette-action-default-hover);
+}
+
+.notification-link:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: -2px;
+}
+
+.notification-icon {
+    flex: 0 0 auto;
+    margin-top: 2px;
+    color: var(--mud-palette-action-default);
 }
 
 /* The phone's bottom bar (issue 16b, K7): fixed to the bottom above the home indicator. It sits under the popover
