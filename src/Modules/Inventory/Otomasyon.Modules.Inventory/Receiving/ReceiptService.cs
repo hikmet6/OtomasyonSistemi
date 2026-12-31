@@ -228,9 +228,9 @@ internal sealed partial class ReceiptService(
             return (null, OperationProblem.Invalid("supplierId", ReceiptRules.SupplierRequiredMessage));
         }
 
-        if (await parties.FindAsync(supplier, cancellationToken) is not { IsSupplier: true, IsActive: true })
+        if (!PartyRules.IsActiveSupplier(await parties.FindAsync(supplier, cancellationToken)))
         {
-            return (null, OperationProblem.Invalid("supplierId", ReceiptRules.SupplierMessage));
+            return (null, OperationProblem.Invalid("supplierId", PartyRules.SupplierMessage));
         }
 
         var today = IstanbulDate.Today(clock);

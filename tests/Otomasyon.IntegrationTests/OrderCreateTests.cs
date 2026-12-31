@@ -123,7 +123,7 @@ public sealed class OrderCreateTests(OtomasyonApiFactory factory) : IClassFixtur
         }
 
         Assert.Equal(("partyId", OperationRules.CustomerRequiredMessage), await RefusedAsync(form with { PartyId = Guid.Empty }));
-        Assert.Equal(("partyId", StockOperations.NotCustomerMessage), await RefusedAsync(form with { PartyId = supplier.Id }));
+        Assert.Equal(("partyId", PartyRules.NotCustomerMessage), await RefusedAsync(form with { PartyId = supplier.Id }));
         Assert.Equal(("partyId", "Cari bulunamadı."), await RefusedAsync(form with { PartyId = Guid.NewGuid() }));
         Assert.Equal(("partyId", "Pasif bir cari seçilemez."), await RefusedAsync(form with { PartyId = passive.Id }));
         Assert.Equal(("branchId", OperationRules.LocationRequiredMessage), await RefusedAsync(form with { BranchId = Guid.Empty }));

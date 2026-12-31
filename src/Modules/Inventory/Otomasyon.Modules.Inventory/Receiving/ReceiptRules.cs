@@ -21,8 +21,6 @@ internal static class ReceiptRules
 
     public const string SupplierRequiredMessage = "Tedarikçiyi seçin.";
 
-    public const string SupplierMessage = "Tedarikçi, tedarikçi olarak işaretli, aktif bir cari olmalı.";
-
     public const string ArrivalAheadMessage = "Geliş tarihi ileri bir tarih olamaz.";
 
     public const string NotAwaitingMessage = "Mal kabulün kontrolü bitti ya da iptal edildi; satırları değişmez.";

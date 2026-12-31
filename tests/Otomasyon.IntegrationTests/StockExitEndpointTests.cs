@@ -41,7 +41,7 @@ public sealed class StockExitEndpointTests(OtomasyonApiFactory factory) : IClass
         using var unknown = await world.Admin.OperateAsync(Sales, Exit(world, Guid.NewGuid(), line));
 
         Assert.Equal(("partyId", OperationRules.CustomerRequiredMessage), await StockOperationTestData.FieldErrorAsync(none));
-        Assert.Equal(("partyId", StockOperations.NotCustomerMessage), await StockOperationTestData.FieldErrorAsync(supplier));
+        Assert.Equal(("partyId", PartyRules.NotCustomerMessage), await StockOperationTestData.FieldErrorAsync(supplier));
         Assert.Equal(("partyId", "Pasif bir cari seçilemez."), await StockOperationTestData.FieldErrorAsync(inactive));
         Assert.Equal(("partyId", "Cari bulunamadı."), await StockOperationTestData.FieldErrorAsync(unknown));
         Assert.Equal(5m, await world.QuantityAsync(product.Id, "AA01"));

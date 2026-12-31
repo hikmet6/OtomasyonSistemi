@@ -377,10 +377,7 @@ internal sealed partial class CustomerOrderService
 
     private async Task<OperationProblem?> CheckCustomerAsync(Guid partyId, CancellationToken cancellationToken) =>
         partyId == Guid.Empty ? OperationProblem.Invalid("partyId", OperationRules.CustomerRequiredMessage)
-        : await parties.FindAsync(partyId, cancellationToken) is not { } party ? OperationProblem.Invalid("partyId", "Cari bulunamadı.")
-        : !party.IsCustomer ? OperationProblem.Invalid("partyId", StockOperations.NotCustomerMessage)
-        : !party.IsActive ? OperationProblem.Invalid("partyId", "Pasif bir cari seçilemez.")
-        : null;
+        : PartyRules.CheckCustomer(await parties.FindAsync(partyId, cancellationToken));
 
     /// <summary>
     /// Takes the prices off a reservation's lines: they are kept with the document, not on the Reserve movement. Dropped

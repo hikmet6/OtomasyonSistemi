@@ -76,7 +76,7 @@ internal sealed partial class ReceiptService
             }
         }
 
-        if (await parties.FindAsync(receipt.SupplierId, cancellationToken) is not { IsSupplier: true, IsActive: true })
+        if (!PartyRules.IsActiveSupplier(await parties.FindAsync(receipt.SupplierId, cancellationToken)))
         {
             return (null, OperationProblem.Invalid("supplierId", ReceiptRules.SupplierPassiveMessage));
         }
