@@ -22,6 +22,7 @@ namespace Otomasyon.IntegrationTests;
 public sealed class JobEndpointTests(JobsApiFactory factory) : IClassFixture<JobsApiFactory>, IAsyncLifetime
 {
     private const string Changed = "Ayarlar bu arada değişti. Güncel ayarlara bakıp yeniden deneyin.";
+    private const string NotSaved = $"{Changed} Pencereyi kapatıp yeniden açın.";
     private const string Busy = "Bu iş şu anda çalışıyor. Bitmesini bekleyin.";
     private const string Unknown = "Böyle bir zamanlanmış iş yok.";
     private const string SettingRange = "Yaşı 30 ile 365 gün arasında olmalı.";
@@ -292,10 +293,23 @@ public sealed class JobEndpointTests(JobsApiFactory factory) : IClassFixture<Job
         async Task RefusedBothAsync(byte[]? rowVersion)
         {
             using var save = await PutAsync(Daily(rowVersion, setting: 62));
-            await RefusedAsync(save, HttpStatusCode.Conflict, Changed);
+            await RefusedAsync(save, HttpStatusCode.Conflict, NotSaved);
             using var run = await RunAsync(rowVersion);
             await RefusedAsync(run, HttpStatusCode.Conflict, Changed);
         }
+    }
+
+    /// <summary>The run has started: a person who leaves the page does not turn its answer into an error.</summary>
+    [Fact]
+    public async Task The_answer_to_a_started_run_is_not_cut()
+    {
+        factory.NameReads.Clear();
+
+        using var response = await RunAsync(null);
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.False(Assert.Single(factory.NameReads).CanBeCanceled);
+        await factory.Engine.RunningAsync().WaitAsync(Patience, Ct);
     }
 
     [Theory]
@@ -309,7 +323,7 @@ public sealed class JobEndpointTests(JobsApiFactory factory) : IClassFixture<Job
 
         using var response = await PutAsync(Daily(seen, setting: 200));
 
-        await RefusedAsync(response, HttpStatusCode.Conflict, Changed);
+        await RefusedAsync(response, HttpStatusCode.Conflict, NotSaved);
         Assert.Equal(100, (await JobAsync()).SettingValue);
     }
 

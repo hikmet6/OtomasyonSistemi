@@ -54,7 +54,7 @@ internal static class JobEndpoints
         var schedule = await db.Schedules.SingleOrDefaultAsync(s => s.JobKey == key, cancellationToken);
         if (schedule is null ? request.RowVersion is not null : !schedule.RowVersion.AsSpan().SequenceEqual(request.RowVersion))
         {
-            return Changed();
+            return NotSaved();
         }
 
         if (schedule is null)
@@ -83,7 +83,7 @@ internal static class JobEndpoints
             when (exception is DbUpdateConcurrencyException || exception.InnerException is SqlException { Number: 2601 or 2627 })
         {
             // Another person saved between the check above and this save, perhaps the first row.
-            return Changed();
+            return NotSaved();
         }
 
         live.Publish(new LiveSignal(LiveTopic.Jobs, [], [], []));
@@ -125,7 +125,8 @@ internal static class JobEndpoints
         var start = await engine.StartAsync(key, request.RowVersion, user.UserId, cancellationToken);
         return start.Outcome switch
         {
-            JobStartOutcome.Started => Results.Accepted(value: (await ItemsAsync([start.Run!], users, cancellationToken))[0]),
+            // Not cancellable: the run has started, and the answer must not say otherwise.
+            JobStartOutcome.Started => Results.Accepted(value: (await ItemsAsync([start.Run!], users, CancellationToken.None))[0]),
             JobStartOutcome.Unknown => Unknown(),
             JobStartOutcome.Changed => Changed(),
             JobStartOutcome.Running => Conflict("Bu iş şu anda çalışıyor. Bitmesini bekleyin."),
@@ -227,7 +228,12 @@ internal static class JobEndpoints
 
     private static IResult Unknown() => Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Böyle bir zamanlanmış iş yok.");
 
-    private static IResult Changed() => Conflict("Ayarlar bu arada değişti. Güncel ayarlara bakıp yeniden deneyin.");
+    private const string ChangedText = "Ayarlar bu arada değişti. Güncel ayarlara bakıp yeniden deneyin.";
+
+    private static IResult Changed() => Conflict(ChangedText);
+
+    /// <summary>The window of the settings keeps the row version it was opened with, so it can only be refused again.</summary>
+    private static IResult NotSaved() => Conflict($"{ChangedText} Pencereyi kapatıp yeniden açın.");
 
     private static IResult Conflict(string message) => Results.Problem(statusCode: StatusCodes.Status409Conflict, detail: message);
 }

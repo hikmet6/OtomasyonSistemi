@@ -20,7 +20,7 @@ public sealed class JobsClientTests(JobsApiFactory factory) : IClassFixture<Jobs
         Assert.Null((await client.GetJobsAsync()).Value!.Single(j => j.Key == key).RowVersion);
         var saved = (await client.SaveAsync(key, new(true, JobFrequency.Weekly, DayOfWeek.Sunday, null, new TimeOnly(4, 30), 60, null))).Value!;
         Assert.Equal((DayOfWeek.Sunday, new TimeOnly(4, 30), 60), (saved.Weekday, saved.Time, saved.SettingValue));
-        Assert.Equal("Ayarlar bu arada değişti. Güncel ayarlara bakıp yeniden deneyin.",
+        Assert.Equal("Ayarlar bu arada değişti. Güncel ayarlara bakıp yeniden deneyin. Pencereyi kapatıp yeniden açın.",
             (await client.SaveAsync(key, new(true, JobFrequency.Daily, null, null, new TimeOnly(3, 0), 60, null))).ErrorText);
 
         // The fake job counts as many records as its setting says.

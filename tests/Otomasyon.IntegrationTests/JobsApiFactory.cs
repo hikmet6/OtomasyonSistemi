@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Jobs;
 using Otomasyon.Modules.Jobs.Contracts;
 using Otomasyon.Modules.Jobs.Persistence;
@@ -28,6 +29,9 @@ public sealed class JobsApiFactory : OtomasyonApiFactory
 
     internal ConcurrentQueue<LiveSignal> Signals { get; } = new();
 
+    /// <summary>The tokens the names of people were read with.</summary>
+    internal ConcurrentQueue<CancellationToken> NameReads { get; } = new();
+
     internal JobEngine Engine => Services.GetRequiredService<JobEngine>();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -37,6 +41,9 @@ public sealed class JobsApiFactory : OtomasyonApiFactory
         {
             services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
             services.Replace(ServiceDescriptor.Singleton<ILiveSignals>(new Recorder(Signals)));
+            var directory = services.Last(s => s.ServiceType == typeof(IUserDirectory)).ImplementationType!;
+            services.Replace(ServiceDescriptor.Scoped<IUserDirectory>(provider =>
+                new Names((IUserDirectory)ActivatorUtilities.CreateInstance(provider, directory), NameReads)));
             services.ConfigureDbContext<JobsDbContext>((_, options) => options.AddInterceptors(Hook));
             services.AddSingleton<IScheduledJob>(Job);
             services.AddSingleton<IScheduledJob>(Other);
@@ -63,6 +70,15 @@ public sealed class JobsApiFactory : OtomasyonApiFactory
     /// <summary>The lock another process would hold while it runs the job.</summary>
     internal Task<JobLock?> LockAsync(FakeJob job, CancellationToken cancellationToken) =>
         JobLock.TryTakeAsync(Services.GetRequiredService<IConfiguration>().GetConnectionString("Otomasyon")!, job.Definition.Key, cancellationToken);
+
+    private sealed class Names(IUserDirectory directory, ConcurrentQueue<CancellationToken> reads) : IUserDirectory
+    {
+        public Task<IReadOnlyDictionary<Guid, UserReference>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+        {
+            reads.Enqueue(cancellationToken);
+            return directory.FindManyAsync(ids, cancellationToken);
+        }
+    }
 
     private sealed class Recorder(ConcurrentQueue<LiveSignal> signals) : ILiveSignals
     {
