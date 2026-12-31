@@ -193,6 +193,27 @@ public sealed class ProductWriterBulkTests(OtomasyonApiFactory factory) : IClass
         Assert.Equal(["6411", "6412"], baseCodes!.Select(b => b.Code).Order());
     }
 
+    [Fact]
+    public async Task A_barcode_given_up_between_two_parts_of_one_import_is_free_for_the_second()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var setup = await admin.CreateSetupAsync();
+        var barcode = "BIR-" + Guid.NewGuid().ToString("N")[..8];
+        var holder = await admin.CreateProductAsync(setup.ProductRequest("6431") with { Barcodes = [barcode] });
+        await using var scope = factory.Services.CreateAsyncScope();
+        var writer = scope.ServiceProvider.GetRequiredService<ProductWriter>();
+        List<BulkCard> part = [new(setup.ProductRequest("6432") with { Barcodes = [barcode] })];
+
+        Assert.Equal($"\"{barcode}\" barkodu başka bir kartta kayıtlı.", Assert.Single(await writer.WriteManyAsync(part, canSetPrice: true, Ct)).Error?.Message);
+        using (var freed = await admin.PutAsJsonAsync($"/api/products/{holder.Id}", setup.ProductRequest("6431") with { RowVersion = holder.RowVersion }, Ct))
+        {
+            Assert.Equal(System.Net.HttpStatusCode.OK, freed.StatusCode);
+        }
+
+        Assert.Null(Assert.Single(await writer.WriteManyAsync(part, canSetPrice: true, Ct)).Error);
+        await writer.BulkFinishedAsync(Ct);
+    }
+
     /// <summary>SOLID-09 C8: what one save from the screen costs, and what a file of one card does.</summary>
     [Fact]
     public async Task A_card_from_the_screen_and_a_card_from_a_file_cost_the_queries_they_cost()
