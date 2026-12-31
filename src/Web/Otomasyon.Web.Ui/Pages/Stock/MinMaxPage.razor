@@ -81,7 +81,7 @@
         <MudText>@(kind == MinMaxKind.Below ? "Min altında ürün yok." : "Maks üstünde ürün yok.")</MudText>
     </NoRecordsContent>
 </MudTable>
-@if (paged.Items.Count < paged.Total)
+@if (paged.HasMore)
 {
     <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
 }
@@ -112,7 +112,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        paged = new(PageSize, skip => Replenishment.GetLevelsAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged, CountFacets);
+        paged = new(PageSize, skip => Replenishment.GetLevelsAsync(Query(skip)), page => (page.Items, page.Total), row => (row.BranchId, row.ProductId), StateHasChanged, CountFacets);
         live = new LiveRefresher(Live, ReplenishmentTexts.Topics, s => ReplenishmentTexts.Concerns(s, branchId), () => InvokeAsync(paged.ReloadSilentlyAsync));
         var list = await Stock.GetStockBranchesAsync();
         branches = list.Value ?? [];

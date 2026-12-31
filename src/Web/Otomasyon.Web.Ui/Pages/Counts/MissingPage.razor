@@ -110,7 +110,7 @@
         <MudText>Bu süzgece uyan işaret yok.</MudText>
     </NoRecordsContent>
 </MudTable>
-@if (paged.Items.Count < paged.Total)
+@if (paged.HasMore)
 {
     <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
 }
@@ -142,7 +142,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        paged = new(PageSize, skip => Counts.GetMissingAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged);
+        paged = new(PageSize, skip => Counts.GetMissingAsync(Query(skip)), page => (page.Items, page.Total), row => row.Id, StateHasChanged);
         // A mark, its taking back and a count that closes the task are all signals of the counts (T2-05, K13).
         live = new LiveRefresher(Live, [LiveTopic.Counts], _ => true, () => InvokeAsync(paged.ReloadSilentlyAsync));
         var user = (await AuthState).User;

@@ -299,7 +299,7 @@ public sealed class LivePagedListScreenTests
                     DiscrepancyStatus.Open, "Açık", null, null, null, null)),
             nameof(CountDifferencesPage) => new Place<CountDifferencesPage, ICountsClient, CountDifferenceRow, CountDifferenceList>(
                 LiveTopic.Counts, 100, q => ((CountDifferenceQuery)q).Skip, (rows, _) => new(All, rows),
-                code => new(Guid.Empty, code, default, "MGZ", "AA01", Guid.Empty, "RLM-1", "6205", "Kutulu", "Adet", 2, 1, -1, null, null)),
+                code => new(Guid.NewGuid(), code, default, "MGZ", "AA01", Guid.Empty, "RLM-1", "6205", "Kutulu", "Adet", 2, 1, -1, null, null)),
             nameof(MissingPage) => new Place<MissingPage, ICountsClient, MissingRow, MissingList>(
                 LiveTopic.Counts, 100, q => ((MissingQuery)q).Skip, (rows, _) => new(All, rows),
                 code => new(Guid.NewGuid(), default, "MGZ", "AA01", Guid.Empty, "RLM-1", "6205", "SKF", "Kutulu", "Adet", true, 1, 0, 1, DocumentRef.None, code, Guid.Empty, "TL-1", null,

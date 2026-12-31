@@ -172,7 +172,7 @@
             <MudText>Teslim bekleyen mal yok.@(includeReserved ? string.Empty : " Mal, toplama listesinden toplanınca burada görünür.")</MudText>
         </NoRecordsContent>
     </MudTable>
-    @if (paged.Items.Count < paged.Total)
+    @if (paged.HasMore)
     {
         <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
     }
@@ -267,7 +267,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        paged = new(PageSize, skip => Orders.ListOutgoingAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged, _ => DropUnlistable());
+        paged = new(PageSize, skip => Orders.ListOutgoingAsync(Query(skip)), page => (page.Items, page.Total), row => row.OrderId, StateHasChanged, _ => DropUnlistable());
         // Goods picked, delivered or put back anywhere at the chosen location.
         live = new LiveRefresher(Live, [LiveTopic.Reservations, LiveTopic.Picking, LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(paged.ReloadSilentlyAsync));
         var list = await Inventory.GetBinBranchesAsync();

@@ -109,7 +109,7 @@
             <MudText>Bu süzgece uyan transfer yok.</MudText>
         </NoRecordsContent>
     </MudTable>
-    @if (paged.Items.Count < paged.Total)
+    @if (paged.HasMore)
     {
         <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
     }
@@ -144,7 +144,7 @@
     protected override async Task OnInitializedAsync()
     {
         TakeAddress();
-        paged = new(PageSize, skip => Transfers.ListAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged);
+        paged = new(PageSize, skip => Transfers.ListAsync(Query(skip)), page => (page.Items, page.Total), row => row.Id, StateHasChanged);
         live = new LiveRefresher(Live, [LiveTopic.Transfers], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(paged.ReloadSilentlyAsync));
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];

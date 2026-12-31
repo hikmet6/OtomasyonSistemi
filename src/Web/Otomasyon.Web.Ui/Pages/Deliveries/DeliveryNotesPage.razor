@@ -90,7 +90,7 @@
         <MudText>Bu süzgece uyan teslim fişi yok. Fiş, teslim ya da satış kaydedilince kendiliğinden oluşur.</MudText>
     </NoRecordsContent>
 </MudTable>
-@if (paged.Items.Count < paged.Total)
+@if (paged.HasMore)
 {
     <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
 }
@@ -117,7 +117,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        paged = new(PageSize, skip => Notes.ListAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged);
+        paged = new(PageSize, skip => Notes.ListAsync(Query(skip)), page => (page.Items, page.Total), row => row.Id, StateHasChanged);
         // A sale, a delivery or a reversal at the chosen location writes or cancels a slip.
         live = new LiveRefresher(Live, [LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(paged.ReloadSilentlyAsync));
         var list = await Inventory.GetBinBranchesAsync();

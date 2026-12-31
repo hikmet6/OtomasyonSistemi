@@ -53,7 +53,7 @@
             <MudText Typo="Typo.caption" Class="mud-text-secondary crm-text">@CrmTexts.WrittenBy(activity)</MudText>
         </MudPaper>
     }
-    @if (paged.Items.Count < paged.Total)
+    @if (paged.HasMore)
     {
         <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
     }
@@ -77,7 +77,7 @@
 
     protected override Task OnInitializedAsync()
     {
-        paged = new(ActivityLimits.PageSize, skip => Client.GetActivitiesAsync(PartyId, skip), page => (page.Items, page.Total), StateHasChanged);
+        paged = new(ActivityLimits.PageSize, skip => Client.GetActivitiesAsync(PartyId, skip), page => (page.Items, page.Total), row => row.Id, StateHasChanged);
         live = new LiveRefresher(Live, [LiveTopic.PartyCrm], signal => CrmLive.Concerns(signal, PartyId), () => InvokeAsync(paged.ReloadSilentlyAsync));
         return paged.LoadAsync();
     }

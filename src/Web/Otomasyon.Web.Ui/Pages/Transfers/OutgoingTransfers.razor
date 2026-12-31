@@ -62,7 +62,7 @@
             </MudTd>
         </RowTemplate>
     </MudTable>
-    @if (paged.Items.Count < paged.Total)
+    @if (paged.HasMore)
     {
         <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
     }
@@ -92,7 +92,7 @@
 
     protected override void OnInitialized()
     {
-        paged = new(PageSize, skip => Transfers.ListOutgoingAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged);
+        paged = new(PageSize, skip => Transfers.ListOutgoingAsync(Query(skip)), page => (page.Items, page.Total), row => row.TransferId, StateHasChanged);
         live = new LiveRefresher(Live, [LiveTopic.Transfers], s => LiveMatch.Concerns(s, BranchId), () => InvokeAsync(paged.ReloadSilentlyAsync));
     }
 

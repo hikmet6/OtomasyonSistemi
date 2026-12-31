@@ -12,12 +12,14 @@ namespace Otomasyon.Web.Ui.Live;
 /// <param name="pageSize">The rows of one read; a list longer than this gets the "Liste değişti · Yenile" bar.</param>
 /// <param name="read">Asks for the page that begins after so many rows, under the filters as they are now.</param>
 /// <param name="rows">The rows of an answer and how many there are in all.</param>
+/// <param name="keyOf">What names a row: one that comes again with a later page is shown once.</param>
 /// <param name="stateHasChanged">Draws the page: only after what no event of its own brought, which is the quiet read.</param>
 /// <param name="taken">Hears of every answer that went into the list, once it is in; null after a failed load.</param>
 public sealed class LivePagedList<T, TPage>(
     int pageSize,
     Func<int, Task<ApiResult<TPage>>> read,
     Func<TPage, (IReadOnlyList<T> Items, int Total)> rows,
+    Func<T, object> keyOf,
     Action stateHasChanged,
     Action<TPage?>? taken = null)
     where TPage : class
@@ -26,10 +28,16 @@ public sealed class LivePagedList<T, TPage>(
     private List<T> items = [];
     private int generation;
 
+    // The rows the server gave, a repeated one too: the next page begins after them.
+    private int passed;
+
     public IReadOnlyList<T> Items => items;
 
     /// <summary>How many rows there are in all, shown or not.</summary>
     public int Total { get; private set; }
+
+    /// <summary>Rows are left to ask for. Not a matter of <see cref="Items"/> alone: a row that came twice counts for the pages, not for the list.</summary>
+    public bool HasMore => passed < Total;
 
     /// <summary>A load or "Daha fazla göster" is in flight; so it is from the start, before the page asked for the first time.</summary>
     public bool Loading { get; private set; } = true;
@@ -66,7 +74,7 @@ public sealed class LivePagedList<T, TPage>(
     /// </summary>
     public async Task ReloadSilentlyAsync()
     {
-        switch (reload.Next(Loading, items.Count))
+        switch (reload.Next(Loading, passed))
         {
             case LiveReloadStep.Later:
                 return;
@@ -76,9 +84,9 @@ public sealed class LivePagedList<T, TPage>(
                 return;
         }
 
-        var (mine, shown) = (generation, items.Count);
+        var (mine, before) = (generation, passed);
         var page = await read(0);
-        if (page.Succeeded && reload.Applies(mine == generation, Loading, shown, items.Count))
+        if (page.Succeeded && reload.Applies(mine == generation, Loading, before, passed))
         {
             Error = null;
             Show(page.Value);
@@ -88,12 +96,15 @@ public sealed class LivePagedList<T, TPage>(
         ReadAgainIfAsked();
     }
 
-    /// <summary>"Daha fazla göster": the next page goes under the rows shown; a failed one leaves them and says why, and a good one takes away what was said.</summary>
+    /// <summary>
+    /// "Daha fazla göster": the next page goes under the rows shown; a failed one leaves them and says why, and a good one takes
+    /// away what was said. A row that is shown already means that rows came in above since, so the bar offers Yenile.
+    /// </summary>
     public async Task MoreAsync()
     {
         var mine = generation;
         Loading = true;
-        var page = await read(items.Count);
+        var page = await read(passed);
         if (mine != generation)
         {
             return;
@@ -103,8 +114,11 @@ public sealed class LivePagedList<T, TPage>(
         if (page.Succeeded)
         {
             var (next, total) = rows(page.Value!);
-            items.AddRange(next);
-            Total = total;
+            var known = items.Select(keyOf).ToHashSet();
+            List<T> added = [.. next.Where(row => known.Add(keyOf(row)))];
+            items.AddRange(added);
+            (passed, Total) = (passed + next.Count, total);
+            Changed |= added.Count < next.Count;
             Error = null;
             taken?.Invoke(page.Value);
         }
@@ -119,7 +133,7 @@ public sealed class LivePagedList<T, TPage>(
     private void Show(TPage? page)
     {
         var (first, total) = page is null ? ([], 0) : rows(page);
-        (items, Total) = ([.. first], total);
+        (items, passed, Total) = ([.. first], first.Count, total);
         taken?.Invoke(page);
     }
 

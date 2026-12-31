@@ -91,7 +91,7 @@
         <MudText>Bu süzgece uyan sayım farkı yok.</MudText>
     </NoRecordsContent>
 </MudTable>
-@if (paged.Items.Count < paged.Total)
+@if (paged.HasMore)
 {
     <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
 }
@@ -121,7 +121,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        paged = new(PageSize, skip => Counts.GetDifferencesAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged);
+        paged = new(PageSize, skip => Counts.GetDifferencesAsync(Query(skip)), page => (page.Items, page.Total), row => (row.SessionId, row.ProductId, row.ConditionName), StateHasChanged);
         // An approved count writes new differences (issue 17, K12).
         live = new LiveRefresher(Live, [LiveTopic.Counts], _ => true, () => InvokeAsync(paged.ReloadSilentlyAsync));
         mayOpen = (await AuthState).User.HasPermission(InventoryPermissions.CountsView);

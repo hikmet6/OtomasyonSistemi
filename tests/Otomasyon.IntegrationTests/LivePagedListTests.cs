@@ -191,6 +191,51 @@ public sealed class LivePagedListTests
         Assert.Equal(["a1,a2,a3", "a4"], server.Taken);
     }
 
+    /// <summary>A row that came in above moved the others on by one, so the next page begins with one shown already.</summary>
+    [Fact]
+    public async Task A_row_that_comes_again_is_shown_once_and_counts_for_the_next_page()
+    {
+        var server = new Server();
+        var list = await server.LoadedAsync();
+        var more = list.MoreAsync();
+        server.Answer(1, "a3", "a4", "a5");
+        await more;
+        Assert.Equal(["a1", "a2", "a3", "a4", "a5"], list.Items);
+        Assert.Equal((true, true), (list.HasMore, list.Changed));
+
+        more = list.MoreAsync();
+        server.Answer(2, "a6", "a7", "a8");
+        await more;
+        Assert.Equal([0, 3, 6], server.Skips);
+        Assert.Equal((8, false), (list.Items.Count, list.HasMore)); // all nine were read
+
+        var load = list.LoadAsync();
+        server.Answer(3, "b1", "b2", "b3");
+        await load;
+        Assert.Equal((true, false), (list.HasMore, list.Changed));
+        more = list.MoreAsync();
+        Assert.Equal(3, server.Skips[^1]);
+        server.Answer(4, "b4");
+        await more;
+        Assert.False(list.Changed);
+    }
+
+    /// <summary>A page that brought nothing new still took the list past its first page.</summary>
+    [Fact]
+    public async Task After_a_page_of_repeated_rows_a_signal_leaves_the_bar()
+    {
+        var server = new Server();
+        var list = await server.LoadedAsync();
+        var more = list.MoreAsync();
+        server.Answer(1, "a3");
+        await more;
+
+        await list.ReloadSilentlyAsync();
+
+        Assert.Equal((true, 2), (list.Changed, server.Skips.Count));
+        Assert.Equal(["a1", "a2", "a3"], list.Items);
+    }
+
     private sealed record Page(int Total, IReadOnlyList<string> Items);
 
     /// <summary>What is asked for, each answered when the test says so, and what the page hears.</summary>
@@ -215,6 +260,7 @@ public sealed class LivePagedListTests
                 return answers[^1].Task;
             },
             page => (page.Items, page.Total),
+            row => row,
             () => Drawn++,
             page => Taken.Add(page is null ? null : string.Join(',', page.Items)));
 
