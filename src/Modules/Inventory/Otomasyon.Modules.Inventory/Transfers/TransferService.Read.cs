@@ -98,9 +98,7 @@ internal sealed partial class TransferService
             .ToDictionaryAsync(s => s.MovementId, s => s.Code, cancellationToken);
         var lines = await db.TransferLines.AsNoTracking().Where(l => l.TransferId == id).OrderBy(l => l.LineNo)
             .Select(l => new Wanted(l.ProductId, l.Quantity) { Allocated = l.AllocatedQuantity }).ToListAsync(cancellationToken);
-
-        // Something else than was asked for, added to the transfer afterwards, stands under it with nothing asked for (K18).
-        lines.AddRange(moved.OrderBy(m => m.At).Select(m => m.ProductId).Distinct().Except(lines.Select(l => l.ProductId)).ToList().Select(p => new Wanted(p, 0)));
+        lines.AddRange(TransferFigures.Unasked(lines.Select(l => l.ProductId), moved.Select(m => (m.ProductId, m.At))).Select(p => new Wanted(p, 0)));
         var there = await db.StockQuants.AsNoTracking()
             .Where(q => q.DocumentKind == DocumentKind.Transfer && q.DocumentId == id && q.Quantity > 0)
             .GroupBy(q => new { q.ProductId, q.ConditionId, q.BinKind })
@@ -111,10 +109,9 @@ internal sealed partial class TransferService
         var units = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
         var atSource = await access.CanViewAsync(transfer.SourceBranchId, cancellationToken);
         var operatesSource = await access.CanOperateAsync(transfer.SourceBranchId, cancellationToken);
-        decimal Moved(MovementKind kind, Guid productId, Guid? conditionId = null) => moved
-            .Where(m => m.Kind == kind && m.ProductId == productId && (conditionId == null || m.ConditionId == conditionId)).Sum(m => m.Quantity);
-        decimal There(BinKind area, Guid productId, Guid? conditionId = null) => there
-            .Where(q => q.BinKind == area && q.ProductId == productId && (conditionId == null || q.ConditionId == conditionId)).Sum(q => q.Quantity);
+        TransferFigures Figures(Guid productId, Guid? conditionId = null) => TransferFigures.Of(
+            moved.Where(m => m.ProductId == productId && (conditionId == null || m.ConditionId == conditionId)).Select(m => (m.Kind, m.FromOutgoing, m.Quantity)),
+            there.Where(q => q.ProductId == productId && (conditionId == null || q.ConditionId == conditionId)).Select(q => (q.BinKind, q.Quantity)));
 
         // A condition the receiver would see only because of Gidecekler is the sender's stock too, so it is left out for it.
         var goods = there.Where(q => atSource || q.BinKind != BinKind.Outgoing).Select(q => (q.ProductId, q.ConditionId))
@@ -125,6 +122,7 @@ internal sealed partial class TransferService
             [.. lines.Select(l =>
             {
                 var product = products.GetValueOrDefault(l.ProductId);
+                var figures = Figures(l.ProductId);
                 return new TransferLineInfo(
                     l.ProductId,
                     product?.InternalCode ?? string.Empty,
@@ -132,14 +130,14 @@ internal sealed partial class TransferService
                     product?.BaseUnitId ?? Guid.Empty,
                     product is null ? string.Empty : units.GetValueOrDefault(product.BaseUnitId) ?? string.Empty,
                     l.Quantity,
-                    atSource ? There(BinKind.Outgoing, l.ProductId) : null,
-                    Moved(MovementKind.TransferDispatch, l.ProductId),
-                    Moved(MovementKind.TransferReceipt, l.ProductId),
-                    There(BinKind.InTransit, l.ProductId))
+                    atSource ? figures.InOutgoing : null,
+                    figures.Sent,
+                    figures.Received,
+                    figures.OnTheWay)
                 {
-                    Kept = Moved(MovementKind.TransferReturn, l.ProductId),
-                    Lost = Moved(MovementKind.TransferLoss, l.ProductId),
-                    Added = moved.Where(m => m.AddedLater && m.ProductId == l.ProductId).Sum(m => m.Quantity),
+                    Kept = figures.Kept,
+                    Lost = figures.Lost,
+                    Added = figures.Added,
                     Allocated = atSource ? l.Allocated : null,
                 };
             })],
@@ -149,6 +147,7 @@ internal sealed partial class TransferService
         {
             Goods = [.. lines.SelectMany(l => goods
                 .Where(g => g.ProductId == l.ProductId && products.ContainsKey(l.ProductId))
+                .Select(g => (g.ConditionId, Figures: Figures(l.ProductId, g.ConditionId)))
                 .Select(g => new TransferGoods(
                     l.ProductId,
                     products[l.ProductId].InternalCode,
@@ -157,10 +156,10 @@ internal sealed partial class TransferService
                     products[l.ProductId].BaseUnitAllowsFraction,
                     g.ConditionId,
                     conditions.GetValueOrDefault(g.ConditionId) ?? string.Empty,
-                    atSource ? There(BinKind.Outgoing, l.ProductId, g.ConditionId) : null,
-                    Moved(MovementKind.TransferDispatch, l.ProductId, g.ConditionId),
-                    Moved(MovementKind.TransferReceipt, l.ProductId, g.ConditionId),
-                    There(BinKind.InTransit, l.ProductId, g.ConditionId)))
+                    atSource ? g.Figures.InOutgoing : null,
+                    g.Figures.Sent,
+                    g.Figures.Received,
+                    g.Figures.OnTheWay))
                 .OrderBy(g => g.ConditionName, StringComparer.Ordinal))],
             Slips = await SlipsAsync(id, cancellationToken),
             CanSend = operatesSource && await operations.MayAsync(TransferPermissions.Create),

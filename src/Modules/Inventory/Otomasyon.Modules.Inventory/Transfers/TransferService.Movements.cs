@@ -20,8 +20,10 @@ internal sealed partial class TransferService
         Guid MovementId, MovementKind Kind, DateTimeOffset At, Guid? By, string? Reason, int LineNo,
         Guid ProductId, Guid ConditionId, decimal Quantity, string? FromBin, BinKind? FromBinKind, string? ToBin, BinKind? ToBinKind)
     {
-        /// <summary>Goods of a vehicle that were not picked for it: reported by the receiver and added afterwards (K18).</summary>
-        public bool AddedLater => Kind == MovementKind.TransferDispatch && FromBinKind != BinKind.Outgoing;
+        public bool FromOutgoing => FromBinKind == BinKind.Outgoing;
+
+        /// <inheritdoc cref="TransferFigures.IsAddedLater"/>
+        public bool AddedLater => TransferFigures.IsAddedLater(Kind, FromOutgoing);
     }
 
     private Task<List<MovedGoods>> MovedAsync(Guid id, CancellationToken cancellationToken) => (
