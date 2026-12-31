@@ -190,7 +190,7 @@ _Avoid_: sebep, açıklama
 ## Belgeler ve işlemler
 
 **Cari** (Party):
-Müşteri, tedarikçi ya da ikisi birden olabilen firma veya kişi kaydı.
+Müşteri, **Aday** ya da tedarikçi olabilen firma veya kişi kaydı; tedarikçi aynı zamanda müşteri ya da aday olabilir.
 _Avoid_: müşteri kartı, tedarikçi kartı
 
 **Cari Detayları** (Party details):
@@ -306,6 +306,45 @@ Toplamada **Bulunamadı işareti** konan bir **Raf**ın ya da **Gelenler**'in sa
 Toplarken malın **Raf**ta ya da **Gelenler**'de olmadığını söyleyen kayıt; stoğu değiştirmez. O raftan mal alındıysa **Eksik**, alınmadıysa **Bulunamadı** diye görünür.
 _Avoid_: eksik bildirimi, stok düzeltme
 
+## CRM ve teklif
+
+**Aday** (Candidate, `Party.IsCandidate`):
+Henüz müşteri olmayan, teklif verilebilen **Cari**; ekranda "Aday müşteri". Aynı zamanda tedarikçi olabilir, aynı anda müşteri olamaz; satış ve siparişte seçilemez. Elle, "Müşteriye çevir" ile ya da tekliften açılan ilk siparişle müşteri olur; geri dönmez.
+_Avoid_: potansiyel müşteri, lead
+
+**Firma Kartı** (Company card, `/cariler/{id}`):
+Bir **Cari**'nin sayfası: başlık bilgileri, **İlgili Kişi**'ler, **Aktivite**'ler ve **Teklif**'ler. Her bölüm kendi görme izniyle görünür.
+_Avoid_: müşteri kartı
+
+**İlgili Kişi** (Contact):
+Bir **Cari**'de görüşülen kişi: adı, görevi, telefonları, e-postası, notu. Telefon, e-posta ve not ayrı **İzin**le görülür. Silinmez, pasife alınır.
+_Avoid_: yetkili, kontak
+
+**Aktivite** (Activity):
+Bir **Cari** ile olanın elle yazılan kaydı: Telefon, Ziyaret, E-posta ya da Not; zamanı, isteğe bağlı **İlgili Kişi**'si ve metni vardır. Olmuş şeyi anlatır; görev ya da hatırlatma değildir.
+_Avoid_: görev (**Sayım Görevi** başkadır), hatırlatma
+
+**Teklif** (Quote):
+Bir müşteriye ya da **Aday**'a verilen fiyat belgesi (`TK-000001`). Fiyatlar KDV hariçtir, para birimi satır başınadır, bağlayıcı kur yoktur ve stok ayırmaz. Seçilen satırlar **Sipariş**'e çevrilir. Durumu hesaplanır: Taslak, Gönderildi, Süresi doldu, Kısmen siparişe döndü, Siparişe döndü, Kaybedildi, Kapatıldı. Silinmez.
+_Avoid_: proforma
+
+**Teklif Satırı** (Quote line):
+**Teklif**'in bir kalemi: **Stok Kartı** ya da serbest metin; açıklama, miktar, birim, liste fiyatı, iskonto yüzdesi, net fiyat, para birimi, KDV oranı ve teslim bilgisi. Serbest satır siparişe giderken bir karta bağlanır.
+
+**Alternatif Kalem** (Alternative line):
+Bir **Teklif Satırı**'nın yerine sunulan satır; miktarı ve birimi ana satırınkidir, toplama girmez. **Eşdeğer** olması gerekmez.
+_Avoid_: muadil
+
+**Revizyon** (Revision):
+**Teklif**'in numaralı hali (R1, R2…). Gönderilince kilitlenir; değişiklik yeni revizyondur ve eskisi okunur kalır.
+_Avoid_: versiyon
+
+**Teklif Kaybı nedeni** (Loss reason):
+"Kaybedildi" diye kapatılan **Teklif**'in isteğe bağlı nedeni: Fiyat, Teslim süresi, Stok yok, Diğer.
+
+**Teklif Ayarları** (Quote settings, `/teklif-ayarlari`):
+**Teklif** PDF'ine basılan firma bilgileri, banka bilgisi, logo ve genel koşullar ile varsayılan geçerlilik günü, KDV oranı, ödeme ve teslim koşulları.
+
 ## Raporlar
 
 **Min Altı / Maks Üstü** (Below min / above max, `MinMaxList`):
@@ -375,7 +414,7 @@ Sunucunun bağlı cihazlara "bir şey değişti" dediği ince **Sinyal**; veri t
 _Avoid_: bildirim, push, anlık veri
 
 **Sinyal / Konu** (Live signal, topic):
-**Canlı Güncelleme**'nin tek mesajı ve türü: `Stock = 1`, `Reservations = 2`, `Counts = 3`, `Devices = 4`, `Catalog = 5`, `Receiving = 7`, `Putaway = 8`, `Picking = 9`, `Transfers = 10`, `Notifications = 11`, `Jobs = 12` (`Access = 6` yalnız sunucu içidir). Sinyal ürün, raf ve lokasyon kimliklerini (en çok 50; fazlası "geniş": o konudaki her şeyi yeniden oku) taşır, miktar ya da ad taşımaz. `Reservations` müşteri siparişlerinin konusudur. Konu numaraları değişmez; yeni konu yeni numara alır.
+**Canlı Güncelleme**'nin tek mesajı ve türü: `Stock = 1`, `Reservations = 2`, `Counts = 3`, `Devices = 4`, `Catalog = 5`, `Receiving = 7`, `Putaway = 8`, `Picking = 9`, `Transfers = 10`, `Notifications = 11`, `Jobs = 12`, `Quotes = 13`, `PartyCrm = 14` (**İlgili Kişi** ve **Aktivite**) (`Access = 6` yalnız sunucu içidir). Sinyal ürün, raf ve lokasyon kimliklerini (en çok 50; fazlası "geniş": o konudaki her şeyi yeniden oku) taşır, miktar ya da ad taşımaz. `Reservations` müşteri siparişlerinin konusudur. Konu numaraları değişmez; yeni konu yeni numara alır.
 _Avoid_: olay, event (stok yazıldı olayı Inventory içidir)
 
 **Tara** (Scan):

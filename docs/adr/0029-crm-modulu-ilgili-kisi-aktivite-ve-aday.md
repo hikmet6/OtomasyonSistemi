@@ -1,0 +1,34 @@
+# CRM ayrı bir modüldür; ilgili kişi ve aktivite cariye kimlikle bağlanır, aday cari kartının bir durumudur
+
+Durum: kabul edildi (2027-01-01).
+
+CRM için firma kartında ilgili kişiler, elle girilen aktiviteler ve kaydı olmayan firmaya teklif gerekiyordu (issue 01, 02; sahip kararı S38).
+
+## Modül
+
+- `Otomasyon.Modules.Crm` ve `.Contracts`, `crm` şeması, kendi DbContext'i. Öbür modüllere yalnız sözleşmeleriyle bağlanır (ADR 0001); onların kimlikleri düz sütundur.
+- İlgili kişiler (`crm.Contacts`) ve aktiviteler (`crm.Activities`) cariye `PartyId` ile bağlanır.
+
+## İlgili kişi ve aktivite
+
+- Kişi silinmez, pasife alınır; alanları boşaltılabilir (KVKK).
+- Telefon, e-posta ve not ayrı izinle görülür (`Crm.Contacts.Details`).
+- Aktivite gizleyerek silinir; kişinin adı yazıldığı anki haliyle de saklanır. Tarihli görev ve hatırlatma yoktur.
+
+## Aday
+
+- Aday, Parties'teki cari kartında `IsCandidate` durumudur; `IsCandidate` ve `IsCustomer` birlikte olamaz.
+- Aday müşteri olmadığı için müşteri seçicileri ve sipariş denetimi onu kendiliğinden reddeder.
+- Müşteri olmak adaylığı kaldırır: elle, "Müşteriye çevir" ile ya da tekliften açılan ilk siparişle (`IPartyConversion.MakeCustomerAsync`). Müşteri yeniden aday olmaz.
+
+## Considered Options
+
+- **Kişi ve aktiviteleri Parties'e koymak.** Reddedildi. Cari kartı öbür modüllerin ortak kaydıdır; CRM'in kayıtları ve izinleri kendi modülünde durur.
+- **Adayı CRM'de ayrı bir kayıt yapmak.** Reddedildi. Müşteri olunca kimlik değişir, teklifler ve kişiler taşınırdı.
+- **Adayı `IsCustomer` açık bir müşteri yapıp işaretlemek.** Reddedildi. Müşteri isteyen her ekran ve denetim ayrıca değişirdi.
+
+## Consequences
+
+- **Kalıcı biçimler:** `LiveTopic.PartyCrm = 14`; aktivite türleri Telefon=1, Ziyaret=2, E-posta=3, Not=4.
+- Rolü olmayan cari seçicileri yalnız aday olan kartı ayrıca dışarıda bırakır.
+- Aktivite metni serbesttir; kişisel veri izni onu kapsamaz. Alanın altında hassas veri yazılmaması ipucu durur.
