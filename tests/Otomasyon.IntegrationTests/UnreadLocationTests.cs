@@ -5,17 +5,22 @@ using MudBlazor;
 using MudBlazor.Extensions;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Web.Ui.Catalog;
 using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Live;
+using Otomasyon.Web.Ui.Operations;
+using Otomasyon.Web.Ui.Organization;
 using Otomasyon.Web.Ui.Pages.Bins;
 using Otomasyon.Web.Ui.Pages.Counts;
 using Otomasyon.Web.Ui.Pages.Operations;
 using Otomasyon.Web.Ui.Pages.Orders;
+using Otomasyon.Web.Ui.Pages.Putaway;
 using Otomasyon.Web.Ui.Pages.Stock;
+using Otomasyon.Web.Ui.Pages.Transfers;
 using Otomasyon.Web.Ui.Parties;
 using Otomasyon.Web.Ui.Search;
 
@@ -162,6 +167,49 @@ public sealed class UnreadLocationTests
         Assert.Contains("Raflarını görebileceğiniz bir lokasyon yok.", await without.OpenAsync(page), StringComparison.Ordinal);
     }
 
+    /// <summary>The pages that open a list or a transfer choose their location themselves: they read again too, and go on from there.</summary>
+    [Theory]
+    [InlineData(typeof(NewPutawayPage), "Lokasyon")]
+    [InlineData(typeof(NewTransferPage), "Gönderen lokasyon")]
+    [InlineData(typeof(ReplenishmentPage), "Gönderen")]
+    public async Task The_forms_of_a_new_list_read_the_locations_again(Type page, string box)
+    {
+        await using var office = new Office { LocationsFail = true };
+        var html = await office.OpenAsync(page);
+        Assert.Equal((1, false), (Times(Locations, html), SaysThereIsNone(html)));
+        Assert.DoesNotContain("mal yok", html, StringComparison.Ordinal);
+        Assert.DoesNotContain(ReplenishmentTexts.Nothing, html, StringComparison.Ordinal);
+
+        await office.Screen.ClickAsync(Again); // still no answer
+        Assert.Equal(1, Times(Locations, await office.HtmlAsync()));
+
+        office.LocationsFail = false;
+        await office.Screen.ClickAsync(Again);
+        html = await office.HtmlAsync();
+        Assert.Equal((0, false), (Times("okunamadı", html), SaysThereIsNone(html)));
+        Assert.Empty(office.Screen.Buttons(Again));
+        Assert.Equal(Depot, office.Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == box).GetState(s => s.Value));
+    }
+
+    /// <summary>The products of a new transfer are typed before the locations it may go to are known: they stay.</summary>
+    [Fact]
+    public async Task A_new_transfer_keeps_its_goods_when_the_locations_are_read_again()
+    {
+        await using var office = new Office { PlacesFail = true };
+        await office.OpenAsync(typeof(NewTransferPage));
+        await office.Screen.RunAsync(() => office.Screen.Parts<ProductPicker>().Single().ValueChanged.InvokeAsync(
+            new ProductStockForm(Guid.NewGuid(), "RLM-1", "6205", true, Guid.NewGuid(), "Adet", false, [], true, false)));
+        await office.Screen.TypeAsync("Miktar", "10");
+        await office.Screen.TypeAsync("Not", "acele");
+        office.PlacesFail = false;
+        await office.Screen.ClickAsync(Again);
+
+        Assert.Equal(10m, office.Screen.Parts<QuantityField>().Single().Quantity);
+        Assert.Equal("acele", office.Screen.Parts<MudTextField<string>>().Single(b => b.Label == "Not").GetState(b => b.Value));
+        Assert.Equal([Depot, Shop], office.Screen.Parts<MudSelect<Guid?>>().Select(s => s.GetState(x => x.Value)!.Value));
+        Assert.False(office.Screen.Button("Transferi aç").Disabled);
+    }
+
     [Fact]
     public async Task Shelves_that_could_not_be_read_are_not_called_none()
     {
@@ -204,7 +252,7 @@ public sealed class UnreadLocationTests
             [
                 InventoryPermissions.StockEntryCreate, InventoryPermissions.StockEntryAdjust, InventoryPermissions.StockExitSell, InventoryPermissions.ReservationsCreate,
                 InventoryPermissions.StockMoveMove, InventoryPermissions.StockConditionChange, InventoryPermissions.DamagedMark, InventoryPermissions.StockView,
-                InventoryPermissions.BinsView, InventoryPermissions.CountsView, InventoryPermissions.CountsPerform,
+                InventoryPermissions.BinsView, InventoryPermissions.CountsView, InventoryPermissions.CountsPerform, PutawayPermissions.Perform, TransferPermissions.Create,
             ],
             services =>
             {
@@ -221,8 +269,20 @@ public sealed class UnreadLocationTests
                 })));
                 services.AddSingleton(Fake.Of<IStockOperationsClient>((name, _) => name == nameof(IStockOperationsClient.GetReasonsAsync)
                     ? Task.FromResult<object>(Of<IReadOnlyList<StockReasonInfo>>([])) : throw new NotSupportedException(name)));
-                services.AddSingleton(Fake.Of<IStockClient>((name, _) => name == nameof(IStockClient.GetBinContentsAsync)
-                    ? Task.FromResult<object>(Of(new BinContents(Damaged, 0, []))) : throw new NotSupportedException(name)));
+                services.AddSingleton(Fake.Of<IStockClient>((name, _) => Task.FromResult<object>(name switch
+                {
+                    nameof(IStockClient.GetBinContentsAsync) => Of(new BinContents(Damaged, 0, [])),
+                    nameof(IStockClient.GetStockBranchesAsync) => LocationsFail ? Unread<IReadOnlyList<StockBranchSummary>>()
+                        : Of<IReadOnlyList<StockBranchSummary>>([new(Depot, "DEPO", "Depo") { CanOperate = true, IsWarehouse = true }, new(Shop, "MGZ", "Mağaza")]),
+                    _ => throw new NotSupportedException(name),
+                })));
+                services.AddSingleton(Fake.Of<IOrganizationClient>((_, _) => Task.FromResult<object>(PlacesFail ? Unread<IReadOnlyList<BranchInfo>>()
+                    : Of<IReadOnlyList<BranchInfo>>([new(Depot, "DEPO", "Depo", BranchType.Warehouse, [], false), new(Shop, "MGZ", "Mağaza", BranchType.Store, [], false)]))));
+                services.AddSingleton(Fake.Of<IPutawayClient>((name, _) => name == nameof(IPutawayClient.GetIncomingAsync)
+                    ? Task.FromResult<object>(Of(new IncomingGoods(Depot, "DEPO", DocumentRef.None, []))) : throw new NotSupportedException(name)));
+                services.AddSingleton(Fake.Of<IReplenishmentClient>((name, _) => name == nameof(IReplenishmentClient.GetSuggestionsAsync)
+                    ? Task.FromResult<object>(Of(new ReplenishmentList([], 0, 0))) : throw new NotSupportedException(name)));
+                services.AddSingleton(Fake.Of<ITransfersClient>((name, _) => throw new NotSupportedException(name)));
                 services.AddSingleton(Fake.Of<ICountsClient>((name, _) => Task.FromResult<object>(name switch
                 {
                     nameof(ICountsClient.ListAsync) => Of(new CountList(0, [])),
@@ -246,6 +306,9 @@ public sealed class UnreadLocationTests
         public bool LocationsFail { get; set; }
 
         public bool ShelvesFail { get; set; }
+
+        /// <summary>The locations a transfer may go to are not read; those of the user are.</summary>
+        public bool PlacesFail { get; set; }
 
         public IReadOnlyList<BinBranchSummary> Seen { get; init; } = [new(Depot, "DEPO", "Depo", true, 1, 1), new(Shop, "MGZ", "Mağaza", false, 1, 1)];
 

@@ -45,6 +45,7 @@
     </MudItem>
 </MudGrid>
 
+<ListNotRead Error="@locationsNotRead" OnAgain="ReadLocationsAsync" Disabled="loading" />
 @if (error is not null)
 {
     <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
@@ -117,7 +118,7 @@
         <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" OnClick="() => shown += PageSize">Daha fazla göster (@shown / @rows.Count)</MudButton>
     }
 }
-else if (!loading && error is null)
+else if (!loading && error is null && locationsNotRead is null)
 {
     <MudText>@ReplenishmentTexts.Nothing</MudText>
 }
@@ -176,6 +177,7 @@ else if (!loading && error is null)
     private int withoutStock;
     private bool loading = true;
     private bool narrow;
+    private string? locationsNotRead;
     private string? error;
 
     /// <summary>The locations the list on the screen is of; the boxes may be ahead of it while a request holds the list.</summary>
@@ -269,14 +271,32 @@ else if (!loading && error is null)
     protected override async Task OnInitializedAsync()
     {
         live = new LiveRefresher(Live, ReplenishmentTexts.Topics, s => ReplenishmentTexts.Concerns(s, sourceId, targetId), () => InvokeAsync(RefreshAsync));
+        await ReadLocationsAsync();
+    }
+
+    /// <summary>The locations, and the suggestions between the two the page starts with; once more when they could not be read.</summary>
+    private async Task ReadLocationsAsync()
+    {
+        loading = true;
         var seen = await Stock.GetStockBranchesAsync();
-        places = seen.Value ?? [];
+        locationsNotRead = OperationTexts.LocationsNotRead(seen);
+        if (!seen.Succeeded)
+        {
+            loading = false;
+            return;
+        }
+
+        places = seen.Value!;
         var sources = places.Where(b => b.CanOperate).ToList();
         sourceId = (sources.FirstOrDefault(b => b.IsWarehouse) ?? sources.FirstOrDefault())?.BranchId;
         var preferred = await Location.InitialAsync([.. places.Select(b => b.BranchId)]);
+        if (targetId is not null)
+        {
+            return; // Chosen meanwhile: its list is read, and may be chosen from already.
+        }
+
         targetId = DefaultTarget(preferred);
-        error = !seen.Succeeded ? seen.ErrorText
-            : sourceId is null ? "Transfer yapabileceğiniz bir lokasyon yok."
+        error = sourceId is null ? "Transfer yapabileceğiniz bir lokasyon yok."
             : targetId is null ? "Mal gönderilebilecek başka bir lokasyon görmüyorsunuz."
             : null;
         await LoadAsync();
