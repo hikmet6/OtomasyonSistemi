@@ -28,6 +28,9 @@ public class OtomasyonApiFactory : WebApplicationFactory<Program>
     /// <summary>Whether requests name their channel in a test header instead of coming from a registered device.</summary>
     protected virtual bool ChannelFromTestHeader => true;
 
+    /// <summary>For what a test does to the database beside the application.</summary>
+    internal string DatabaseConnection => ConnectionString(_databaseName);
+
     private string ConnectionString(string database) =>
         $"Server=(localdb)\\MSSQLLocalDB;Database={database};Trusted_Connection=True;TrustServerCertificate=True";
 

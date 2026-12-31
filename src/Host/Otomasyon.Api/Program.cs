@@ -1,6 +1,7 @@
 using Otomasyon.Api;
 using Otomasyon.Api.Excel;
 using Otomasyon.Api.Live;
+using Otomasyon.Api.Site;
 using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Infrastructure;
 using Otomasyon.Modules.Catalog;
@@ -14,6 +15,9 @@ using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.SharedKernel;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// The settings of the server come first: without them nothing is started (T1-18).
+builder.AddSite();
 
 builder.Services.AddOpenApi();
 builder.Services.AddHttpContextAccessor();
@@ -32,13 +36,14 @@ builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
+app.UseSite();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
     app.UseWebAssemblyDebugging();
 }
 
-app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -67,8 +72,11 @@ api.MapLiveHub();
 // An unknown API route is a real 404 for API callers, never the client shell.
 app.MapFallback("/api/{**path}", () => Results.NotFound());
 
-// Every other route belongs to the Blazor client's router.
-app.MapFallbackToFile("index.html");
+// Every other route belongs to the Blazor client's router. The page names the files of its version, so it is asked for again each time.
+app.MapFallbackToFile("index.html", new StaticFileOptions
+{
+    OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
+});
 
 await app.Services.InitializeOrganizationModuleAsync();
 await app.Services.InitializePartiesModuleAsync();
@@ -79,5 +87,7 @@ await app.Services.InitializeIdentityModuleAsync();
 
 // The reporting views read the Catalog and Inventory tables: they are created after those modules' migrations.
 await app.Services.InitializeReportingModuleAsync();
+
+await app.CheckDatabaseAsync();
 
 app.Run();

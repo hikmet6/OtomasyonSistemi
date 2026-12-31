@@ -68,6 +68,18 @@ public sealed class HostSmokeTests(OtomasyonApiFactory factory) : IClassFixture<
         Assert.Contains(ClientShellMarker, html, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/stok/urun-ara")]
+    public async Task The_shell_is_asked_for_again_every_time_so_a_new_version_is_seen(string path)
+    {
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(path, TestContext.Current.CancellationToken);
+
+        Assert.Equal("no-cache", response.Headers.CacheControl?.ToString());
+    }
+
     [Fact]
     public async Task Unknown_api_routes_return_not_found_instead_of_the_client_shell()
     {
