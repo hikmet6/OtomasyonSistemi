@@ -105,6 +105,23 @@ public sealed class TurkishSearchTests(OtomasyonApiFactory factory) : IClassFixt
         }
     }
 
+    /// <summary>"Raf harfi" of Raf İçeriği: the letter as a Turkish keyboard writes it.</summary>
+    [Theory]
+    [InlineData("i")]
+    [InlineData("ı")]
+    [InlineData("İ")]
+    public async Task A_shelf_letter_is_found_whatever_i_is_typed(string letter)
+    {
+        var world = await StockWorld.CreateAsync(factory, true, "I01", "A01");
+        var grease = await world.GreaseAsync();
+        await world.ReceiveAsync(grease.Id, "I01", 5);
+        await world.ReceiveAsync(grease.Id, "A01", 5);
+
+        var found = await world.Admin.BinContentsReportAsync($"?branchId={world.Branch.Id}&prefix={Uri.EscapeDataString(letter)}");
+
+        Assert.Equal("I01", Assert.Single(found.Items).BinCode);
+    }
+
     /// <summary>The product picker folds these letters; the product list, its Excel file and the reports must find the same card.</summary>
     [Theory]
     [InlineData("ı")]

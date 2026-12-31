@@ -46,7 +46,7 @@ internal sealed record StockFilter(
             throw ReportRefusedException.Invalid("receiptTo", ReportDays.BackwardsMessage);
         }
 
-        var prefix = query.Text("prefix")?.ToUpperInvariant();
+        var prefix = query.Text("prefix") is { } letters ? CodeNormalizer.UpperTrimmed(letters) : null;
         if (prefix is not null && (prefix.Length > MaxPrefixLength || !prefix.All(char.IsAsciiLetter)))
         {
             throw ReportRefusedException.Invalid("prefix", PrefixMessage);
