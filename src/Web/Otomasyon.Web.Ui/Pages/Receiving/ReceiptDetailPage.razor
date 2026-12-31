@@ -317,11 +317,6 @@
     /// <summary>The live read; a failed one keeps what is shown, and speaks only when it <paramref name="says"/>.</summary>
     private async Task ReloadSilentlyAsync(bool says = false)
     {
-        if (busy)
-        {
-            return;
-        }
-
         var shown = Id;
         var read = answers.Ask();
         var result = await Receipts.GetAsync(shown);
@@ -420,20 +415,19 @@
             return;
         }
 
-        // Set before the box, so a double click opens one box only.
+        // Set before the box, so a double click opens one box only. A live change behind the box is shown, and makes the answer a conflict.
+        var asked = detail!;
         busy = true;
         var sure = await Dialogs.ShowMessageBoxAsync("Kontrolü tamamla",
             "Stok işlenecek: sağlam mal Gelenler'e geçer, fazla ve hasarlı kısım karar bekler. Kontrol tamamlandıktan sonra satırlar değiştirilemez.",
             yesText: "Kontrolü tamamla", cancelText: "Vazgeç");
         if (sure == true)
         {
-            await RunAsync(() => Receipts.ControlAsync(Id, new FinishControlRequest(detail!.Version)), "Kontrol tamamlandı; stok işlendi.");
+            await RunAsync(() => Receipts.ControlAsync(Id, new FinishControlRequest(asked.Version)), "Kontrol tamamlandı; stok işlendi.");
             return;
         }
 
-        // A live change that came while the box was open was held back by busy.
         busy = false;
-        await ReloadSilentlyAsync();
     }
 
     private async Task CancelAsync()

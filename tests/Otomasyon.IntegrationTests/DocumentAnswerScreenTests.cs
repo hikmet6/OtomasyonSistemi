@@ -155,6 +155,41 @@ public sealed class DocumentAnswerScreenTests
         await place.ShowsAsync("IKINCI-1", not: "ILK");
     }
 
+    /// <summary>
+    /// A step pressed on the receipt itself, not in a window: a signal that comes while it is under way is not lost (the page read
+    /// nothing while it was busy).
+    /// </summary>
+    [Fact]
+    public async Task A_change_during_a_step_of_a_receipt_is_read()
+    {
+        await using var place = new Place(nameof(ReceiptDetailPage)) { Controlled = true };
+        await place.OpenAsync("ILK");
+        var step = place.Screen.ClickAsync("Vazgeç");
+        place.State = 3;
+        place.Signal();
+        await place.UntilAsync(() => place.Reads == 2);
+
+        place.Written(2);
+        await step;
+        await place.ShowsAsync("ILK-3", not: "ILK-2");
+    }
+
+    /// <summary>The control is asked for over the receipt the user pressed on: a change that comes behind the question makes it a conflict.</summary>
+    [Fact]
+    public async Task The_control_of_a_receipt_names_the_version_the_question_was_asked_over()
+    {
+        await using var place = new Place(nameof(ReceiptDetailPage)) { Question = new() };
+        await place.OpenAsync("ILK");
+        var step = place.Screen.ClickAsync("Kontrolü tamamla");
+        place.State = 2;
+        place.Signal();
+        await place.SettledAsync();
+        place.Question.SetResult(true);
+        place.Written(3);
+        await step;
+        Assert.Equal("v1", place.ControlledVersion);
+    }
+
     /// <summary>A read that fails is no newer state: the answer of the one before it still comes in, and the one after it as well.</summary>
     [Fact]
     public void A_failed_read_takes_no_place()
@@ -212,14 +247,24 @@ public sealed class DocumentAnswerScreenTests
                     services.AddSingleton<ILiveTransport>(live);
                     services.AddSingleton<NavigationManager>(new TransferScreenTests.Navigation());
                     services.AddSingleton(Fake.Of<IOrdersClient>((_, args) => ReadAsync<OrderDetail>((Guid)args[0]!)));
-                    services.AddSingleton(Fake.Of<IReceiptsClient>((_, args) => ReadAsync<ReceiptDetail>((Guid)args[0]!)));
+                    services.AddSingleton(Fake.Of<IReceiptsClient>((name, args) =>
+                    {
+                        if (name == nameof(IReceiptsClient.GetAsync))
+                        {
+                            return ReadAsync<ReceiptDetail>((Guid)args[0]!);
+                        }
+
+                        ControlledVersion = (args[1] as FinishControlRequest)?.Version;
+                        return StepAsync();
+                    }));
                     services.AddSingleton(Fake.Of<IPutawayClient>((_, args) => ReadAsync<PutawayDetail>((Guid)args[0]!)));
                     services.AddSingleton(Fake.Of<IPickingClient>((_, args) => ReadAsync<PickListDetail>((Guid)args[0]!)));
                     services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name == nameof(IInventoryClient.GetBinBranchesAsync)
                         ? ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new(Depo, "DEPO", "Depo", true, 2, 2)])
                         : ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([]))));
-                    services.AddSingleton(Fake.Of<IDialogService>((_, _) => Task.FromResult<object>(
-                        Fake.Of<IDialogReference>(async (_, _) => DialogResult.Ok(await written.Task)))));
+                    services.AddSingleton(Fake.Of<IDialogService>(async (name, _) => name == nameof(IDialogService.ShowMessageBoxAsync)
+                        ? await Question!.Task
+                        : Fake.Of<IDialogReference>(async (_, _) => DialogResult.Ok(await written.Task))));
                     services.AddSingleton(Fake.Of<ITransfersClient>((name, _) => throw new NotSupportedException(name)));
                     services.AddSingleton(Fake.Of<IStockOperationsClient>((name, _) => throw new NotSupportedException(name)));
                     services.AddSingleton(Fake.Of<IStockClient>((name, _) => throw new NotSupportedException(name)));
@@ -230,7 +275,17 @@ public sealed class DocumentAnswerScreenTests
                 });
         }
 
+        /// <summary>The receipt is controlled and goods of it wait to be given back: "Vazgeç" is a step without a window.</summary>
+        public bool Controlled { get; init; }
+
+        /// <summary>The answer to a yes or no question.</summary>
+        public TaskCompletionSource<object>? Question { get; init; }
+
+        public string? ControlledVersion { get; private set; }
+
         private static Guid Depo { get; } = Guid.NewGuid();
+
+        private static Guid Product { get; } = Guid.NewGuid();
 
         public ComponentRenderer Screen { get; }
 
@@ -316,6 +371,8 @@ public sealed class DocumentAnswerScreenTests
 
         private Guid IdOf(string document) => documents.TryGetValue(document, out var id) ? id : documents[document] = Guid.NewGuid();
 
+        private async Task<object> StepAsync() => ApiResult<ReceiptDetail>.Success((ReceiptDetail)await written.Task);
+
         private async Task<object> ReadAsync<T>(Guid id)
         {
             Reads++;
@@ -332,8 +389,9 @@ public sealed class DocumentAnswerScreenTests
                 nameof(OrderDetailPage) => new OrderDetail(
                     new OrderListItem(id, code, CustomerOrderType.Order, DocumentKind.CustomerOrder, Depo, "DEPO", Guid.NewGuid(), "C-1", "Çelik Makina", default, null, false, true, 0, null) { Version = [7] }, []),
                 nameof(ReceiptDetailPage) => new ReceiptDetail(
-                    id, code, Depo, "DEPO", Guid.NewGuid(), "Rulman A.Ş.", null, default, null, ReceiptStatus.AwaitingControl, "Kontrol bekliyor", null, null, null, null, null, null, default, null,
-                    "v", true, true, false, [], []),
+                    id, code, Depo, "DEPO", Guid.NewGuid(), "Rulman A.Ş.", null, default, null, Controlled ? ReceiptStatus.Controlled : ReceiptStatus.AwaitingControl, "Durum", null, null, null, null, null, null, default, null,
+                    $"v{state}", true, true, false, [new ReceiptLineDetail(Guid.NewGuid(), 1, Product, "RLM-1", "6205", "Adet", false, null, null, null, 5, 5, 0, "s")],
+                    Controlled ? [new ReceiptDiscrepancyDetail(Guid.NewGuid(), Guid.NewGuid(), Product, "RLM-1", "6205", DiscrepancyType.Short, 1, DiscrepancyStatus.ReturnPending, null, null, null, null, null, null, "u")] : []),
                 nameof(PutawayDetailPage) => new PutawayDetail(
                     new PutawayListItem(id, code, Depo, "DEPO", DocumentRef.None, default, null, true, null, null, null, 0, 0, 0, 0, null), []),
                 _ => new PickListDetail(
