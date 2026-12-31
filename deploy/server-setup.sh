@@ -2,8 +2,9 @@
 # Prepares a new Ubuntu 24.04 server for Otomasyon (ADR 0006). The owner copies the deploy folder to the
 # server and runs:
 #
-#   sudo ./server-setup.sh [--settings server-setup.env]
+#   sudo bash server-setup.sh [--settings server-setup.env]
 #
+# (with "bash", because a copy made with WinSCP or from PowerShell is not executable)
 # Repeatable: a second run completes what is missing. It never overwrites the settings file, the keys, the
 # sa password or the database.
 set -Eeuo pipefail
@@ -17,6 +18,7 @@ MINIMUM_RUNTIME=10.0.16 # CVE-2026-136581, -133289, -136568 are in the shared fr
 COLLATION=SQL_Latin1_General_CP1_CI_AS
 MSSQL_CONF="$ROOT_DIR/var/opt/mssql/mssql.conf"
 MSSQL_CONF_TOOL="$ROOT_DIR/opt/mssql/bin/mssql-conf"
+SQL_SETUP_DONE="$ETC_DIR/.sql-setup-done"
 FIRST_SIGN_IN_FILE="$ROOT_DIR/root/otomasyon-ilk-giris.txt"
 INSTALL_DIR="$ROOT_DIR/usr/local/lib/otomasyon"
 COMMAND_DIR="$ROOT_DIR/usr/local/sbin"
@@ -92,11 +94,23 @@ write_file() {
 
 is_installed() { [[ "$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null)" == "install ok installed" ]]; }
 
+# A new server is still busy with its own first updates, which hold dpkg's lock.
+APT_WAIT=(-o DPkg::Lock::Timeout=600)
 APT_UPDATED=0
 refresh_packages() {
+  local tries
   ((APT_UPDATED)) && return 0
-  apt-get update
-  APT_UPDATED=1
+  dpkg --configure -a || true # an installation that was cut off earlier; says so when the lock is taken
+  # The lock of the package lists has no waiting time of its own.
+  for ((tries = 1; tries <= 10; tries++)); do
+    if apt-get update "${APT_WAIT[@]}"; then
+      APT_UPDATED=1
+      return 0
+    fi
+    say "Paket listeleri alınamadı ($tries/10); sunucunun kendi güncellemesi sürüyor olabilir, 30 saniye bekleniyor..."
+    sleep 30
+  done
+  die "Paket listeleri alınamadı. İnternet bağlantısını denetleyip aynı komutu yeniden çalıştırın."
 }
 
 install_missing() {
@@ -105,7 +119,7 @@ install_missing() {
   ((${#missing[@]})) || return 0
   refresh_packages
   say "Kuruluyor: ${missing[*]}"
-  DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing[@]}"
+  DEBIAN_FRONTEND=noninteractive apt-get install -y "${APT_WAIT[@]}" "${missing[@]}"
 }
 
 # add_repository NAME KEY_URL KEYRING LIST_URL
@@ -130,6 +144,10 @@ check_server() {
   # SQL Server needs 2 GB to start; on 4 GB the other half is for the application, Caddy and Ubuntu.
   # https://learn.microsoft.com/en-us/sql/linux/install-upgrade/setup#system
   if ((memory < 6000)); then SQL_MEMORY_MB=2048; else SQL_MEMORY_MB=3072; fi
+  if [[ "${TERM:-}" != tmux* && "${TERM:-}" != screen* ]]; then
+    say "ÖNERİ: bağlantı koparsa kurulum yarıda kalır. Ctrl-C ile çıkıp önce tmux yazın, aynı komutu onun içinde çalıştırın;"
+    say "koparsa yeniden bağlanıp tmux attach yazınca kaldığı yerden görünür."
+  fi
 }
 
 install_base() {
@@ -140,39 +158,135 @@ install_base() {
 
 # ---- Firewall and SSH ----
 
+# Every port SSH may be reached on now. On 24.04 ssh.socket listens, not sshd, and an override can give it a port
+# that sshd's settings do not name: https://bugs.launchpad.net/ubuntu/+source/openssh/+bug/2069041
+# The ports of the connections that are open now make it certain; those of tunnels are left out.
 ssh_ports() {
   mkdir -p "$ROOT_DIR/run/sshd" # sshd -T needs it, and it is missing until the first connection of a boot
-  sshd -T | awk '$1 == "port" { print $2 }' | sort -u
+  {
+    sshd -T | awk '$1 == "port" { print $2 }'
+    if systemctl is-active --quiet ssh.socket; then
+      { systemctl show -p Listen ssh.socket | grep -oE ':[0-9]+ \(Stream\)' || true; } | tr -dc '0-9\n'
+    fi
+    grep -Fxf <(ss -Hltn | awk '{ sub(/.*:/, "", $4); print $4 }') \
+      <(ss -Htnp state established | awk '/"sshd/ && $4 !~ /^(127\.|\[::1\]|\[::ffff:127\.)/ { sub(/.*:/, "", $3); print $3 }') || true
+  } | sort -un
 }
 
+# One rule a line, in ufw's own spelling: 'ufw allow 22/tcp comment ...' for everybody, and
+# 'ufw allow from ADDRESS to any port 22 proto tcp comment ...' for one address.
+# https://sources.debian.org/src/ufw/0.36.2-9/src/parser.py (get_command)
 firewall_rules() { ufw show added; }
 
-ssh_restricted_to() { # port -> the address SSH is limited to, if it is
-  firewall_rules | sed -nE "s/^ufw allow from ([0-9.]+) to any port $1 proto tcp.*$/\1/p" | awk 'NR == 1'
+ssh_addresses() { # port -> the addresses that have a rule of their own
+  firewall_rules | sed -nE "s/^ufw allow from ([0-9.]+) to any port $1 proto tcp.*$/\1/p"
+}
+
+ssh_open_rules() { # port -> the rules that let everybody in, without 'ufw' and the comment
+  local names="$1(/tcp)?"
+  if [[ "$1" == 22 ]]; then names+="|ssh|OpenSSH"; fi
+  firewall_rules | sed -nE "s/ comment '.*'\$//; s/^ufw ((allow|limit) .*)\$/\1/p" \
+    | { grep -v ' from ' || true; } | { grep -E "[ ,]($names)([ ,]|\$)" || true; }
 }
 
 # Whether the owner's present SSH connection comes from this address.
-connected_from() { # port address
-  ss -Htn state established "( sport = :$1 )" | awk '{ print $4 }' \
-    | sed -E 's/^\[?(::ffff:)?([0-9.]+)\]?:[0-9]+$/\2/' | grep -Fx "$2" > /dev/null
+connected_from() { # address
+  local port
+  for port in $SSH_PORTS; do
+    if ss -Htn state established "( sport = :$port )" | awk '{ print $4 }' \
+      | sed -E 's/^\[?(::ffff:)?([0-9.]+)\]?:[0-9]+$/\2/' | grep -Fx "$1" > /dev/null; then return 0; fi
+  done
+  return 1
+}
+
+# The way back from a lock-out is the provider's console, and that asks for a user name and a password. Before
+# SSH is narrowed there must be an account with a password, and the owner must have tried it there once.
+# https://manpages.debian.org/bookworm/passwd/passwd.1.en.html (-S: P is a usable password)
+CONSOLE=""
+console_is_ready() {
+  local user account="" reply
+  if [[ -z "$CONSOLE" ]]; then
+    CONSOLE=no
+    for user in "${SUDO_USER:-root}" root; do
+      if [[ "$(passwd -S "$user" 2>/dev/null | awk '{ print $2 }')" == P ]]; then
+        account="$user"
+        break
+      fi
+    done
+    if [[ -z "$account" ]]; then
+      warn "Hiçbir hesabın parolası yok; SSH'ye giremezseniz sağlayıcının konsolundan da giremezsiniz."
+      note "KONSOL PAROLASI YOK, bu yüzden SSH daraltılmadı. Önce: sudo passwd ${SUDO_USER:-root} ; sonra sağlayıcının panelindeki konsoldan bu parolayla bir kez girin ve bu betiği yeniden çalıştırın."
+      return 1
+    fi
+    say "Sıradaki adım SSH'yi daraltır. Giremez olursanız tek yol sağlayıcının panelindeki konsoldur (VNC); orada kullanıcı adı ve PAROLA sorulur."
+    say "O konsoldan $account kullanıcısı ve parolasıyla girmeyi denediyseniz DENEDİM yazın; denemediyseniz Enter (SSH olduğu gibi kalır):"
+    IFS= read -r reply || reply=""
+    case "$reply" in
+      DENEDİM | DENEDIM | denedim) CONSOLE=yes ;;
+      *) note "KONSOL DENENMEDİ, bu yüzden SSH daraltılmadı. Sağlayıcının panelindeki konsoldan $account ve parolasıyla bir kez girin, sonra bu betiği yeniden çalıştırın." ;;
+    esac
+  fi
+  [[ "$CONSOLE" == yes ]]
+}
+
+RESTRICTION_CONFIRMED=0
+restrict_ssh() { # port
+  local port="$1" address="$WORK_IP" existing open rule reply
+  existing="$(ssh_addresses "$port" | paste -sd ' ')"
+  open="$(ssh_open_rules "$port")"
+  # Without a new address: a restriction that was cut off half way is finished with the address it has.
+  if [[ -z "$address" ]]; then address="${existing%% *}"; fi
+  [[ -n "$address" ]] || return 0
+  if [[ -n "$existing" && -z "$open" ]]; then
+    say "SSH zaten yalnız $existing adresine açık."
+    return 0
+  fi
+  if [[ -n "$existing" ]]; then warn "SSH için $existing adresine özel kural var, ama HERKESE AÇAN bir kural da duruyor: ${open//$'\n'/, }"; fi
+  if ! console_is_ready; then
+    note "SSH bütün adreslere açık kaldı."
+    return 0
+  fi
+  if ((!RESTRICTION_CONFIRMED)) && ! connected_from "$address"; then
+    warn "Şu anki SSH bağlantınız $address adresinden gelmiyor. Kısıtlarsanız bu yerden yeniden bağlanamazsınız."
+    say "Yine de yalnız $address adresine açmak için KISITLA yazın; atlamak için Enter:"
+    IFS= read -r reply || reply=""
+    if [[ "$reply" != KISITLA ]]; then
+      note "SSH bütün adreslere açık kaldı. İşyerinden bağlanınca bu betiği yeniden çalıştırın."
+      return 0
+    fi
+  fi
+  RESTRICTION_CONFIRMED=1
+  if [[ " $existing " != *" $address "* ]]; then
+    ufw allow proto tcp from "$address" to any port "$port" comment 'SSH isyeri'
+  fi
+  while IFS= read -r rule; do
+    if [[ "$rule" =~ ^(allow|limit)\ ($port|$port/tcp|ssh|OpenSSH)$ ]]; then
+      ufw delete "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    fi
+  done <<< "$open"
+  open="$(ssh_open_rules "$port")"
+  if [[ -n "$open" ]]; then
+    warn "SSH'yi herkese açan başka bir kural daha var: ${open//$'\n'/, }"
+    note "SSH HÂLÂ HERKESE AÇIK (${open//$'\n'/, }). Numarasını bulup silin: sudo ufw status numbered ; sudo ufw delete NUMARA"
+  else
+    say "SSH artık yalnız $address adresine açık."
+  fi
 }
 
 configure_firewall() {
-  local port confirmed="" existing
+  local port existing
   step "Güvenlik duvarı"
+  if [[ "$SSH_PORTS" == *$'\n'* ]]; then warn "SSH birden çok kapıda (port) görünüyor, hepsi açılıyor: ${SSH_PORTS//$'\n'/, }"; fi
   # https://manpages.debian.org/bookworm/ufw/ufw.8.en.html
   # Enabling can cut SSH off, so its rule comes first.
   for port in $SSH_PORTS; do
-    existing="$(ssh_restricted_to "$port")"
-    if [[ -n "$existing" ]]; then
-      say "SSH zaten yalnız $existing adresine açık."
-      if [[ -n "$WORK_IP" && "$WORK_IP" != "$existing" ]]; then
-        warn "İşyeri adresi değişmiş görünüyor ($WORK_IP). Kural kendiliğinden değiştirilmedi."
-        note "SSH adresini değiştirmek için: sudo ufw allow proto tcp from $WORK_IP to any port $port ; sonra: sudo ufw delete allow proto tcp from $existing to any port $port"
-      fi
-      continue
+    existing="$(ssh_addresses "$port" | paste -sd ' ')"
+    if [[ -z "$existing" ]]; then
+      ufw allow "$port/tcp" comment 'SSH'
+    elif [[ -n "$WORK_IP" && " $existing " != *" $WORK_IP "* ]]; then
+      warn "İşyeri adresi değişmiş görünüyor ($WORK_IP). Eski adresin kuralı kendiliğinden silinmez."
+      note "SSH adresini değiştirmek için: sudo ufw allow proto tcp from $WORK_IP to any port $port ; sonra: sudo ufw delete allow proto tcp from ${existing%% *} to any port $port"
     fi
-    ufw allow "$port/tcp" comment 'SSH'
   done
   ufw allow 80/tcp comment 'Caddy http'
   ufw allow 443/tcp comment 'Caddy https'
@@ -183,28 +297,7 @@ configure_firewall() {
     warn "Güvenlik duvarında 1433 (SQL Server) için bir kural var. Kaldırın: sudo ufw status numbered"
   fi
 
-  [[ -n "$WORK_IP" ]] || return 0
-  for port in $SSH_PORTS; do
-    [[ -z "$(ssh_restricted_to "$port")" ]] || continue
-    if [[ -z "$confirmed" ]] && ! connected_from "$port" "$WORK_IP"; then
-      warn "Şu anki SSH bağlantınız $WORK_IP adresinden gelmiyor. Kısıtlarsanız bu yerden yeniden bağlanamazsınız."
-      say "Yine de yalnız $WORK_IP adresine açmak için KISITLA yazın; atlamak için Enter:"
-      IFS= read -r confirmed || confirmed=""
-      if [[ "$confirmed" != KISITLA ]]; then
-        note "SSH bütün adreslere açık kaldı (yalnız anahtarla). İşyerinden bağlanınca bu betiği yeniden çalıştırın."
-        return 0
-      fi
-    fi
-    confirmed=KISITLA
-    ufw allow proto tcp from "$WORK_IP" to any port "$port" comment 'SSH isyeri'
-    ufw delete allow "$port/tcp"
-    if firewall_rules | grep -E '^ufw allow OpenSSH' > /dev/null; then ufw delete allow OpenSSH; fi
-    if firewall_rules | grep -E "^ufw (allow|limit) ($port|ssh|OpenSSH)" > /dev/null; then
-      warn "SSH'yi herkese açan başka bir kural daha var. Bakın: sudo ufw status numbered"
-    else
-      say "SSH artık yalnız $WORK_IP adresine açık."
-    fi
-  done
+  for port in $SSH_PORTS; do restrict_ssh "$port"; done
 }
 
 # Password sign-in is switched off only when a key is known to WORK for this person: it is in the file and
@@ -226,6 +319,10 @@ configure_ssh() {
   if ! journalctl -t sshd --no-pager -o cat 2>/dev/null | grep "^Accepted publickey for $user from " > /dev/null; then
     warn "Anahtar dosyada var ama onunla hiç giriş yapılmamış. Parolayla giriş AÇIK bırakıldı."
     note "SSH ANAHTARI DENENMEDİ. Yeni bir pencerede anahtarla bağlanın (parola sormamalı) ve bu betiği yeniden çalıştırın."
+    return 0
+  fi
+  if ! console_is_ready; then
+    warn "Parolayla giriş AÇIK bırakıldı."
     return 0
   fi
   # sshd takes the first value it reads. The name sorts before 50-cloud-init.conf, which providers use to
@@ -275,7 +372,7 @@ Pin-Priority: -10
 EOF
   if ! runtime_is_new_enough; then
     refresh_packages
-    DEBIAN_FRONTEND=noninteractive apt-get install -y aspnetcore-runtime-10.0
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "${APT_WAIT[@]}" aspnetcore-runtime-10.0
   fi
   runtime_is_new_enough \
     || die "ASP.NET Core $MINIMUM_RUNTIME ya da yenisi gerekli; bulunan: $(runtime_version). Bir gün sonra yeniden deneyin."
@@ -309,13 +406,33 @@ accept_licence() {
   esac
 }
 
+# Microsoft's setup makes master.mdf before it sets sa's password, so that file does not show that it finished;
+# a mark written afterwards does. Without the mark, a sign-in that works is as good.
+sql_setup_finished() {
+  if [[ -e "$SQL_SETUP_DONE" ]]; then return 0; fi
+  if [[ ! -f "$SQL_DATA_DIR/master.mdf" ]]; then return 1; fi
+  say "SQL Server kurulumunun bittiği kayıtlı değil; deneniyor (iki dakika sürebilir)..."
+  systemctl start mssql-server.service || true
+  if wait_for_sql; then
+    : > "$SQL_SETUP_DONE"
+    return 0
+  fi
+  if compgen -G "$SQL_DATA_DIR/$DATABASE*.mdf" > /dev/null; then
+    die "SQL Server'a girilemiyor ama $DATABASE veritabanının dosyası var; kurulum yinelenmedi. Bakın: sudo journalctl -u mssql-server -n 50"
+  fi
+  say "Önceki kurulum yarıda kalmış; yineleniyor."
+  return 1
+}
+
 install_sql_server() {
-  local changed=0 addresses
+  local changed=0 addresses needs_setup=0
   step "SQL Server 2025 Express"
   # https://learn.microsoft.com/en-us/sql/linux/install-upgrade/quickstart-install-ubuntu?view=sql-server-ver17
-  if [[ -f "$SQL_DATA_DIR/master.mdf" ]]; then
-    [[ -s "$SA_PASSWORD_FILE" ]] || die "SQL Server kurulu ama $SA_PASSWORD_FILE yok. Betik sa parolasını değiştirmez; dosyayı bildiğiniz parolayla oluşturun."
-  else
+  if [[ -e "$SQL_SETUP_DONE" || -f "$SQL_DATA_DIR/master.mdf" ]] && [[ ! -s "$SA_PASSWORD_FILE" ]]; then
+    die "SQL Server kurulu ama $SA_PASSWORD_FILE yok. Betik sa parolasını değiştirmez; dosyayı bildiğiniz parolayla oluşturun."
+  fi
+  if ! sql_setup_finished; then
+    needs_setup=1
     accept_licence
   fi
   if ! is_installed mssql-server || ! is_installed mssql-tools18; then
@@ -330,7 +447,10 @@ install_sql_server() {
   fi
 
   if [[ ! -s "$SA_PASSWORD_FILE" ]]; then new_password | write_file "$SA_PASSWORD_FILE" 600 root:root; fi
-  if [[ ! -f "$SQL_DATA_DIR/master.mdf" ]]; then
+  if ((needs_setup)); then
+    # A setup that was cut off is repeated with the service stopped:
+    # https://learn.microsoft.com/en-us/sql/linux/sql-server-linux-troubleshooting-guide (sa password must be reset)
+    systemctl stop mssql-server.service 2>/dev/null || true
     # The settings go in through the environment, so that the password is not on a command line and SQL Server
     # never listens on a public address, not even once.
     # https://learn.microsoft.com/en-us/sql/linux/configure/environment-variables?view=sql-server-ver17
@@ -340,6 +460,7 @@ install_sql_server() {
         MSSQL_IP_ADDRESS=127.0.0.1 MSSQL_MEMORY_LIMIT_MB="$SQL_MEMORY_MB"
       "$MSSQL_CONF_TOOL" -n setup
     )
+    : > "$SQL_SETUP_DONE"
   fi
 
   # https://learn.microsoft.com/en-us/sql/linux/configure/mssql-conf?view=sql-server-ver17
@@ -358,7 +479,7 @@ install_sql_server() {
   chmod 700 "$SQL_BACKUP_DIR"
 
   wait_for_sql || die "SQL Server yanıt vermiyor: sudo journalctl -u mssql-server -n 50"
-  addresses="$(ss -Hltn 'sport = :1433' | awk '{ print $4 }' | grep -v '^127\.0\.0\.1:' || true)"
+  addresses="$(ss -Hltn 'sport = :1433' | awk '{ print $4 }' | grep -vE '^(127\.0\.0\.1|\[::1\]):' || true)"
   [[ -z "$addresses" ]] || die "SQL Server dışarıya da açık dinliyor: $addresses"
 
   # The buffer pool must stay below the limit of the whole process.
@@ -374,27 +495,35 @@ END;
 SQL
 }
 
-create_database() {
-  local state password
-  step "Veritabanı"
-  state="$(run_sql master <<< "SELECT CONVERT(nvarchar(128), DATABASEPROPERTYEX(N'$DATABASE', 'Collation')), is_read_committed_snapshot_on, snapshot_isolation_state FROM sys.databases WHERE name = N'$DATABASE';")"
-  state="${state//[[:space:]]/}"
-  if [[ -z "$state" ]]; then
-    # Simple recovery: with a nightly full backup and no log backups, the log would grow for ever otherwise.
-    run_sql master <<SQL
-CREATE DATABASE [$DATABASE] COLLATE $COLLATION;
+set_database_options() {
+  # Simple recovery: with a nightly full backup and no log backups, the log would grow for ever otherwise.
+  run_sql master <<SQL
 ALTER DATABASE [$DATABASE] SET RECOVERY SIMPLE;
 ALTER DATABASE [$DATABASE] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;
 ALTER DATABASE [$DATABASE] SET ALLOW_SNAPSHOT_ISOLATION ON;
 SQL
+}
+
+create_database() {
+  local state password
+  step "Veritabanı"
+  state="$(run_sql master <<< "SELECT CONVERT(nvarchar(128), DATABASEPROPERTYEX(N'$DATABASE', 'Collation')), is_read_committed_snapshot_on, snapshot_isolation_state, recovery_model_desc FROM sys.databases WHERE name = N'$DATABASE';")"
+  state="${state//[[:space:]]/}"
+  if [[ -z "$state" ]]; then
+    run_sql master <<< "CREATE DATABASE [$DATABASE] COLLATE $COLLATION;"
+    set_database_options
     say "Veritabanı oluşturuldu: $DATABASE"
-  elif [[ "$state" == "$COLLATION|1|1" ]]; then
+  elif [[ "$state" == "$COLLATION|1|1|SIMPLE" ]]; then
     say "Veritabanı zaten var; dokunulmadı."
   elif [[ "$state" != "$COLLATION|"* ]]; then
     die "$DATABASE veritabanının harmanlaması (collation) farklı: ${state%%|*}. Beklenen: $COLLATION"
+  elif [[ ! -L "$CURRENT_LINK" ]]; then
+    # An earlier run was cut off between the two; without a release nobody is connected.
+    set_database_options
+    say "Veritabanının eksik kalan ayarları tamamlandı."
   else
-    warn "$DATABASE veritabanında anlık görüntü ayarları kapalı. Uygulama kapalıyken açılmalı; betik canlı veritabanında bağlantı kesmez."
-    note "Uygulama durdurulmuşken SSMS'te: ALTER DATABASE [$DATABASE] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE; ALTER DATABASE [$DATABASE] SET ALLOW_SNAPSHOT_ISOLATION ON;"
+    warn "$DATABASE veritabanının ayarları beklenenden farklı ($state). Uygulama kapalıyken düzeltilmeli; betik canlı veritabanında bağlantı kesmez."
+    note "Uygulama durdurulmuşken SSMS'te: ALTER DATABASE [$DATABASE] SET RECOVERY SIMPLE; ALTER DATABASE [$DATABASE] SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE; ALTER DATABASE [$DATABASE] SET ALLOW_SNAPSHOT_ISOLATION ON;"
   fi
 
   # The settings file is the only place that knows the application's password, so the login follows it.
@@ -432,6 +561,7 @@ create_folders() {
 }
 
 ask_settings() {
+  local port restricted=1
   step "Bilgiler"
   WORK_IP=""
   if [[ -e "$APP_ENV" ]]; then
@@ -443,8 +573,10 @@ ask_settings() {
     answer ADMIN_USER ADMIN_USER "İlk yöneticinin kullanıcı adı:" '^[A-Za-z0-9._-]{3,50}$'
     answer ADMIN_FULL_NAME ADMIN_FULL_NAME "İlk yöneticinin adı soyadı:" "$SAFE_TEXT"
   fi
-  if [[ -z "$(ssh_restricted_to "$(head -n 1 <<< "$SSH_PORTS")")" ]] \
-    || { [[ -n "$SETTINGS" ]] && [[ -n "$(env_value "$SETTINGS" WORK_IP || true)" ]]; }; then
+  for port in $SSH_PORTS; do
+    if [[ -z "$(ssh_addresses "$port")" ]]; then restricted=0; fi
+  done
+  if ((!restricted)) || { [[ -n "$SETTINGS" ]] && [[ -n "$(env_value "$SETTINGS" WORK_IP || true)" ]]; }; then
     answer WORK_IP WORK_IP "İşyerinin sabit IP adresi (yoksa boş bırakın; SSH yalnız anahtarla açık kalır):" "$IPV4_PATTERN" optional
   fi
 }
@@ -533,12 +665,16 @@ BACKUP_REMOTE=""
 # Days the copies are kept there and here.
 BACKUP_REMOTE_DAYS="30"
 BACKUP_LOCAL_DAYS="7"
-# Optional: an address called after every good backup, of a service that warns when the call stays away.
+# Optional: an address called after every copy that went off the server, of a service that warns when the call
+# stays away.
 BACKUP_PING_URL=""
 EOF
   fi
   if [[ -z "$(env_value "$BACKUP_ENV" BACKUP_REMOTE || true)" ]]; then
-    note "SUNUCU DIŞI YEDEK HEDEFİ YOK. Hedefi seçince: sudo rclone config --config /etc/otomasyon/rclone.conf ; sonra /etc/otomasyon/backup.env içinde BACKUP_REMOTE."
+    note "SUNUCU DIŞI YEDEK HEDEFİ YOK. Hedefi seçince: sudo rclone config --config /etc/otomasyon/rclone.conf ; sonra /etc/otomasyon/backup.env içinde BACKUP_REMOTE=\"ad:klasor\" ; deneyin: sudo otomasyon-backup"
+  fi
+  if [[ -z "$(env_value "$BACKUP_ENV" BACKUP_PING_URL || true)" ]]; then
+    note "YEDEK ALARMI YOK. Yedek alınamazsa bunu yalnız sudo otomasyon-backup --status gösterir. Çağrı gelmeyince e-posta atan bir izleme servisinin adresini /etc/otomasyon/backup.env içinde BACKUP_PING_URL'ye yazın."
   fi
 }
 
@@ -598,7 +734,12 @@ install_commands() {
     fi
   done
   systemctl daemon-reload
-  systemctl enable otomasyon.service
+  load_release_state
+  if [[ -n "$HELD" ]]; then
+    note "UYGULAMA BİLEREK DURDURULMUŞ: son yayın ya da geri yükleme tamamlanmadı. Yeniden yayınlayın: deploy/publish.sh"
+  else
+    systemctl enable otomasyon.service
+  fi
   systemctl enable --now otomasyon-backup.timer
   if [[ ! -L "$CURRENT_LINK" ]]; then
     note "Henüz yayın yok. Windows'ta: deploy/publish.sh kullanici@sunucu"
@@ -642,7 +783,7 @@ print_summary() {
   say "KURULUM TAMAM. Yapılacaklar:"
   for line in "${NOTES[@]}"; do say " - $line"; done
   say " - SQL Server güncellemesi elle yapılır (akşam): sudo apt-get update && sudo apt-get install mssql-server"
-  say " - SSH ile giremez olursanız: sağlayıcının panelindeki konsoldan (VNC) girin; duvarı açmak için sudo ufw disable,"
+  say " - SSH ile giremez olursanız: sağlayıcının panelindeki konsoldan (VNC) kullanıcı adı ve parolayla girin; duvarı açmak için sudo ufw disable,"
   say "   parolayı açmak için sudo rm /etc/ssh/sshd_config.d/10-otomasyon.conf ve sudo systemctl restart ssh."
   say "Komutlar: otomasyon-backup [--status], otomasyon-restore, otomasyon-admin (hepsi sudo ile)"
 }
