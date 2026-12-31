@@ -1,6 +1,6 @@
-# 10 - Possible bugs (owner decides)
+# 10 - Possible bugs (fixed)
 
-Status: needs-info
+Status: resolved
 
 Found by reading the code in the survey at `ae8e5f2`. **None was reproduced, except F-bug-1 at the end.** Each fix changes behaviour, so none belongs to issues 01-09. Reproduce with a failing test before fixing. The "fix" lines are proposals.
 
@@ -173,3 +173,12 @@ Seen in the browser on 2026-12-31 (the only one here that was reproduced); it wa
 Evidence: `ProductPicker.razor` shows its `Error` only while no product is chosen, and `ReceiptLineDialog.razor` counts `productId` as a field shown there, so the message has no other place. Severity M.
 
 Fix: show the message although a product is chosen. No refactoring waits for it.
+
+## Comments
+
+- 2026-12-31: The owner asked for all of them to be fixed. Every one was real; each has a test that failed first, except where the commit or its report says that a red test was not possible. Commits: f34688b..HEAD with "(SOLID-10 ...)", reviewed three times. E-2, E-9 and the count half of B1 came with them.
+- Rulings: every shown moment is Istanbul time; a Değil exception wins over a group on the panel, as in the search; when the locations of a count page cannot be read the buttons show and the server decides.
+- Deadlocks (B-bug-4): `Stock/StepRetry.cs` runs count and receipt steps, and the edits of shelves and storage conditions, again. The older retry loops are still issue 09.
+- Seen on the way and left, all low: creating or deleting a shelf has no retry after a deadlock; when the locations or shelves cannot be read, the operation pages and the new order page do not say why (they say there is no location to work at); four report pages drop a failed read of the storage conditions without a word; a receipt still awaiting its control, cancelled twice at once, answers the second with a refusal.
+- Also seen in the browser and left, both low: on Stok Giriş a product chosen before the storage conditions arrive keeps an empty condition box (the server saves the default); Raf Sorgula opened again from the menu for the same shelf shows it without writing it in the address.
+- 2026-12-31: full run 6525 / 6513 passed / 0 failed / 12 skipped; ten browser checks on a copy of the data, all right.
