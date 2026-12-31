@@ -264,7 +264,9 @@ internal sealed partial class ReceiptService
 
         var id = receipt.Id;
         var total = await db.GoodsReceiptDiscrepancies.CountAsync(d => d.ReceiptId == id, cancellationToken);
-        if (await db.GoodsReceiptDiscrepancies.AnyAsync(d => d.ReceiptId == id && d.Status != DiscrepancyStatus.Open, cancellationToken))
+        // Void is no decision: another cancel wrote it since the receipt was read, and the step below finds the receipt cancelled.
+        if (await db.GoodsReceiptDiscrepancies.AnyAsync(
+            d => d.ReceiptId == id && d.Status != DiscrepancyStatus.Open && d.Status != DiscrepancyStatus.Void, cancellationToken))
         {
             return (null, new OperationProblem(StatusCodes.Status409Conflict, ReceiptRules.DecisionsFirstMessage, "receipt"));
         }
