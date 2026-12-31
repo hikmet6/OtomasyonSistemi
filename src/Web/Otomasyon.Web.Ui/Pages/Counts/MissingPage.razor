@@ -58,17 +58,17 @@
     </MudItem>
 </MudGrid>
 
-@if (error is not null)
+@if (paged.Error is not null)
 {
-    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    <MudAlert Severity="Severity.Error" Class="mb-2">@paged.Error</MudAlert>
 }
-@if (items.Count > 0)
+@if (paged.Items.Count > 0)
 {
-    <MudText Typo="Typo.body2" Class="mb-1">@total satır</MudText>
+    <MudText Typo="Typo.body2" Class="mb-1">@paged.Total satır</MudText>
 }
 
-<LiveStaleBar Visible="listChanged" OnRefresh="LoadAsync" />
-<MudTable Items="items" Loading="loading" Dense="true" T="MissingRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary" Class="close-cells">
+<LiveStaleBar Visible="paged.Changed" OnRefresh="paged.LoadAsync" />
+<MudTable Items="paged.Items" Loading="paged.Loading" Dense="true" T="MissingRow" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary" Class="close-cells">
     <HeaderContent>
         <MudTh>Tarih</MudTh>
         <MudTh>Raf</MudTh>
@@ -109,9 +109,9 @@
         <MudText>Bu süzgece uyan işaret yok.</MudText>
     </NoRecordsContent>
 </MudTable>
-@if (items.Count < total)
+@if (paged.Items.Count < paged.Total)
 {
-    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="loading" OnClick="MoreAsync">Daha fazla göster (@items.Count / @total)</MudButton>
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
 }
 
 @code {
@@ -129,16 +129,10 @@
     private DateTime? to;
     private ProductStockForm? product;
     private BinInfo? bin;
-    private List<MissingRow> items = [];
-    private int total;
     private ShelfMissState? state;
     private bool mayOpenLists;
     private bool mayOpenCounts;
-    private bool loading = true;
-    private string? error;
-    private int generation;
-    private bool listChanged;
-    private readonly LiveListReload reload = new(PageSize);
+    private LivePagedList<MissingRow, MissingList> paged = null!;
     private LiveRefresher? live;
 
     [CascadingParameter]
@@ -146,15 +140,16 @@
 
     protected override async Task OnInitializedAsync()
     {
+        paged = new(PageSize, skip => Counts.GetMissingAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged);
         // A mark, its taking back and a count that closes the task are all signals of the counts (T2-05, K13).
-        live = new LiveRefresher(Live, [LiveTopic.Counts], _ => true, () => InvokeAsync(ReloadSilentlyAsync));
+        live = new LiveRefresher(Live, [LiveTopic.Counts], _ => true, () => InvokeAsync(paged.ReloadSilentlyAsync));
         var user = (await AuthState).User;
         mayOpenLists = user.HasPermission(PickListPermissions.View);
         mayOpenCounts = user.HasPermission(InventoryPermissions.CountsView);
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private MissingQuery Query(int skip) => new(
@@ -165,56 +160,37 @@
         branchId = value;
         bin = null;
         await Location.RememberAsync(value);
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task FromChangedAsync(DateTime? value)
     {
         from = value;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task ToChangedAsync(DateTime? value)
     {
         to = value;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task ProductChangedAsync(ProductStockForm? value)
     {
         product = value;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task BinChangedAsync(BinInfo? value)
     {
         bin = value;
-        await LoadAsync();
+        await paged.LoadAsync();
     }
 
     private async Task StateChangedAsync(ShelfMissState? value)
     {
         state = value;
-        await LoadAsync();
-    }
-
-    private async Task LoadAsync()
-    {
-        var mine = ++generation;
-        loading = true;
-        listChanged = false;
-        reload.Loading();
-        var page = await Counts.GetMissingAsync(Query(0));
-        if (mine != generation)
-        {
-            return;
-        }
-
-        loading = false;
-        error = page.Succeeded ? null : page.ErrorText;
-        items = page.Succeeded ? [.. page.Value!.Items] : [];
-        total = page.Value?.Total ?? 0;
-        ReadAgainIfAsked();
+        await paged.LoadAsync();
     }
 
     /// <summary>The code of a list or a count: a link for a user who may open its page, plain text for another.</summary>
@@ -222,64 +198,5 @@
         ? @<div><MudLink Href="@address" Class="doc-code touch-link">@number</MudLink></div>
         : @<div class="doc-code">@number</div>;
 
-    /// <summary>The live read (K12): the first page again under the same filters, or the bar once "Daha fazla" brought more.</summary>
-    private async Task ReloadSilentlyAsync()
-    {
-        switch (reload.Next(loading, items.Count))
-        {
-            case LiveReloadStep.Later:
-                return;
-            case LiveReloadStep.ShowBar:
-                listChanged = true;
-                StateHasChanged();
-                return;
-        }
-
-        var (mine, shown) = (generation, items.Count);
-        var page = await Counts.GetMissingAsync(Query(0));
-        if (page.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
-        {
-            error = null;
-            items = [.. page.Value!.Items];
-            total = page.Value.Total;
-        }
-
-        StateHasChanged();
-        ReadAgainIfAsked();
-    }
-
-    // A signal waited for a load or "Daha fazla": the read it asked for, now that nothing is in flight (review 17 platform I-1).
-    private void ReadAgainIfAsked()
-    {
-        if (reload.Again(loading))
-        {
-            _ = InvokeAsync(ReloadSilentlyAsync);
-        }
-    }
-
     public void Dispose() => live?.Dispose();
-
-    private async Task MoreAsync()
-    {
-        var mine = generation;
-        loading = true;
-        var page = await Counts.GetMissingAsync(Query(items.Count));
-        if (mine != generation)
-        {
-            return;
-        }
-
-        loading = false;
-        if (page.Succeeded)
-        {
-            items.AddRange(page.Value!.Items);
-            total = page.Value.Total;
-        }
-        else
-        {
-            error = page.ErrorText;
-        }
-
-        ReadAgainIfAsked();
-    }
 }
