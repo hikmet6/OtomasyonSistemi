@@ -262,6 +262,47 @@ public sealed class CounterFetchScreenTests
         Assert.Equal(Depot, place.Sender.GetState(p => p.Value));
     }
 
+    /// <summary>A product emptied while the live read is at the rows before it: the read goes on without it, and the page is drawn.</summary>
+    [Fact]
+    public async Task A_product_emptied_during_a_live_read_does_not_stop_it()
+    {
+        await using var place = new Place();
+        await place.ShowAsync<CounterFetchPage>("depodan-getir");
+        await place.ChooseAsync(0, Bearing);
+        await place.Screen.ClickAsync("Satır ekle");
+        await place.ChooseAsync(1, Belt);
+        await place.Screen.ClickAsync("Satır ekle");
+        await place.ChooseAsync(2, Belt);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        (place.StockGate, place.Free[(Depot, Belt)]) = (gate.Task, 2);
+        var reads = place.StockReads;
+        place.Live.Send(new LiveSignal(LiveTopic.Stock, [Bearing, Belt], [], [Depot]));
+        await place.UntilAsync(() => Task.FromResult(place.StockReads == reads + 1));
+        await place.Screen.RunAsync(() => place.Screen.Parts<ProductPicker>()[1].ValueChanged.InvokeAsync(null));
+        gate.SetResult();
+
+        await place.UntilAsync(async () => (await place.HtmlAsync()).Contains("Depo lokasyonunda satılabilir: 2 ", StringComparison.Ordinal));
+        Assert.Equal(reads + 2, place.StockReads);
+    }
+
+    /// <summary>The quantity of the address belongs to its product: it is there with it, not once its stock was read, when the row may hold another.</summary>
+    [Fact]
+    public async Task The_quantity_of_the_address_comes_with_its_product()
+    {
+        await using var place = new Place();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        place.StockGate = gate.Task;
+        var showing = place.ShowAsync<CounterFetchPage>(Filled);
+        await place.UntilAsync(() => Task.FromResult(place.StockReads == 1));
+        await place.Screen.TypeAsync("Miktar", string.Empty);
+        place.StockGate = Task.CompletedTask;
+        await place.ChooseAsync(0, Belt);
+        gate.SetResult();
+        await showing;
+
+        Assert.Null(place.Screen.Parts<QuantityField>()[0].Quantity);
+    }
+
     /// <summary>F-9: after a lost answer the very same request goes again; until then nothing of it can be changed.</summary>
     [Fact]
     public async Task A_lost_answer_is_asked_again_with_the_same_request()

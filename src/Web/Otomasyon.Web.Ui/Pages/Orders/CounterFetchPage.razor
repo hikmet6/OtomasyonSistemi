@@ -203,9 +203,10 @@
         cardError = read is { Succeeded: false } && lines[0].Product is null ? read.ErrorText : null;
         if (read?.Value is { } form && lines[0].Product is null)
         {
-            await ProductChosenAsync(lines[0], form);
+            // The quantity of the address before anything is awaited: another product may stand in the row by the time its stock was read.
             lines[0].Quantity ??= decimal.TryParse(AskedQuantity, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var some) && some > 0
                 ? some : null;
+            await ProductChosenAsync(lines[0], form);
         }
     }
 
@@ -331,10 +332,15 @@
     /// <summary>Goods moved somewhere: what the page says the sender has is read again. A sender chosen for the user stays while the form is held.</summary>
     private async Task ReadStockAsync()
     {
-        foreach (var line in lines.Where(l => l.Product is not null).ToList())
+        foreach (var line in lines.ToList())
         {
+            if (line.Product is not { } product)
+            {
+                continue; // Emptied while the rows before it were read, perhaps.
+            }
+
             var asked = line.ProductRead.Start();
-            var stock = await Stock.GetProductStockAsync(line.Product!.ProductId);
+            var stock = await Stock.GetProductStockAsync(product.ProductId);
             if (line.ProductRead.IsLatest(asked) && stock.Value is { } read)
             {
                 line.Levels = read.Levels;
