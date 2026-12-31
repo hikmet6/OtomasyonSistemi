@@ -282,7 +282,7 @@ else
             FromConditionId = row.ConditionId,
             ToConditionId = form.Value is { TracksStorageCondition: true } ? row.ConditionId : null,
         };
-        active = new RowAction(row, kind, line);
+        active = new RowAction(row, kind, line) { Failure = form.Succeeded ? null : form };
     }
 
     private void NewMark()

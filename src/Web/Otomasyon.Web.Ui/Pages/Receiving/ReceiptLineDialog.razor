@@ -238,6 +238,7 @@
             rate = OperationTexts.Plain(line.Rate);
             var read = await Operations.GetFormAsync(line.ProductId);
             form = read.Value;
+            failure = read.Succeeded ? null : read;
         }
     }
 
@@ -311,7 +312,8 @@
         var request = new SaveReceiptLineRequest(
             productId,
             expected,
-            form is { TracksStorageCondition: true } ? conditionId : null,
+            // With the card unread the line keeps its own condition: none sent, a tracked card would get the default.
+            form is null or { TracksStorageCondition: true } ? conditionId : null,
             string.IsNullOrWhiteSpace(lotNo) ? null : lotNo.Trim(),
             countedSound,
             Damaged,

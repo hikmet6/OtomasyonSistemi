@@ -24,6 +24,7 @@ public sealed class SilentRefusalTests
 {
     private const string Twin = "Bu ürün aynı lot ve muhafazayla 1. satırda var.";
     private const string NoCondition = "Muhafaza durumunu seçin.";
+    private const string Unread = "Kart okunamadı.";
 
     private static readonly Guid Branch = Guid.NewGuid();
     private static readonly BinInfo Shelf = new(Guid.NewGuid(), Branch, "DEPO", BinKind.Shelf, "AA01", null, true, true);
@@ -93,6 +94,50 @@ public sealed class SilentRefusalTests
         Assert.Equal(1, Times("Kart okunamadı.", await screen.HtmlAsync(root)));
     }
 
+    /// <summary>A row of the shelf brings its product along: unread, the form would only stay without one.</summary>
+    [Fact]
+    public async Task A_condition_change_says_that_the_card_of_a_row_could_not_be_read()
+    {
+        await using var screen = OperationScreen([InventoryPermissions.StockConditionChange], Refused("x", "x"), cardUnread: Unread);
+        await SaysUnreadUntilAnotherCardAsync(screen, await screen.ShowAsync<ConditionChangePage>([]));
+    }
+
+    [Fact]
+    public async Task A_move_says_that_the_card_of_a_row_could_not_be_read()
+    {
+        await using var screen = OperationScreen([InventoryPermissions.StockMoveMove], Refused("x", "x"), cardUnread: Unread);
+        await SaysUnreadUntilAnotherCardAsync(screen, await screen.ShowAsync<StockMovePage>([]));
+    }
+
+    private static async Task SaysUnreadUntilAnotherCardAsync(ComponentRenderer screen, HtmlRootComponent root)
+    {
+        await screen.RunAsync(() => screen.Parts<BinPicker>()[0].ValueChanged.InvokeAsync(Shelf)); // its only row comes chosen
+        Assert.Equal(1, Times(Unread, await screen.HtmlAsync(root)));
+
+        await ChooseAsync(screen, Belt);
+        Assert.DoesNotContain(Unread, await screen.HtmlAsync(root), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A line whose card is not read draws neither its condition nor its lot, and saved like that a tracked card would silently
+    /// get the default condition: the window says so, and sends the condition the line has.
+    /// </summary>
+    [Fact]
+    public async Task A_written_line_says_that_its_card_could_not_be_read_and_keeps_its_condition()
+    {
+        var condition = Guid.NewGuid();
+        List<SaveReceiptLineRequest> sent = [];
+        var line = new ReceiptLineDetail(Guid.NewGuid(), 2, Bearing.ProductId, "RLM-1", "6204", "Adet", false, condition, "Açık", null, 10, null, null, "v");
+        await using var screen = ReceiptScreen(cardUnread: Unread, sent);
+        var root = await screen.ShowAsync<MudDialogProvider>([]);
+        await screen.RunAsync(() => screen.Service<IDialogService>().ShowAsync<ReceiptLineDialog>("Satır", new DialogParameters { ["Receipt"] = Receipt(line), ["Line"] = line }));
+
+        Assert.Equal(1, Times(Unread, await screen.HtmlAsync(root)));
+
+        await screen.ClickAsync("Kaydet");
+        Assert.Equal(condition, Assert.Single(sent).ConditionId);
+    }
+
     /// <summary>The card began to track its condition after it was chosen here: the form still draws no box for it.</summary>
     [Fact]
     public async Task A_stock_entry_says_a_condition_it_has_no_box_for()
@@ -149,11 +194,16 @@ public sealed class SilentRefusalTests
         Guid.NewGuid(), "MK-000001", Branch, "DEPO", Guid.NewGuid(), "Tedarikçi", null, new DateOnly(2026, 12, 1), null, ReceiptStatus.AwaitingControl, "Kontrol bekliyor",
         null, null, null, null, null, null, DateTimeOffset.UnixEpoch, null, "v", true, false, ShowsPrice: false, lines, []);
 
-    private static ComponentRenderer ReceiptScreen() => ComponentRenderer.CreateFor([], services =>
+    private static ComponentRenderer ReceiptScreen(string? cardUnread = null, List<SaveReceiptLineRequest>? sent = null) => ComponentRenderer.CreateFor([], services =>
     {
         // Each answer has a text of its own, as each one read from the server does.
-        services.AddSingleton(Fake.Of<IReceiptsClient>((_, _) => Task.FromResult<object>(ApiResult<ReceiptDetail>.Failed(Refused("productId", new string(Twin))))));
-        services.AddSingleton(Fake.Of<IStockOperationsClient>((_, _) => Task.FromResult<object>(ApiResult<ProductStockForm>.Success(Bearing))));
+        services.AddSingleton(Fake.Of<IReceiptsClient>((_, args) =>
+        {
+            sent?.Add((SaveReceiptLineRequest)args[2]!);
+            return Task.FromResult<object>(ApiResult<ReceiptDetail>.Failed(Refused("productId", new string(Twin))));
+        }));
+        services.AddSingleton(Fake.Of<IStockOperationsClient>((_, _) =>
+            Task.FromResult<object>(cardUnread is null ? ApiResult<ProductStockForm>.Success(Bearing) : ApiResult<ProductStockForm>.Failed([cardUnread]))));
         services.AddSingleton(Fake.Of<ICatalogClient>((name, _) => throw new NotSupportedException(name)));
         services.AddSingleton(Fake.Of<ISearchClient>((name, _) => throw new NotSupportedException(name)));
     });

@@ -141,6 +141,20 @@ public sealed class DamagedScreenTests
         Assert.DoesNotContain("Hasarlı alanı boş", html, StringComparison.Ordinal);
     }
 
+    /// <summary>The form under a row knows neither unit nor condition of a card that was not read: it says why.</summary>
+    [Fact]
+    public async Task The_form_under_a_row_says_that_its_card_could_not_be_read()
+    {
+        await using var place = new Place { CardFails = true };
+        var page = await place.Screen.ShowAsync<DamagedPage>([]);
+        await place.ChooseAsync(Depot);
+        Assert.DoesNotContain("Kart okunamadı.", await place.Screen.HtmlAsync(page), StringComparison.Ordinal);
+
+        await place.Screen.ClickAsync(Restore);
+
+        Assert.Contains("Kart okunamadı.", await place.Screen.HtmlAsync(page), StringComparison.Ordinal);
+    }
+
     private sealed class Place : IAsyncDisposable
     {
         public Place() => Screen = ComponentRenderer.CreateFor([InventoryPermissions.DamagedMark, InventoryPermissions.DamagedRestore], services =>
@@ -181,7 +195,7 @@ public sealed class DamagedScreenTests
                 switch (name)
                 {
                     case nameof(IStockOperationsClient.GetFormAsync):
-                        return Task.FromResult<object>(Of(Form));
+                        return Task.FromResult<object>(CardFails ? ApiResult<ProductStockForm>.Failed(["Kart okunamadı."]) : Of(Form));
                     case nameof(IStockOperationsClient.GetReasonsAsync):
                         return Task.FromResult<object>(Of<IReadOnlyList<StockReasonInfo>>([]));
                     case nameof(IStockOperationsClient.PostAsync):
@@ -204,6 +218,8 @@ public sealed class DamagedScreenTests
         public bool HasShop { get; init; }
 
         public bool AreaFails { get; init; }
+
+        public bool CardFails { get; init; }
 
         /// <summary>Hasarlı of the depot is answered once this is done.</summary>
         public Task Late { get; set; } = Task.CompletedTask;

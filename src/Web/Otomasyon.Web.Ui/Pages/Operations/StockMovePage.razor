@@ -86,6 +86,10 @@ else
             </MudGrid>
         </MudPaper>
 
+        @if (cardError is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@cardError</MudAlert>
+        }
         <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" Requested="line.BaseQuantity" Unit="@line.BaseUnitName" LineFields="lineFields" />
 
         <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Disabled="@(busy || session.Branch is null)" Class="op-save mb-4">
@@ -109,6 +113,9 @@ else
     private StockOperationKind kind;
     private OperationLineModel line = new();
     private BinContentRow? row;
+
+    /// <summary>Why the card of the chosen row could not be read; gone once another row, shelf or product is chosen.</summary>
+    private string? cardError;
     private readonly LatestRead rowRead = new();
     private Guid? reasonId;
     private IReadOnlyList<StockReasonInfo> reasons = [];
@@ -142,6 +149,7 @@ else
         rowRead.Start();
         line.Product = form;
         line.UnitId = null;
+        cardError = null;
         if (row is { } chosen && chosen.ProductId != form?.ProductId)
         {
             SetRow(null);
@@ -178,6 +186,7 @@ else
             if (rowRead.IsLatest(asked))
             {
                 line.Product = form.Value;
+                cardError = form.Succeeded ? null : form.ErrorText;
             }
         }
     }
@@ -185,6 +194,7 @@ else
     private void SetRow(BinContentRow? value)
     {
         row = value;
+        cardError = null;
         line.FromBatchId = value?.BatchId;
         line.FromConditionId = value?.ConditionId;
     }
@@ -193,6 +203,7 @@ else
     {
         line = new OperationLineModel();
         row = null;
+        cardError = null;
         reasonId = null;
         note = null;
         failure = null;

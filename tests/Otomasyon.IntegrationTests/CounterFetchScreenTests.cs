@@ -157,6 +157,19 @@ public sealed class CounterFetchScreenTests
         Assert.Equal(Guid.Empty, Assert.Single(place.Sent).SourceBranchId);
     }
 
+    /// <summary>The product of the address is not read: its row says why it is empty, until a product is chosen there.</summary>
+    [Fact]
+    public async Task The_product_of_the_address_that_could_not_be_read_says_so()
+    {
+        await using var place = new Place { CardFails = true };
+        await place.ShowAsync<CounterFetchPage>(Filled);
+        Assert.Contains("Kart okunamadı.", await place.HtmlAsync(), StringComparison.Ordinal);
+
+        await place.ChooseAsync(0, Belt);
+        await place.Screen.RunAsync(() => place.Screen.Parts<ProductPicker>()[0].ValueChanged.InvokeAsync(null));
+        Assert.DoesNotContain("Kart okunamadı.", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
     /// <summary>An address may be old: only an active customer comes from it.</summary>
     [Theory]
     [InlineData(true, true, true)]
@@ -594,7 +607,7 @@ public sealed class CounterFetchScreenTests
             }));
             services.AddSingleton(Fake.Of<IStockOperationsClient>((name, args) => Task.FromResult<object>(name switch
             {
-                nameof(IStockOperationsClient.GetFormAsync) => Of(Form((Guid)args[0]!)),
+                nameof(IStockOperationsClient.GetFormAsync) => CardFails ? ApiResult<ProductStockForm>.Failed(["Kart okunamadı."]) : Of(Form((Guid)args[0]!)),
                 nameof(IStockOperationsClient.GetReasonsAsync) => Of<IReadOnlyList<StockReasonInfo>>([]),
                 nameof(IStockOperationsClient.SuggestAsync) => Of<IReadOnlyList<PickSuggestionInfo>>([]),
                 nameof(IStockOperationsClient.GetLastSalePriceAsync) => Of(new LastSalePriceResult(null)),
@@ -620,6 +633,8 @@ public sealed class CounterFetchScreenTests
         public IReadOnlyList<BinBranchSummary> Seen { get; init; } = Two;
 
         public Dictionary<(Guid Branch, Guid Product), decimal> Free { get; } = new() { [(Depot, Bearing)] = 9, [(Depot, Belt)] = 9 };
+
+        public bool CardFails { get; init; }
 
         public bool RetailIsThere { get; init; } = true;
 

@@ -65,6 +65,10 @@ else
         </MudGrid>
     </MudPaper>
 
+    @if (cardError is not null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@cardError</MudAlert>
+    }
     <OperationErrorBand Failure="failure" Requested="line.BaseQuantity" Unit="@line.BaseUnitName" LineFields="lineFields" />
 
     <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SaveAsync" Class="op-save mb-4"
@@ -83,6 +87,9 @@ else
     private readonly IdempotencyKeyHolder keys = new();
     private OperationLineModel line = new();
     private BinContentRow? row;
+
+    /// <summary>Why the card of the chosen row could not be read; gone once another row, shelf or product is chosen.</summary>
+    private string? cardError;
     private string? note;
     private ApiResult? failure;
     private StockOperationResult? saved;
@@ -99,6 +106,7 @@ else
     {
         line.Product = form;
         line.UnitId = null;
+        cardError = null;
         if (row is { } chosen && chosen.ProductId != form?.ProductId)
         {
             SetRow(null);
@@ -121,14 +129,23 @@ else
         SetRow(value);
         if (value is not null && line.Product?.ProductId != value.ProductId)
         {
-            line.Product = (await Operations.GetFormAsync(value.ProductId)).Value;
+            var form = await Operations.GetFormAsync(value.ProductId);
+            if (row != value)
+            {
+                // Another row, shelf or product was chosen meanwhile: this answer is not about it.
+                return;
+            }
+
+            line.Product = form.Value;
             line.UnitId = null;
+            cardError = form.Succeeded ? null : form.ErrorText;
         }
     }
 
     private void SetRow(BinContentRow? value)
     {
         row = value;
+        cardError = null;
         line.FromBatchId = value?.BatchId;
         line.FromConditionId = value?.ConditionId;
         if (line.ToConditionId == value?.ConditionId)
@@ -141,6 +158,7 @@ else
     {
         line = new OperationLineModel();
         row = null;
+        cardError = null;
         note = null;
         failure = null;
         saved = null;
