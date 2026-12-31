@@ -314,7 +314,7 @@ internal sealed partial class CustomerOrderService
             {
                 return new OperationProblem(
                     StatusCodes.Status400BadRequest,
-                    $"{(isOrder ? OrderTexts.HeldAt(remaining, line.InOutgoing) + " bu üründen" : "Bu ayırmada")} {remaining.ToString("0.###", Turkish)} kaldı, {asked[productId].ToString("0.###", Turkish)} istendi.",
+                    $"{(isOrder ? OrderTexts.HeldAt(remaining, line.InOutgoing) + " bu üründen" : "Bu ayırmada")} {MovementTexts.Number(remaining)} kaldı, {MovementTexts.Number(asked[productId])} istendi.",
                     $"lines[{i}].quantity",
                     remaining);
             }

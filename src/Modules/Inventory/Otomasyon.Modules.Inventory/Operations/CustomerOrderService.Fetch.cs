@@ -72,7 +72,7 @@ internal sealed partial class CustomerOrderService
 
                         if (work.Waiting(product.Id) is var waiting && quantity > waiting)
                         {
-                            return TooMuch(index, $"Sipariş bu üründen {Amount(waiting)} bekliyor; fazlası istenmez.", waiting);
+                            return TooMuch(index, $"Sipariş bu üründen {MovementTexts.Number(waiting)} bekliyor; fazlası istenmez.", waiting);
                         }
                     }
 
@@ -111,7 +111,7 @@ internal sealed partial class CustomerOrderService
         {
             if (OrderRules.Free(stock[productId], allocated[productId]) is var free && quantity > free)
             {
-                return TooMuch(index, $"Gönderen lokasyonda satılabilir {Amount(Math.Max(0m, free))} var.", Math.Max(0m, free));
+                return TooMuch(index, $"Gönderen lokasyonda satılabilir {MovementTexts.Number(Math.Max(0m, free))} var.", Math.Max(0m, free));
             }
         }
 

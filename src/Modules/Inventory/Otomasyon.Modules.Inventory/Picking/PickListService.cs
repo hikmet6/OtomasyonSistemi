@@ -375,6 +375,4 @@ internal sealed partial class PickListService(
             ? (list, null)
             : (null, new OperationProblem(StatusCodes.Status403Forbidden, NoAccessMessage));
     }
-
-    private static string Amount(decimal quantity) => quantity.ToString("0.###", Turkish);
 }

@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
@@ -56,8 +55,6 @@ internal sealed partial class PutawayService(
     public const string SourceMessage = "Kaynak belge geçersiz.";
 
     private const string PrimaryKey = "PK_PutawayLists";
-
-    private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
 
     /// <summary>
     /// Opens a list (K1, K2): (1) its id from the key, and a list already there is answered as it stands; (2) the location
@@ -300,7 +297,7 @@ internal sealed partial class PutawayService(
             {
                 return ([], new OperationProblem(
                     StatusCodes.Status400BadRequest,
-                    $"Gelenler'de listeye alınabilecek {Amount(item.Available)} var, {Amount(line.Quantity)} istendi.",
+                    $"Gelenler'de listeye alınabilecek {MovementTexts.Number(item.Available)} var, {MovementTexts.Number(line.Quantity)} istendi.",
                     $"lines[{i}].quantity",
                     item.Available));
             }
@@ -312,6 +309,4 @@ internal sealed partial class PutawayService(
     }
 
     private static OperationProblem TooManyLines() => OperationProblem.Invalid("lines", $"Bir listede en çok {PutawayRules.MaxLines} satır olur.");
-
-    private static string Amount(decimal quantity) => quantity.ToString("0.###", Turkish);
 }

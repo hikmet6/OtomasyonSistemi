@@ -331,16 +331,11 @@ internal static class MovementRules
 
     private static string PlaceName(BinKind kind) => kind == BinKind.Shelf ? "raftan" : $"{AreaName(kind)} alanından";
 
-    private static string AreaName(BinKind kind) => kind switch
-    {
-        BinKind.Shelf => "Raf",
-        BinKind.Incoming => "Gelenler",
-        BinKind.Outgoing => "Gidecekler",
-        BinKind.Reserved => "Ayrılanlar",
-        BinKind.Damaged => "Hasarlı",
-        BinKind.InTransit => "Yoldaki",
-        _ => kind.ToString(),
-    };
+    /// <summary>A shelf has no name of its own in <see cref="MovementTexts"/>, nor has a kind that does not exist.</summary>
+    private static string AreaName(BinKind kind) =>
+        kind == BinKind.Shelf ? "Raf"
+        : MovementTexts.AreaName(kind) is { Length: > 0 } name ? name
+        : kind.ToString();
 
     private static PostingFailure? CheckLine(MovementKind kind, PostingLine line, int index)
     {

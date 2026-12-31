@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -13,8 +12,6 @@ namespace Otomasyon.Modules.Inventory.Transfers;
 /// <summary>Araç çıktı and Teslim al (K12, K13), and what the stock steps of a transfer share.</summary>
 internal sealed partial class TransferService
 {
-    private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
-
     /// <summary>
     /// Araç çıktı (K12): all of the transfer's goods in Gidecekler go to the sender's Yoldaki, the transfer is on the way and
     /// its open pick list closes, and the vehicle's dispatch slip gets its number (S31), together. The form names what the screen showed (K8); when Gidecekler holds less, or
@@ -182,7 +179,7 @@ internal sealed partial class TransferService
     /// <summary>More than is on the way, in the words of a step that takes goods off it.</summary>
     private static OperationProblem? NotOnTheWay(PostingFailure failure) =>
         failure is { Code: PostingFailureCode.InsufficientStock, Available: { } there }
-            ? StockOperations.FromFailure(failure with { Message = $"En çok {there.ToString("0.###", Turkish)} yolda." })
+            ? StockOperations.FromFailure(failure with { Message = $"En çok {MovementTexts.Number(there)} yolda." })
             : null;
 
     /// <summary>

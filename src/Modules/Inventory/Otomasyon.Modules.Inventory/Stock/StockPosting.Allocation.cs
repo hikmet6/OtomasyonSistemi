@@ -250,7 +250,7 @@ internal sealed partial class StockPosting
         var index = lines.First(l => l.ProductId == productId && l.From is not null).RequestIndex;
         return new PostingFailure(
             PostingFailureCode.Allocated,
-            $"Bu üründen {Amount(held.Allocated[productId])} siparişlere tahsisli: en çok {Amount(free)} kullanılabilir.",
+            $"Bu üründen {MovementTexts.Number(held.Allocated[productId])} siparişlere tahsisli: en çok {MovementTexts.Number(free)} kullanılabilir.",
             index,
             PostingFailure.LineField(index, "quantity"),
             free)
@@ -477,15 +477,15 @@ internal sealed partial class StockPosting
                 return new PostingFailure(
                     PostingFailureCode.Conflict,
                     cancelled
-                        ? $"Geri alınamıyor: iptal edilen siparişin bu üründen {Amount(coming)} malı başka lokasyonda bekliyor ya da yolda. Önce o mal orada rafa geri alınmalı; müşteri malı yeniden istiyorsa yeni sipariş açın."
-                        : $"Geri alınamıyor: siparişe bu üründen {Amount(coming)} başka lokasyondan geliyor. Siparişe daha fazla mal gerekiyorsa miktarını yeniden artırın; gerekmiyorsa önce o isteği geri çekin ya da malın gelmesini bekleyin.",
+                        ? $"Geri alınamıyor: iptal edilen siparişin bu üründen {MovementTexts.Number(coming)} malı başka lokasyonda bekliyor ya da yolda. Önce o mal orada rafa geri alınmalı; müşteri malı yeniden istiyorsa yeni sipariş açın."
+                        : $"Geri alınamıyor: siparişe bu üründen {MovementTexts.Number(coming)} başka lokasyondan geliyor. Siparişe daha fazla mal gerekiyorsa miktarını yeniden artırın; gerekmiyorsa önce o isteği geri çekin ya da malın gelmesini bekleyin.",
                     LineOf(productId));
             }
 
             if (original is null && taken.ContainsKey(productId) && delivered + there > quantity)
             {
                 throw new InvalidOperationException(
-                    $"A {movement.Kind} gives order {order.Code} {Amount(delivered + there)} of product {productId}, of which it wants {Amount(quantity)}; {nameof(OrderTake)} should have refused it.");
+                    $"A {movement.Kind} gives order {order.Code} {MovementTexts.Number(delivered + there)} of product {productId}, of which it wants {MovementTexts.Number(quantity)}; {nameof(OrderTake)} should have refused it.");
             }
 
             var current = row?.AllocatedQuantity ?? 0m;

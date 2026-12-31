@@ -1,5 +1,4 @@
 using System.Data;
-using System.Globalization;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -47,8 +46,6 @@ internal sealed partial class StockPosting(
     public const string BusyMessage = "Stok şu an değişiyor, tekrar deneyin.";
 
     public const string KeyReusedMessage = "Bu işlem anahtarı başka bir işlem için kullanıldı.";
-
-    private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
 
     public async Task<PostingOutcome> PostAsync(PostingRequest request, PostingActor actor, CancellationToken cancellationToken = default)
     {
@@ -178,8 +175,6 @@ internal sealed partial class StockPosting(
 
     /// <summary>Today in Istanbul: the server runs in UTC, and goods received between midnight and 03:00 belong to the new day.</summary>
     private DateOnly Today() => IstanbulTime.DayOf(clock.GetUtcNow());
-
-    private static string Amount(decimal quantity) => quantity.ToString("0.###", Turkish);
 
     private static PostedLine ToPosted(StockMovementLine line, int requestIndex) =>
         new(line.LineNo, requestIndex, line.ProductId, line.Quantity, line.FromBinId, line.ToBinId, line.BatchId, line.FromConditionId, line.ToConditionId);

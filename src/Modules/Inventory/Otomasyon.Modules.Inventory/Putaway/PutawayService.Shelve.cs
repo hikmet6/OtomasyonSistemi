@@ -168,7 +168,7 @@ internal sealed partial class PutawayService
         {
             return ([], new OperationProblem(
                 StatusCodes.Status409Conflict,
-                $"Gelenler'de bu belgenin malından {Amount(covered)} var, {Amount(quantity)} istendi.",
+                $"Gelenler'de bu belgenin malından {MovementTexts.Number(covered)} var, {MovementTexts.Number(quantity)} istendi.",
                 "quantity",
                 covered));
         }

@@ -73,7 +73,7 @@ internal sealed partial class CustomerOrderService
             if (quantity < there.Delivered)
             {
                 return new OperationProblem(
-                    StatusCodes.Status400BadRequest, OrderTexts.BelowDelivered(Amount(there.Delivered)), $"lines[{index}].quantity", there.Delivered);
+                    StatusCodes.Status400BadRequest, OrderTexts.BelowDelivered(MovementTexts.Number(there.Delivered)), $"lines[{index}].quantity", there.Delivered);
             }
 
             changed = true;
@@ -87,7 +87,7 @@ internal sealed partial class CustomerOrderService
                 if (!product.IsActive && work.Waiting(product.Id) is > 0 and var waiting)
                 {
                     return new OperationProblem(
-                        StatusCodes.Status400BadRequest, $"Pasif karta yeni mal gelmez: en çok {Amount(quantity - waiting)} istenebilir.",
+                        StatusCodes.Status400BadRequest, $"Pasif karta yeni mal gelmez: en çok {MovementTexts.Number(quantity - waiting)} istenebilir.",
                         $"lines[{index}].quantity", quantity - waiting);
                 }
             }

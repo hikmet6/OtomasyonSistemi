@@ -267,14 +267,12 @@ internal sealed partial class CustomerOrderService
             {
                 var most = Math.Max(0m, line.Quantity - waiting);
                 return new OperationProblem(
-                    StatusCodes.Status400BadRequest, $"Pasif karta yeni mal gelmez: en çok {Amount(most)} istenebilir.", $"lines[{line.Index}].quantity", most);
+                    StatusCodes.Status400BadRequest, $"Pasif karta yeni mal gelmez: en çok {MovementTexts.Number(most)} istenebilir.", $"lines[{line.Index}].quantity", most);
             }
         }
 
         return null;
     }
-
-    private static string Amount(decimal quantity) => quantity.ToString("0.###", Turkish);
 
     /// <summary>
     /// The lines of an order's form with their cards, one per product (a product named twice adds up, the last price

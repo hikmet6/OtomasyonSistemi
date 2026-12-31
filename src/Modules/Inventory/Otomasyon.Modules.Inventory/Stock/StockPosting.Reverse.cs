@@ -88,7 +88,7 @@ internal sealed partial class StockPosting
             companyId, actor, header, context, _ => Task.FromResult<PlanResult>(lines), (Lowered(lines, bins), [.. lines.Select(l => l.ProductId).Distinct()]), cancellationToken,
             (line, available) => new PostingFailure(
                 PostingFailureCode.InsufficientStock,
-                $"Geri alınamıyor: {bins[line.From!.BinId].Code} rafında yeterli mal yok ({Amount(available)} var, {Amount(line.Quantity)} gerekiyor).",
+                $"Geri alınamıyor: {bins[line.From!.BinId].Code} rafında yeterli mal yok ({MovementTexts.Number(available)} var, {MovementTexts.Number(line.Quantity)} gerekiyor).",
                 line.RequestIndex,
                 PostingFailure.LineField(line.RequestIndex, "quantity"),
                 available));
