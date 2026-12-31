@@ -156,6 +156,8 @@ Repo boş (yalnızca `CLAUDE.md` ve `docs/agents/*` var), henüz git deposu değ
 ### 9. Sonraki fazlar (MVP sonrası)
 **2027-01-01 sahip kararı:** yalnız **CRM** ve ardından **masaüstü uygulaması** yapılır. Satın Alma, Satış, Cari hesap ve Faturalama şimdilik iptaldir (fiyat kaynağı sırası ve kur maddeleri de onlarla birlikte); aşağıdaki maddeleri, ileride yeniden açılırsa diye durur. CRM kararları `.scratch/crm/`, masaüstü kararları `.scratch/masaustu/sorular.md` altındadır.
 
+**Aynı gün eklenenler:** yöneticinin girdiği genel kur (sipariş ve teslimde önerilir, elle değişir) ve müşteriye özel iskontonun teklifte kendiliğinden gelmesi CRM'e; müşteri iadesi ile cari hesap (bakiye, tahsilat) ayrı işlere. Satın Alma, Satış'ın kalanı ve Faturalama iptal kalır.
+
 - **Fiyat kaynağı sırası:** geçerli teklif → müşteriye özel fiyat → grup iskontosu → dövizli liste fiyatı. Ekranda fiyatın kaynağı gösterilir. İskonto sınırının üstü `Sales.Discount.Override` izni ister.
 - **Kur:** Fatura tarihindeki TCMB kuru öneri olarak gelir; kullanıcı belirler. Cari TL tutulur. Maliyet yöntemi hareketli ağırlıklı ortalama.
 - **CRM:** Firma kartı, birden çok yetkili kişi (görevleriyle) ve elle girilen aktivite kayıtları; tarihli görev yok. Teklif dövizli verilir; geçerlilik tarihi, revizyon geçmişi, PDF çıktısı ve alternatif kalem desteği olur; tek tıkla siparişe dönüşür.
