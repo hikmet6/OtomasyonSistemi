@@ -51,13 +51,14 @@ Ayrıntı: `sorular.md`.
 | 03 | Teklif sunucusu ve toplamlar | 01, 02 |
 | 04 | Teklif ekranları | 03 |
 | 05 | Gönderme, revizyon, kapatma | 04 |
-| 06 | PDF ve Teklif Ayarları | 05 |
+| 06 | PDF ve Teklif Ayarları | 05, 13 |
 | 07 | Siparişe çevirme | 02, 05 |
 | 08 | Liste, Excel ve ana sayfa | 07 |
 | 09 | Kuru sonradan girme | yok |
 | 10 | Genel kur ve kur önerisi | 09 |
 | 11 | Teklifte müşteriye özel iskonto | 04 |
-| 12 | Son denetim | 01–11 |
+| 13 | Firma bilgileri ve logo | 10 |
+| 12 | Son denetim | 01–11, 13 |
 
 09 yalnız Inventory'dedir ve öbürlerinden bağımsız yürür.
 

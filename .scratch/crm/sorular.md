@@ -110,7 +110,7 @@ Sahip isterse sonradan değiştirilebilir.
 
 ### PDF ve ayarlar
 
-- PDF'te müşterinin yalnız unvanı ve ilgili kişinin adı vardır.
+- PDF'te müşterinin unvanı, adresi (S75) ve ilgili kişinin adı vardır; telefonu, e-postası ve vergi numarası yoktur. PDF'i yalnız cari detaylarını görme izni olan açar.
 - Taslak PDF'in her sayfasında "TASLAK" yazar.
 - Logo PNG ya da JPEG, en çok 1 MB ve kenar başına 3000 piksel.
 - Firma unvanı boşsa gönderme uyarır ama engellemez.
@@ -126,3 +126,6 @@ Sahip isterse sonradan değiştirilebilir.
 
 - "Kur için yönetici kullanıcı genel kur'u girsin . Önerilen kur olarak o baz alınsın. Sipariş ve teslimde o kur önerilsin istenirse elle değiştirilebilsin." → issue 10. Öneri bağlayıcı değildir; S41 geçerlidir.
 - "Teklif fiyatı: müşteriye özel iskonto otomatik gelmesi eklensin." → issue 11.
+- S75, "Teklif PDF'inde müşterinin adresi yazsın mı?": "Evet" → issue 06 ve 13.
+- S76, "Firma adınız belgelerde nasıl yazılsın?": "Ben ayarlardan ekleyebileyim sonrasında her yerde aynı gözüksün.Ben değiştirebileyim." → issue 13.
+- S78, logo: "Geçici simge ile başlayalım daha sonra değiştirebileyim." → issue 13.
