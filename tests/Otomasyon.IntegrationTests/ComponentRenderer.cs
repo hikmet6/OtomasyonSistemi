@@ -165,7 +165,7 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
                 .Select(i => frames.Skip(i + 1).TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute).ToList());
         }).Single(link => link.Any(a => a.AttributeName == "href" && a.AttributeValue as string == address))
             .Single(a => a.AttributeName == "onclick").AttributeEventHandlerId;
-        return DispatchEventAsync(handler, null, new MouseEventArgs());
+        return DispatchEventAsync(handler, null, new MouseEventArgs { Type = "click" });
     });
 
     /// <summary>Taps the one row (a paper the page listens to) that names <paramref name="text"/>.</summary>

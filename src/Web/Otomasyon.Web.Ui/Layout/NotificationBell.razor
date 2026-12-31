@@ -3,7 +3,9 @@
 @inject NotificationFeed Feed
 
 @* The bell (issue 16b, K6 d; T2-13, R9): its number is Bekleyen İşler's total, each piece of work once; unread notifications are not
-   added to it and show as a dot. Its panel has the notifications, then the rows of the work with their links. *@
+   added to it and show as a dot. Its panel has the notifications (the latest few, marking all, and the way to the page), then the rows
+   of the work with their links. Opening it marks nothing. Everything that can be pressed is an item of the menu, since its keys (↓/↑)
+   reach nothing else, and is written here and not in a component of its own: the keys go by MenuWalk, in the order of Place. *@
 <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true" PopoverClass="bell-panel" aria-label="@PanelLabel">
     <ActivatorContent Context="menu">
         <span class="bell-activator">
@@ -17,35 +19,97 @@
         </span>
     </ActivatorContent>
     <ChildContent>
-        <NotificationSection />
+        @{ walk.Clear(); }
+        <div class="d-flex align-center px-4 pt-2" style="gap: 8px">
+            <MudText Typo="Typo.subtitle2">@NotificationTexts.Title</MudText>
+            @if (Feed.Unread is > 0 and var unread)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Class="ma-0">@unread okunmamış</MudChip>
+            }
+        </div>
+        @if (!Feed.Loaded)
+        {
+            <MudText Typo="Typo.body2" Class="px-4 py-2 mud-text-secondary">@NotificationTexts.Loading</MudText>
+        }
+        else if (Feed.Error is { } failure)
+        {
+            <div class="px-4 py-2" role="alert">
+                <MudText Typo="Typo.body2" Color="Color.Error">@NotificationTexts.Unreadable</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Error">@failure</MudText>
+            </div>
+            <MudMenuItem @key="@Place(RetryKey)" @ref="drawn[RetryKey]" Label="Yeniden dene" AutoClose="false" Icon="@Icons.Material.Filled.Refresh"
+                         OnClick="Feed.RefreshAsync" />
+        }
+        else if (Feed.Latest.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="px-4 py-2 mud-text-secondary">@NotificationTexts.Nothing</MudText>
+        }
+        else
+        {
+            @foreach (var item in Feed.Latest)
+            {
+                <MudMenuItem @key="@Place(item.Id)" @ref="drawn[item.Id]" Href="@MovementTexts.DocumentLink(item.DocumentKind, item.DocumentId)"
+                             Icon="@NotificationTexts.Icon(item.Kind)" OnClick="@(e => Open(item, e))">
+                    <NotificationLine Item="item" />
+                </MudMenuItem>
+            }
+            <MudMenuItem @key="@Place(ReadAllKey)" @ref="drawn[ReadAllKey]" Label="@NotificationTexts.ReadAll" AutoClose="false"
+                         Icon="@Icons.Material.Filled.DoneAll" Disabled="@(marking || Feed.Unread is not > 0)" OnClick="@(e => MarkAllAsync(e))" />
+            @if (markError is not null)
+            {
+                <div class="px-4 pb-2" role="alert">
+                    <MudText Typo="Typo.caption" Color="Color.Error">@NotificationTexts.ReadAllFailed: @markError</MudText>
+                </div>
+            }
+        }
+        <MudMenuItem @key="@Place(AllKey)" @ref="drawn[AllKey]" Href="@NotificationTexts.Path" Icon="@Icons.Material.Filled.Notifications"
+                     aria-label="Tümü: bütün bildirimler">Tümü</MudMenuItem>
+        <MudDivider />
         <MudText Typo="Typo.subtitle2" Class="px-4 pt-2">@PendingTexts.Title</MudText>
-        @if (Pending.Rows.Count == 0)
+        @if (!Pending.Loaded)
+        {
+            <MudText Typo="Typo.body2" Class="px-4 py-2 mud-text-secondary">@NotificationTexts.Loading</MudText>
+        }
+        else if (Pending.Rows.Count == 0 && Pending.RefusedNote is null)
         {
             <MudText Typo="Typo.body2" Class="px-4 py-2 mud-text-secondary">@PendingTexts.Nothing</MudText>
         }
         @foreach (var row in Pending.Rows)
         {
-            <MudMenuItem Href="@(row.Error is null ? row.Source.Route : null)" Class="@(row.Highlight ? "pending-locked" : null)">
+            <MudMenuItem @key="@Place(row.Source.Key)" @ref="drawn[row.Source.Key]" Href="@(row.Error is null ? row.Source.Route : null)" Class="@(row.Highlight ? "pending-locked" : null)">
                 <div class="pending-line">
                     <span class="pending-text">
                         @row.Source.Title
                         @if (row.Note is { } note)
                         {
-                            <MudText Typo="Typo.caption" Color="Color.Error">@note</MudText>
+                            <MudText Typo="Typo.caption" Class="d-block" Color="Color.Error">@note</MudText>
                         }
                     </span>
                     <MudChip T="string" Size="Size.Small" Color="@(row.Error is not null ? Color.Warning : row.Highlight ? Color.Error : Color.Default)">@row.CountText</MudChip>
                 </div>
             </MudMenuItem>
         }
+        @if (Pending.RefusedNote is { } refused)
+        {
+            <MudText Typo="Typo.caption" Class="d-block px-4 py-2 mud-text-secondary">@refused</MudText>
+        }
         <MudDivider />
-        <MudMenuItem Label="Yenile" OnClick="RefreshAsync" AutoClose="false" Icon="@Icons.Material.Filled.Refresh" />
-        <MudMenuItem Href="@PendingRoutes.Tasks" Icon="@Icons.Material.Filled.PendingActions">Tümünü gör</MudMenuItem>
+        <MudMenuItem @key="@Place(RefreshKey)" @ref="drawn[RefreshKey]" Label="Yenile" OnClick="RefreshAsync" AutoClose="false" Icon="@Icons.Material.Filled.Refresh" />
+        <MudMenuItem @key="@Place(TasksKey)" @ref="drawn[TasksKey]" Href="@PendingRoutes.Tasks" Icon="@Icons.Material.Filled.PendingActions">Tümünü gör</MudMenuItem>
+        <MenuWalk Shown="Walk" />
     </ChildContent>
 </MudMenu>
 
 @code {
     private const string PanelLabel = $"{NotificationTexts.Title} ve {PendingTexts.Title}";
+
+    private const string RetryKey = "retry", ReadAllKey = "read-all", AllKey = "all", RefreshKey = "refresh", TasksKey = "tasks";
+
+    // The items by their keys, and the keys in the order of the last drawing.
+    private readonly Dictionary<object, MudMenuItem> drawn = [];
+    private readonly List<object> walk = [];
+    private bool marking;
+    private string? markError;
 
     private string BellLabel => NotificationTexts.Bell(Pending.Total > 0 ? $"{PendingTexts.Title}: {Pending.Total}" : PendingTexts.Title, Feed);
 
@@ -53,6 +117,39 @@
     {
         Pending.Changed += Redraw;
         Feed.Changed += Redraw;
+    }
+
+    /// <summary>Notes that an item is drawn here, and gives the key it keeps while others come and go around it.</summary>
+    private object Place(object key)
+    {
+        walk.Add(key);
+        return key;
+    }
+
+    private IReadOnlyList<MudMenuItem> Walk() => [.. walk.Select(key => drawn[key])];
+
+    // Only a click opens a link, and the browser clicks it on Enter by itself. The menu runs this on other keys too (→, the space
+    // bar), with an event that was no click. Not awaited: the menu closes, and the link goes, whatever the answer is; one that could
+    // not be marked stays unread.
+    private void Open(NotificationItem item, MouseEventArgs? pressed)
+    {
+        if (pressed?.Type == "click")
+        {
+            _ = Feed.MarkReadAsync(item);
+        }
+    }
+
+    // On → the menu runs this without an event: that is no press.
+    private async Task MarkAllAsync(MouseEventArgs? pressed)
+    {
+        if (pressed is null || marking || Feed.Latest.Count == 0)
+        {
+            return;
+        }
+
+        (marking, markError) = (true, null);
+        var answer = await Feed.MarkAllAsync(Feed.Latest[0].Id);
+        (marking, markError) = (false, answer.Succeeded ? null : answer.ErrorText);
     }
 
     private void Redraw() => _ = InvokeAsync(StateHasChanged);
