@@ -1,7 +1,7 @@
 using System.Globalization;
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
-using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.Modules.Inventory.Receiving;
 

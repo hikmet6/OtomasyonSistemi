@@ -1,5 +1,6 @@
 using System.Globalization;
 using Otomasyon.Infrastructure.Excel;
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.SharedKernel;
 

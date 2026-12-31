@@ -1,10 +1,11 @@
-namespace Otomasyon.Modules.Inventory.Stock;
+namespace Otomasyon.Modules.Catalog.Contracts;
 
 /// <summary>
 /// Stock quantities: <c>decimal(18,3)</c>, above zero, at most three decimals. A conversion to the base unit that needs
-/// more decimals is refused, never rounded; a whole base unit (adet, çift, takım) takes whole numbers only.
+/// more decimals is refused, never rounded; a whole base unit (adet, çift, takım) takes whole numbers only. Every
+/// document that asks for a quantity of a card keeps this one rule: stock, orders, transfers and quotes.
 /// </summary>
-internal static class StockQuantityRules
+public static class StockQuantityRules
 {
     public const decimal Max = 999_999_999.999m;
 

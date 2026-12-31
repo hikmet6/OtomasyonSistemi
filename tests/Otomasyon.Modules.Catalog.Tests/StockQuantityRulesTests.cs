@@ -1,6 +1,6 @@
-using Otomasyon.Modules.Inventory.Stock;
+using Otomasyon.Modules.Catalog.Contracts;
 
-namespace Otomasyon.Modules.Inventory.Tests.Stock;
+namespace Otomasyon.Modules.Catalog.Tests;
 
 public sealed class StockQuantityRulesTests
 {

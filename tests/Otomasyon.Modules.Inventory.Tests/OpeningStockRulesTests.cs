@@ -1,4 +1,5 @@
 using Otomasyon.Infrastructure.Excel;
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Stock;
 
