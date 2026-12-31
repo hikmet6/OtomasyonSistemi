@@ -1,5 +1,6 @@
 @page "/min-maks-raporu"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.StockView)]
+@using Otomasyon.Web.Ui.Operations
 @inject IReplenishmentClient Replenishment
 @inject IStockClient Stock
 @inject LocationPreference Location
@@ -32,6 +33,7 @@
                       Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
     </MudItem>
 </MudGrid>
+<ListNotRead Error="@locationsNotRead" />
 
 <FacetChips T="MinMaxKind" Selected="kind" SelectedChanged="KindChangedAsync" Class="mb-2">
     <FacetChip T="MinMaxKind" Value="MinMaxKind.Below">Min altı@(Count(below))</FacetChip>
@@ -92,6 +94,7 @@
     private const int PageSize = 50;
 
     private IReadOnlyList<StockBranchSummary> branches = [];
+    private string? locationsNotRead;
     private Guid? branchId;
     private readonly ListSearch search = new();
     private MinMaxKind kind = MinMaxKind.Below;
@@ -111,7 +114,9 @@
     {
         paged = new(PageSize, skip => Replenishment.GetLevelsAsync(Query(skip)), page => (page.Items, page.Total), StateHasChanged, CountFacets);
         live = new LiveRefresher(Live, ReplenishmentTexts.Topics, s => ReplenishmentTexts.Concerns(s, branchId), () => InvokeAsync(paged.ReloadSilentlyAsync));
-        branches = (await Stock.GetStockBranchesAsync()).Value ?? [];
+        var list = await Stock.GetStockBranchesAsync();
+        branches = list.Value ?? [];
+        locationsNotRead = OperationTexts.LocationsNotRead(list);
         branchId = Lokasyon is { } asked && branches.Any(b => b.BranchId == asked) ? asked : await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
         await paged.LoadAsync();
     }

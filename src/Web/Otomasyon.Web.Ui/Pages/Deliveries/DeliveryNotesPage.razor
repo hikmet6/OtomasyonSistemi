@@ -42,6 +42,7 @@
                        Variant="Variant.Outlined" Margin="Margin.Dense" />
     </MudItem>
 </MudGrid>
+<ListNotRead Error="@locationsNotRead" />
 
 <FacetChips T="DeliveryNoteSource" Selected="source" SelectedChanged="SourceChangedAsync" Class="mb-2">
     <FacetChip T="DeliveryNoteSource" Value="DeliveryNoteSource.All">Tümü</FacetChip>
@@ -98,6 +99,7 @@
     private const int PageSize = 50;
 
     private List<BinBranchSummary> branches = [];
+    private string? locationsNotRead;
     private Guid? branchId;
     private PartyListItem? customer;
     private string? code;
@@ -120,6 +122,7 @@
         live = new LiveRefresher(Live, [LiveTopic.Stock], s => LiveMatch.Concerns(s, branchId), () => InvokeAsync(paged.ReloadSilentlyAsync));
         var list = await Inventory.GetBinBranchesAsync();
         branches = list.Succeeded ? [.. list.Value!] : [];
+        locationsNotRead = OperationTexts.LocationsNotRead(list);
         branchId = await Location.InitialAsync([.. branches.Select(b => b.BranchId)]);
         await paged.LoadAsync();
     }

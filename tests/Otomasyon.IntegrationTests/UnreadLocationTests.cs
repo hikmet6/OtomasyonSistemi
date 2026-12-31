@@ -16,9 +16,13 @@ using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Organization;
 using Otomasyon.Web.Ui.Pages.Bins;
 using Otomasyon.Web.Ui.Pages.Counts;
+using Otomasyon.Web.Ui.Pages.Deliveries;
 using Otomasyon.Web.Ui.Pages.Operations;
 using Otomasyon.Web.Ui.Pages.Orders;
+using Otomasyon.Web.Ui.Pages.Picking;
 using Otomasyon.Web.Ui.Pages.Putaway;
+using Otomasyon.Web.Ui.Pages.PutBacks;
+using Otomasyon.Web.Ui.Pages.Receiving;
 using Otomasyon.Web.Ui.Pages.Stock;
 using Otomasyon.Web.Ui.Pages.Transfers;
 using Otomasyon.Web.Ui.Parties;
@@ -235,6 +239,69 @@ public sealed class UnreadLocationTests
         await using var read = new Office();
         Assert.DoesNotContain("okunamadı", await read.OpenAsync(typeof(CountsPage)), StringComparison.Ordinal);
     }
+
+    /// <summary>A list whose location filter has nothing to choose from says why; the list itself is of every location then.</summary>
+    [Theory]
+    [InlineData(typeof(CountDifferencesPage))]
+    [InlineData(typeof(MissingPage))]
+    [InlineData(typeof(DeliveryNotesPage))]
+    [InlineData(typeof(DistributionListsPage))]
+    [InlineData(typeof(OutgoingPage))]
+    [InlineData(typeof(OrdersPage))]
+    [InlineData(typeof(PickListsPage))]
+    [InlineData(typeof(PutawayListsPage))]
+    [InlineData(typeof(PutBackPage))]
+    [InlineData(typeof(DiscrepanciesPage))]
+    [InlineData(typeof(ReceiptsPage))]
+    [InlineData(typeof(TransfersPage))]
+    [InlineData(typeof(MinMaxPage))]
+    public async Task A_list_says_why_its_location_filter_is_empty(Type page)
+    {
+        foreach (var fails in new[] { true, false })
+        {
+            await using var screen = ComponentRenderer.CreateFor(
+                [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver, InventoryPermissions.StockView, InventoryPermissions.ReceivingView, TransferPermissions.View,
+                 PutawayPermissions.View, PickListPermissions.Execute, InventoryPermissions.CountsView, InventoryPermissions.BinsView, TransferPermissions.Create],
+                services =>
+                {
+                    services.AddSingleton<NavigationManager>(new TransferScreenTests.Navigation());
+                    services.AddSupplyValueFromQueryProvider();
+                    services.AddSingleton<ILiveTransport>(new FakeLiveTransport());
+                    Unanswered<IInventoryClient>();
+                    Unanswered<IStockClient>();
+                    Unanswered<IStockOperationsClient>();
+                    Unanswered<ICountsClient>();
+                    Unanswered<ICountRoundsClient>();
+                    Unanswered<IDeliveryNotesClient>();
+                    Unanswered<IDistributionListsClient>();
+                    Unanswered<IOrdersClient>();
+                    Unanswered<IPickingClient>();
+                    Unanswered<IPutawayClient>();
+                    Unanswered<IPutBackClient>();
+                    Unanswered<IReceiptsClient>();
+                    Unanswered<ITransfersClient>();
+                    Unanswered<IReplenishmentClient>();
+                    Unanswered<IOrganizationClient>();
+                    Unanswered<ICatalogClient>();
+                    Unanswered<IPartiesClient>();
+                    services.AddSingleton(Fake.Of<ISearchClient>((_, _) => Task.FromResult<object>(ApiResult<CurrentDeviceResponse>.Failed(["Cihaz yok."]))));
+                    services.AddSingleton(Fake.Of<IExcelClient>((name, _) => throw new NotSupportedException(name)));
+                    services.AddSingleton(Fake.Of<IFileDownloader>((name, _) => throw new NotSupportedException(name)));
+
+                    void Unanswered<T>() where T : class => services.AddSingleton(NoServer<T>(fails));
+                });
+            var root = await (Task<HtmlRootComponent>)typeof(ComponentRenderer).GetMethod(nameof(ComponentRenderer.ShowAsync))!.MakeGenericMethod(page)
+                .Invoke(screen, [new Dictionary<string, object?>()])!;
+
+            Assert.Equal(fails ? 1 : 0, Times(Locations, await screen.HtmlAsync(root)));
+        }
+    }
+
+    /// <summary>A client nothing answers, except the locations when <paramref name="locationsFail"/> is not set.</summary>
+    private static T NoServer<T>(bool locationsFail) where T : class => Fake.Of<T>((name, _) => Task.FromResult(
+        !locationsFail && name == nameof(IInventoryClient.GetBinBranchesAsync) ? ApiResult<IReadOnlyList<BinBranchSummary>>.Success([])
+        : !locationsFail && name == nameof(IStockClient.GetStockBranchesAsync) ? ApiResult<IReadOnlyList<StockBranchSummary>>.Success([])
+        : typeof(T).GetMethod(name)!.ReturnType.GetGenericArguments()[0].GetMethod(nameof(ApiResult.Failed), [typeof(IEnumerable<string>)])!.Invoke(null, [new[] { "Bağlantı yok." }])!));
 
     private static bool SaysThereIsNone(string html) => html.Contains("lokasyon yok", StringComparison.Ordinal);
 
