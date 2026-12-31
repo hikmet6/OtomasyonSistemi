@@ -343,7 +343,7 @@ _Avoid_: versiyon
 "Kaybedildi" diye kapatılan **Teklif**'in isteğe bağlı nedeni: Fiyat, Teslim süresi, Stok yok, Diğer.
 
 **Teklif Ayarları** (Quote settings, `/teklif-ayarlari`):
-**Teklif** PDF'ine basılan firma bilgileri, banka bilgisi, logo ve genel koşullar ile varsayılan geçerlilik günü, KDV oranı, ödeme ve teslim koşulları.
+**Teklif**'in varsayılan geçerlilik günü, KDV oranı, ödeme ve teslim koşulları, PDF'ine basılan genel koşullar ve banka bilgisi. Firma adı, adresi ve logosu burada değil, Firma Bilgileri'ndedir.
 
 ## Raporlar
 

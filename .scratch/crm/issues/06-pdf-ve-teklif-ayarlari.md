@@ -1,14 +1,14 @@
 # 06 – PDF ve teklif ayarları
 
 Status: ready-for-agent
-Blocked by: 05
+Blocked by: 05, 13
 
 ## Kapsam
 
 - MigraDoc 6.2.4 ile sunucuda PDF (ADR 0031), gömülü Noto Sans Regular/Bold.
-- A4 dikey: logo ve firma bilgisi, teklif no ve revizyon, tarih, geçerlilik, müşteri, ilgili kişi, konu, satır tablosu, toplamlar, koşullar, hazırlayan, onay kutusu, sayfa x / y.
+- A4 dikey: logo ve firma bilgisi, teklif no ve revizyon, tarih, geçerlilik, müşteri ve adresi, ilgili kişi, konu, satır tablosu, toplamlar, koşullar, hazırlayan, onay kutusu, sayfa x / y.
 - Gönderirken PDF aynı transaction'da saklanır; `GET /api/quotes/{id}/revisions/{no}/pdf`; "PDF aç" ve "PDF indir".
-- Teklif Ayarları (`/teklif-ayarlari`, `Crm.QuoteSettings.Manage`): firma bilgileri, banka, logo, varsayılanlar, genel koşullar, örnekle önizleme.
+- Teklif Ayarları (`/teklif-ayarlari`, `Crm.QuoteSettings.Manage`): banka bilgisi, varsayılanlar, genel koşullar, örnekle önizleme; firma bilgileri ve logo 13'ün ekranındandır.
 
 ## Kabul ölçütleri
 
