@@ -271,6 +271,7 @@ internal sealed class NotificationReader(
                 documents[row.Id] = new(order.Code, partyNames.GetValueOrDefault(order.PartyId)?.Name, arrived ? 0 : order.Products,
                     order.CancelledAt != null ? NotificationTexts.Cancelled
                         : !arrived && order.ClosedAt == null && order.Priority != OrderPriority.Urgent ? NotificationTexts.NotUrgent
+                        : arrived && row.MovementId == null && order.ClosedAt == null ? NotificationTexts.NotWaiting
                         : NotificationTexts.Done);
             }
             else if (transfers.GetValueOrDefault(row.DocumentId) is { } transfer)
@@ -292,7 +293,12 @@ internal sealed class NotificationReader(
             else if (counts.GetValueOrDefault(row.DocumentId) is { } count)
             {
                 documents[row.Id] = new(count.Code, count.Kind == BinKind.Shelf ? count.BinCode : MovementTexts.AreaName(count.Kind), count.Products,
-                    count.Status == CountStatus.Cancelled ? NotificationTexts.Cancelled : NotificationTexts.Done);
+                    count.Status switch
+                    {
+                        CountStatus.Cancelled => NotificationTexts.Cancelled,
+                        CountStatus.Counting => NotificationTexts.Recounting,
+                        _ => NotificationTexts.Done,
+                    });
             }
         }
 

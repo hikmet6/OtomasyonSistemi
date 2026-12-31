@@ -227,7 +227,7 @@ internal static class NotificationCases
                 await shop.NoteAsync(NotificationKind.ArrivedGoods, DocumentKind.CustomerOrder, id, by: shop.AdminId);
                 return new(shop, NotificationKind.ArrivedGoods, id, [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate], false,
                     $"Beklenen mal geldi: {order.Header.Code} · {order.Header.PartyName}",
-                    () => shop.Admin.ActedAsync(id, "allocate", new AllocateOrderRequest(Key, version)), "Tamamlandı");
+                    () => shop.Admin.ActedAsync(id, "allocate", new AllocateOrderRequest(Key, version)), "Artık beklemiyor");
             }
 
             case "fetched":

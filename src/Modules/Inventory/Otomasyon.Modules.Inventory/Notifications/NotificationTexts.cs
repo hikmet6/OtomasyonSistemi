@@ -11,6 +11,12 @@ internal static class NotificationTexts
 
     public const string NotUrgent = "Acil değil";
 
+    /// <summary>A count its approver sent back.</summary>
+    public const string Recounting = "Yeniden sayılıyor";
+
+    /// <summary>Free goods an order that is still open does not wait for any more: it has them, or somebody else took them.</summary>
+    public const string NotWaiting = "Artık beklemiyor";
+
     /// <param name="party">The customer, the supplier, the other location or the shelf, by the kind.</param>
     public static string Of(NotificationKind kind, DocumentKind documentKind, bool fetched, string? code, string? party, int products)
     {

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.Modules.Inventory.Stock;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -320,6 +321,49 @@ public sealed class NotificationReadTests(OtomasyonApiFactory factory) : IClassF
         Assert.Equal((order is null ? 1 : 0, request is null ? 1 : 0), ((await shop.NotificationSummaryAsync()).Unread, (await depot.NotificationSummaryAsync()).Unread));
         // An order that is not urgent any more is picked all the same; else the row is unread while the transfer is in "Toplanacak transfer".
         Assert.Equal(request is null || step == "lower" ? 1 : 0, (await depot.TransferSummaryAsync()).ToPick);
+    }
+
+    /// <summary>Sent back, the count is not finished: it is being counted again, and told of anew when it is.</summary>
+    [Fact]
+    public async Task A_count_sent_back_says_that_it_is_counted_again()
+    {
+        var told = await NotificationCases.CreateAsync(factory, "count");
+        using var client = await told.ReaderAsync();
+
+        using (var returned = await told.At.Admin.ReturnCountAsync(told.DocumentId, "Yeniden sayın"))
+        {
+            Assert.True(returned.IsSuccessStatusCode);
+        }
+
+        Assert.Equal("Yeniden sayılıyor", Assert.Single(await client.NotedOfAsync(told.DocumentId)).DoneText);
+        Assert.Equal(0, (await client.NotificationSummaryAsync()).Unread);
+    }
+
+    /// <summary>Somebody bought the goods an order waits for: nothing of the order is completed. Once it is delivered or cancelled the word says so.</summary>
+    [Theory]
+    [InlineData("sold", "Artık beklemiyor")]
+    [InlineData("delivered", "Tamamlandı")]
+    [InlineData("cancelled", "İptal edildi")]
+    public async Task Arrived_goods_that_do_not_wait_any_more_say_how_that_came(string how, string word)
+    {
+        var told = await NotificationCases.CreateAsync(factory, "arrived");
+        var (shop, id) = (told.At, told.DocumentId);
+        using var client = await told.ReaderAsync();
+        var product = (await shop.Admin.ReservationAsync(id)).Lines[0].ProductId;
+        switch (how)
+        {
+            case "sold":
+                await shop.PostedAsync(new PostingRequest(MovementKind.Sale, [StockWorld.Out(product, 2, shop.Bin("B-01").Id)]));
+                break;
+            case "cancelled":
+                await shop.CancelledAsync(id);
+                break;
+            default:
+                await shop.InventoryAsync(db => db.CustomerOrders.Where(o => o.Id == id).ExecuteUpdateAsync(set => set.SetProperty(o => o.ClosedAt, DateTimeOffset.UtcNow), Ct));
+                break;
+        }
+
+        Assert.Equal(word, Assert.Single(await client.NotedOfAsync(id)).DoneText);
     }
 
     /// <summary>A second vehicle is a second notification: what the first brought is taken over, the second is still in "Gelecek transfer".</summary>
