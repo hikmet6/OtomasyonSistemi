@@ -260,7 +260,12 @@ namespace Otomasyon.Modules.Crm.Persistence.Migrations
 
                     b.HasIndex("QuoteId");
 
-                    b.ToTable("QuoteEvents", "crm");
+                    b.ToTable("QuoteEvents", "crm", t =>
+                        {
+                            t.HasTrigger("TR_QuoteEvents_Immutable");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.QuoteLine", b =>

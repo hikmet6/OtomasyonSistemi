@@ -15,6 +15,7 @@ internal sealed class QuoteActions(CrmDbContext db, ICompanyDirectory company, Q
 {
     public const string SentAlreadyMessage = "Bu revizyon zaten gönderildi.";
     public const string DraftOpenMessage = "Teklifin gönderilmemiş bir taslağı var; önce gönderin ya da silin.";
+    public const string NeverSentMessage = "Teklif henüz gönderilmedi; taslağı düzenleyin.";
     public const string NoDraftMessage = "Teklifin silinecek bir taslağı yok.";
     public const string FirstDraftMessage = "Teklifin ilk taslağı silinemez; teklifi kapatın.";
     public const string ClosedMessage = "Kapatılmış teklifte işlem yapılamaz; önce yeniden açın.";
@@ -60,7 +61,7 @@ internal sealed class QuoteActions(CrmDbContext db, ICompanyDirectory company, Q
             var from = step.Current;
             if (from.SentAt is null)
             {
-                return QuoteOutcome.Conflict(DraftOpenMessage);
+                return QuoteOutcome.Conflict(from.No == 1 ? NeverSentMessage : DraftOpenMessage);
             }
 
             if (RowVersions.IsStale(request.RowVersion, step.Quote.RowVersion))

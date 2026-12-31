@@ -1,7 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Crm.Contracts;
+using Otomasyon.Modules.Crm.Persistence;
 using Otomasyon.Modules.Crm.Quotes;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.SharedKernel;
@@ -137,6 +141,7 @@ public sealed class QuoteActionTests(OtomasyonApiFactory factory) : IClassFixtur
         using var admin = await factory.SignedInAsAdministratorAsync();
         var (made, form) = await DraftAsync(admin);
         await RefusedAsync(await admin.ActAsync(made, Reopen, made.RowVersion), QuoteActions.OpenMessage);
+        await RefusedAsync(await admin.ActAsync(made, Revise, made.RowVersion), QuoteActions.NeverSentMessage);
         var sent = await admin.SentAsync(made);
         var open = await admin.DoneAsync(sent, Revise, sent.RowVersion);
 
@@ -239,6 +244,60 @@ public sealed class QuoteActionTests(OtomasyonApiFactory factory) : IClassFixtur
             reopened.Events.Select(e => e.Kind));
     }
 
+    /// <summary>The answer was lost and somebody else acted before the repeat: it undoes nothing of theirs and answers the quote as they left it.</summary>
+    [Fact]
+    public async Task A_late_repeat_leaves_what_others_did_in_between()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        using var other = await SignedInAsync(admin, CrmPermissions.QuotesView, CrmPermissions.QuotesManage);
+        async Task<QuoteDetail> SentQuoteAsync() => await admin.SentAsync((await DraftAsync(admin)).Quote);
+        async Task RepeatedAsync(Func<Task<HttpResponseMessage>> first, Func<QuoteDetail, Task<QuoteDetail>> between, Action<QuoteDetail> stands)
+        {
+            var left = await between(await ReadAsync(await first()));
+            var repeated = await ReadAsync(await first());
+            Assert.Equivalent(left, repeated, strict: true);
+            stands(repeated);
+        }
+
+        var closing = await SentQuoteAsync();
+        await RepeatedAsync(
+            () => admin.CloseAsync(closing, new(QuoteCloseKind.Lost)), closed => other.DoneAsync(closed, Reopen, closed.RowVersion),
+            quote => Assert.Equal((QuoteStatus.Sent, null), (quote.Status, quote.CloseKind)));
+        var sending = await SentQuoteAsync();
+        await RepeatedAsync(
+            () => admin.ActAsync(sending, Revise, sending.RowVersion), draft => other.SentAsync(draft),
+            quote => Assert.Equal((2, true), (quote.Current.No, quote.Current.SentAt is not null)));
+        var deleting = await SentQuoteAsync();
+        await RepeatedAsync(
+            () => admin.ActAsync(deleting, Revise, deleting.RowVersion), async draft => await ReadAsync(await other.DiscardAsync(draft)),
+            quote => Assert.Equal((1, null), (quote.Current.No, quote.DraftRevisionNo)));
+    }
+
+    /// <summary>A draft deleted while it is saved or sent: whoever came second is refused.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Of_a_deletion_of_the_draft_and_a_save_or_a_sending_at_once_one_is_done(bool saves)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        for (var round = 0; round < 10; round++)
+        {
+            var (made, form) = await DraftAsync(admin);
+            var sent = await admin.SentAsync(made);
+            var draft = await admin.DoneAsync(sent, Revise, sent.RowVersion);
+
+            var deleting = admin.DiscardAsync(draft);
+            var writing = saves ? admin.SaveDraftAsync(draft, form with { Subject = "Son" }) : admin.ActAsync(draft, Send, draft.Current.RowVersion);
+            var (deleted, written) = (await deleting, await writing);
+
+            Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], new[] { deleted.StatusCode, written.StatusCode }.Order());
+            var stands = await admin.QuoteAsync(made.Id);
+            Assert.Equal(deleted.StatusCode == HttpStatusCode.OK ? 1 : 2, stands.Revisions.Count);
+            Assert.Equal(stands.Revisions.Count, stands.Current.No);
+            Assert.Single(stands.Current.Lines);
+        }
+    }
+
     [Theory]
     [InlineData(Send)]
     [InlineData(Revise)]
@@ -324,6 +383,9 @@ public sealed class QuoteActionTests(OtomasyonApiFactory factory) : IClassFixtur
         var sent = await admin.SentAsync((await DraftAsync(admin)).Quote);
         var (line, unsent) = (sent.Current.Lines[0].Id, (await DraftAsync(admin)).Quote);
         var ofQuote = $"WHERE QuoteId = '{sent.Id}'";
+        // Without lines, so that no foreign key stops the deletion first.
+        var empty = await admin.CreateQuoteAsync(Form(await admin.CreateCustomerAsync()));
+        await MarkSentAsync(factory, empty.Id);
 
         foreach (var sql in new[]
         {
@@ -334,6 +396,16 @@ public sealed class QuoteActionTests(OtomasyonApiFactory factory) : IClassFixtur
             $"UPDATE crm.QuoteLines SET RevisionId = (SELECT Id FROM crm.QuoteRevisions WHERE QuoteId = '{unsent.Id}'), [LineNo] = 9 WHERE Id = '{line}'",
             $"UPDATE crm.QuoteLines SET RevisionId = (SELECT Id FROM crm.QuoteRevisions {ofQuote}), [LineNo] = 9 WHERE Id = '{unsent.Current.Lines[0].Id}'",
             $"DELETE crm.QuoteLines WHERE Id = '{line}'",
+            // Every collation passes over spaces at the end, and over the case of a currency.
+            $"UPDATE crm.QuoteLines SET Description = Description + N'  ' WHERE Id = '{line}'",
+            $"UPDATE crm.QuoteLines SET Currency = 'try' WHERE Id = '{line}'",
+            $"""
+            INSERT crm.QuoteLines (Id, RevisionId, [LineNo], Description, Quantity, UnitId, UnitName, Currency, VatRate)
+            SELECT NEWID(), RevisionId, 9, Description, Quantity, UnitId, UnitName, Currency, VatRate FROM crm.QuoteLines WHERE Id = '{line}'
+            """,
+            $"DELETE crm.QuoteRevisions WHERE QuoteId = '{empty.Id}'",
+            $"UPDATE crm.QuoteEvents SET Note = 'x' {ofQuote}",
+            $"DELETE crm.QuoteEvents {ofQuote}",
         })
         {
             Assert.Equal(50001, (await Assert.ThrowsAsync<SqlException>(() => ReportingModuleTests.ScalarAsync(factory, sql + "; SELECT 1"))).Number);
@@ -345,14 +417,16 @@ public sealed class QuoteActionTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal(sent.Current.Lines[0], stands.Current.Lines[0] with { OrderProductId = null });
     }
 
-    /// <summary>A column added to the lines later must be guarded too.</summary>
+    /// <summary>A column added to the lines later must be guarded too, a text by its bytes.</summary>
     [Fact]
     public async Task The_guard_of_the_lines_names_every_column_but_the_tied_card() =>
         Assert.Equal(0, await ReportingModuleTests.ScalarAsync(
             factory,
             """
             SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID('crm.QuoteLines') AND name <> 'OrderProductId'
-              AND CHARINDEX('[' + name + ']', ISNULL(OBJECT_DEFINITION(OBJECT_ID('crm.TR_QuoteLines_Sent')), '')) = 0
+              AND CHARINDEX(
+                CASE WHEN collation_name IS NULL THEN '[' + name + ']' ELSE 'CONVERT(varbinary(max), [' + name + '])' END,
+                ISNULL(OBJECT_DEFINITION(OBJECT_ID('crm.TR_QuoteLines_Sent')), '')) = 0
             """));
 
     [Fact]
@@ -410,6 +484,28 @@ public sealed class QuoteActionTests(OtomasyonApiFactory factory) : IClassFixtur
 
     private async Task<HttpClient> SignedInAsync(HttpClient admin, params string[] permissions) =>
         (await factory.SignedInWithAsync(admin, "teklif." + Guid.NewGuid().ToString("N")[..8], permissions)).Client;
+}
+
+/// <summary>The way back of the migrations of the quotes' actions, on a database of its own.</summary>
+public sealed class QuoteMigrationTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
+{
+    [Fact]
+    public async Task The_guards_go_down_with_their_migration_and_come_back_with_it()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        await admin.SentAsync(await admin.CreateQuoteAsync(Form(await admin.CreateCustomerAsync(), Text((await admin.CreateUnitAsync()).Id))));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var migrator = scope.ServiceProvider.GetRequiredService<CrmDbContext>().GetService<IMigrator>();
+        Task<int> TriggersAsync() => ReportingModuleTests.ScalarAsync(
+            factory, "SELECT COUNT(*) FROM sys.triggers t JOIN sys.tables o ON o.object_id = t.parent_id WHERE SCHEMA_NAME(o.schema_id) = 'crm'");
+        var before = await TriggersAsync();
+
+        await migrator.MigrateAsync("Quotes", TestContext.Current.CancellationToken);
+        Assert.Equal((3, 0), (before, await TriggersAsync()));
+
+        await migrator.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(before, await TriggersAsync());
+    }
 }
 
 /// <summary>Until when a quote may be sent and is valid: the day turns at midnight in Istanbul, which is 21:00 of the server's clock.</summary>
