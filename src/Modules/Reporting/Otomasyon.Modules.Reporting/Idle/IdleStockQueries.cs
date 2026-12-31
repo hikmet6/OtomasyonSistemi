@@ -64,7 +64,7 @@ internal sealed class IdleStockQueries(
         }
 
         var cutoff = day.Today.AddDays(-filter.Days);
-        var start = ReportRules.StartOf(cutoff);
+        var start = IstanbulTime.StartOf(cutoff);
         var recent = Demand(scope).Where(l => l.CreatedAt >= start);
         return await Goods(filter, scope)
             .GroupBy(b => new { b.ProductId, b.InternalCode })

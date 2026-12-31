@@ -204,7 +204,7 @@ internal sealed class PurchaseQueries(
 
         // The last so many Istanbul days, today included.
         Task<IReadOnlyList<ProductDemand>> SoldAsync(int period) => sales.DemandAsync(
-            ReportRules.StartOf(day.Today.AddDays(1 - period)), ReportRules.StartOf(day.Today.AddDays(1)), branchIds, cancellationToken);
+            IstanbulTime.StartOf(day.Today.AddDays(1 - period)), IstanbulTime.StartOf(day.Today.AddDays(1)), branchIds, cancellationToken);
     }
 
     /// <summary>

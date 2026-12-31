@@ -56,14 +56,14 @@ internal sealed class ReportQuery(IReadOnlyDictionary<string, string> parameters
         Read(name, text => System.Enum.TryParse<TEnum>(text, ignoreCase: true, out var value) && System.Enum.IsDefined(value) ? value : (TEnum?)null);
 
     /// <summary>
-    /// A day, <c>yyyy-MM-dd</c>, between <see cref="ReportRules.FirstDay"/> and <see cref="ReportRules.LastDay"/>: a day
+    /// A day, <c>yyyy-MM-dd</c>, between <see cref="ReportDays.First"/> and <see cref="ReportDays.Last"/>: a day
     /// outside them is refused (400) rather than left to overflow when it becomes an instant (review 15, M-2).
     /// </summary>
     public DateOnly? Date(string name)
     {
         var date = Read(name, text => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ? parsed : (DateOnly?)null);
-        return date is { } day && (day < ReportRules.FirstDay || day > ReportRules.LastDay)
-            ? throw ReportRefusedException.Invalid(name, ReportRules.DateRangeMessage)
+        return ReportDays.Outside(date)
+            ? throw ReportRefusedException.Invalid(name, ReportDays.RangeMessage)
             : date;
     }
 
@@ -95,10 +95,10 @@ internal sealed class ReportQuery(IReadOnlyDictionary<string, string> parameters
         var to = Date(toName);
         if (from > to)
         {
-            throw ReportRefusedException.Invalid(toName, ReportRules.BackwardsMessage);
+            throw ReportRefusedException.Invalid(toName, ReportDays.BackwardsMessage);
         }
 
-        return (from is { } first ? ReportRules.StartOf(first) : null, to is { } last ? ReportRules.StartOf(last.AddDays(1)) : null);
+        return (from is { } first ? IstanbulTime.StartOf(first) : null, to is { } last ? IstanbulTime.StartOf(last.AddDays(1)) : null);
     }
 
     private T? Read<T>(string name, Func<string, T?> parse)
@@ -120,26 +120,11 @@ internal sealed class ReportDay(TimeProvider clock)
     public int Since(DateOnly day) => Today.DayNumber - day.DayNumber;
 }
 
-/// <summary>The reports' fixed texts and small pure rules.</summary>
+/// <summary>The reports' fixed texts.</summary>
 internal static class ReportRules
 {
     public const string BadFilterMessage = "Süzgeç geçersiz; sayfayı yenileyip yeniden deneyin.";
 
-    public const string BackwardsMessage = "Bitiş tarihi başlangıçtan önce olamaz.";
-
-    public const string DateRangeMessage = "Tarih 01.01.2000 ile 31.12.2100 arasında olmalı.";
-
-    public static readonly DateOnly FirstDay = new(2000, 1, 1);
-
-    public static readonly DateOnly LastDay = new(2100, 12, 31);
-
     /// <summary>The same words as the stock reads of Inventory (Raf Sorgula, Ürün Ara).</summary>
     public const string NoStockAccessMessage = "Bu lokasyonun stoğuna erişiminiz yok.";
-
-    /// <summary>The instant an Istanbul day starts (local midnight).</summary>
-    public static DateTimeOffset StartOf(DateOnly day)
-    {
-        var midnight = day.ToDateTime(TimeOnly.MinValue);
-        return new DateTimeOffset(midnight, IstanbulTime.Zone.GetUtcOffset(midnight));
-    }
 }

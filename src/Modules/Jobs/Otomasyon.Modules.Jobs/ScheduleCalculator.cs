@@ -31,9 +31,5 @@ internal static class ScheduleCalculator
         return InstantOf(day, time);
     }
 
-    private static DateTimeOffset InstantOf(DateOnly day, TimeOnly time)
-    {
-        var local = day.ToDateTime(time);
-        return new DateTimeOffset(local, IstanbulTime.Zone.GetUtcOffset(local)).ToUniversalTime();
-    }
+    private static DateTimeOffset InstantOf(DateOnly day, TimeOnly time) => IstanbulTime.At(day, time).ToUniversalTime();
 }
