@@ -5,7 +5,6 @@ using Otomasyon.Modules.Catalog.Equivalence;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
-using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.SharedKernel;
 using Otomasyon.SharedKernel.Live;
 
@@ -13,18 +12,17 @@ namespace Otomasyon.Modules.Catalog.Writing;
 
 /// <summary>
 /// Writes stock cards (Stok Kartı): the one place the card rules live (validation, barcodes, alternative codes, units,
-/// location levels, the internal code from the category counter, the row-version check). Reading stays in the endpoints.
+/// location levels, the internal code from the category counter, the row-version check). What the rules look up comes from an
+/// <see cref="ICardReferences"/>, so a card from the screen and one from a file go through the same ones. Reading stays in the
+/// endpoints.
 /// </summary>
 internal sealed class ProductWriter(
     CatalogDbContext db,
     ICompanyDirectory company,
-    IBranchDirectory branches,
-    IPartyDirectory parties,
     BaseCodeWriter baseCodes,
-    ProductEquivalence equivalence,
+    QueriedReferences queried,
     ICatalogChangeFeed feed,
     IStockUsage stockUsage,
-    EquivalenceSnapshots snapshots,
     Search.ICatalogSearchIndex searchIndex,
     ILiveSignals live)
 {
@@ -40,13 +38,13 @@ internal sealed class ProductWriter(
     private BaseCode? opened;
 
     /// <summary>Set while an import checks or writes cards (<see cref="ValidateManyAsync"/>, <see cref="WriteManyAsync"/>).</summary>
-    private BulkState? bulk;
+    private PreloadedReferences? preloaded;
 
     /// <param name="canSetPrice">Whether the caller may see (and so set) the list price; otherwise the price fields are kept.</param>
     public async Task<WriteResult<Product>> CreateAsync(SaveProductRequest request, bool canSetPrice, CancellationToken cancellationToken)
     {
         var product = new Product { Id = Guid.CreateVersion7() };
-        if (await ApplyAsync(request, product, canSetPrice, cancellationToken) is { } problem)
+        if (await ApplyAsync(request, product, canSetPrice, queried, cancellationToken) is { } problem)
         {
             return problem;
         }
@@ -78,7 +76,7 @@ internal sealed class ProductWriter(
             return locked;
         }
 
-        if (await ApplyAsync(request, product, canSetPrice, cancellationToken) is { } problem)
+        if (await ApplyAsync(request, product, canSetPrice, queried, cancellationToken) is { } problem)
         {
             return problem;
         }
@@ -110,15 +108,15 @@ internal sealed class ProductWriter(
     public async Task<IReadOnlyList<BulkCardResult>> ValidateManyAsync(
         IReadOnlyList<BulkCard> cards, bool canSetPrice, IReadOnlySet<Guid>? pendingBrandIds, CancellationToken cancellationToken)
     {
-        await BeginBulkAsync(pendingBrandIds, writing: false, cancellationToken);
+        var references = await PreloadedAsync(pendingBrandIds, writing: false, cancellationToken);
         var results = new List<BulkCardResult>();
         var existing = await LoadExistingAsync(cards, cancellationToken);
-        await LoadLookupsAsync(cards, cancellationToken);
+        await references.LoadForAsync(cards, cancellationToken);
         foreach (var card in cards)
         {
             var product = card.ExistingId is { } id ? existing.GetValueOrDefault(id) : new Product { Id = Guid.CreateVersion7() };
             results.Add(product is null ? new BulkCardResult(WriteError.NotFound)
-                : new BulkCardResult(await CheckAsync(card, product, canSetPrice, cancellationToken)));
+                : new BulkCardResult(await CheckAsync(card, product, canSetPrice, references, cancellationToken)));
         }
 
         db.ChangeTracker.Clear();
@@ -134,13 +132,13 @@ internal sealed class ProductWriter(
     /// </summary>
     public async Task<IReadOnlyList<BulkCardResult>> WriteManyAsync(IReadOnlyList<BulkCard> cards, bool canSetPrice, CancellationToken cancellationToken)
     {
-        await BeginBulkAsync(bulk?.PendingBrands, writing: true, cancellationToken);
-        bulk!.Barcodes.Clear();
-        var openedBefore = bulk.Opened.Count;
+        var references = await PreloadedAsync(preloaded?.PendingBrands, writing: true, cancellationToken);
+        references.ForgetFileBarcodes();
+        var openedBefore = references.Opened.Count;
         var taken = await FindByKeysAsync(
             cards.Where(c => c.ExistingId is null).Select(c => (c.Request.BrandId, CodeNormalizer.Normalize(c.Request.Designation))), cancellationToken);
         var existing = await LoadExistingAsync(cards, cancellationToken);
-        await LoadLookupsAsync(cards, cancellationToken);
+        await references.LoadForAsync(cards, cancellationToken);
         var results = new List<BulkCardResult>();
         var created = new List<Product>();
         foreach (var card in cards)
@@ -158,7 +156,7 @@ internal sealed class ProductWriter(
                 continue;
             }
 
-            var problem = await CheckAsync(card, product, canSetPrice, cancellationToken);
+            var problem = await CheckAsync(card, product, canSetPrice, references, cancellationToken);
             results.Add(new BulkCardResult(problem, Product: product));
             if (problem is not null)
             {
@@ -181,7 +179,7 @@ internal sealed class ProductWriter(
         if (results.Any(r => r.Error is not null))
         {
             db.ChangeTracker.Clear();
-            bulk.ForgetOpenedAfter(openedBefore);
+            references.ForgetOpenedAfter(openedBefore);
             return results;
         }
 
@@ -189,7 +187,7 @@ internal sealed class ProductWriter(
         foreach (var group in created.GroupBy(p => p.CategoryId))
         {
             var numbers = await db.NextNumbersAsync(group.Key, group.Count(), cancellationToken);
-            var prefix = bulk.Categories[group.Key];
+            var prefix = references.CodePrefixOf(group.Key);
             foreach (var (product, number) in group.Zip(numbers))
             {
                 product.CompanyId = companyId;
@@ -210,7 +208,7 @@ internal sealed class ProductWriter(
 
         if (saveProblem is not null)
         {
-            bulk.ForgetOpenedAfter(openedBefore);
+            references.ForgetOpenedAfter(openedBefore);
         }
 
         return saveProblem is null ? results : [.. results.Select(r => r.Exists ? r : new BulkCardResult(saveProblem))];
@@ -225,7 +223,7 @@ internal sealed class ProductWriter(
     public async Task<IReadOnlyList<WriteError?>> LevelsManyAsync(
         IReadOnlyList<(Guid ProductId, IReadOnlyList<LocationLevel> Levels)> cards, bool write, CancellationToken cancellationToken)
     {
-        await BeginBulkAsync(null, writing: write, cancellationToken);
+        var references = await PreloadedAsync(null, writing: write, cancellationToken);
         var ids = cards.Select(c => c.ProductId).Distinct().ToList();
         var query = db.Products.Include(p => p.LocationLevels).Where(p => ids.Contains(p.Id));
         var products = await (write ? query : query.AsNoTracking()).ToDictionaryAsync(p => p.Id, cancellationToken);
@@ -238,7 +236,7 @@ internal sealed class ProductWriter(
                 continue;
             }
 
-            var (levels, problem) = await LevelsAsync(requested, cancellationToken);
+            var (levels, problem) = await LevelsAsync(requested, references, cancellationToken);
             if (problem is not null)
             {
                 results.Add(WriteError.Invalid("locationLevels", problem));
@@ -274,7 +272,7 @@ internal sealed class ProductWriter(
         WriteManyAsync([.. requests.Select(r => new BulkCard(r))], canSetPrice, cancellationToken);
 
     /// <summary>The base codes the checked or written cards opened (or would open), as written, in order.</summary>
-    public IReadOnlyList<OpenedBaseCode> OpenedBaseCodes => bulk?.Opened ?? [];
+    public IReadOnlyList<OpenedBaseCode> OpenedBaseCodes => preloaded?.Opened ?? [];
 
     /// <summary>
     /// The cards already there for the (brand, normalized full code) keys: one query per brand and up to 1000 codes, never
@@ -308,17 +306,18 @@ internal sealed class ProductWriter(
     {
         await searchIndex.RebuildAsync(cancellationToken);
         live.Publish(LiveSignal.Everything(LiveTopic.Catalog));
-        bulk = null;
+        preloaded = null;
     }
 
-    private async Task<WriteError?> CheckAsync(BulkCard card, Product product, bool canSetPrice, CancellationToken cancellationToken)
+    private async Task<WriteError?> CheckAsync(
+        BulkCard card, Product product, bool canSetPrice, PreloadedReferences references, CancellationToken cancellationToken)
     {
         if (card.ExistingId is not null && await StockLockAsync(product, card.Request, cancellationToken) is { } locked)
         {
             return locked;
         }
 
-        return await ApplyAsync(card.Request, product, canSetPrice, cancellationToken);
+        return await ApplyAsync(card.Request, product, canSetPrice, references, cancellationToken);
     }
 
     private async Task<Dictionary<Guid, Product>> LoadExistingAsync(IReadOnlyList<BulkCard> cards, CancellationToken cancellationToken)
@@ -333,163 +332,18 @@ internal sealed class ProductWriter(
     }
 
     /// <summary>
-    /// The barcodes and suppliers the cards of one call name, read in a few queries (1000 values each) instead of one per
-    /// card: who holds each barcode now, and each named supplier (issue 13 fix round, engine I-4).
+    /// What the import has read, for the phase it is in. A dry run's (with the base codes it would open) is dropped before
+    /// writing: the write reads the tables again (<see cref="PreloadedReferences"/>). Only the pending brands go over.
     /// </summary>
-    private async Task LoadLookupsAsync(IReadOnlyList<BulkCard> cards, CancellationToken cancellationToken)
+    private async Task<PreloadedReferences> PreloadedAsync(IReadOnlySet<Guid>? pendingBrandIds, bool writing, CancellationToken cancellationToken)
     {
-        var batch = bulk!;
-        batch.TakenBarcodes.Clear();
-        var barcodes = cards.SelectMany(c => c.Request.Barcodes ?? []).Select(b => b?.Trim() ?? string.Empty)
-            .Where(b => b.Length is > 0 and <= ProductRules.BarcodeLength).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        foreach (var chunk in barcodes.Chunk(1000))
+        if (preloaded is { } current && current.Writing == writing)
         {
-            var rows = await db.Set<ProductBarcode>().AsNoTracking().Where(b => chunk.Contains(b.Barcode))
-                .Select(b => new { b.Barcode, b.ProductId }).ToListAsync(cancellationToken);
-            foreach (var row in rows)
-            {
-                batch.TakenBarcodes.TryAdd(row.Barcode, row.ProductId);
-            }
+            current.PendingBrands = pendingBrandIds ?? current.PendingBrands;
+            return current;
         }
 
-        batch.ChosenBaseCodes.Clear();
-        var chosen = cards.Select(c => c.Request.BaseCodeId).OfType<Guid>().Distinct().ToList();
-        foreach (var chunk in chosen.Chunk(1000))
-        {
-            foreach (var row in await db.BaseCodes.AsNoTracking().Where(b => chunk.Contains(b.Id)).Select(b => new { b.Id, b.CategoryId }).ToListAsync(cancellationToken))
-            {
-                batch.ChosenBaseCodes[row.Id] = row.CategoryId;
-            }
-        }
-
-        var suppliers = cards.Select(c => c.Request.PreferredSupplierId).OfType<Guid>().Where(id => !batch.Suppliers.ContainsKey(id)).Distinct().ToList();
-        if (suppliers.Count > 0)
-        {
-            foreach (var (id, supplier) in await parties.FindManyAsync(suppliers, cancellationToken))
-            {
-                batch.Suppliers[id] = supplier;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Loads the small reference tables once per import, so a card costs no query for its category, brand or unit. A dry
-    /// run's state (base codes it would open) is dropped before writing: the write reads the tables again. Within one phase
-    /// the tables are not read again: a brand, unit or supplier deactivated while a long write runs is still accepted for
-    /// its later parts (the same as a screen save that started before the change).
-    /// </summary>
-    private async Task BeginBulkAsync(IReadOnlySet<Guid>? pendingBrandIds, bool writing, CancellationToken cancellationToken)
-    {
-        if (bulk is not null && bulk.Writing != writing)
-        {
-            bulk = null;
-        }
-
-        if (bulk is not null)
-        {
-            bulk.PendingBrands = pendingBrandIds ?? bulk.PendingBrands;
-            return;
-        }
-
-        var brands = await db.Brands.AsNoTracking().Select(b => new { b.Id, b.IsActive }).ToListAsync(cancellationToken);
-        bulk = new BulkState
-        {
-            Categories = await db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.CodePrefix, cancellationToken),
-            AllBrands = [.. brands.Select(b => b.Id)],
-            ActiveBrands = [.. brands.Where(b => b.IsActive).Select(b => b.Id)],
-            Units = [.. await db.Units.AsNoTracking().Select(u => u.Id).ToListAsync(cancellationToken)],
-            PendingBrands = pendingBrandIds ?? new HashSet<Guid>(),
-            Writing = writing,
-        };
-    }
-
-    /// <summary>The parse with one dictionary for the whole import, read again only when a card names a category or brand it lacks.</summary>
-    private async Task<(DesignationParse Parse, long Version)> BulkParseAsync(string designation, Guid categoryId, Guid brandId, CancellationToken cancellationToken)
-    {
-        var batch = bulk!;
-        if (batch.Dictionary is not { } dictionary || dictionary.Category(categoryId) is null
-            || (!dictionary.BrandNames.ContainsKey(brandId) && !batch.PendingBrands.Contains(brandId)))
-        {
-            dictionary = await snapshots.GetAsync(db, categoryId, batch.PendingBrands.Contains(brandId) ? null : brandId, cancellationToken);
-            batch.Dictionary = dictionary;
-        }
-
-        return (DesignationParser.Parse(designation, categoryId, brandId, dictionary), dictionary.Version);
-    }
-
-    /// <summary>The category's base codes, read once per import; those opened by the import are added as they open.</summary>
-    private async Task<Guid?> BulkBaseCodeAsync(Guid categoryId, string canonical, CancellationToken cancellationToken)
-    {
-        var batch = bulk!;
-        if (!batch.BaseCodes.TryGetValue(categoryId, out var codes))
-        {
-            codes = await db.BaseCodes.AsNoTracking().Where(b => b.CategoryId == categoryId).ToDictionaryAsync(b => b.CanonicalCode, b => b.Id, StringComparer.Ordinal, cancellationToken);
-            batch.BaseCodes[categoryId] = codes;
-        }
-
-        return codes.TryGetValue(canonical, out var id) ? id : null;
-    }
-
-    private async Task<bool> BranchExistsAsync(Guid branchId, CancellationToken cancellationToken)
-    {
-        if (bulk is not { } batch)
-        {
-            return await branches.ExistsAsync(branchId, cancellationToken);
-        }
-
-        if (!batch.Branches.TryGetValue(branchId, out var exists))
-        {
-            exists = await branches.ExistsAsync(branchId, cancellationToken);
-            batch.Branches[branchId] = exists;
-        }
-
-        return exists;
-    }
-
-    /// <summary>What an import keeps for the length of the request: the reference tables and what it has seen so far.</summary>
-    private sealed class BulkState
-    {
-        public required Dictionary<Guid, string> Categories { get; init; }
-
-        public required HashSet<Guid> AllBrands { get; init; }
-
-        public required HashSet<Guid> ActiveBrands { get; init; }
-
-        public required HashSet<Guid> Units { get; init; }
-
-        public required IReadOnlySet<Guid> PendingBrands { get; set; }
-
-        public Dictionary<Guid, Dictionary<string, Guid>> BaseCodes { get; } = [];
-
-        public List<OpenedBaseCode> Opened { get; } = [];
-
-        public Dictionary<string, Guid> Barcodes { get; } = new(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>Who holds each barcode of the current call in the database (read per call: another card may take one meanwhile).</summary>
-        public Dictionary<string, Guid> TakenBarcodes { get; } = new(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>The suppliers named so far, read once per phase of the import.</summary>
-        public Dictionary<Guid, PartyReference> Suppliers { get; } = [];
-
-        /// <summary>The category of each base code the cards of the current call name (an update carries its card's base code).</summary>
-        public Dictionary<Guid, Guid> ChosenBaseCodes { get; } = [];
-
-        public Dictionary<Guid, bool> Branches { get; } = [];
-
-        public EquivalenceDictionary? Dictionary { get; set; }
-
-        public bool Writing { get; init; }
-
-        /// <summary>Forgets the base codes opened since <paramref name="count"/>: their save did not happen.</summary>
-        public void ForgetOpenedAfter(int count)
-        {
-            foreach (var lost in Opened.Skip(count))
-            {
-                BaseCodes[lost.CategoryId].Remove(lost.CanonicalCode);
-            }
-
-            Opened.RemoveRange(count, Opened.Count - count);
-        }
+        return preloaded = await queried.PreloadAsync(pendingBrandIds ?? new HashSet<Guid>(), writing, cancellationToken);
     }
 
     /// <summary>
@@ -567,7 +421,8 @@ internal sealed class ProductWriter(
     }
 
     /// <summary>Checks the request and, when it is fine, copies it onto the card; otherwise returns the error.</summary>
-    private async Task<WriteError?> ApplyAsync(SaveProductRequest request, Product product, bool canSetPrice, CancellationToken cancellationToken)
+    private async Task<WriteError?> ApplyAsync(
+        SaveProductRequest request, Product product, bool canSetPrice, ICardReferences references, CancellationToken cancellationToken)
     {
         var designation = DefinitionRules.Text(request.Designation, ProductRules.DesignationLength);
         var normalized = CodeNormalizer.Normalize(designation);
@@ -601,9 +456,7 @@ internal sealed class ProductWriter(
         var categoryId = request.CategoryId;
         if (request.BaseCodeId is { } baseCodeId)
         {
-            var baseCategory = bulk is { } chosenBases && chosenBases.ChosenBaseCodes.TryGetValue(baseCodeId, out var chosenBase)
-                ? chosenBase
-                : await db.BaseCodes.AsNoTracking().Where(b => b.Id == baseCodeId).Select(b => (Guid?)b.CategoryId).SingleOrDefaultAsync(cancellationToken);
+            var baseCategory = await references.CategoryOfBaseCodeAsync(baseCodeId, cancellationToken);
             if (baseCategory is null)
             {
                 return WriteError.Invalid("baseCodeId", "Ana kod bulunamadı.");
@@ -617,27 +470,22 @@ internal sealed class ProductWriter(
             categoryId = baseCategory;
         }
 
-        if (categoryId is not { } category
-            || !(bulk is { } known ? known.Categories.ContainsKey(category) : await db.Categories.AnyAsync(c => c.Id == category, cancellationToken)))
+        if (categoryId is not { } category || !await references.CategoryExistsAsync(category, cancellationToken))
         {
             return WriteError.Invalid("categoryId", "Kategori seçin.");
         }
 
-        var brandAllowed = bulk is { } batchBrands
-            ? batchBrands.ActiveBrands.Contains(request.BrandId) || batchBrands.PendingBrands.Contains(request.BrandId)
-                || (request.BrandId == product.BrandId && batchBrands.AllBrands.Contains(request.BrandId))
-            : await db.Brands.AnyAsync(b => b.Id == request.BrandId && (b.IsActive || b.Id == product.BrandId), cancellationToken);
-        if (!brandAllowed)
+        if (!await references.BrandAllowedAsync(request.BrandId, product.BrandId, cancellationToken))
         {
             return WriteError.Invalid("brandId", "Marka bulunamadı ya da pasif.");
         }
 
-        if (!(bulk is { } batchUnits ? batchUnits.Units.Contains(request.UnitId) : await db.Units.AnyAsync(u => u.Id == request.UnitId, cancellationToken)))
+        if (!await references.UnitExistsAsync(request.UnitId, cancellationToken))
         {
             return WriteError.Invalid("unitId", "Birim bulunamadı.");
         }
 
-        var derived = await DeriveBaseCodeAsync(designation, category, request.BrandId, request.BaseCodeId, cancellationToken);
+        var derived = await DeriveBaseCodeAsync(designation, category, request.BrandId, request.BaseCodeId, references, cancellationToken);
         if (derived.Problem is { } baseCodeProblem)
         {
             return baseCodeProblem;
@@ -666,13 +514,12 @@ internal sealed class ProductWriter(
         }
 
         if (request.PreferredSupplierId is { } supplierId && supplierId != product.PreferredSupplierId
-            && (bulk is { } batchSuppliers ? batchSuppliers.Suppliers.GetValueOrDefault(supplierId) : await parties.FindAsync(supplierId, cancellationToken))
-                is not { IsSupplier: true, IsActive: true })
+            && await references.SupplierAsync(supplierId, cancellationToken) is not { IsSupplier: true, IsActive: true })
         {
             return WriteError.Invalid("preferredSupplierId", "Tercih edilen tedarikçi, tedarikçi olarak işaretli, aktif bir cari olmalı.");
         }
 
-        var barcodes = await BarcodesAsync(request.Barcodes, product.Id, cancellationToken);
+        var barcodes = await BarcodesAsync(request.Barcodes, product.Id, references, cancellationToken);
         if (barcodes.Problem is not null)
         {
             return WriteError.Invalid("barcodes", barcodes.Problem);
@@ -684,13 +531,13 @@ internal sealed class ProductWriter(
             return WriteError.Invalid("altCodes", altProblem);
         }
 
-        var units = await UnitsAsync(request.Units, request.UnitId, cancellationToken);
+        var units = await UnitsAsync(request.Units, request.UnitId, references, cancellationToken);
         if (units.Problem is not null)
         {
             return WriteError.Invalid("units", units.Problem);
         }
 
-        var levels = await LevelsAsync(request.LocationLevels, cancellationToken);
+        var levels = await LevelsAsync(request.LocationLevels, references, cancellationToken);
         if (levels.Problem is not null)
         {
             return WriteError.Invalid("locationLevels", levels.Problem);
@@ -725,21 +572,16 @@ internal sealed class ProductWriter(
     /// kept by hand) the chosen one is kept, or none.
     /// </summary>
     private async Task<Derivation> DeriveBaseCodeAsync(
-        string designation, Guid categoryId, Guid brandId, Guid? chosenId, CancellationToken cancellationToken)
+        string designation, Guid categoryId, Guid brandId, Guid? chosenId, ICardReferences references, CancellationToken cancellationToken)
     {
-        var (parse, version) = bulk is null
-            ? await equivalence.ReadAsync(designation, categoryId, brandId, cancellationToken)
-            : await BulkParseAsync(designation, categoryId, brandId, cancellationToken);
+        var (parse, version) = await references.ParseAsync(designation, categoryId, brandId, cancellationToken);
         if (parse is not { BaseCode: { } canonical, BaseCodeDerivable: true })
         {
             return new(chosenId, parse, version, null);
         }
 
         var written = parse.BeltCode ?? canonical;
-        var existing = bulk is null
-            ? await db.BaseCodes.AsNoTracking()
-                .Where(b => b.CategoryId == categoryId && b.CanonicalCode == canonical).Select(b => (Guid?)b.Id).SingleOrDefaultAsync(cancellationToken)
-            : await BulkBaseCodeAsync(categoryId, canonical, cancellationToken);
+        var existing = await references.FindBaseCodeAsync(categoryId, canonical, cancellationToken);
         if (chosenId is { } chosen && chosen != existing)
         {
             var chosenCode = await db.BaseCodes.AsNoTracking().Where(b => b.Id == chosen).Select(b => b.Code).SingleAsync(cancellationToken);
@@ -758,19 +600,14 @@ internal sealed class ProductWriter(
         }
 
         opened = added.Value;
-        if (bulk is { } batch)
-        {
-            batch.BaseCodes[categoryId][canonical] = added.Value!.Id;
-            batch.Opened.Add(new OpenedBaseCode(categoryId, written, canonical));
-        }
-
+        references.BaseCodeOpened(added.Value!.Id, new OpenedBaseCode(categoryId, written, canonical));
         return new(added.Value!.Id, parse, version, null);
     }
 
     private sealed record Derivation(Guid? BaseCodeId, DesignationParse Parse, long Version, WriteError? Problem);
 
     private async Task<(List<string> Value, string? Problem)> BarcodesAsync(
-        IReadOnlyList<string>? requested, Guid productId, CancellationToken cancellationToken)
+        IReadOnlyList<string>? requested, Guid productId, ICardReferences references, CancellationToken cancellationToken)
     {
         var barcodes = new List<string>();
         foreach (var text in requested ?? [])
@@ -804,24 +641,12 @@ internal sealed class ProductWriter(
             return (barcodes, null);
         }
 
-        if (bulk is { } batch)
+        return await references.BarcodeOwnerAsync(barcodes, productId, cancellationToken) switch
         {
-            if (barcodes.FirstOrDefault(b => batch.Barcodes.TryGetValue(b, out var owner) && owner != productId) is { } twice)
-            {
-                return ([], $"\"{twice}\" barkodu dosyada başka bir kartta da yazılı.");
-            }
-
-            foreach (var barcode in barcodes)
-            {
-                batch.Barcodes[barcode] = productId;
-            }
-        }
-
-        var taken = bulk is { } loaded
-            ? barcodes.FirstOrDefault(b => loaded.TakenBarcodes.TryGetValue(b, out var owner) && owner != productId)
-            : await db.Set<ProductBarcode>().Where(b => barcodes.Contains(b.Barcode) && b.ProductId != productId)
-                .Select(b => b.Barcode).FirstOrDefaultAsync(cancellationToken);
-        return taken is null ? (barcodes, null) : ([], $"\"{taken}\" barkodu başka bir kartta kayıtlı.");
+            null => (barcodes, null),
+            { InFile: true } twice => ([], $"\"{twice.Barcode}\" barkodu dosyada başka bir kartta da yazılı."),
+            { } taken => ([], $"\"{taken.Barcode}\" barkodu başka bir kartta kayıtlı."),
+        };
     }
 
     private static List<(string Code, string Normalized, AltCodeKind Kind)> AltCodesOf(IReadOnlyList<AltCode>? requested, out string? problem)
@@ -860,7 +685,7 @@ internal sealed class ProductWriter(
     }
 
     private async Task<(List<ProductUnit> Value, string? Problem)> UnitsAsync(
-        IReadOnlyList<ProductUnit>? requested, Guid baseUnitId, CancellationToken cancellationToken)
+        IReadOnlyList<ProductUnit>? requested, Guid baseUnitId, ICardReferences references, CancellationToken cancellationToken)
     {
         var units = requested ?? [];
         if (units.Count > ProductRules.MaxUnits)
@@ -887,8 +712,7 @@ internal sealed class ProductWriter(
         }
 
         var ids = units.Select(u => u.UnitId).ToList();
-        if (ids.Count > 0
-            && (bulk is { } batch ? !ids.All(batch.Units.Contains) : await db.Units.CountAsync(u => ids.Contains(u.Id), cancellationToken) != ids.Count))
+        if (ids.Count > 0 && !await references.UnitsExistAsync(ids, cancellationToken))
         {
             return ([], "Ek birimlerden biri bulunamadı.");
         }
@@ -897,7 +721,7 @@ internal sealed class ProductWriter(
     }
 
     private async Task<(List<LocationLevel> Value, string? Problem)> LevelsAsync(
-        IReadOnlyList<LocationLevel>? requested, CancellationToken cancellationToken)
+        IReadOnlyList<LocationLevel>? requested, ICardReferences references, CancellationToken cancellationToken)
     {
         var levels = new List<LocationLevel>();
         foreach (var level in requested ?? [])
@@ -922,7 +746,7 @@ internal sealed class ProductWriter(
                 return ([], "Bir lokasyon için birden çok min/maks yazılmış.");
             }
 
-            if (!await BranchExistsAsync(level.BranchId, cancellationToken))
+            if (!await references.BranchExistsAsync(level.BranchId, cancellationToken))
             {
                 return ([], "Lokasyon bulunamadı.");
             }
