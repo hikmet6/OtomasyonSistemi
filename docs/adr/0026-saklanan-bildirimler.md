@@ -54,7 +54,7 @@ Sıradan bir satış hiçbir ek sorgu yapmaz; kimsenin beklemediği bir giriş t
 - **Rozet Bekleyen İşler toplamıdır; her belge bir kez sayılır.** Sipariş ve transfer özetleri, kullanıcının gördüğü satırlar üzerinden tekrar sayısını verir (`Repeated`); istemci bunu düşer, sonuç en büyük satırdan küçük olmaz. Toplama, teslim ve gecikme tek iştir; gelen malı tahsis etmek ayrı iştir.
 - Okunmamış bildirim rozete eklenmez, **yalnız bir noktadır** (sayısı panelde).
 - Bildirime basmak okundu yapar; paneli açmak yapmaz. "Tümünü okundu say" görülen en yeniye kadardır.
-- Pencere **30 gündür**. Hiçbir satır silinmez (silme T2-14'tedir).
+- Pencere **30 gündür**. Hiçbir satır kendiliğinden silinmez. **Not (2026-12-31):** eski bildirimleri silen iş vardır, kapalı başlar (ADR 0027).
 
 ## Considered Options
 

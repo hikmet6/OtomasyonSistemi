@@ -1,7 +1,7 @@
 # 18 – Canlıya geçiş
 
 Status: ready-for-human
-Blocked by: 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17 ve T2'nin bütün işleri (`.scratch/t2-is-akislari/` 01–13)
+Blocked by: 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 12, 13, 14, 15, 16, 17 ve T2'nin bütün işleri (`.scratch/t2-is-akislari/` 01–14)
 
 ## Kapsam
 
@@ -82,3 +82,8 @@ ADR 0006
 - "Perakende" carisi ilk açılışta cari serisinden bir kod alır. Başka kurulumda hazırlanmış bir cari Excel'inde o kod başka bir unvanla geçerse satır reddedilir; Kod sütunu boş bırakılır (ADR 0021).
 
 **2026-12-30 — fiyat ondalığı (ADR 0018, 0013).** Göç çifti `WidenDerivedPrices` (Inventory) ve `ReadDerivedPrices` (Reporting). Dörtten çok ondalıklı ilk birim fiyat yazıldıktan sonra (ör. 12'lik kutusu 100 TRY olan ilk kutu satışı ya da alışı) Inventory göçü geri dönmez (THROW 50010); tek yol yedekten dönmektir. Geri dönüşten önce, Reporting göçüne dokunmadan buna bakılır.
+
+**2026-12-31 — T2-14'ten (zamanlanmış işler, ADR 0027).**
+- Bir iş açılacaksa gece yedeği **03:00'ten önce** alınır (ör. 02:00): işin o gece sildiği kayıtlar yedekte bulunur. İşin saati ekrandan değiştirilirse yedek yine ondan önce olmalı.
+- Göçler yeni bir şema ekler: `jobs`.
+- Bir iş çalışırken servis yeniden başlatılırsa (dağıtım dahil) çalışma "Yarıda kaldı" olur ve kendiliğinden yinelenmez; kalanı sonraki çalışma siler.

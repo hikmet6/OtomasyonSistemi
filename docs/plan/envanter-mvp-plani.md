@@ -178,7 +178,7 @@ src/
     Otomasyon.Infrastructure         EF Core tabanı, outbox, audit interceptor, Excel (ClosedXML), QR (QRCoder)
   Modules/<Ad>/Otomasyon.Modules.<Ad>            Domain + Application + Infrastructure + Endpoints (internal)
   Modules/<Ad>/Otomasyon.Modules.<Ad>.Contracts  Dışarıya açık DTO'lar, arayüzler, entegrasyon olayları
-     Ad ∈ { Identity, Organization, Parties, Catalog, Inventory, Reporting }
+     Ad ∈ { Identity, Organization, Parties, Catalog, Inventory, Reporting, Jobs }
 tests/
   Otomasyon.Modules.Catalog.Tests     Eşdeğerlik, ayrıştırma, arama katmanları, kayış ve ölçü araması
   Otomasyon.Modules.Inventory.Tests   Stok kuralları ve belge yaşam döngüleri (TDD)

@@ -355,19 +355,27 @@ Kullanıcının kutucuktaki yıldızla ana sayfaya sabitlediği ekran ya da rapo
 _Avoid_: yer imi, sık kullanılan
 
 **Bekleyen İşler** (Pending work):
-Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, teslim tarihi geçen sipariş, bekleyen ürünü gelen sipariş, toplanacak sipariş, teslim bekleyen mal, toplanacak, araç bekleyen ve gelecek **Transfer**, transfer farkı, açık ve onay bekleyen sayım, sayımı başlamamış **Sayım Görevi**, kontrol bekleyen mal kabul, açık uyuşmazlık, raflanacak mal, rafa geri alınacak mal, onay bekleyen cihaz, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Zilin üstündeki sayı bu toplamdır ve bir belgeyi bir iş için bir kez sayar (aynı siparişte toplanacak, teslim bekleyen ve gecikme bir iştir; satırlar kendi sayılarını korur). Okunmamış **Bildirim** sayıya eklenmez, nokta olarak görünür. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
+Kullanıcıyı bekleyen işlerin sayılı listesi (süresi dolan ayırma, teslim tarihi geçen sipariş, bekleyen ürünü gelen sipariş, toplanacak sipariş, teslim bekleyen mal, toplanacak, araç bekleyen ve gelecek **Transfer**, transfer farkı, açık ve onay bekleyen sayım, sayımı başlamamış **Sayım Görevi**, kontrol bekleyen mal kabul, açık uyuşmazlık, raflanacak mal, rafa geri alınacak mal, onay bekleyen cihaz, hata alan **Zamanlanmış İş**, tanımsız ek): ana sayfa paneli, bildirim zili ve Görevler sayfası aynı sayaçları gösterir. Yalnız kullanıcının izni olan kaynaklar sayılır, sıfır satır gösterilmez ve her sayım toplamda bir kez sayılır. Zilin üstündeki sayı bu toplamdır ve bir belgeyi bir iş için bir kez sayar (aynı siparişte toplanacak, teslim bekleyen ve gecikme bir iştir; satırlar kendi sayılarını korur). Okunmamış **Bildirim** sayıya eklenmez, nokta olarak görünür. Sayaçlar **Canlı Güncelleme** ile kendiliğinden yenilenir.
 _Avoid_: görev listesi, bildirim
 
 **Bildirim** (Notification):
 Eylem isteyen bir olayın saklanan haberi: acil sipariş (ya da acil depo isteği), gelen transfer, mal kabul uyuşmazlığı, onay bekleyen sayım, beklenen mal geldi. Zil panelinde ve `/bildirimler`'de son 30 gün görünür. Olayın lokasyonunda o işi görme izni olana gider (olayı yapana gitmez; gelen mal bildirimi ona da gider); okundu bilgisi kişiye bağlıdır. İş bitince listede "Tamamlandı" gibi bir sözcükle durur ve okunmamış sayılmaz (ADR 0026). **Bekleyen İşler** sayacından ayrıdır.
 _Avoid_: uyarı, mesaj, push
 
+**Zamanlanmış İş** (Scheduled job, `IScheduledJob`, `JobSchedule`):
+Sunucunun belirlenen sıklık ve İstanbul saatinde kendiliğinden yaptığı, uygulamayla gelen iş (bugün: eski dağıtım listelerini ve eski bildirimleri silme). Yönetici açar, kapatır, süresini ve saatini belirler, "Şimdi çalıştır" der (`/zamanlanmis-isler`). Varsayılan olarak kapalıdır; hiçbiri stok, satış, mal kabul ya da sayım kaydı silmez (ADR 0027). Yedek bunlardan biri değildir.
+_Avoid_: job (arayüzde), görev (**Sayım Görevi** başkadır), otomasyon
+
+**Çalışma Geçmişi** (Run history, `JobRun`):
+Bir **Zamanlanmış İş**'in her çalışmasının kaydı: planlı mı elle mi, kim, ne zaman, ne kadar sürdü, kaç kayıt sildi, sonucu (çalışıyor, başarılı, hata, yarıda kaldı). Silinmez.
+_Avoid_: log, günlük
+
 **Canlı Güncelleme** (Live update):
 Sunucunun bağlı cihazlara "bir şey değişti" dediği ince **Sinyal**; veri taşımaz, açık ekran yetkili ve lokasyon denetimli uçtan değişen kısmı yeniden okur. Yalnız ilgili izni ve lokasyonu olan kullanıcıya gider; izin alınınca, cihaz iptal edilince ya da kullanıcı pasife alınınca bağlantı kesilir. Bağlantı kopunca üst çubukta soluk bir simge çıkar, dönünce her ekran bir kez tazelenir. Formlar canlı yenilenmez (girdi bozulmasın); liste ikinci sayfaya inildiyse "Liste değişti · Yenile" şeridi çıkar.
 _Avoid_: bildirim, push, anlık veri
 
 **Sinyal / Konu** (Live signal, topic):
-**Canlı Güncelleme**'nin tek mesajı ve türü: `Stock = 1`, `Reservations = 2`, `Counts = 3`, `Devices = 4`, `Catalog = 5`, `Receiving = 7`, `Putaway = 8`, `Picking = 9`, `Transfers = 10`, `Notifications = 11` (`Access = 6` yalnız sunucu içidir). Sinyal ürün, raf ve lokasyon kimliklerini (en çok 50; fazlası "geniş": o konudaki her şeyi yeniden oku) taşır, miktar ya da ad taşımaz. `Reservations` müşteri siparişlerinin konusudur. Konu numaraları değişmez; yeni konu yeni numara alır.
+**Canlı Güncelleme**'nin tek mesajı ve türü: `Stock = 1`, `Reservations = 2`, `Counts = 3`, `Devices = 4`, `Catalog = 5`, `Receiving = 7`, `Putaway = 8`, `Picking = 9`, `Transfers = 10`, `Notifications = 11`, `Jobs = 12` (`Access = 6` yalnız sunucu içidir). Sinyal ürün, raf ve lokasyon kimliklerini (en çok 50; fazlası "geniş": o konudaki her şeyi yeniden oku) taşır, miktar ya da ad taşımaz. `Reservations` müşteri siparişlerinin konusudur. Konu numaraları değişmez; yeni konu yeni numara alır.
 _Avoid_: olay, event (stok yazıldı olayı Inventory içidir)
 
 **Tara** (Scan):
