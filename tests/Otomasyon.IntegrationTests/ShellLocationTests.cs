@@ -32,7 +32,7 @@ public sealed class ShellLocationTests
     {
         var world = new World { Device = new CurrentDeviceResponse(Guid.NewGuid(), "Tezgâh", Channels.Phone, null) };
         var shell = world.Shell();
-        await shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.CountsView));
+        await shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.BinsView, InventoryPermissions.CountsView));
         Assert.NotEmpty(world.Pending.Rows);
         Assert.NotNull(shell.DeviceLine);
 
@@ -95,7 +95,7 @@ public sealed class ShellLocationTests
     {
         var world = new World();
         var shell = world.Shell();
-        await shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.CountsView));
+        await shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.BinsView, InventoryPermissions.CountsView));
         var reads = world.CountBranches.Count;
 
         world.Transport.Send(LiveSignal.Everything(LiveTopic.Counts));
@@ -115,7 +115,7 @@ public sealed class ShellLocationTests
     {
         var world = new World();
         var shell = world.Shell();
-        await shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.CountsView, IdentityPermissions.DevicesView));
+        await shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.BinsView, InventoryPermissions.CountsView, IdentityPermissions.DevicesView));
         Assert.Contains(world.Pending.Rows, r => r.Source.Key == "cihaz-onay");
         var gate = new TaskCompletionSource();
         world.BranchGate = gate;
@@ -140,7 +140,7 @@ public sealed class ShellLocationTests
         var gate = new TaskCompletionSource();
         var world = new World { BranchGate = gate };
         var shell = world.Shell();
-        var user = User("yonetici", InventoryPermissions.StockView, InventoryPermissions.CountsView);
+        var user = User("yonetici", InventoryPermissions.StockView, InventoryPermissions.BinsView, InventoryPermissions.CountsView);
 
         var starts = Enumerable.Range(0, 7).Select(_ => shell.StartAsync(user)).ToList();
         gate.SetResult();
@@ -158,11 +158,11 @@ public sealed class ShellLocationTests
         var gate = new TaskCompletionSource();
         var world = new World { BranchGate = gate, Device = new CurrentDeviceResponse(Guid.NewGuid(), "Tezgâh", Channels.Phone, null) };
         var shell = world.Shell();
-        var first = shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.CountsView, IdentityPermissions.DevicesView));
+        var first = shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.BinsView, InventoryPermissions.CountsView, IdentityPermissions.DevicesView));
 
         shell.Stop();
         world.Device = new CurrentDeviceResponse(Guid.NewGuid(), "Depo telefonu", Channels.Phone, null);
-        await shell.StartAsync(User("satis", InventoryPermissions.StockView, InventoryPermissions.CountsView));
+        await shell.StartAsync(User("satis", InventoryPermissions.StockView, InventoryPermissions.BinsView, InventoryPermissions.CountsView));
         gate.SetResult();
         await first;
         await world.Pending.RefreshAsync();
@@ -194,7 +194,7 @@ public sealed class ShellLocationTests
     {
         var world = new World();
         var shell = world.Shell();
-        await shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.CountsView));
+        await shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.BinsView, InventoryPermissions.CountsView));
 
         await world.Location.RememberAsync(Magaza.BranchId);
         await world.Pending.Idle();
@@ -209,8 +209,8 @@ public sealed class ShellLocationTests
     {
         var world = new World();
         var shell = world.Shell();
-        await shell.StartAsync(User("telefon", InventoryPermissions.CountsView));
-        var calls = world.CountBranches.Count;
+        await shell.StartAsync(User("telefon", InventoryPermissions.ReservationsView));
+        Assert.Equal([null], world.OrderBranches);
 
         await world.Location.RememberAsync(Depo.BranchId);
         await world.Pending.Idle();
@@ -218,7 +218,7 @@ public sealed class ShellLocationTests
         Assert.Null(shell.Current);
         Assert.Equal(ShellLocation.AllLocations, shell.Title);
         Assert.Null(world.Pending.BranchId);
-        Assert.Equal(calls, world.CountBranches.Count);
+        Assert.Equal([null], world.OrderBranches);
     }
 
     private static ClaimsPrincipal User(string name, params string[] permissions) =>
@@ -232,7 +232,11 @@ public sealed class ShellLocationTests
         public World()
         {
             Pending = new PendingWork(
-                Fake.Of<IOrdersClient>((_, _) => Task.FromResult<object>(ApiResult<OrderSummary>.Success(new(0, 0)))),
+                Fake.Of<IOrdersClient>((_, args) =>
+                {
+                    OrderBranches.Add((Guid?)args[0]);
+                    return Task.FromResult<object>(ApiResult<OrderSummary>.Success(new(0, 0)));
+                }),
                 Fake.Of<ICountsClient>(Counts),
                 Fake.Of<IIdentityAdminClient>(Devices),
                 Fake.Of<IEquivalenceClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")),
@@ -272,6 +276,8 @@ public sealed class ShellLocationTests
 
 
         public List<Guid?> CountBranches { get; } = [];
+
+        public List<Guid?> OrderBranches { get; } = [];
 
         public ShellLocation Shell() =>
             new(Fake.Of<IStockClient>(Branches), Location, Pending, new DeviceOnly(this), new PendingLive(Live, Pending, Feed, Clock), Feed);

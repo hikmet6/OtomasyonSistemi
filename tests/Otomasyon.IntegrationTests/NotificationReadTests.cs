@@ -46,7 +46,7 @@ public sealed class NotificationReadTests(OtomasyonApiFactory factory) : IClassF
     [
         InventoryPermissions.ReservationsView, PickListPermissions.Execute, TransferPermissions.View, TransferPermissions.Receive, InventoryPermissions.ReceivingView,
         InventoryPermissions.ReceivingApprove, InventoryPermissions.CountsView, InventoryPermissions.CountsApprove, InventoryPermissions.ReservationsCreate,
-        InventoryPermissions.ReservationsDeliver,
+        InventoryPermissions.ReservationsDeliver, InventoryPermissions.BinsView, InventoryPermissions.StockView,
     ];
 
     [Theory]
@@ -491,7 +491,7 @@ public sealed class NotificationReadTests(OtomasyonApiFactory factory) : IClassF
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         var priced = OrderTestData.Order(world, customer.Id, new OperationLine(product, 7) { UnitPrice = 1234.5m }) with { Priority = OrderPriority.Urgent };
         var order = (await world.Admin.ReservedAsync(priced)).Order.Header;
-        using var client = await world.OperatorAsync([.. Orders, InventoryPermissions.CountsView, InventoryPermissions.CountsApprove, InventoryPermissions.PriceView]);
+        using var client = await world.OperatorAsync([.. Orders, InventoryPermissions.CountsView, InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.CountsApprove, InventoryPermissions.PriceView]);
         using var raw = await client.GetAsync("/api/notifications", Ct);
 
         Assert.Equal(

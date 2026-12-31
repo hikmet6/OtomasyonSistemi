@@ -6,6 +6,7 @@ using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
+using Otomasyon.Web.Ui.Navigation;
 using Otomasyon.Web.Ui.Pending;
 
 namespace Otomasyon.IntegrationTests;
@@ -20,9 +21,12 @@ public sealed class PendingWorkTests
 
     private static readonly string[] Everything =
     [
-        InventoryPermissions.ReservationsView, InventoryPermissions.CountsView, InventoryPermissions.CountsApprove,
+        InventoryPermissions.ReservationsView, InventoryPermissions.CountsView, InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.CountsApprove,
         IdentityPermissions.DevicesView, CatalogPermissions.EquivalenceView,
     ];
+
+    /// <summary>Who may open Raf Sayımı: the screen reads the shelves and the stock too.</summary>
+    private static readonly string[] CountReader = [InventoryPermissions.CountsView, InventoryPermissions.BinsView, InventoryPermissions.StockView];
 
     private static readonly string[] OrdersAndTransfers =
     [
@@ -48,8 +52,8 @@ public sealed class PendingWorkTests
 
     public static TheoryData<string, string[], string> SourcePermissions => new()
     {
-        { "sayim-onay", [InventoryPermissions.CountsView, InventoryPermissions.CountsApprove], "counts" },
-        { "sayim-gorevi", [InventoryPermissions.CountsView, InventoryPermissions.CountsPerform], "counts" },
+        { "sayim-onay", [InventoryPermissions.CountsView, InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.CountsApprove], "counts" },
+        { "sayim-gorevi", [InventoryPermissions.CountsView, InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.CountsPerform], "counts" },
         { "ayirma-suresi-dolan", [InventoryPermissions.ReservationsView], "reservations" },
         { "siparis-teslim-gecikti", [InventoryPermissions.ReservationsView], "reservations" },
         { "siparis-mal-geldi", [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsCreate], "reservations" },
@@ -59,8 +63,8 @@ public sealed class PendingWorkTests
         { "transfer-gelecek", [TransferPermissions.View, TransferPermissions.Receive], "transfers" },
         { "transfer-fark", [TransferPermissions.View, TransferPermissions.Resolve], "transfers" },
         { "teslim-bekleyen", [InventoryPermissions.ReservationsView, InventoryPermissions.ReservationsDeliver], "reservations" },
-        { "sayim-acik", [InventoryPermissions.CountsView], "counts" },
-        { "sayim-bayat", [InventoryPermissions.CountsView], "counts" },
+        { "sayim-acik", [InventoryPermissions.CountsView, InventoryPermissions.BinsView, InventoryPermissions.StockView], "counts" },
+        { "sayim-bayat", [InventoryPermissions.CountsView, InventoryPermissions.BinsView, InventoryPermissions.StockView], "counts" },
         { "cihaz-onay", [IdentityPermissions.DevicesView], "devices" },
         { "tanimsiz-ek", [CatalogPermissions.EquivalenceView], "affixes" },
         { "mal-kabul-kontrol", [InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform], "receipts" },
@@ -132,10 +136,11 @@ public sealed class PendingWorkTests
         };
         var pending = world.Pending();
 
-        await pending.UseAsync(OrdersAndTransfers.Append(InventoryPermissions.CountsView).Contains, Depo);
+        await pending.UseAsync(OrdersAndTransfers.Concat(CountReader).Contains, Depo);
 
-        Assert.Equal([1, 2, 3, 4, 2, 4, 3, 2, 1, 2], pending.Rows.Select(r => r.Count));
-        Assert.Equal((12 - 5) + (10 - 2) + 2, pending.Total);
+        // After the goods that came, one document to put back: who may count and send transfers may open that screen too.
+        Assert.Equal([1, 2, 3, 1, 4, 2, 4, 3, 2, 1, 2], pending.Rows.Select(r => r.Count));
+        Assert.Equal((12 - 5) + (10 - 2) + 1 + 2, pending.Total);
     }
 
     /// <summary>A summary that was not read has no rows in the sum, so nothing is taken off for it, not even what the read before said.</summary>
@@ -211,6 +216,22 @@ public sealed class PendingWorkTests
             ["sayim-onay", "siparis-mal-geldi", "teslim-bekleyen", "toplanacak", "transfer-gelecek", "transfer-toplanacak", "uyusmazlik-acik"],
             PendingRows.Notified.Select(r => r.Key).Order());
         Assert.All(PendingRows.Notified, r => Assert.Equal(sources[r.Key].Permissions.Order(), r.Permissions.Order()));
+    }
+
+    /// <summary>A count's row leads to Raf Sayımı, so whoever has the row has the screen in the menu, and with nothing less.</summary>
+    [Fact]
+    public void The_count_rows_are_only_for_who_can_open_the_count_screen()
+    {
+        var rows = PendingWork.Sources.Where(s => s.Route.StartsWith("/sayim", StringComparison.Ordinal)).ToList();
+        string[] held = [.. CountReader, InventoryPermissions.CountsPerform, InventoryPermissions.CountsApprove];
+
+        Assert.Equal(4, rows.Count);
+        Assert.All(rows, r => Assert.True(r.IsFor(held.Contains), r.Key));
+        Assert.All(held, left =>
+        {
+            bool Has(string permission) => permission != left && held.Contains(permission);
+            Assert.All(rows.Where(r => r.IsFor(Has)), r => Assert.True(ScreenCatalog.CanCount(Has), $"{r.Key} without {left}"));
+        });
     }
 
     [Fact]
@@ -416,7 +437,7 @@ public sealed class PendingWorkTests
         var world = new World { Counts = new(Open: 2, PendingApproval: 1, Stale: 2) };
         var pending = world.Pending();
 
-        await pending.UseAsync(k => k is InventoryPermissions.CountsView or InventoryPermissions.CountsApprove, Depo);
+        await pending.UseAsync(k => CountReader.Contains(k) || k == InventoryPermissions.CountsApprove, Depo);
 
         Assert.Equal([("sayim-onay", 1), ("sayim-acik", 1), ("sayim-bayat", 2)], pending.Rows.Select(r => (r.Source.Key, r.Count)));
         Assert.Equal(PendingTexts.AmongOpen, pending.Rows.Single(r => r.Source.Key == "sayim-bayat").Note);
@@ -429,7 +450,7 @@ public sealed class PendingWorkTests
     {
         var world = new World { Counts = new(Open: 1, PendingApproval: 0, Stale: 0, OpenTasks: 3, TasksToCount: 2) };
         var pending = world.Pending();
-        string[] granted = [InventoryPermissions.CountsView, InventoryPermissions.CountsPerform, InventoryPermissions.CountsApprove];
+        string[] granted = [.. CountReader, InventoryPermissions.CountsPerform, InventoryPermissions.CountsApprove];
 
         await pending.UseAsync(granted.Contains, Depo);
 
@@ -444,7 +465,7 @@ public sealed class PendingWorkTests
         var world = new World { Counts = new(Open: 3, PendingApproval: 2, Stale: 0) };
         var pending = world.Pending();
 
-        await pending.UseAsync(k => k == InventoryPermissions.CountsView, Depo);
+        await pending.UseAsync(CountReader.Contains, Depo);
 
         Assert.Equal(["sayim-acik"], pending.Rows.Select(r => r.Source.Key));
     }
@@ -474,7 +495,7 @@ public sealed class PendingWorkTests
         var world = new World { Counts = new(1, 0, 0), Gate = gate };
         var pending = world.Pending();
 
-        var first = pending.UseAsync(k => k == InventoryPermissions.CountsView, Depo);
+        var first = pending.UseAsync(CountReader.Contains, Depo);
         var second = pending.RefreshAsync();
         var third = pending.RefreshAsync();
         gate.SetResult();
@@ -494,7 +515,7 @@ public sealed class PendingWorkTests
         var changes = 0;
         pending.Changed += () => changes++;
 
-        var slow = pending.UseAsync(k => k == InventoryPermissions.CountsView, Depo);
+        var slow = pending.UseAsync(CountReader.Contains, Depo);
         world.Gate = null;
         await pending.SetBranchAsync(other);
         world.ReleaseFirst();
@@ -531,7 +552,7 @@ public sealed class PendingWorkTests
     {
         var world = new World { Counts = new(Open: 4, PendingApproval: 0, Stale: 0), Gate = new TaskCompletionSource() };
         var pending = world.Pending();
-        var first = pending.UseAsync(k => k == InventoryPermissions.CountsView, Depo);
+        var first = pending.UseAsync(CountReader.Contains, Depo);
 
         pending.Reset();
         world.ReleaseFirst();
@@ -549,7 +570,7 @@ public sealed class PendingWorkTests
         await pending.UseAsync(Everything.Contains, Depo);
 
         pending.Reset();
-        await pending.UseAsync(k => k == InventoryPermissions.CountsView, null);
+        await pending.UseAsync(CountReader.Contains, null);
 
         Assert.Equal([("sayim-acik", 2)], pending.Rows.Select(r => (r.Source.Key, r.Count)));
         Assert.Equal([Depo, null], world.CountBranches);
@@ -563,7 +584,7 @@ public sealed class PendingWorkTests
         await pending.RefreshIfOlderAsync(TimeSpan.FromMinutes(1), DateTimeOffset.UtcNow.AddHours(1));
         Assert.Equal(0, world.Calls);
 
-        await pending.UseAsync(k => k == InventoryPermissions.CountsView, Depo);
+        await pending.UseAsync(CountReader.Contains, Depo);
         var read = pending.ReadAt!.Value;
         await pending.RefreshIfOlderAsync(TimeSpan.FromMinutes(1), read.AddSeconds(59));
         Assert.Equal(1, world.Calls);
@@ -578,7 +599,7 @@ public sealed class PendingWorkTests
         var world = new World { Counts = new(Open: 1, PendingApproval: 0, Stale: 0), DevicesForbidden = true };
         var pending = world.Pending();
 
-        await pending.UseAsync(k => k is InventoryPermissions.CountsView or IdentityPermissions.DevicesView, Depo);
+        await pending.UseAsync(k => CountReader.Contains(k) || k == IdentityPermissions.DevicesView, Depo);
 
         Assert.Equal(["sayim-acik"], pending.Rows.Select(r => r.Source.Key));
         Assert.Null(pending.RefusedNote);

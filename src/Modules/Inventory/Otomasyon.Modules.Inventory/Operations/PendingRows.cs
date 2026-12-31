@@ -60,7 +60,8 @@ internal static class PendingRows
 
     public static readonly PendingRowRule OpenDiscrepancies = new("uyusmazlik-acik", InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingApprove);
 
-    public static readonly PendingRowRule CountsToApprove = new("sayim-onay", InventoryPermissions.CountsView, InventoryPermissions.CountsApprove);
+    public static readonly PendingRowRule CountsToApprove =
+        new("sayim-onay", InventoryPermissions.CountsView, InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.CountsApprove);
 
     /// <summary>The rows the order summary fills.</summary>
     public static IReadOnlyList<PendingRowRule> Orders { get; } = [ExpiredReservations, OverdueOrders, ArrivedOrders, ToPick, AwaitingDelivery];

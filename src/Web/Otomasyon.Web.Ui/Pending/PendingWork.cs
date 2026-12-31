@@ -146,14 +146,17 @@ public sealed class PendingWork
         this.equivalence = equivalence;
     }
 
+    /// <summary>What Raf Sayımı needs, where the rows of the counts lead: <see cref="ScreenCatalog.CanCount"/>, as the server's rows can name it too.</summary>
+    private static readonly string[] CountScreen = [InventoryPermissions.CountsView, InventoryPermissions.BinsView, InventoryPermissions.StockView];
+
     /// <summary>The sources in the order the panel lists them: a count that waits for approval first, it can lock shelves.</summary>
     public static IReadOnlyList<PendingSource> Sources { get; } =
     [
-        new("sayim-onay", "Onay bekleyen sayım", [InventoryPermissions.CountsView, InventoryPermissions.CountsApprove], PendingRoutes.CountApproval,
+        new("sayim-onay", "Onay bekleyen sayım", [.. CountScreen, InventoryPermissions.CountsApprove], PendingRoutes.CountApproval,
             false, async reads => Map(await reads.CountSummary(), s => new PendingCount(s.PendingApproval, s.LocksEntry && s.PendingApproval > 0,
                 s.LocksEntry ? PendingTexts.LocksShelves : null))),
         // A shelf that is being counted is in "Açık sayım" (T2-05, K12).
-        new("sayim-gorevi", "Sayım görevi", [InventoryPermissions.CountsView, InventoryPermissions.CountsPerform], PendingRoutes.CountTasks,
+        new("sayim-gorevi", "Sayım görevi", [.. CountScreen, InventoryPermissions.CountsPerform], PendingRoutes.CountTasks,
             false, async reads => Map(await reads.CountSummary(), s => new PendingCount(s.TasksToCount))),
         new("ayirma-suresi-dolan", "Süresi dolan ayırma", [InventoryPermissions.ReservationsView], PendingRoutes.ExpiredReservations,
             false, async reads => Map(await reads.OrderSummary(), s => Of(s, s.Expired))),
@@ -184,9 +187,9 @@ public sealed class PendingWork
             PendingRoutes.TransfersIncoming, false, async reads => Map(await reads.TransferSummary(), s => Of(s, s.Incoming))),
         new("transfer-fark", "Transfer farkı", [TransferPermissions.View, TransferPermissions.Resolve],
             PendingRoutes.TransferDifferences, false, async reads => Map(await reads.TransferSummary(), s => Of(s, s.Differences))),
-        new("sayim-acik", "Açık sayım", [InventoryPermissions.CountsView], PendingRoutes.Counts,
+        new("sayim-acik", "Açık sayım", CountScreen, PendingRoutes.Counts,
             false, async reads => Map(await reads.CountSummary(), s => new PendingCount(Math.Max(0, s.Open - s.PendingApproval)))),
-        new("sayim-bayat", "24 saati geçen açık sayım", [InventoryPermissions.CountsView], PendingRoutes.Counts,
+        new("sayim-bayat", "24 saati geçen açık sayım", CountScreen, PendingRoutes.Counts,
             false, async reads => Map(await reads.CountSummary(), s => new PendingCount(s.Stale, Note: PendingTexts.AmongOpen)), PartOfTotal: false),
         new("cihaz-onay", "Onay bekleyen cihaz", [IdentityPermissions.DevicesView], PendingRoutes.Devices,
             true, async reads => Map(await reads.Devices(), list => new PendingCount(list.Count(d => d.Status == DeviceStatus.Pending)))),

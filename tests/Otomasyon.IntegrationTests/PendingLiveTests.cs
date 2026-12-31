@@ -21,7 +21,7 @@ public sealed class PendingLiveTests
 {
     private static readonly string[] Everything =
     [
-        InventoryPermissions.ReservationsView, InventoryPermissions.CountsView, InventoryPermissions.CountsApprove,
+        InventoryPermissions.ReservationsView, InventoryPermissions.CountsView, InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.CountsApprove,
         IdentityPermissions.DevicesView, CatalogPermissions.EquivalenceView, InventoryPermissions.ReceivingView, InventoryPermissions.ReceivingPerform,
         PutawayPermissions.View, PutawayPermissions.Perform, TransferPermissions.View, TransferPermissions.Receive,
     ];

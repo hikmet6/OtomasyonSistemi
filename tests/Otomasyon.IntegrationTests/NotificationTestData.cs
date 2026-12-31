@@ -208,7 +208,7 @@ internal static class NotificationCases
                 var count = (await shop.Admin.StartedAsync(shop.Bin("B-01").Id)).Header;
                 await shop.Admin.CountedAsync(count.Id, CountTestData.Pile(first, 1, shop.Boxed), CountTestData.Pile(first, 1, shop.Open), CountTestData.Pile(second, 1, shop.Boxed));
                 await shop.Admin.SubmittedAsync(count.Id);
-                return new(shop, NotificationKind.CountApproval, count.Id, [InventoryPermissions.CountsView, InventoryPermissions.CountsApprove], false,
+                return new(shop, NotificationKind.CountApproval, count.Id, [InventoryPermissions.CountsView, InventoryPermissions.BinsView, InventoryPermissions.StockView, InventoryPermissions.CountsApprove], false,
                     $"Onay bekleyen sayım: {count.Code} · B-01 · 2 ürün", ApprovedAsync, "Tamamlandı");
 
                 async Task ApprovedAsync()

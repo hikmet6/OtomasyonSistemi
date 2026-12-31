@@ -427,7 +427,8 @@ public sealed partial class NotificationScreenTests
 
         private async Task StartAsync()
         {
-            await Screen.Service<PendingWork>().UseAsync(k => k is InventoryPermissions.CountsView or InventoryPermissions.CountsApprove, null);
+            await Screen.Service<PendingWork>().UseAsync(
+                k => k is InventoryPermissions.CountsView or InventoryPermissions.BinsView or InventoryPermissions.StockView or InventoryPermissions.CountsApprove, null);
             await Feed.UseAsync();
         }
 
