@@ -19,20 +19,26 @@ internal sealed class DeadlockMaker(Func<string> connectionString) : DbCommandIn
 {
     private string verb = string.Empty;
     private string table = string.Empty;
+    private (string Verb, string Table)? after;
+    private bool reached;
     private int left;
     private Task other = Task.CompletedTask;
 
     /// <summary>How many deadlocks were made since <see cref="ArmAsync"/>.</summary>
     public int Made { get; private set; }
 
-    /// <summary>The next <paramref name="times"/> commands with this verb on this inventory table lose.</summary>
-    public async Task ArmAsync(string onVerb, string onTable, int times)
+    /// <summary>
+    /// The next <paramref name="times"/> commands with this verb on this inventory table lose; with <paramref name="onlyAfter"/> each
+    /// of them is the first one behind a command with that verb on that table, looked for anew after every loss.
+    /// </summary>
+    public async Task ArmAsync(string onVerb, string onTable, int times, (string Verb, string Table)? onlyAfter = null)
     {
         await using var connection = new SqlConnection(connectionString());
         await connection.OpenAsync();
         await RunAsync(connection, null,
             "IF OBJECT_ID('dbo.DeadlockBait') IS NULL BEGIN CREATE TABLE dbo.DeadlockBait (Id int PRIMARY KEY, N int NOT NULL); INSERT dbo.DeadlockBait VALUES (1, 0), (2, 0); END");
         (verb, table, left, Made) = (onVerb + " ", $"[inventory].[{onTable}]", times, 0);
+        (after, reached) = (onlyAfter, onlyAfter is null);
     }
 
     public void Disarm() => left = 0;
@@ -53,12 +59,23 @@ internal sealed class DeadlockMaker(Func<string> connectionString) : DbCommandIn
 
     private async Task MakeAsync(DbCommand command)
     {
-        if (left == 0
-            || !command.CommandText.Contains(verb, StringComparison.Ordinal) || !command.CommandText.Contains(table, StringComparison.Ordinal))
+        if (left == 0)
         {
             return;
         }
 
+        if (!reached)
+        {
+            reached = Is(command, after!.Value.Verb + " ", $"[inventory].[{after.Value.Table}]");
+            return;
+        }
+
+        if (!Is(command, verb, table))
+        {
+            return;
+        }
+
+        reached = after is null;
         left--;
         Made++;
         await other;
@@ -71,6 +88,9 @@ internal sealed class DeadlockMaker(Func<string> connectionString) : DbCommandIn
         other = FinishAsync(connection, transaction);
         command.CommandText = "UPDATE dbo.DeadlockBait SET N += 1 WHERE Id = 2;\n" + command.CommandText;
     }
+
+    private static bool Is(DbCommand command, string verb, string table) =>
+        command.CommandText.Contains(verb, StringComparison.Ordinal) && command.CommandText.Contains(table, StringComparison.Ordinal);
 
     private static async Task FinishAsync(SqlConnection connection, SqlTransaction transaction)
     {

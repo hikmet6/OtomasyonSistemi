@@ -75,6 +75,63 @@ public sealed class DocumentDeadlockTests(DocumentDeadlockApiFactory factory) : 
         await ToldAsync(step, rows, signals);
     }
 
+    /// <summary>
+    /// Lost at the read for arrivals, when the urgent order is told of but not yet stored: the next attempt forgets it, and does not
+    /// try to store it twice.
+    /// </summary>
+    [Theory]
+    [InlineData("order opened")]
+    [InlineData("order opened from the depot")]
+    public async Task What_a_lost_attempt_was_about_to_store_is_forgotten(string name)
+    {
+        var step = await StepAsync(name);
+        var (rows, signals) = (await NotificationsAsync(), factory.Signals.Count);
+        await factory.Deadlocks.ArmAsync("SELECT", "CustomerOrderLines", StockPosting.MaxAttempts - 1, onlyAfter: ("SELECT", "Notifications"));
+        using (var commands = new CommandCounter(factory, "InventoryDbContext"))
+        {
+            using var answer = await step.SendAsync();
+
+            Assert.Equal((StockPosting.MaxAttempts - 1, HttpStatusCode.Created), (factory.Deadlocks.Made, answer.StatusCode));
+            // Only the last attempt came as far as storing, and the index of the sequences did not send it back.
+            Assert.Single(commands.Texts, t => t.Contains("INSERT", StringComparison.Ordinal) && t.Contains("[inventory].[Notifications]", StringComparison.Ordinal));
+        }
+
+        await step.StandsAsync();
+        await ToldAsync(step, rows, signals);
+    }
+
+    /// <summary>
+    /// Lost while storing that goods arrived for an order, which is cancelled before the next attempt: that one tells nobody, so no
+    /// signal goes out either. A transfer adds its notifications right before it stores them, so it can be lost no earlier.
+    /// </summary>
+    [Theory]
+    [InlineData("order cancelled")]
+    [InlineData("transfer cancelled")]
+    public async Task A_location_only_a_lost_attempt_told_gets_no_signal(string name)
+    {
+        var step = await StepAsync(name);
+        var (world, order) = waiting!.Value;
+        var (rows, signals, gone) = (await NotificationsAsync(), factory.Signals.Count, 0);
+        await factory.Deadlocks.ArmAsync(step.Verb, step.Table, times: 1);
+        using (var commands = new CommandCounter(factory, "InventoryDbContext"))
+        {
+            commands.Before = text =>
+            {
+                if (gone == 0 && factory.Deadlocks.Made == 1 && text.StartsWith("UPDATE inventory.ProductAllocations SET Quantity = Quantity", StringComparison.Ordinal))
+                {
+                    gone = Task.Run(() => world.InventoryAsync(db => db.CustomerOrders.Where(o => o.Id == order)
+                        .ExecuteUpdateAsync(set => set.SetProperty(o => o.CancelledAt, DateTimeOffset.UtcNow), Ct)), Ct).GetAwaiter().GetResult();
+                }
+            };
+            using var answer = await step.SendAsync();
+            Assert.True(answer.IsSuccessStatusCode, $"{(int)answer.StatusCode}: {await answer.Content.ReadAsStringAsync(Ct)}");
+        }
+
+        Assert.Equal((1, 1), (factory.Deadlocks.Made, gone));
+        Assert.Equal(rows, await NotificationsAsync());
+        Assert.Equal(signals, factory.Signals.Count);
+    }
+
     /// <summary>The order stands when its depot's pick list is opened; that one, too, starts over by itself.</summary>
     [Fact]
     public async Task The_pick_list_a_fetch_opens_runs_again_too()
@@ -96,6 +153,7 @@ public sealed class DocumentDeadlockTests(DocumentDeadlockApiFactory factory) : 
     [InlineData("pick list of a transfer")]
     [InlineData("transfer")]
     [InlineData("order")]
+    [InlineData("order that fetches")]
     public async Task A_refused_step_says_why_and_has_written_nothing(string name)
     {
         var (send, status, message) = await RefusedStepAsync(name);
@@ -408,6 +466,11 @@ public sealed class DocumentDeadlockTests(DocumentDeadlockApiFactory factory) : 
                 var (_, bound, fetched) = await start.BoundAsync(5, 3);
                 await world.PostedAsync(bound.Picking(fetched, 1));
                 return (() => world.Admin.CancelTransferAsync(bound.Document.Id, "Mal hasarlı"), HttpStatusCode.Conflict, "önce rafa geri alın.");
+            case "order that fetches":
+                // By then the depot's allocation row of the product, which it never had, was opened.
+                var asking = await start.Target.OrderedAsync((product, 1));
+                var fetch = start.Fetch(asking, (product, 1));
+                return (() => start.Target.Admin.OrderActionAsync(asking.Header.Id, "fetches", fetch), HttpStatusCode.BadRequest, "Gönderen lokasyonda satılabilir 0 var.");
             default:
                 var order = (await world.OrderedAsync((product, 1))).Header;
                 return (() => world.Admin.OrderActionAsync(order.Id, "allocate", new AllocateOrderRequest(Key, order.Version)), HttpStatusCode.BadRequest,
