@@ -10,6 +10,7 @@ using Otomasyon.Modules.Inventory.Stock;
 using Otomasyon.Modules.Reporting;
 using Otomasyon.Modules.Reporting.Contracts;
 using Otomasyon.Modules.Reporting.Reservations;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -51,7 +52,7 @@ public sealed class OtherReportsTests(ClockApiFactory factory) : IClassFixture<C
     }
 
     /// <summary>Does the work at noon in Istanbul, so many days ago.</summary>
-    private Task<T> DaysAgoAsync<T>(int days, Func<Task<T>> work) => AtAsync(ReportRules.StartOf(Ago(days)).AddHours(12), work);
+    private Task<T> DaysAgoAsync<T>(int days, Func<Task<T>> work) => AtAsync(IstanbulTime.StartOf(Ago(days)).AddHours(12), work);
 
     /// <summary>Goods that came to the shelf so many days ago.</summary>
     private Task<PostedMovement> ReceivedAsync(StockWorld world, Guid productId, string bin, decimal quantity, int days, Guid? condition = null, string? lot = null) =>
@@ -121,7 +122,7 @@ public sealed class OtherReportsTests(ClockApiFactory factory) : IClassFixture<C
         await ReceivedAsync(world, after.Id, "AA01", 10, 200);
         await ReceivedAsync(world, onTheDay.Id, "AA01", 10, 100);
         await ReceivedAsync(world, dayLater.Id, "AA01", 10, 99);
-        var midnight = ReportRules.StartOf(Ago(100));
+        var midnight = IstanbulTime.StartOf(Ago(100));
         await AtAsync(midnight.AddSeconds(-30), () => world.SellAsync(before.Id, "AA01", 1));
         await AtAsync(midnight, () => world.SellAsync(after.Id, "AA01", 1));
 
@@ -263,7 +264,7 @@ public sealed class OtherReportsTests(ClockApiFactory factory) : IClassFixture<C
         var (depot, shop) = (route.Source, route.Target);
         var product = await depot.BearingAsync();
         // Received from a batch older than the records: the day it was typed in counts, not the day on the batch.
-        await AtAsync(ReportRules.StartOf(Ago(90)).AddHours(1), () => depot.ReceiveAsync(product.Id, "A-01", 10, Ago(400)));
+        await AtAsync(IstanbulTime.StartOf(Ago(90)).AddHours(1), () => depot.ReceiveAsync(product.Id, "A-01", 10, Ago(400)));
         await ReceivedAsync(depot, product.Id, "A-01", 1, 30);
         await DaysAgoAsync(41, () => route.PickedAsync(product.Id, 5));
         await DaysAgoAsync(41, () => route.SentAsync(product.Id, 5));
@@ -497,7 +498,7 @@ public sealed class OtherReportsTests(ClockApiFactory factory) : IClassFixture<C
         await world.ReceiveAsync(product.Id, "AA01", 5);
         var lastDay = Ago(-3);
         await HeldAsync(world, (await world.Admin.CreatePartyAsync(isSupplier: false)).Id, lastDay, (product.Id, 2));
-        var midnight = ReportRules.StartOf(lastDay.AddDays(1));
+        var midnight = IstanbulTime.StartOf(lastDay.AddDays(1));
         // Asked below the endpoint: a session does not outlive the days the clock is moved by.
         Task<ExpiredReservationList> Read() => AsUser.RunAsync(factory, world.AdminId, services => services.GetRequiredService<ExpiredReservationQueries>()
             .ListAsync(new ReportQuery(new Dictionary<string, string> { ["branchId"] = world.Branch.Id.ToString() }), Ct));

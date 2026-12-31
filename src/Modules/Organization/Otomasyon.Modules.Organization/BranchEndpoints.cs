@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Infrastructure.Persistence;
@@ -99,7 +98,7 @@ internal static class BranchEndpoints
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
+        catch (DbUpdateException exception) when (SqlErrors.IsUniqueViolation(exception))
         {
             // Another request created the same code between the check above and the save.
             return ApiProblems.Validation("code", "Bu kodlu bir lokasyon zaten var.");

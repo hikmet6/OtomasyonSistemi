@@ -1,7 +1,6 @@
 using System.Globalization;
-using Otomasyon.Modules.Catalog;
 
-namespace Otomasyon.Modules.Catalog.Tests;
+namespace Otomasyon.SharedKernel.Tests;
 
 public sealed class CodeNormalizerTests
 {

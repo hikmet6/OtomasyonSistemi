@@ -96,8 +96,37 @@ public sealed partial class ReportingBoundaryTests
     }
 
     /// <summary>
-    /// The schema list the two scans above match is written by hand. A new module's schema (T2's sales, for one) would slip
-    /// past both, so every <c>Schema</c> constant a module's DbContext declares must be on the list. Review 15 fix round, N-c.
+    /// No module but Reporting names another module's tables in its SQL, its migrations included: raw SQL would walk round
+    /// the contracts (ADR 0001) without a project reference that gives it away.
+    /// </summary>
+    [Fact]
+    public void Only_the_reporting_module_reads_another_modules_tables_in_SQL()
+    {
+        var violations = SolutionLayout.Modules
+            .Where(module => module != "Reporting")
+            .SelectMany(module =>
+            {
+                var files = Directory.EnumerateFiles(Path.Combine(SolutionLayout.RepoRoot, "src", "Modules", module), "*.*", SearchOption.AllDirectories)
+                    .Where(path => path.EndsWith(".cs", StringComparison.Ordinal) || path.EndsWith(".sql", StringComparison.Ordinal))
+                    .Where(path => !path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Any(segment => segment is "bin" or "obj"))
+                    .Select(path => (Path: path, Text: File.ReadAllText(path)))
+                    .ToList();
+                var own = files.Where(file => file.Path.EndsWith("DbContext.cs", StringComparison.Ordinal))
+                    .SelectMany(file => SchemaConstant().Matches(file.Text).Select(match => match.Groups["schema"].Value))
+                    .ToHashSet(StringComparer.Ordinal);
+                Assert.NotEmpty(own);
+                return files.SelectMany(file => SchemaInSql().Matches(file.Text)
+                    .Where(match => !own.Contains(match.Groups["schema"].Value))
+                    .Select(match => $"{Path.GetRelativePath(SolutionLayout.RepoRoot, file.Path)}: {match.Value}"));
+            })
+            .ToList();
+
+        Assert.Empty(violations);
+    }
+
+    /// <summary>
+    /// The schema list the scans above match is written by hand. A new module's schema (T2's sales, for one) would slip
+    /// past them, so every <c>Schema</c> constant a module's DbContext declares must be on the list. Review 15 fix round, N-c.
     /// </summary>
     [Fact]
     public void Every_module_schema_is_on_the_scans_list()
@@ -131,6 +160,13 @@ public sealed partial class ReportingBoundaryTests
     /// </summary>
     [GeneratedRegex(@"""(" + ModuleSchemas + @"|dbo)""|\[(" + ModuleSchemas + @"|dbo)\]")]
     private static partial Regex OtherSchemaInCode();
+
+    /// <summary>
+    /// A module's schema where SQL names a table: <c>[schema].</c>, or <c>schema.</c> after a keyword in capitals. A bare
+    /// <c>catalog.</c> and an indexer <c>x[jobs].</c> are C#.
+    /// </summary>
+    [GeneratedRegex(@"(?<![\w\])])\[(?<schema>" + ModuleSchemas + @")\]\s*\.|\b(?:FROM|JOIN|UPDATE|INTO)\s+(?<schema>" + ModuleSchemas + @")\s*\.")]
+    private static partial Regex SchemaInSql();
 
     /// <summary>The schema as SQL names it: <c>[reporting]</c>, <c>reporting.X</c> or the C# literal <c>"reporting"</c>.</summary>
     [GeneratedRegex(@"\[reporting\]|\breporting\.\[?[A-Za-z]|""reporting""")]

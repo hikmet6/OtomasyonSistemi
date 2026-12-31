@@ -1,6 +1,6 @@
 using System.Globalization;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Catalog.Writing;
@@ -131,7 +131,7 @@ internal sealed class EquivalenceDefaultsLoader(CatalogDbContext db, ICompanyDir
                 cancellationToken);
             return problem is null ? result : problem;
         }
-        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 })
+        catch (DbUpdateException exception) when (SqlErrors.IsUniqueViolation(exception))
         {
             // Only a unique index means another run loaded the same rows first (review 07 M4); anything else is a fault.
             return WriteError.Conflict(RaceMessage);

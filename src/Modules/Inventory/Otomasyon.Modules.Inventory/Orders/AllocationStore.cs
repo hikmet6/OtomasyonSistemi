@@ -2,6 +2,7 @@ using System.Data;
 using System.Text;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 
@@ -74,7 +75,7 @@ internal static class AllocationStore
                         cancellationToken);
                     break;
                 }
-                catch (SqlException exception) when (exception.Number is 2601 or 2627 && attempt < chunk.Length)
+                catch (SqlException exception) when (SqlErrors.IsUniqueViolation(exception) && attempt < chunk.Length)
                 {
                     // A concurrent transaction opened a row of the chunk first and committed: it is there now.
                 }

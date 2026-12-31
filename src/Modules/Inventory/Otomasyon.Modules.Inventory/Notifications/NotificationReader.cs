@@ -2,6 +2,7 @@ using System.Data;
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Orders;
@@ -153,7 +154,7 @@ internal sealed class NotificationReader(
                         cancellationToken) > 0;
                     break;
                 }
-                catch (SqlException exception) when (exception.Number is 2601 or 2627 && attempt < 10)
+                catch (SqlException exception) when (SqlErrors.IsUniqueViolation(exception) && attempt < 10)
                 {
                     // The same person read one of these on another device at this moment: it is there now, the rest is still to be read.
                 }

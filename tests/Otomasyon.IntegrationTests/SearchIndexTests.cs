@@ -13,6 +13,7 @@ using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Equivalence;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Catalog.Search;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.IntegrationTests;
 

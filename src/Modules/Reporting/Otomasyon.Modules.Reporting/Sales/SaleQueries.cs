@@ -7,6 +7,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Modules.Reporting.Contracts;
 using Otomasyon.Modules.Reporting.Persistence;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Reporting.Sales;
 
@@ -178,7 +179,7 @@ internal sealed class SaleQueries(
                 : await db.CategoryTree.Where(t => t.RootId == root).Select(t => t.DescendantId).ToHashSetAsync(cancellationToken)));
 
         var code = filter.Text?.ToUpperInvariant();
-        var normalized = filter.Text is { } text ? ReportRules.NormalizeCode(text) : string.Empty;
+        var normalized = filter.Text is { } text ? CodeNormalizer.Normalize(text) : string.Empty;
         var buckets = sold
             .GroupBy(s => s.Key.ProductId, (_, sales) => (sales.First().Key, Sales: sales.ToList()))
             .GroupBy(s => EquivalenceBucket.Of(

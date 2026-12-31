@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Catalog.Equivalence;
 

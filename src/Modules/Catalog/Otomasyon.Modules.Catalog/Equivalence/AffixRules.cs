@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Catalog.Equivalence;
 
@@ -22,7 +23,7 @@ internal static partial class AffixRules
     [GeneratedRegex(@"^[A-Z0-9]+(-[A-Z0-9]+)*$", RegexOptions.CultureInvariant)]
     private static partial Regex ClassFormat();
 
-    public static string NormalizeClass(string text) => string.Concat(text.Trim().Select(CodeNormalizer.Upper));
+    public static string NormalizeClass(string text) => CodeNormalizer.UpperTrimmed(text);
 
     /// <summary>The checked entry, or the field and the Turkish message of the first broken rule.</summary>
     public static (CheckedAffix? Affix, string? Field, string? Message) Check(

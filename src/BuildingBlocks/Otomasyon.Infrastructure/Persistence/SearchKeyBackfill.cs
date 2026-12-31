@@ -61,7 +61,7 @@ public static class SearchKeyBackfill
     }
 
     private static bool IsDuplicateKey(Exception exception) =>
-        (exception as SqlException ?? exception.InnerException as SqlException) is { Number: 2601 or 2627 };
+        (exception as SqlException ?? exception.InnerException as SqlException) is { } sql && SqlErrors.IsUniqueViolation(sql);
 
     // Defensive: the key is already cut to the column, but a column changed by hand must not stop the startup.
     private static bool IsTooLong(Exception exception) =>

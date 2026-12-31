@@ -14,6 +14,16 @@ public static class IstanbulTime
     /// <summary>The Istanbul calendar day of an instant.</summary>
     public static DateOnly DayOf(DateTimeOffset instant) => DateOnly.FromDateTime(Of(instant).DateTime);
 
+    /// <summary>The instant the day starts in Istanbul (local midnight).</summary>
+    public static DateTimeOffset StartOf(DateOnly day) => At(day, TimeOnly.MinValue);
+
+    /// <summary>The instant an Istanbul clock shows this day and time, with the Istanbul offset.</summary>
+    public static DateTimeOffset At(DateOnly day, TimeOnly time)
+    {
+        var local = day.ToDateTime(time);
+        return new DateTimeOffset(local, Zone.GetUtcOffset(local));
+    }
+
     private static TimeZoneInfo Find()
     {
         foreach (var id in new[] { "Europe/Istanbul", "Turkey Standard Time" })

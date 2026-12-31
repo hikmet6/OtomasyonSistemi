@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Jobs.Contracts;
 using Otomasyon.Modules.Jobs.Persistence;
@@ -80,7 +80,7 @@ internal static class JobEndpoints
             await db.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException exception)
-            when (exception is DbUpdateConcurrencyException || exception.InnerException is SqlException { Number: 2601 or 2627 })
+            when (exception is DbUpdateConcurrencyException || SqlErrors.IsUniqueViolation(exception))
         {
             // Another person saved between the check above and this save, perhaps the first row.
             return NotSaved();

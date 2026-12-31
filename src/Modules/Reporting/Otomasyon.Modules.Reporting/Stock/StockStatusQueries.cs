@@ -3,6 +3,7 @@ using Otomasyon.Infrastructure.Excel;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Reporting.Contracts;
 using Otomasyon.Modules.Reporting.Persistence;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Reporting.Stock;
 
@@ -315,86 +316,12 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
         || filter.ReceiptFrom is not null || filter.ReceiptTo is not null || filter.Documentless;
 
     /// <summary>The pending receipts (K12) the card and location filters keep at the visible locations.</summary>
-    private IQueryable<PendingReceiptRecord> Pending(StockFilter filter, ReportScope scope)
-    {
-        IQueryable<PendingReceiptRecord> query = db.PendingReceipts;
-        if (!scope.All)
-        {
-            var visible = scope.Branches.ToList();
-            query = query.Where(p => visible.Contains(p.BranchId));
-        }
-
-        if (filter.BranchId is { } branchId)
-        {
-            query = query.Where(p => p.BranchId == branchId);
-        }
-
-        if (filter.ProductId is { } productId)
-        {
-            query = query.Where(p => p.ProductId == productId);
-        }
-
-        if (filter.Text is { } text)
-        {
-            var code = text.ToUpperInvariant();
-            var normalized = ReportRules.NormalizeCode(text);
-            query = normalized.Length == 0
-                ? query.Where(p => p.InternalCode!.Contains(code))
-                : query.Where(p => p.InternalCode!.Contains(code) || p.NormalizedDesignation!.Contains(normalized));
-        }
-
-        if (filter.BrandId is { } brandId)
-        {
-            query = query.Where(p => p.BrandId == brandId);
-        }
-
-        if (filter.CategoryId is { } categoryId)
-        {
-            query = query.Where(p => db.CategoryTree.Any(t => t.RootId == categoryId && t.DescendantId == p.CategoryId));
-        }
-
-        return query;
-    }
+    private IQueryable<PendingReceiptRecord> Pending(StockFilter filter, ReportScope scope) => OfCard(db.PendingReceipts, filter, scope);
 
     /// <summary>The balances the filters keep at the visible locations; the other stock reports (T2-11) start from them too.</summary>
     public IQueryable<StockBalanceRecord> Balances(StockFilter filter, ReportScope scope)
     {
-        IQueryable<StockBalanceRecord> query = db.StockBalances;
-        if (!scope.All)
-        {
-            var visible = scope.Branches.ToList();
-            query = query.Where(b => visible.Contains(b.BranchId));
-        }
-
-        if (filter.BranchId is { } branchId)
-        {
-            query = query.Where(b => b.BranchId == branchId);
-        }
-
-        if (filter.ProductId is { } productId)
-        {
-            query = query.Where(b => b.ProductId == productId);
-        }
-
-        if (filter.Text is { } text)
-        {
-            var code = text.ToUpperInvariant();
-            var normalized = ReportRules.NormalizeCode(text);
-            query = normalized.Length == 0
-                ? query.Where(b => b.InternalCode!.Contains(code))
-                : query.Where(b => b.InternalCode!.Contains(code) || b.NormalizedDesignation!.Contains(normalized));
-        }
-
-        if (filter.BrandId is { } brandId)
-        {
-            query = query.Where(b => b.BrandId == brandId);
-        }
-
-        if (filter.CategoryId is { } categoryId)
-        {
-            query = query.Where(b => db.CategoryTree.Any(t => t.RootId == categoryId && t.DescendantId == b.CategoryId));
-        }
-
+        var query = OfCard(db.StockBalances, filter, scope);
         if (filter.BinId is { } binId)
         {
             query = query.Where(b => b.BinId == binId);
@@ -430,6 +357,48 @@ internal sealed class StockStatusQueries(ReportingDbContext db, ReportAccess acc
         {
             var areas = DocumentAreas;
             query = query.Where(b => b.DocumentKind == DocumentKind.None && areas.Contains(b.BinKind));
+        }
+
+        return query;
+    }
+
+    /// <summary>The filters every row of stock has: the visible locations and the one asked for, card, text, brand and category.</summary>
+    private IQueryable<T> OfCard<T>(IQueryable<T> query, StockFilter filter, ReportScope scope)
+        where T : class, ICardStockRow
+    {
+        if (!scope.All)
+        {
+            var visible = scope.Branches.ToList();
+            query = query.Where(r => visible.Contains(r.BranchId));
+        }
+
+        if (filter.BranchId is { } branchId)
+        {
+            query = query.Where(r => r.BranchId == branchId);
+        }
+
+        if (filter.ProductId is { } productId)
+        {
+            query = query.Where(r => r.ProductId == productId);
+        }
+
+        if (filter.Text is { } text)
+        {
+            var code = text.ToUpperInvariant();
+            var normalized = CodeNormalizer.Normalize(text);
+            query = normalized.Length == 0
+                ? query.Where(r => r.InternalCode!.Contains(code))
+                : query.Where(r => r.InternalCode!.Contains(code) || r.NormalizedDesignation!.Contains(normalized));
+        }
+
+        if (filter.BrandId is { } brandId)
+        {
+            query = query.Where(r => r.BrandId == brandId);
+        }
+
+        if (filter.CategoryId is { } categoryId)
+        {
+            query = query.Where(r => db.CategoryTree.Any(t => t.RootId == categoryId && t.DescendantId == r.CategoryId));
         }
 
         return query;

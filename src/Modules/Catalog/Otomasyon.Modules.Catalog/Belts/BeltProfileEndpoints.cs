@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Equivalence;
 using Otomasyon.Modules.Catalog.Persistence;
@@ -153,8 +154,8 @@ internal static class BeltProfileEndpoints
             await db.SaveChangesAsync(cancellationToken);
             return null;
         }
-        catch (DbUpdateException exception) when (ApiProblems.IsForeignKeyViolation(exception, "FK_BeltSpecs_BeltProfiles_ProfileId")
-            || ApiProblems.IsForeignKeyViolation(exception, "FK_BeltProfileEquivalences_BeltProfiles_"))
+        catch (DbUpdateException exception) when (SqlErrors.IsForeignKeyViolation(exception, "FK_BeltSpecs_BeltProfiles_ProfileId")
+            || SqlErrors.IsForeignKeyViolation(exception, "FK_BeltProfileEquivalences_BeltProfiles_"))
         {
             return ApiProblems.Conflict(UsedMeanwhileMessage);
         }

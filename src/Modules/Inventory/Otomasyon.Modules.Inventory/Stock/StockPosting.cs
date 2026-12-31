@@ -191,6 +191,4 @@ internal sealed partial class StockPosting(
 
         return false;
     }
-
-    private static bool IsDuplicateKey(SqlException exception) => exception.Number is 2601 or 2627;
 }

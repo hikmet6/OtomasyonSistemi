@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Catalog.Belts;
 

@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Catalog.Equivalence;
 

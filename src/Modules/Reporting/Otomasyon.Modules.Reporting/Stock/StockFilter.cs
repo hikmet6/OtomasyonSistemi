@@ -1,5 +1,6 @@
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Reporting.Contracts;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Reporting.Stock;
 
@@ -42,7 +43,7 @@ internal sealed record StockFilter(
         var receiptTo = query.Date("receiptTo");
         if (receiptFrom > receiptTo)
         {
-            throw ReportRefusedException.Invalid("receiptTo", ReportRules.BackwardsMessage);
+            throw ReportRefusedException.Invalid("receiptTo", ReportDays.BackwardsMessage);
         }
 
         var prefix = query.Text("prefix")?.ToUpperInvariant();

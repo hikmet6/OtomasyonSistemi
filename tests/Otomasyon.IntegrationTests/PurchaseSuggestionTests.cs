@@ -56,7 +56,7 @@ public sealed class PurchaseSuggestionTests : IClassFixture<ClockApiFactory>
     }
 
     private static void StandAt(ClockApiFactory factory, int daysAgo, string time = "12:00") =>
-        factory.Clock.Offset = ReportRules.StartOf(Today.AddDays(-daysAgo)) + TimeSpan.Parse(time, CultureInfo.InvariantCulture) - DateTimeOffset.UtcNow;
+        factory.Clock.Offset = IstanbulTime.StartOf(Today.AddDays(-daysAgo)) + TimeSpan.Parse(time, CultureInfo.InvariantCulture) - DateTimeOffset.UtcNow;
 
     private static async Task<T> DaysAgoAsync<T>(ClockApiFactory factory, int days, Func<Task<T>> work, string time = "12:00")
     {

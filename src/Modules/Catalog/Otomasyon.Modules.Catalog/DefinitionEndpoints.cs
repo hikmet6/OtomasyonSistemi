@@ -1,12 +1,12 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Catalog.Search;
+using Otomasyon.Modules.Catalog.Writing;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
@@ -29,27 +29,8 @@ internal static class ApiProblems
     /// Saves, turning a violation of one of the named unique indexes into its validation error; a violation
     /// of any other index is a bug or a race that should not be dressed up, so it is rethrown.
     /// </summary>
-    public static async Task<IResult?> SaveUniqueAsync(DbContext db, CancellationToken cancellationToken, params UniqueIndex[] indexes)
-    {
-        try
-        {
-            await db.SaveChangesAsync(cancellationToken);
-            return null;
-        }
-        catch (DbUpdateException exception) when (exception.InnerException is SqlException { Number: 2601 or 2627 } sql
-            && indexes.Any(i => sql.Message.Contains(i.Name, StringComparison.Ordinal)))
-        {
-            var index = indexes.First(i => ((SqlException)exception.InnerException).Message.Contains(i.Name, StringComparison.Ordinal));
-            return Validation(index.Field, index.Message);
-        }
-    }
-
-    /// <summary>
-    /// Whether the save broke the named foreign key (or one whose name starts with it): another request deleted a row
-    /// the save points to, or pointed a row at the one it deletes, between the check and the save.
-    /// </summary>
-    public static bool IsForeignKeyViolation(DbUpdateException exception, string constraint) =>
-        exception.InnerException is SqlException { Number: 547 } sql && sql.Message.Contains(constraint, StringComparison.Ordinal);
+    public static async Task<IResult?> SaveUniqueAsync(DbContext db, CancellationToken cancellationToken, params UniqueIndex[] indexes) =>
+        (await WriterSaves.SaveUniqueAsync(db, cancellationToken, indexes))?.ToHttp();
 
     /// <summary>A 409 for a save another request got in the way of.</summary>
     public static IResult Conflict(string message) =>
