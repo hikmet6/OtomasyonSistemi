@@ -208,4 +208,4 @@ Fix: show the message although a product is chosen. No refactoring waits for it.
   - A controlled receipt cancelled twice at once answers 200, a later cancel 409.
   - A taken barcode is spelled differently by the screen and by a file.
   - Three form dialogs still show their refusal in the part that scrolls: `BeltProfileFormDialog`, `ReceiptLineDialog`, `JobFormDialog`. On a phone held sideways "Tahsisi aşarak devam et" may need a scroll inside the message.
-- Open question for the owner (S37): an Excel row that finds a card by İç kod and gives a Tam kod of another base code is refused, though the template text says a filled Tam kod renames the card.
+- S37, decided by the owner on 2027-01-01: an Excel row that finds a card by İç kod and gives a Tam kod of another base code stays refused; a Tam kod of the same base code renames the card. Such a change is made on the product screen. Only a comment in `ProductImportTemplate.cs` says "a filled Tam kod renames it"; the template the user sees does not promise it.
