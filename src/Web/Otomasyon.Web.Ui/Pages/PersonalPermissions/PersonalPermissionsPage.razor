@@ -117,6 +117,7 @@ else
     private bool canManage;
     private bool loadingUsers = true;
     private bool loadingPermissions;
+    private readonly Otomasyon.Web.Ui.Operations.LatestRead read = new();
     private bool saving;
     private bool dirty;
     private int boxTurn;
@@ -162,11 +163,14 @@ else
         await SelectUserAsync(id);
     }
 
+    /// <summary>Reads the user's permissions; an answer about a user chosen before this one is dropped, however late it comes.</summary>
     private async Task SelectUserAsync(Guid? id)
     {
+        var turn = read.Start();
         userId = id;
         if (id is null)
         {
+            loadingPermissions = false;
             return;
         }
 
@@ -182,6 +186,11 @@ else
         foreach (var channel in ChannelNames.Single)
         {
             var result = await Client.GetEffectivePermissionsAsync(id.Value, channel);
+            if (!read.IsLatest(turn))
+            {
+                return;
+            }
+
             if (!result.Succeeded)
             {
                 error = result.ErrorText;
@@ -192,14 +201,19 @@ else
             loaded[channel] = result.Value!;
         }
 
+        // The catalog carries the Turkish names and descriptions; it is readable by every signed-in user.
+        var catalog = await Client.GetPermissionCatalogAsync();
+        if (!read.IsLatest(turn))
+        {
+            return;
+        }
+
         effective.Clear();
         foreach (var (channel, permissions) in loaded)
         {
             effective[channel] = permissions;
         }
 
-        // The catalog carries the Turkish names and descriptions; it is readable by every signed-in user.
-        var catalog = await Client.GetPermissionCatalogAsync();
         if (!catalog.Succeeded)
         {
             error = catalog.ErrorText;
