@@ -6,7 +6,7 @@ namespace Otomasyon.Modules.Inventory.Counts;
 
 /// <summary>
 /// The shelf count rules that need no database (issue 12, ADR 0010): the count's id comes from the form's key, so the
-/// same form sent twice is the same count; its code; and which step each status allows. Counting and PendingApproval
+/// same form sent twice is the same count; its code; and when it is open or stale. Counting and PendingApproval
 /// are open and hold the shelf's lock (an area's only while it is counted, T2-10).
 /// </summary>
 internal static class CountRules
@@ -122,16 +122,6 @@ internal static class CountRules
 
     /// <summary>Counting and PendingApproval are open: the shelf is locked; an area only while Counting (T2-10).</summary>
     public static bool IsOpen(CountStatus status) => status is CountStatus.Counting or CountStatus.PendingApproval;
-
-    public static bool CanEditLines(CountStatus status) => status == CountStatus.Counting;
-
-    public static bool CanSubmit(CountStatus status) => status == CountStatus.Counting;
-
-    public static bool CanReturn(CountStatus status) => status == CountStatus.PendingApproval;
-
-    public static bool CanApprove(CountStatus status) => status == CountStatus.PendingApproval;
-
-    public static bool CanCancel(CountStatus status) => IsOpen(status);
 
     /// <summary>An open count started before this instant is stale ("24 saatten uzun süredir açık").</summary>
     public static DateTimeOffset StaleBefore(DateTimeOffset now) => now.AddHours(-CountLimits.StaleHours);
