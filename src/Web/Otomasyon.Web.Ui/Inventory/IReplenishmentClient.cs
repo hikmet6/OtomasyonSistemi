@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 
 namespace Otomasyon.Web.Ui.Inventory;
@@ -15,7 +16,10 @@ public sealed record MinMaxQuery(MinMaxKind Kind = MinMaxKind.Below, Guid? Branc
 {
     public string KindName => Kind.ToString().ToLowerInvariant();
 
-    public string ToQueryString() => $"kind={KindName}&" + OutgoingTransferQuery.Place(BranchId, Text, Skip, Take);
+    /// <summary>The filters as the Excel export reads them. The list names them in its own order below: a filter added to one belongs in the other.</summary>
+    public string? Filters() => ExcelQuery.Of(("branchId", BranchId), ("kind", KindName), ("q", Text));
+
+    public string ToQueryString() => ExcelQuery.Of(("kind", KindName), ("skip", Skip), ("take", Take), ("branchId", BranchId), ("q", Text))!;
 }
 
 /// <summary>The replenishment API of T2-07 as the screens use it; it only reads. Every call returns a result instead of throwing.</summary>

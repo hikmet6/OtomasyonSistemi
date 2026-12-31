@@ -117,11 +117,7 @@
 
     private static DateOnly? Day(DateTime? value) => value is { } day ? DateOnly.FromDateTime(day) : null;
 
-    private string? ExportQuery()
-    {
-        var query = Query(0);
-        return ExcelQuery.Of(("branchId", query.BranchId), ("partyId", query.PartyId), ("source", query.SourceName), ("q", code), ("from", query.From), ("to", query.To));
-    }
+    private string? ExportQuery() => Query(0).Filters();
 
     protected override async Task OnInitializedAsync()
     {

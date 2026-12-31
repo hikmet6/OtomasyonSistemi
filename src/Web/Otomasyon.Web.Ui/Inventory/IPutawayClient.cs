@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 
 namespace Otomasyon.Web.Ui.Inventory;
@@ -15,26 +16,12 @@ public enum PutawayState
 public sealed record PutawayListQuery(
     PutawayState State = PutawayState.Open, Guid? BranchId = null, Guid? ProductId = null, string? Code = null, int Skip = 0, int Take = 50)
 {
-    public string ToQueryString()
-    {
-        var parts = new List<string> { $"state={State.ToString().ToLowerInvariant()}", $"skip={Skip}", $"take={Take}" };
-        if (BranchId is { } branch)
-        {
-            parts.Add($"branchId={branch}");
-        }
+    /// <summary>The filters as the Excel export reads them.</summary>
+    public string? Filters() => ExcelQuery.Of([("state", State.ToString().ToLowerInvariant()), .. Conditions]);
 
-        if (ProductId is { } product)
-        {
-            parts.Add($"productId={product}");
-        }
+    public string ToQueryString() => ExcelQuery.Of([("state", State.ToString().ToLowerInvariant()), ("skip", Skip), ("take", Take), .. Conditions])!;
 
-        if (!string.IsNullOrWhiteSpace(Code))
-        {
-            parts.Add($"q={Uri.EscapeDataString(Code.Trim())}");
-        }
-
-        return string.Join("&", parts);
-    }
+    private (string, object?)[] Conditions => [("branchId", BranchId), ("productId", ProductId), ("q", Code)];
 }
 
 /// <summary>Turkish texts of the putaway screens.</summary>

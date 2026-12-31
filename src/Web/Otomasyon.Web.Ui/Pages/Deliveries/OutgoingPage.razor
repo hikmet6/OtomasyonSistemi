@@ -218,8 +218,7 @@
 
     private OutgoingQuery Query(int skip) => new(branchId, customer?.Id, includeReserved, code, skip, PageSize);
 
-    private string? ExportQuery() =>
-        ExcelQuery.Of(("branchId", branchId), ("partyId", customer?.Id), ("includeReserved", includeReserved), ("q", code));
+    private string? ExportQuery() => Query(0).Filters();
 
     /// <summary>The goods of a document that lie in one of the two areas, a product a row.</summary>
     private static RenderFragment Goods(OutgoingOrder order, Func<OutgoingLine, decimal> quantity) =>

@@ -126,7 +126,9 @@
 
 @code {
     /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
-    private string? ExportQuery() => ExcelQuery.Of(("state", State.ToString().ToLowerInvariant()), ("branchId", branchId));
+    private CountListQuery Query(int skip) => new(State, branchId, null, skip, PageSize);
+
+    private string? ExportQuery() => Query(0).Filters();
 
     /// <summary>The tab to open at (<c>?sekme=onay</c>, from Bekleyen İşler); "onay" only for whoever may approve.</summary>
     [SupplyParameterFromQuery(Name = "sekme")]
@@ -274,7 +276,7 @@
         }
 
         loading = true;
-        var listCall = Counts.ListAsync(new CountListQuery(State, branchId, null, 0, PageSize));
+        var listCall = Counts.ListAsync(Query(0));
         var summaryCall = Counts.GetSummaryAsync(branchId);
         await Task.WhenAll(listCall, summaryCall);
         if (mine != generation)
@@ -322,7 +324,7 @@
         }
 
         var shown = items.Count;
-        var listCall = Counts.ListAsync(new CountListQuery(State, branchId, null, 0, PageSize));
+        var listCall = Counts.ListAsync(Query(0));
         await Task.WhenAll(listCall, summaryCall);
         if (listCall.Result.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
         {
@@ -359,7 +361,7 @@
     {
         var mine = generation;
         loading = true;
-        var page = await Counts.ListAsync(new CountListQuery(State, branchId, null, items.Count, PageSize));
+        var page = await Counts.ListAsync(Query(items.Count));
         if (mine != generation)
         {
             return;

@@ -109,7 +109,7 @@
     private MinMaxQuery Query(int skip) => new(kind, branchId, search.Shown, skip, PageSize);
 
     /// <summary>The list's current filters for "Excel'e aktar".</summary>
-    private string? ExportQuery() => ExcelQuery.Of(("branchId", branchId), ("kind", Query(0).KindName), ("q", search.Shown));
+    private string? ExportQuery() => Query(0).Filters();
 
     private static string Count(int? rows) => rows is { } known ? $" ({known})" : string.Empty;
 

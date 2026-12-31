@@ -131,9 +131,7 @@
 
     private DiscrepancyQuery Query(int skip) => new(state, branchId, type, supplier?.Id, Day(from), Day(to), product?.ProductId, skip, PageSize);
 
-    private string? ExportQuery() => ExcelQuery.Of(
-        ("state", state.ToString().ToLowerInvariant()), ("branchId", branchId), ("type", type), ("supplierId", supplier?.Id),
-        ("from", Day(from)), ("to", Day(to)), ("productId", product?.ProductId));
+    private string? ExportQuery() => Query(0).Filters();
 
     protected override async Task OnInitializedAsync()
     {

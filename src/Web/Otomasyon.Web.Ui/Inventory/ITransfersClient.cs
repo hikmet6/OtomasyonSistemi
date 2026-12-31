@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 
 namespace Otomasyon.Web.Ui.Inventory;
@@ -78,30 +79,20 @@ public static class TransferDirections
 public sealed record TransferQuery(
     TransferState State = TransferState.Open, TransferDirection Direction = TransferDirection.All, Guid? BranchId = null, string? Code = null, int Skip = 0, int Take = 50)
 {
-    public string ToQueryString() =>
-        $"state={State.ToString().ToLowerInvariant()}&direction={Direction.ToString().ToLowerInvariant()}&" + OutgoingTransferQuery.Place(BranchId, Code, Skip, Take);
+    /// <summary>The filters as the Excel export reads them.</summary>
+    public string? Filters() => ExcelQuery.Of([.. Tab, .. Conditions]);
+
+    public string ToQueryString() => ExcelQuery.Of([.. Tab, ("skip", Skip), ("take", Take), .. Conditions])!;
+
+    private (string, object?)[] Tab => [("state", State.ToString().ToLowerInvariant()), ("direction", Direction.ToString().ToLowerInvariant())];
+
+    private (string, object?)[] Conditions => [("branchId", BranchId), ("q", Code)];
 }
 
 /// <summary>One page of the transfers whose picked goods wait for the vehicle in Gidecekler.</summary>
 public sealed record OutgoingTransferQuery(Guid? BranchId = null, string? Code = null, int Skip = 0, int Take = 50)
 {
-    public string ToQueryString() => Place(BranchId, Code, Skip, Take);
-
-    internal static string Place(Guid? branchId, string? code, int skip, int take)
-    {
-        var parts = new List<string> { $"skip={skip}", $"take={take}" };
-        if (branchId is { } branch)
-        {
-            parts.Add($"branchId={branch}");
-        }
-
-        if (!string.IsNullOrWhiteSpace(code))
-        {
-            parts.Add($"q={Uri.EscapeDataString(code.Trim())}");
-        }
-
-        return string.Join("&", parts);
-    }
+    public string ToQueryString() => ExcelQuery.Of(("skip", Skip), ("take", Take), ("branchId", BranchId), ("q", Code))!;
 }
 
 /// <summary>
