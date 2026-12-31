@@ -44,35 +44,33 @@ internal sealed partial class TransferService
         var products = await catalog.FindManyAsync([.. asked.SelectMany(a => a).Select(a => a.ProductId).Union(moved.Select(m => m.ProductId))], cancellationToken);
         var units = await catalog.GetUnitNamesAsync([.. products.Values.Select(p => p.BaseUnitId).Distinct()], cancellationToken);
         var visible = (await access.ListAsync(cancellationToken)).Select(e => e.BranchId).ToHashSet();
-        var (movedOf, thereOf) = (moved.ToLookup(m => (m.DocumentId, m.ProductId)), there.ToLookup(q => (q.DocumentId, q.ProductId, q.BinKind)));
+        var (movedOf, thereOf) = (moved.ToLookup(m => (m.DocumentId, m.ProductId)), there.ToLookup(q => (q.DocumentId, q.ProductId)));
 
         var rows = new List<FileLine>();
         foreach (var transfer in page.Items)
         {
-            // Goods added afterwards that nobody asked for follow with nothing asked for, as on the page.
             var lines = asked[transfer.Id].ToList();
-            lines.AddRange(moved.Where(m => m.DocumentId == transfer.Id).OrderBy(m => m.At).Select(m => m.ProductId).Distinct()
-                .Except(lines.Select(l => l.ProductId)).ToList().Select(p => new Wanted(p, 0)));
+            lines.AddRange(TransferFigures.Unasked(
+                lines.Select(l => l.ProductId), moved.Where(m => m.DocumentId == transfer.Id).Select(m => (m.ProductId, m.At))).Select(p => new Wanted(p, 0)));
             foreach (var line in lines)
             {
-                var steps = movedOf[(transfer.Id, line.ProductId)].ToList();
-                decimal Moved(MovementKind kind) => steps.Where(m => m.Kind == kind).Sum(m => m.Quantity);
-                decimal There(BinKind area) => thereOf[(transfer.Id, line.ProductId, area)].Sum(q => q.Quantity);
+                var figures = TransferFigures.Of(
+                    movedOf[(transfer.Id, line.ProductId)].Select(m => (m.Kind, m.Picked, m.Quantity)),
+                    thereOf[(transfer.Id, line.ProductId)].Select(q => (q.BinKind, q.Quantity)));
                 var product = products.GetValueOrDefault(line.ProductId);
-                var (sent, added) = (Moved(MovementKind.TransferDispatch), steps.Where(m => m.Kind == MovementKind.TransferDispatch && !m.Picked).Sum(m => m.Quantity));
                 rows.Add(new FileLine(
                     transfer,
                     product?.InternalCode ?? string.Empty,
                     product?.Designation ?? string.Empty,
                     product is null ? string.Empty : units.GetValueOrDefault(product.BaseUnitId) ?? string.Empty,
                     line.Quantity,
-                    visible.Contains(transfer.SourceBranchId) ? There(BinKind.Outgoing) + sent - added : null,
-                    sent,
-                    Moved(MovementKind.TransferReceipt),
-                    Moved(MovementKind.TransferReturn),
-                    Moved(MovementKind.TransferLoss),
-                    There(BinKind.InTransit),
-                    added));
+                    visible.Contains(transfer.SourceBranchId) ? figures.Picked : null,
+                    figures.Sent,
+                    figures.Received,
+                    figures.Kept,
+                    figures.Lost,
+                    figures.OnTheWay,
+                    figures.Added));
             }
         }
 

@@ -66,14 +66,9 @@ internal sealed partial class ReceiptService
         }
 
         // The safety net of K3: one product and lot opens one batch, so it carries one price (the line saves keep it so).
-        for (var i = 0; i < lines.Count; i++)
+        if (ReceiptLotPrice.FirstConflict(lines) is { } conflict)
         {
-            var line = lines[i];
-            if (lines.Take(i).Any(o => o.ProductId == line.ProductId && o.LotNo == line.LotNo
-                && (o.UnitPrice != line.UnitPrice || o.Currency != line.Currency || o.Rate != line.Rate)))
-            {
-                return (null, OperationProblem.Invalid($"lines[{i}].unitPrice", ReceiptRules.OnePriceMessage));
-            }
+            return (null, OperationProblem.Invalid($"lines[{conflict}].unitPrice", ReceiptRules.OnePriceMessage));
         }
 
         if (!PartyRules.IsActiveSupplier(await parties.FindAsync(receipt.SupplierId, cancellationToken)))

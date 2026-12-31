@@ -336,34 +336,18 @@ internal sealed partial class TransferService(
         for (var i = 0; i < lines.Count; i++)
         {
             var line = lines[i];
-            (List<Wanted>?, OperationProblem?) Wrong(string field, string message) => (null, OperationProblem.Invalid($"lines[{i}].{field}", message));
+            (List<Wanted>?, OperationProblem?) Wrong((string Field, string Message) wrong) => (null, OperationProblem.Invalid($"lines[{i}].{wrong.Field}", wrong.Message));
 
-            if (!products.TryGetValue(line.ProductId, out var product))
+            var (product, wrongCard) = FormLineUnits.CardOf(line.ProductId, products);
+            if (product is null)
             {
-                return Wrong("productId", line.ProductId == Guid.Empty ? "Ürünü seçin." : "Stok kartı bulunamadı.");
+                return Wrong(wrongCard!.Value);
             }
 
-            if (product.TrackingType == TrackingType.Serial)
+            var (quantity, wrongQuantity) = FormLineUnits.ToBase(product, line.Quantity, line.UnitId, factors);
+            if (wrongQuantity is { } noQuantity)
             {
-                return Wrong("productId", StockPosting.SerialMessage);
-            }
-
-            if (StockQuantityRules.Check(line.Quantity) is { } wrongQuantity)
-            {
-                return Wrong("quantity", wrongQuantity);
-            }
-
-            var factor = 1m;
-            if (line.UnitId is { } unitId && unitId != product.BaseUnitId
-                && factors.GetValueOrDefault(product.Id)?.TryGetValue(unitId, out factor) != true)
-            {
-                return Wrong("unitId", "Bu ürün bu birimi kullanmıyor.");
-            }
-
-            var (quantity, wrongBase) = StockQuantityRules.ToBase(line.Quantity, factor, product.BaseUnitAllowsFraction);
-            if (wrongBase is not null)
-            {
-                return Wrong("quantity", wrongBase);
+                return Wrong(noQuantity);
             }
 
             wanted.Add(new Wanted(product.Id, quantity));

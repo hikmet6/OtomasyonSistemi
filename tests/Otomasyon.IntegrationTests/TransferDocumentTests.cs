@@ -90,6 +90,28 @@ public sealed class TransferDocumentTests(OtomasyonApiFactory factory) : IClassF
         Assert.Equal(int.Parse(before.Header.Code[3..], System.Globalization.CultureInfo.InvariantCulture) + 1, int.Parse(after.Header.Code[3..], System.Globalization.CultureInfo.InvariantCulture));
     }
 
+    /// <summary>A line with two faults names one of them: the card before the quantity, the quantity before the unit, the unit before what it makes in base units.</summary>
+    [Fact]
+    public async Task Of_two_faults_in_a_line_the_first_checked_is_named()
+    {
+        var route = await RouteAsync();
+        var (product, serial) = (await route.Source.BearingAsync(), await route.Source.BearingAsync(tracking: TrackingType.Serial));
+        var foreign = Guid.NewGuid();
+        async Task<(string, string)> RefusedAsync(params TransferProduct[] lines)
+        {
+            using var response = await route.Source.Admin.OpenTransferAsync(route.Form(lines));
+            return await StockOperationTestData.FieldErrorAsync(response);
+        }
+
+        Assert.Equal(("lines[0].productId", "Ürünü seçin."), await RefusedAsync(new TransferProduct(Guid.Empty, 0, foreign)));
+        Assert.Equal(("lines[0].productId", "Stok kartı bulunamadı."), await RefusedAsync(new TransferProduct(Guid.NewGuid(), 0, foreign)));
+        Assert.Equal(("lines[0].productId", StockPosting.SerialMessage), await RefusedAsync(new TransferProduct(serial.Id, 0, foreign)));
+        Assert.Equal(("lines[0].quantity", "Miktar sıfırdan büyük olmalı."), await RefusedAsync(new TransferProduct(product.Id, 0, foreign)));
+        Assert.Equal(("lines[0].unitId", "Bu ürün bu birimi kullanmıyor."), await RefusedAsync(new TransferProduct(product.Id, 1.5m, foreign)));
+        Assert.Equal(("lines[0].quantity", StockQuantityRules.WholeMessage), await RefusedAsync(new TransferProduct(product.Id, 1.5m, product.UnitId)));
+        Assert.Equal(("lines[0].quantity", StockQuantityRules.WholeMessage), await RefusedAsync(new(product.Id, 1.5m), new(Guid.Empty, 1)));
+    }
+
     [Fact]
     public async Task The_same_form_finds_its_transfer_and_another_form_under_its_key_is_refused()
     {
