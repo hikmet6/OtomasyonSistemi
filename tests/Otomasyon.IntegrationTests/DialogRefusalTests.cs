@@ -15,6 +15,7 @@ public sealed class DialogRefusalTests
     [InlineData("Pages/Catalog/ProductFormDialog")]
     [InlineData("Pages/Devices/ApproveDeviceDialog")]
     [InlineData("Pages/Equivalence/GroupMembersDialog")]
+    [InlineData("Pages/Deliveries/SlipRatesDialog")]
     [InlineData("Pages/Movements/SalePriceDialog")]
     [InlineData("Pages/Orders/AddOrderLinesDialog")]
     [InlineData("Pages/Orders/DeliverOrderDialog")]

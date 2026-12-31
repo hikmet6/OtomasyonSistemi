@@ -171,7 +171,15 @@
                 </MudTd>
                 @if (ShowsPrice)
                 {
-                    <MudTd DataLabel="Fiyat">@(OrderScreen.PriceText(context) is { Length: > 0 } price ? price : "—")</MudTd>
+                    <MudTd DataLabel="Fiyat">
+                        <div class="cell-value">
+                            @(OrderScreen.PriceText(context) is { Length: > 0 } price ? price : "—")
+                            @if (OrderScreen.LacksRate(header, context))
+                            {
+                                <NoRateChip />
+                            }
+                        </div>
+                    </MudTd>
                 }
             </RowTemplate>
         </MudTable>
@@ -201,7 +209,15 @@
                 <MudTd DataLabel="Kalan"><b>@SearchNames.Number(context.Remaining) @context.BaseUnitName</b></MudTd>
                 @if (ShowsPrice)
                 {
-                    <MudTd DataLabel="Fiyat">@(OrderScreen.PriceText(context) is { Length: > 0 } price ? price : "—")</MudTd>
+                    <MudTd DataLabel="Fiyat">
+                        <div class="cell-value">
+                            @(OrderScreen.PriceText(context) is { Length: > 0 } price ? price : "—")
+                            @if (OrderScreen.LacksRate(header, context))
+                            {
+                                <NoRateChip />
+                            }
+                        </div>
+                    </MudTd>
                 }
             </RowTemplate>
         </MudTable>
@@ -334,6 +350,10 @@
                         @if (context.IsCancelled)
                         {
                             <MudChip T="string" Size="Size.Small" Color="Color.Error" Class="ml-1">@DeliveryNoteTexts.Cancelled</MudChip>
+                        }
+                        @if (context.LacksRate)
+                        {
+                            <NoRateChip />
                         }
                     </div>
                 </MudTd>

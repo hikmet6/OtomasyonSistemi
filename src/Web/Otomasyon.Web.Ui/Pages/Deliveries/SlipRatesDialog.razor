@@ -1,0 +1,122 @@
+@inject IDeliveryNotesClient Client
+@inject UnreadNumbers Unread
+
+@* Kur gir: the exchange rate of the invoice's day, written after the delivery to the foreign prices of a slip, one rate a currency.
+   Prices and amounts stay; all of it is written or none. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2">Fatura günündeki kuru yazın. Fiyatlar ve tutarlar değişmez, yalnız kur eklenir.</MudText>
+        @if (form.OffersReplace)
+        {
+            <MudCheckBox T="bool" @bind-Value="form.Replace" Label="Yazılmış kurları da değiştir" Class="touch-target mb-1" Disabled="busy" />
+        }
+        <MudGrid Spacing="2" Class="mb-1">
+            @foreach (var currency in form.Currencies)
+            {
+                <MudItem @key="currency" xs="12" sm="6">
+                    <NumberBox Value="form[currency]" ValueChanged="value => form[currency] = value" Label="@($"Kur (1 {currency} kaç TL)")" DotIsDecimal="true" Min="0"
+                               HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="busy"
+                               Error="@(Field(currency) is not null)" ErrorText="@Field(currency)" Validation="@FieldMessage.Keep(() => Field(currency))" />
+                </MudItem>
+            }
+        </MudGrid>
+        <MudTable Items="form.Lines" Dense="true" T="DeliveryNoteLine" Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh>Ürün</MudTh>
+                <MudTh>Miktar</MudTh>
+                <MudTh>Birim fiyat</MudTh>
+                <MudTh>Şimdiki kur</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Ürün"><div class="cell-value"><b>@context.Designation</b> <span class="mud-text-secondary">@context.InternalCode</span></div></MudTd>
+                <MudTd DataLabel="Miktar">@SalePriceScreen.QuantityText(context)</MudTd>
+                <MudTd DataLabel="Birim fiyat">@SalePriceScreen.PriceText(context.UnitPrice, context.Currency) / @context.BaseUnitName</MudTd>
+                <MudTd DataLabel="Şimdiki kur">@(context.Rate is { } rate ? SalePriceScreen.Rate(rate) : DeliveryNoteTexts.NoRate)</MudTd>
+            </RowTemplate>
+        </MudTable>
+        @if (form.LeftOut.Count > 0)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mt-2">
+                Kuru buradan yazılamayanlar:
+                @foreach (var line in form.LeftOut)
+                {
+                    <div @key="line.ProductId"><b>@line.Designation</b> <span>@line.InternalCode</span>: @SlipRateForm.LeftOutText(line)</div>
+                }
+            </MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <DialogRefusal>
+            <OperationErrorBand Failure="failure" ShownElsewhere="BoxFields" NumberLines="true" LineName="ProductOf" />
+        </DialogRefusal>
+        <MudButton Class="touch-target" Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || form.Request() is null)" OnClick="SendAsync">Kuru kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public DeliveryNoteDetail Note { get; set; } = null!;
+
+    private SlipRateForm form = null!;
+
+    /// <summary>What was sent last: the API counts its rates and products by their place in it.</summary>
+    private SetSlipRatesRequest? sent;
+
+    private ApiResult? failure;
+    private bool busy;
+
+    /// <summary>Opens the window from a slip; the slip with its rates when they were written.</summary>
+    public static async Task<DeliveryNoteDetail?> ShowAsync(IDialogService dialogs, DeliveryNoteDetail note)
+    {
+        var dialog = await dialogs.ShowAsync<SlipRatesDialog>($"Kur gir · {note.Header.Code}",
+            new DialogParameters { [nameof(Note)] = note }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+        return await dialog.Result is { Canceled: false, Data: DeliveryNoteDetail written } ? written : null;
+    }
+
+    protected override void OnInitialized() => form = new SlipRateForm(Note);
+
+    private string? Field(string currency) => FieldName(currency) is { } name ? OperationTexts.FieldError(failure, name) : null;
+
+    /// <summary>What the API calls the box of a currency; null when none was sent for it.</summary>
+    private string? FieldName(string currency) => sent?.Rates?.ToList().FindIndex(r => r.Currency == currency) is >= 0 and var at ? $"rates[{at}].rate" : null;
+
+    /// <summary>The refusals a box shows; the band has the others.</summary>
+    private IReadOnlyCollection<string> BoxFields => [.. form.Currencies.Select(FieldName).OfType<string>()];
+
+    private string? ProductOf(int line) =>
+        line < sent?.Lines?.Count ? form.Note.Lines.FirstOrDefault(l => l.ProductId == sent.Lines[line].ProductId)?.Designation : null;
+
+    private async Task SendAsync()
+    {
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
+        if (busy || form.Request() is not { } request)
+        {
+            return;
+        }
+
+        (busy, failure, sent) = (true, null, request);
+        var result = await Client.SetRatesAsync(form.Note.Header.Id, request);
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value!));
+            return;
+        }
+
+        failure = result;
+        if (result.Fields.ContainsKey("sequence") && await Client.GetAsync(form.Note.Header.Id) is { Value: { } now })
+        {
+            // A price was written meanwhile (409): show the slip as it is now and keep the rates that were typed.
+            form.Note = now;
+        }
+
+        busy = false;
+    }
+}

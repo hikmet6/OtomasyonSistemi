@@ -39,8 +39,8 @@
                             <tr>
                                 <td>@CountTexts.Moment(change.CreatedAt)</td>
                                 <td>@(change.CreatedByName ?? MovementTexts.None)</td>
-                                <td>@SalePriceScreen.KeptPriceText(change.PreviousUnitPrice, change.PreviousCurrency)</td>
-                                <td>@SalePriceScreen.KeptPriceText(change.UnitPrice, change.Currency)</td>
+                                <td>@SalePriceScreen.KeptPriceText(change.PreviousUnitPrice, change.PreviousCurrency, change.PreviousRate)</td>
+                                <td>@SalePriceScreen.KeptPriceText(change.UnitPrice, change.Currency, change.Rate)</td>
                                 <td>@change.Note</td>
                             </tr>
                         }

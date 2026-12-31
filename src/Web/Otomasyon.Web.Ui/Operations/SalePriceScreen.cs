@@ -75,6 +75,13 @@ public static class SalePriceScreen
     private static string PriceText(decimal? price, string? currency, Func<decimal, string> text) =>
         price is { } value ? $"{text(value)} {OperationTexts.CurrencySymbol(currency ?? OperationTexts.DefaultCurrency)}" : "—";
 
+    /// <summary>An exchange rate without trailing zeros: "41,1234".</summary>
+    public static string Rate(decimal rate) => rate.ToString("0.######", OperationTexts.Turkish);
+
+    /// <summary>A price of the history with its rate, for a rate may be all that a write changed: "10,00 USD · kur 41,5".</summary>
+    public static string KeptPriceText(decimal? price, string? currency, decimal? rate) =>
+        KeptPriceText(price, currency) + (price is not null && rate is { } known ? $" · kur {Rate(known)}" : string.Empty);
+
     /// <summary>
     /// What the button beside a written price says: who may write it corrects it, the others see its history when there is
     /// one. Null: no button (browser check B-7).
