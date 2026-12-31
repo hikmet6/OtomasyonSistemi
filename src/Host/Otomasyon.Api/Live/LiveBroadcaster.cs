@@ -29,8 +29,8 @@ internal sealed partial class LiveBroadcaster : BackgroundService, ILiveSignals
     private readonly ILogger<LiveBroadcaster> logger;
     private readonly Channel<Queued> queue;
 
-    // Topics whose signals did not fit in the queue: each becomes one wide signal for every location.
-    private readonly HashSet<LiveTopic> overflowed = [];
+    // What did not fit in the queue: each becomes one wide signal for every location, a person's own still for that person alone.
+    private readonly HashSet<LiveLane> overflowed = [];
     private readonly Lock overflowGate = new();
 
     public LiveBroadcaster(
@@ -62,7 +62,7 @@ internal sealed partial class LiveBroadcaster : BackgroundService, ILiveSignals
             {
                 lock (overflowGate)
                 {
-                    overflowed.Add(signal.Topic);
+                    overflowed.Add(LiveLane.Of(signal));
                 }
 
                 QueueFull(logger, signal.Topic);
@@ -169,22 +169,22 @@ internal sealed partial class LiveBroadcaster : BackgroundService, ILiveSignals
             }
         }
 
-        LiveTopic[] lost;
+        LiveLane[] lost;
         lock (overflowGate)
         {
             lost = [.. overflowed];
             overflowed.Clear();
         }
 
-        foreach (var topic in lost)
+        foreach (var lane in lost)
         {
-            if (topic == LiveTopic.Access)
+            if (lane.Topic == LiveTopic.Access)
             {
                 accessChanged = true;
             }
             else
             {
-                coalescer.Add(LiveSignal.Everything(topic), LivePace.Normal, now);
+                coalescer.Add(LiveSignal.Everything(lane.Topic) with { OnlyUserId = lane.OnlyUserId }, LivePace.Normal, now);
             }
         }
 
@@ -200,7 +200,7 @@ internal sealed partial class LiveBroadcaster : BackgroundService, ILiveSignals
 
         // A view that could not be read fresh does not receive (fail closed); it is read again next time.
         var fresh = now.AddSeconds(-options.CurrentValue.AccessCacheSeconds);
-        var recipients = open.Where(c => connections.Contains(c.Id) && c.ReadAt >= fresh && LiveAudience.Receives(signal, c.Access)).ToList();
+        var recipients = open.Where(c => connections.Contains(c.Id) && c.ReadAt >= fresh && LiveAudience.Receives(signal, c.Identity.UserId, c.Access)).ToList();
         await Task.WhenAll(recipients.Select(c => SendOneAsync(c, signal)));
         Sent(logger, signal.Topic, recipients.Count, open.Count, signal.ProductIds.Count + signal.BinIds.Count, signal.Wide);
     }

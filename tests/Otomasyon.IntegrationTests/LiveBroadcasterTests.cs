@@ -25,6 +25,9 @@ public sealed class LiveBroadcasterTests
     private static readonly LiveAccess SeesStock = new(
         true, new HashSet<string>(StringComparer.Ordinal) { IdentityPermissions.Login, InventoryPermissions.StockView }, new HashSet<Guid> { Depo });
 
+    private static readonly LiveAccess SeesNotifications = new(
+        true, new HashSet<string>(StringComparer.Ordinal) { IdentityPermissions.Login, InventoryPermissions.ReservationsView }, new HashSet<Guid> { Depo });
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -48,6 +51,33 @@ public sealed class LiveBroadcasterTests
         Assert.True(sent.Wide);
         Assert.Equal(LiveTopic.Stock, sent.Topic);
         Assert.True(world.Access.Reads > 0, "The overflowed access signal did not read the views again.");
+    }
+
+    /// <summary>A personal signal reaches that person's connections, on every device, and nobody else's (T2-13); also when the queue is full.</summary>
+    [Theory]
+    [InlineData(4096)]
+    [InlineData(1)]
+    public async Task A_personal_signal_reaches_only_that_users_connections(int capacity)
+    {
+        var world = new World(new LiveOptions { QueueCapacity = capacity });
+        world.Access.View = SeesNotifications;
+        var ayse = Guid.NewGuid();
+        world.Connect("masa", user: ayse, access: SeesNotifications);
+        world.Connect("telefon", user: ayse, access: SeesNotifications);
+        world.Connect("baskasi", access: SeesNotifications);
+        var blind = Guid.NewGuid();
+        world.Connect("izinsiz", user: blind);
+
+        world.Broadcaster.Publish(new LiveSignal(LiveTopic.Stock, [Guid.NewGuid()], [], [Depo]));
+        world.Broadcaster.Publish(new LiveSignal(LiveTopic.Notifications, [], [], []) { OnlyUserId = ayse });
+        world.Broadcaster.Publish(new LiveSignal(LiveTopic.Notifications, [], [], []) { OnlyUserId = blind });
+        await using (await world.StartAsync())
+        {
+            await world.Hub.WaitForAsync(3);
+            await Task.Delay(300, Ct);
+        }
+
+        Assert.Equal(["masa", "telefon"], world.Hub.Sent.Where(s => s.Signal.Topic == LiveTopic.Notifications).Select(s => s.To).Order());
     }
 
     [Fact]
@@ -131,12 +161,12 @@ public sealed class LiveBroadcasterTests
 
         public LiveBroadcaster Broadcaster { get; }
 
-        public (string Id, FakeContext Context) Connect(string id, long? epoch = null)
+        public (string Id, FakeContext Context) Connect(string id, long? epoch = null, Guid? user = null, LiveAccess? access = null)
         {
             var context = new FakeContext(id);
             var now = TimeProvider.System.GetUtcNow();
             Connections.Add(new LiveConnection(
-                id, new LiveIdentity(Guid.NewGuid(), Guid.NewGuid(), id), context, SeesStock, now, now.AddHours(1), epoch ?? Connections.Epoch));
+                id, new LiveIdentity(user ?? Guid.NewGuid(), Guid.NewGuid(), id), context, access ?? SeesStock, now, now.AddHours(1), epoch ?? Connections.Epoch));
             return (id, context);
         }
 

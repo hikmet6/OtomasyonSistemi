@@ -34,6 +34,33 @@ public sealed class LiveCoalescerTests
         Assert.Equal("Live", LiveOptions.Section);
     }
 
+    /// <summary>What one person read is told to that person alone (T2-13): it waits and is paced apart from the others' and from what everybody gets.</summary>
+    [Fact]
+    public void Personal_signals_of_two_users_do_not_merge()
+    {
+        var coalescer = Coalescer();
+        Guid ayse = Guid.NewGuid(), mehmet = Guid.NewGuid();
+        var everybody = new LiveSignal(LiveTopic.Notifications, [], [], [Depo]);
+        LiveSignal Personal(Guid user) => new(LiveTopic.Notifications, [], [], []) { OnlyUserId = user };
+
+        coalescer.Add(Personal(ayse), LivePace.Normal, At(0));
+        coalescer.Add(everybody, LivePace.Normal, At(0));
+        coalescer.Add(Personal(mehmet), LivePace.Normal, At(0));
+        coalescer.Add(Personal(ayse), LivePace.Normal, At(0.1));
+        var sent = coalescer.Drain(At(0.25));
+
+        Assert.Equal(new Guid?[] { null, ayse, mehmet }.Order(), sent.Select(s => s.OnlyUserId).Order());
+        Assert.Equal([Depo], sent.Single(s => s.OnlyUserId is null).BranchIds);
+        Assert.All(sent, s => Assert.Equal((LiveTopic.Notifications, false), (s.Topic, s.Wide)));
+
+        // One person's pace does not hold up another's.
+        coalescer.Add(Personal(ayse), LivePace.Normal, At(0.3));
+        Assert.Equal(At(1.25), coalescer.NextDue);
+        coalescer.Drain(At(2));
+        coalescer.Add(Personal(mehmet), LivePace.Normal, At(2));
+        Assert.Equal(At(2.25), coalescer.NextDue);
+    }
+
     [Fact]
     public void Two_signals_of_a_topic_in_the_window_go_as_one_with_their_ids_merged()
     {

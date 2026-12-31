@@ -43,7 +43,14 @@ internal static class LiveAudience
         _ => [],
     };
 
-    public static bool Receives(LiveSignal signal, LiveAccess access) =>
+    /// <summary>Whether a connection of this user, which may see this much, receives the signal.</summary>
+    public static bool Receives(LiveSignal signal, Guid userId, LiveAccess access) =>
+        (signal.OnlyUserId is null || signal.OnlyUserId == userId) && MaySee(signal, access);
+
+    /// <summary>The same without knowing the user: a signal that is one person's own goes to nobody.</summary>
+    public static bool Receives(LiveSignal signal, LiveAccess access) => signal.OnlyUserId is null && MaySee(signal, access);
+
+    private static bool MaySee(LiveSignal signal, LiveAccess access) =>
         access.Has(IdentityPermissions.Login)
         && PermissionsFor(signal.Topic).Any(access.Has)
         && (signal.BranchIds.Count == 0 || signal.BranchIds.Any(access.BranchIds.Contains));

@@ -65,6 +65,18 @@ public sealed class LiveWireTests
     }
 
     [Fact]
+    public void The_user_filter_is_not_on_the_wire()
+    {
+        var everybody = new LiveSignal(LiveTopic.Notifications, [], [], [Branch]);
+        var personal = everybody with { OnlyUserId = Guid.NewGuid() };
+
+        var json = JsonSerializer.Serialize(personal, LiveJsonContext.Default.LiveSignal);
+
+        Assert.Equal(JsonSerializer.Serialize(everybody, LiveJsonContext.Default.LiveSignal), json);
+        Assert.Null(JsonSerializer.Deserialize($"{json[..^1]},\"onlyUserId\":\"{Guid.NewGuid()}\"}}", LiveJsonContext.Default.LiveSignal)!.OnlyUserId);
+    }
+
+    [Fact]
     public void A_signal_reads_back_the_same()
     {
         var signal = new LiveSignal(LiveTopic.Reservations, [Product], [Bin], [Branch], Document);

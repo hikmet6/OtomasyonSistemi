@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Otomasyon.SharedKernel.Live;
 
 /// <summary>
@@ -28,6 +30,13 @@ public sealed record LiveSignal(
     public Guid? DocumentId { get; init; } = DocumentId;
 
     public bool Wide { get; init; } = Capped(ProductIds, BinIds, Wide);
+
+    /// <summary>
+    /// The one person whose connections get the signal, on all their devices (T2-13: what they read themselves); null for everybody
+    /// who may. For the server's own sending, never on the wire.
+    /// </summary>
+    [JsonIgnore]
+    public Guid? OnlyUserId { get; init; }
 
     /// <summary>Everything of the topic changed, at every location.</summary>
     public static LiveSignal Everything(LiveTopic topic) => new(topic, [], [], [], null, Wide: true);
