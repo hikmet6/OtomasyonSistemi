@@ -33,6 +33,7 @@ builder.Services.AddScoped<Otomasyon.Web.Ui.Live.ILiveTransport, SignalRLiveTran
 builder.Services.AddOtomasyonUi();
 builder.Services.AddScoped<IIdentityAdminClient, HttpIdentityAdminClient>();
 builder.Services.AddScoped<IOrganizationClient, HttpOrganizationClient>();
+builder.Services.AddScoped<IGeneralRatesClient, HttpGeneralRatesClient>();
 builder.Services.AddScoped<IPartiesClient, HttpPartiesClient>();
 builder.Services.AddScoped<ICatalogClient, HttpCatalogClient>();
 builder.Services.AddScoped<IEquivalenceClient, HttpEquivalenceClient>();

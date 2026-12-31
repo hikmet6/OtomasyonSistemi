@@ -8,6 +8,7 @@
 @inject NavigationManager Navigation
 @inject ISnackbar Snackbar
 @inject UnreadNumbers Unread
+@inject GeneralRateReader Rates
 @implements IDisposable
 
 @* Yeni sipariş (T2-03): who wants what, by when. Nothing moves: what is free is set aside on its shelf (Tahsisli) and the
@@ -63,7 +64,7 @@
             @if (canPrice)
             {
                 <MudItem xs="12" sm="6" md="3">
-                    <LinePriceFields Line="line" Changed="StateHasChanged" Failure="failure" Index="index" />
+                    <LinePriceFields Line="line" Changed="StateHasChanged" Rates="Rates" Failure="failure" Index="index" />
                 </MudItem>
             }
             @if (lines.Count > 1)

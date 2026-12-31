@@ -1,5 +1,6 @@
 @inject IOrdersClient Orders
 @inject UnreadNumbers Unread
+@inject GeneralRateReader Rates
 
 @* Fiyat düzenle (T2-04, K20): the prices of an open document by themselves, for the deliveries from now on. An empty price is
    filled by who writes orders, a written one is changed or taken off only with its own permission (K26). *@
@@ -11,7 +12,7 @@
             var writable = row.MayWrite(mayFill, mayChange);
             <MudPaper Outlined="true" Class="pa-2 mb-2">
                 <MudText Typo="Typo.body2" Class="mb-1"><b>@row.Line.Designation</b> <span class="mud-text-secondary">@row.Line.InternalCode</span></MudText>
-                <LinePriceFields Line="row" Changed="StateHasChanged" Failure="failure" Index="IndexOf(row)" Disabled="@(!writable || busy)" />
+                <LinePriceFields Line="row" Changed="StateHasChanged" Rates="Rates" Failure="failure" Index="IndexOf(row)" Disabled="@(!writable || busy)" />
                 @if (!writable)
                 {
                     <MudText Typo="Typo.caption">@(row.Line.UnitPrice is null ? "Siparişe fiyat yazma yetkiniz yok." : "Yazılmış fiyatı değiştirme yetkiniz yok.")</MudText>

@@ -263,7 +263,7 @@ public sealed partial class UnreadNumberTests
     {
         var byCard = RepoFiles.UiPages().Where(f => OfOneCard().IsMatch(File.ReadAllText(f))).ToList();
 
-        Assert.Equal(["DamagedPage.razor", "PutBackPage.razor"], byCard.Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal(["DamagedPage.razor", "GeneralRatesPage.razor", "PutBackPage.razor"], byCard.Select(Path.GetFileName).Order(StringComparer.Ordinal));
         Assert.All(byCard, f =>
         {
             var text = File.ReadAllText(f);

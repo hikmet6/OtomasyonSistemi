@@ -13,9 +13,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.JSInterop;
 using MudBlazor;
 using MudBlazor.Services;
+using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Web.Ui;
 using Otomasyon.Web.Ui.Auth;
+using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Operations;
+using Otomasyon.Web.Ui.Organization;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -56,6 +59,8 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
         services.AddAuthorizationCore();
         services.AddOtomasyonUi();
         services.AddCascadingValue(_ => Task.FromResult(new AuthenticationState(user)));
+        // No general rate was entered; a test about them gives its own client.
+        services.AddSingleton(Fake.Of<IGeneralRatesClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<GeneralRateInfo>>.Success([]))));
         clients(services);
     });
 

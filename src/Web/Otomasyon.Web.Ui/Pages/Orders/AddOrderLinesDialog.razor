@@ -1,5 +1,6 @@
 @inject IOrdersClient Orders
 @inject UnreadNumbers Unread
+@inject GeneralRateReader Rates
 
 @* Ürün ekle (issue 11): more products into an open reservation, from the shelves of its location (the smart pick when no
    shelf is named), or into an order (T2-03), which moves nothing: what is free is set aside, the rest waits. *@
@@ -26,7 +27,7 @@
                     @if (canPrice)
                     {
                         <MudItem xs="12" sm="6">
-                            <LinePriceFields Line="line" Changed="StateHasChanged" Failure="failure" Index="index" />
+                            <LinePriceFields Line="line" Changed="StateHasChanged" Rates="Rates" Failure="failure" Index="index" />
                         </MudItem>
                     }
                     @if (!IsOrder)

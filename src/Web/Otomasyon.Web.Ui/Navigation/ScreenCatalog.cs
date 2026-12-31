@@ -10,6 +10,7 @@ using Otomasyon.Web.Ui.Jobs;
 using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Notifications;
 using Otomasyon.Web.Ui.Operations;
+using Otomasyon.Web.Ui.Organization;
 using Otomasyon.Web.Ui.Pending;
 using Otomasyon.Web.Ui.Reports;
 
@@ -166,6 +167,8 @@ public static class ScreenCatalog
             has => has(IdentityPermissions.DevicesView)),
         new("zamanlanmis-isler", JobTexts.Title, PendingRoutes.Jobs, Icons.Material.Filled.Schedule, ScreenGroup.Sistem, ScreenKind.Screen,
             has => has(JobsPermissions.Manage)),
+        new("genel-kur", GeneralRateTexts.Title, "/genel-kur", Icons.Material.Filled.CurrencyExchange, ScreenGroup.Sistem, ScreenKind.Screen,
+            has => has(OrganizationPermissions.RatesManage)),
 
         // For everybody who is signed in: the server shows each person their own (T2-13).
         new("bildirimler", NotificationTexts.Title, NotificationTexts.Path, Icons.Material.Filled.Notifications, ScreenGroup.Sistem, ScreenKind.Screen,

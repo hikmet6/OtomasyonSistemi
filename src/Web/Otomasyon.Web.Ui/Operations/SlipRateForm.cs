@@ -9,6 +9,7 @@ namespace Otomasyon.Web.Ui.Operations;
 public sealed class SlipRateForm(DeliveryNoteDetail note)
 {
     private readonly Dictionary<string, decimal?> rates = [];
+    private readonly HashSet<string> touched = [];
 
     /// <summary>The slip as last read; another reading leaves what was typed.</summary>
     public DeliveryNoteDetail Note { get; set; } = note;
@@ -32,8 +33,20 @@ public sealed class SlipRateForm(DeliveryNoteDetail note)
     public decimal? this[string currency]
     {
         get => rates.GetValueOrDefault(currency);
-        set => rates[currency] = value;
+        set
+        {
+            touched.Add(currency);
+            rates[currency] = value;
+        }
     }
+
+    /// <summary>
+    /// Whether the empty box of a currency takes the general rate by itself: a rate is missing, and nobody has typed there. Where the
+    /// window only changes rates that are written it stays empty, or one press would write over them.
+    /// </summary>
+    public bool Prefills(string currency) => !touched.Contains(currency) && Lines.Any(l => l.LacksRate && l.Currency == currency);
+
+    public void Use(string currency, decimal rate) => rates[currency] = rate;
 
     /// <summary>What is sent: the currencies with a rate typed and their products; null when there is nothing to write.</summary>
     public SetSlipRatesRequest? Request()

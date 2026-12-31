@@ -936,6 +936,14 @@ code {
     }
 }
 
+/* The general rate under a rate box, with "Kullan" beside it. */
+.rate-suggestion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 8px;
+}
+
 /* Zamanlanmış İşler (T2-14): the buttons of a card stand in a row, on a phone one below the other over the whole width. */
 .job-actions {
     display: flex;

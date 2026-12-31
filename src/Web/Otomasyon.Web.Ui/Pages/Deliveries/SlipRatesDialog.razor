@@ -1,5 +1,6 @@
 @inject IDeliveryNotesClient Client
 @inject UnreadNumbers Unread
+@inject GeneralRateReader Rates
 
 @* Kur gir: the exchange rate of the invoice's day, written after the delivery to the foreign prices of a slip, one rate a currency.
    Prices and amounts stay; all of it is written or none. *@
@@ -14,9 +15,11 @@
             @foreach (var currency in form.Currencies)
             {
                 <MudItem @key="currency" xs="12" sm="6">
-                    <NumberBox Value="form[currency]" ValueChanged="value => form[currency] = value" Label="@($"Kur (1 {currency} kaç TL)")" DotIsDecimal="true" Min="0"
+                    <NumberBox Value="form[currency]" ValueChanged="value => form[currency] = value" Label="@($"Kur (1 {currency} kaç TL)")" DotIsDecimal="true" Min="0" Immediate="true"
                                HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="busy"
                                Error="@(Field(currency) is not null)" ErrorText="@Field(currency)" Validation="@FieldMessage.Keep(() => Field(currency))" />
+                    <RateSuggestion Rates="Rates" Currency="@currency" Value="form[currency]" OnUse="rate => form.Use(currency, rate)" Disabled="busy"
+                                    Prefills="() => !busy && form.Prefills(currency) && !Unread.Any(MudDialog)" />
                 </MudItem>
             }
         </MudGrid>

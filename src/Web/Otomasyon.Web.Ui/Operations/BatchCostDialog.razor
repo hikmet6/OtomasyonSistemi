@@ -1,5 +1,6 @@
 @inject IStockClient Stock
 @inject UnreadNumbers Unread
+@inject GeneralRateReader Rates
 
 @* Fiyat düzeltmesi (T2-01, K10): a batch's purchase price per base unit, its history (who, when, old, new), and a new price
    for whoever may write it now: an empty price with the cost permission, a written one only with Inventory.Cost.Change.
@@ -52,7 +53,7 @@
                                    Validation="@FieldMessage.Keep(() => Field("unitCost"))" />
                     </MudItem>
                     <MudItem xs="6" sm="3">
-                        <MudSelect T="string" @bind-Value="currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelect T="string" Value="currency" ValueChanged="value => (rate, currency) = (Rates.Keep(currency, rate), value)" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var currencyCode in OperationTexts.Currencies)
                             {
                                 <MudSelectItem T="string" Value="@currencyCode">@currencyCode</MudSelectItem>
@@ -65,6 +66,7 @@
                             <NumberBox @bind-Value="rate" Label="Kur" DotIsDecimal="true" Min="0" HideSpinButtons="true"
                                        Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(Field("rate") is not null)" ErrorText="@Field("rate")"
                                        Validation="@FieldMessage.Keep(() => Field("rate"))" />
+                            <RateSuggestion Rates="Rates" Currency="@currency" Value="rate" OnUse="value => rate = value" />
                         </MudItem>
                     }
                 </MudGrid>

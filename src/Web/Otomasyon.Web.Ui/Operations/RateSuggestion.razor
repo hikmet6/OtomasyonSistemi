@@ -1,0 +1,53 @@
+@inject TimeProvider Clock
+
+@* The general rate under a rate box: "Genel kur: 41,20 (01.01.2027)" with "Kullan" (ADR 0032). It stays a suggestion: the box gets it
+   by "Kullan" alone, or in a window that writes the final rate by itself while the box is empty and untouched (Prefills). *@
+@if (Rates?.Find(Currency) is { } general)
+{
+    var today = GeneralRateTexts.IsToday(general.EnteredAt, Clock.GetUtcNow());
+    <div class="rate-suggestion">
+        <MudText Typo="Typo.caption" Color="@(today ? Color.Default : Color.Warning)">@GeneralRateTexts.Suggestion(general)@(today ? null : $" · {GeneralRateTexts.NotToday}")</MudText>
+        @if (Value != general.Rate)
+        {
+            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Class="touch-target" Disabled="Disabled" OnClick="() => OnUse.InvokeAsync(general.Rate)">Kullan</MudButton>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>The page's own reader, shared by all its boxes.</summary>
+    [Parameter, EditorRequired]
+    public GeneralRateReader? Rates { get; set; }
+
+    [Parameter, EditorRequired]
+    public string? Currency { get; set; }
+
+    /// <summary>What stands in the box.</summary>
+    [Parameter, EditorRequired]
+    public decimal? Value { get; set; }
+
+    /// <summary>Puts the general rate in the box.</summary>
+    [Parameter, EditorRequired]
+    public EventCallback<decimal> OnUse { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>Asked once the rates are read: whether an empty box takes the general rate by itself.</summary>
+    [Parameter]
+    public Func<bool>? Prefills { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Rates is null)
+        {
+            return;
+        }
+
+        await Rates.ReadAsync();
+        if (Value is null && Rates.Find(Currency) is { } general && Prefills?.Invoke() == true)
+        {
+            await OnUse.InvokeAsync(general.Rate);
+        }
+    }
+}

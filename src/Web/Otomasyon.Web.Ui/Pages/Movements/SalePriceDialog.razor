@@ -1,5 +1,6 @@
 @inject IStockOperationsClient Operations
 @inject UnreadNumbers Unread
+@inject GeneralRateReader Rates
 
 @* Fiyatı düzelt (T2-04, K25): the sale price of a product of a written sale or delivery as it stands, its history (who, when,
    old, new, why), and a new price for whoever may write it now: an empty one with the price permission, a written one only
@@ -69,7 +70,7 @@
                         </MudItem>
                     }
                     <MudItem xs="6" sm="4">
-                        <MudSelect T="string" @bind-Value="currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MudSelect T="string" Value="currency" ValueChanged="CurrencyChanged" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense">
                             @foreach (var choice in OperationTexts.Currencies)
                             {
                                 <MudSelectItem T="string" Value="@choice">@choice</MudSelectItem>
@@ -79,9 +80,11 @@
                     @if (currency != OperationTexts.DefaultCurrency)
                     {
                         <MudItem xs="12" sm="4">
-                            <NumberBox @bind-Value="rate" Label="Kur (isteğe bağlı)" DotIsDecimal="true" Min="0" HideSpinButtons="true"
+                            <NumberBox Value="rate" ValueChanged="RateTyped" Label="Kur (isteğe bağlı)" DotIsDecimal="true" Min="0" HideSpinButtons="true" Immediate="true"
                                        Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(Field("rate") is not null)" ErrorText="@Field("rate")"
                                        Validation="@FieldMessage.Keep(() => Field("rate"))" />
+                            <RateSuggestion Rates="Rates" Currency="@currency" Value="rate" OnUse="value => rate = value" Disabled="busy"
+                                            Prefills="() => !busy && !rateTouched && shown.Rate is null && !Unread.Any(MudDialog)" />
                         </MudItem>
                     }
                     <MudItem xs="12">
@@ -137,6 +140,10 @@
 
     private string currency = OperationTexts.DefaultCurrency;
     private decimal? rate;
+
+    /// <summary>The user wrote in the rate box, or emptied it: the general rate does not come there by itself any more.</summary>
+    private bool rateTouched;
+
     private string? note;
     private ApiResult? failure;
     private bool busy;
@@ -172,6 +179,20 @@
             currency = shown.Currency ?? OperationTexts.DefaultCurrency;
             rate = OperationTexts.Plain(shown.Rate);
         }
+        else if (!rateTouched && detail is { Rate: { } written } now && now.Currency == currency)
+        {
+            // Only the general rate stood in the box: the rate written meanwhile takes its place.
+            rate = OperationTexts.Plain(written);
+        }
+    }
+
+    private void RateTyped(decimal? value) => (rate, rateTouched) = (value, true);
+
+    /// <summary>The general rate of another currency is no rate for this one.</summary>
+    private void CurrencyChanged(string value)
+    {
+        rate = !rateTouched && detail?.Rate is null ? null : Rates.Keep(currency, rate);
+        currency = value;
     }
 
     /// <summary>A price nobody touched is shown in the unit chosen; a typed one stays as typed.</summary>

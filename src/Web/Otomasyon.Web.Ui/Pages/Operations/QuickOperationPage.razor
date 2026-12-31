@@ -7,6 +7,7 @@
 @inject LocationPreference Location
 @inject LiveUpdates Live
 @inject UnreadNumbers Unread
+@inject GeneralRateReader Rates
 @implements IDisposable
 
 <PageTitle>Hızlı İşlem</PageTitle>
@@ -118,7 +119,7 @@ else
                         @* Both may stay empty and neither takes the focus: a sale without a price is as quick as before (T2-04, K21). *@
                         if (canPrice)
                         {
-                            <LinePriceFields @key="(line, 2)" Line="line" Changed="StateHasChanged" Failure="failure" Label="@($"Fiyat (isteğe bağlı, 1 {line.PriceUnit})")" Disabled="busy" />
+                            <LinePriceFields @key="(line, 2)" Line="line" Changed="StateHasChanged" Rates="Rates" Failure="failure" Label="@($"Fiyat (isteğe bağlı, 1 {line.PriceUnit})")" Disabled="busy" />
                         }
                         <MudTextField T="string" @bind-Value="receivedBy" Label="Teslim alan (isteğe bağlı)" MaxLength="100" Variant="Variant.Outlined" Disabled="busy"
                                       Error="@(OperationTexts.FieldError(failure, "receivedBy") is not null)" ErrorText="@OperationTexts.FieldError(failure, "receivedBy")" />
