@@ -4,6 +4,12 @@
 # Shell scripts run on the Ubuntu server (ADR 0006) and must keep LF everywhere.
 *.sh text eol=lf
 
+# So must the files the server setup copies to Ubuntu: a CR breaks systemd units, the Caddyfile and settings.
+*.service text eol=lf
+*.timer text eol=lf
+Caddyfile text eol=lf
+*.env.example text eol=lf
+
 # Binary assets.
 *.png binary
 *.ico binary
