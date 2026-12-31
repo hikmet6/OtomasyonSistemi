@@ -1,0 +1,34 @@
+using Otomasyon.Modules.Crm.Contracts;
+using Otomasyon.Web.Ui.Crm;
+using Otomasyon.Web.Ui.Identity;
+
+namespace Otomasyon.Web.Client;
+
+/// <summary>The Crm API over the browser's HTTP stack.</summary>
+internal sealed class HttpCrmClient(HttpClient http) : ICrmClient
+{
+    private readonly ApiHttp api = new(http);
+
+    public Task<ApiResult<IReadOnlyList<ContactInfo>>> GetContactsAsync(Guid partyId) => api.GetListAsync<ContactInfo>(Contacts(partyId));
+
+    public Task<ApiResult<ContactInfo>> CreateContactAsync(Guid partyId, SaveContactRequest request) =>
+        api.SendAsync<ContactInfo>(HttpMethod.Post, Contacts(partyId), request);
+
+    public Task<ApiResult<ContactInfo>> UpdateContactAsync(Guid partyId, Guid contactId, SaveContactRequest request) =>
+        api.SendAsync<ContactInfo>(HttpMethod.Put, $"{Contacts(partyId)}/{contactId}", request);
+
+    public Task<ApiResult<ActivityPage>> GetActivitiesAsync(Guid partyId, int skip) =>
+        api.GetAsync<ActivityPage>($"{Activities(partyId)}?skip={skip}&take={ActivityLimits.PageSize}");
+
+    public Task<ApiResult<ActivityInfo>> CreateActivityAsync(Guid partyId, SaveActivityRequest request) =>
+        api.SendAsync<ActivityInfo>(HttpMethod.Post, Activities(partyId), request);
+
+    public Task<ApiResult<ActivityInfo>> UpdateActivityAsync(Guid partyId, Guid activityId, SaveActivityRequest request) =>
+        api.SendAsync<ActivityInfo>(HttpMethod.Put, $"{Activities(partyId)}/{activityId}", request);
+
+    public Task<ApiResult> DeleteActivityAsync(Guid partyId, Guid activityId) => api.DeleteAsync($"{Activities(partyId)}/{activityId}");
+
+    private static string Contacts(Guid partyId) => $"api/crm/parties/{partyId}/contacts";
+
+    private static string Activities(Guid partyId) => $"api/crm/parties/{partyId}/activities";
+}

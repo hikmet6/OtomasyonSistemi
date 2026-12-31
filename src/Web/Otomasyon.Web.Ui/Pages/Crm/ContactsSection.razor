@@ -1,0 +1,175 @@
+@inject ICrmClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* "İlgili Kişiler" of the company card. Nobody is deleted: "Pasife al", and the fields can be emptied (KVKK). *@
+<section class="mb-5">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-1">
+        <MudText Typo="Typo.h6">İlgili Kişiler</MudText>
+        <MudSpacer />
+        @if (MayManage)
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.PersonAdd" OnClick="() => OpenAsync(null)">Yeni kişi</MudButton>
+        }
+    </MudStack>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    }
+
+    <MudTable Items="contacts" Loading="loading" Hover="true" Dense="true" T="ContactInfo" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary">
+        <HeaderContent>
+            <MudTh>Ad soyad</MudTh>
+            <MudTh>Görevi</MudTh>
+            @if (SeesDetails)
+            {
+                <MudTh>Cep telefonu</MudTh>
+                <MudTh>Telefon</MudTh>
+                <MudTh>E-posta</MudTh>
+                <MudTh>Not</MudTh>
+            }
+            @if (MayManage)
+            {
+                <MudTh>İşlemler</MudTh>
+            }
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Ad soyad">
+                <div class="cell-value crm-text">
+                    @context.FullName
+                    @if (!context.IsActive)
+                    {
+                        <MudChip T="string" Size="Size.Small" Class="ml-1">Pasif</MudChip>
+                    }
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Görevi"><div class="cell-value crm-text">@context.Role</div></MudTd>
+            @if (SeesDetails)
+            {
+                <MudTd DataLabel="Cep telefonu"><div class="cell-value crm-text">@context.Mobile</div></MudTd>
+                <MudTd DataLabel="Telefon"><div class="cell-value crm-text">@context.Phone</div></MudTd>
+                <MudTd DataLabel="E-posta"><div class="cell-value crm-text">@context.Email</div></MudTd>
+                <MudTd DataLabel="Not"><div class="cell-value crm-text">@context.Note</div></MudTd>
+            }
+            @if (MayManage)
+            {
+                <MudTd DataLabel="İşlemler">
+                    <div class="cell-value">
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Class="touch-target" title="Kişiyi düzenle" aria-label="@($"Düzenle: {context.FullName}")"
+                                       OnClick="() => OpenAsync(context)" />
+                        <MudIconButton Icon="@(context.IsActive ? Icons.Material.Filled.PersonOff : Icons.Material.Filled.Person)" Class="touch-target"
+                                       title="@(context.IsActive ? "Pasife al" : "Aktifleştir")" aria-label="@($"{(context.IsActive ? "Pasife al" : "Aktifleştir")}: {context.FullName}")"
+                                       Disabled="busy" OnClick="() => ToggleActiveAsync(context)" />
+                    </div>
+                </MudTd>
+            }
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>@(error is null ? "İlgili kişi yok." : string.Empty)</MudText>
+        </NoRecordsContent>
+    </MudTable>
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid PartyId { get; set; }
+
+    [Parameter]
+    public bool MayManage { get; set; }
+
+    /// <summary>Whether the phones, e-mail and note are shown; the API leaves them empty for everyone else anyway.</summary>
+    [Parameter]
+    public bool SeesDetails { get; set; }
+
+    private readonly LatestRead reads = new();
+    private IReadOnlyList<ContactInfo> contacts = [];
+    private bool loading = true;
+    private bool busy;
+    private bool disposed;
+    private string? error;
+    private LiveRefresher? live;
+
+    protected override Task OnInitializedAsync()
+    {
+        live = new LiveRefresher(Live, [LiveTopic.PartyCrm], signal => CrmLive.Concerns(signal, PartyId), () => InvokeAsync(async () =>
+        {
+            await LoadAsync(quiet: true);
+            StateHasChanged();
+        }));
+        return LoadAsync();
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        live?.Dispose();
+    }
+
+    /// <summary>Reads the list; a failed <paramref name="quiet"/> read keeps what is shown and says nothing.</summary>
+    private async Task LoadAsync(bool quiet = false)
+    {
+        var turn = reads.Start();
+        var result = await Client.GetContactsAsync(PartyId);
+        if (!reads.IsLatest(turn))
+        {
+            return;
+        }
+
+        loading = false;
+        if (result.Succeeded)
+        {
+            (contacts, error) = (result.Value!, null);
+        }
+        else if (!quiet || contacts.Count == 0)
+        {
+            error = result.ErrorText;
+        }
+    }
+
+    private async Task OpenAsync(ContactInfo? contact)
+    {
+        var dialog = await Dialogs.ShowAsync<ContactFormDialog>(
+            contact is null ? "Yeni ilgili kişi" : $"Kişiyi düzenle: {contact.FullName}",
+            new DialogParameters<ContactFormDialog> { { d => d.PartyId, PartyId }, { d => d.Contact, contact } },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var outcome = await dialog.Result;
+        if (disposed)
+        {
+            return;
+        }
+
+        if (outcome is { Canceled: false })
+        {
+            Snackbar.Add(contact is null ? "İlgili kişi eklendi." : "İlgili kişi güncellendi.", Severity.Success);
+        }
+
+        // Also when it was left: a save may have been written without its answer, or refused because the record changed.
+        await LoadAsync();
+    }
+
+    private async Task ToggleActiveAsync(ContactInfo contact)
+    {
+        busy = true;
+        var result = await Client.UpdateContactAsync(PartyId, contact.Id, new SaveContactRequest(
+            contact.FullName, contact.Role, contact.Mobile, contact.Phone, contact.Email, contact.Note, !contact.IsActive, contact.RowVersion));
+        busy = false;
+        if (disposed)
+        {
+            return;
+        }
+
+        if (result.Succeeded)
+        {
+            Snackbar.Add(contact.IsActive ? $"{contact.FullName} pasife alındı." : $"{contact.FullName} aktifleştirildi.", Severity.Success);
+        }
+        else
+        {
+            Snackbar.Add(result.ErrorText, Severity.Error);
+        }
+
+        await LoadAsync();
+    }
+}

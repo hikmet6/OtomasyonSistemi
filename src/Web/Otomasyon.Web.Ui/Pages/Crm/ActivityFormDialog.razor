@@ -1,0 +1,137 @@
+@inject ICrmClient Client
+@inject TimeProvider Clock
+
+@* What happened, never what is to come: there are no reminders here. The time is Istanbul's. *@
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="form">
+            <MudSelect T="ActivityKind" @bind-Value="kind" Label="Tür" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="busy">
+                @foreach (var option in Enum.GetValues<ActivityKind>())
+                {
+                    <MudSelectItem T="ActivityKind" Value="option">@CrmTexts.KindOf(option)</MudSelectItem>
+                }
+            </MudSelect>
+            <MudGrid Spacing="2" Class="mt-1">
+                <MudItem xs="7">
+                    <MudDatePicker @bind-Date="day" Label="Tarih" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" MaxDate="today"
+                                   Required="true" RequiredError="Tarih gerekli." Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="busy" />
+                </MudItem>
+                <MudItem xs="5">
+                    <MudTextField T="string" @bind-Value="time" Label="Saat" Placeholder="14:30" MaxLength="5" Validation="@((string? text) => TimeProblem(text))"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="busy" />
+                </MudItem>
+            </MudGrid>
+            @if (SeesContacts)
+            {
+                <MudSelect T="Guid?" @bind-Value="contactId" ShrinkLabel="true" Label="İlgili kişi (isteğe bağlı)" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" Disabled="busy">
+                    <MudSelectItem T="Guid?" Value="@((Guid?)null)">Seçilmedi</MudSelectItem>
+                    @foreach (var (id, name) in choices)
+                    {
+                        <MudSelectItem T="Guid?" Value="@((Guid?)id)">@name</MudSelectItem>
+                    }
+                </MudSelect>
+                <ListNotRead Error="@contactsNotRead" />
+            }
+            <MudTextField @bind-Value="text" Label="Açıklama" Lines="4" Sizing="InputSizing.Auto" Required="true" RequiredError="Açıklama gerekli." MaxLength="ActivityLimits.Text"
+                          HelperText="@CrmTexts.SensitiveHint" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" Disabled="busy" />
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        @if (error is not null)
+        {
+            <DialogRefusal><MudAlert Severity="Severity.Error">@error</MudAlert></DialogRefusal>
+        }
+        <MudButton Class="touch-target" Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public Guid PartyId { get; set; }
+
+    /// <summary>The activity to edit; null creates a new one.</summary>
+    [Parameter]
+    public ActivityInfo? Activity { get; set; }
+
+    [Parameter]
+    public bool SeesContacts { get; set; }
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private DialogOptions options = new();
+    private MudForm form = default!;
+    private bool busy;
+    private string? error;
+
+    /// <summary>The active persons, and the one already on the activity under the name written then.</summary>
+    private List<(Guid Id, string Name)> choices = [];
+    private string? contactsNotRead;
+
+    private ActivityKind kind = ActivityKind.Phone;
+    private DateTime? today;
+    private DateTime? day;
+    private string? time;
+    private Guid? contactId;
+    private string text = string.Empty;
+
+    private static string? TimeProblem(string? typed) => JobTexts.ReadClock(typed) is null ? "Saati saat ve dakika olarak yazın (ör. 14:30)." : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        options = MudDialog.Options;
+        var now = Clock.GetUtcNow();
+        today = IstanbulTime.DayOf(now).ToDateTime(TimeOnly.MinValue);
+        Take(Activity?.OccurredAt ?? now);
+        if (Activity is { } a)
+        {
+            (kind, contactId, text) = (a.Kind, a.ContactId, a.Text);
+            if (a is { ContactId: { } id, ContactName: { } name })
+            {
+                choices = [(id, name)];
+            }
+        }
+
+        if (!SeesContacts)
+        {
+            return;
+        }
+
+        var read = await Client.GetContactsAsync(PartyId);
+        contactsNotRead = read.Succeeded ? null : $"İlgili kişiler okunamadı. {read.ErrorText}";
+        choices.AddRange((read.Value ?? []).Where(c => c.IsActive && choices.All(known => known.Id != c.Id)).Select(c => (c.Id, c.FullName)));
+    }
+
+    private void Take(DateTimeOffset moment)
+    {
+        day = IstanbulTime.DayOf(moment).ToDateTime(TimeOnly.MinValue);
+        time = JobTexts.Clock(TimeOnly.FromDateTime(IstanbulTime.Of(moment).DateTime));
+    }
+
+    private async Task SaveAsync()
+    {
+        await form.ValidateAsync();
+        if (!form.IsValid || busy || day is not { } typedDay || JobTexts.ReadClock(time) is not { } typedTime)
+        {
+            return;
+        }
+
+        (busy, error) = (true, null);
+        await MudDialog.HoldAsync(true, options);
+        var request = new SaveActivityRequest(kind, IstanbulTime.At(DateOnly.FromDateTime(typedDay), typedTime), text, contactId, Activity?.RowVersion);
+        var result = Activity is null
+            ? await Client.CreateActivityAsync(PartyId, request with { IdempotencyKey = keys.KeyFor(request) })
+            : await Client.UpdateActivityAsync(PartyId, Activity.Id, request);
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(true));
+            return;
+        }
+
+        error = result.ErrorText;
+        await MudDialog.HoldAsync(false, options);
+    }
+}

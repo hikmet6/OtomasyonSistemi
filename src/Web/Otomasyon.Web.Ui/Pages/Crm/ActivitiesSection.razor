@@ -1,0 +1,133 @@
+@inject ICrmClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* "Aktiviteler" of the company card: what happened, the newest first. *@
+<section class="mb-5">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-1">
+        <MudText Typo="Typo.h6">Aktiviteler</MudText>
+        <MudSpacer />
+        @if (MayManage)
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.Add" OnClick="() => OpenAsync(null)">Yeni aktivite</MudButton>
+        }
+    </MudStack>
+
+    @if (paged.Error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@paged.Error</MudAlert>
+    }
+    <LiveStaleBar Visible="paged.Changed" OnRefresh="paged.LoadAsync" />
+    @if (paged.Loading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (paged.Items.Count == 0 && paged.Error is null)
+    {
+        <MudText>Aktivite yok.</MudText>
+    }
+
+    @foreach (var activity in paged.Items)
+    {
+        <MudPaper @key="activity.Id" Outlined="true" Class="pa-3 mb-2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Icon="@CrmTexts.IconOf(activity.Kind)">@CrmTexts.KindOf(activity.Kind)</MudChip>
+                <MudText Typo="Typo.body2">@OperationTexts.Time(activity.OccurredAt)</MudText>
+                @if (activity.ContactName is { } person)
+                {
+                    <MudText Typo="Typo.body2" Class="crm-text"><b>@person</b></MudText>
+                }
+                <MudSpacer />
+                @if (MayManage)
+                {
+                    <div>
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Class="touch-target" title="Aktiviteyi düzenle" aria-label="Aktiviteyi düzenle" OnClick="() => OpenAsync(activity)" />
+                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Class="touch-target" title="Aktiviteyi sil" aria-label="Aktiviteyi sil" Disabled="busy"
+                                       OnClick="() => DeleteAsync(activity)" />
+                    </div>
+                }
+            </MudStack>
+            <MudText Class="crm-text crm-lines mt-1">@activity.Text</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary crm-text">@CrmTexts.WrittenBy(activity)</MudText>
+        </MudPaper>
+    }
+    @if (paged.Items.Count < paged.Total)
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid PartyId { get; set; }
+
+    [Parameter]
+    public bool MayManage { get; set; }
+
+    /// <summary>Whether a contact person can be chosen for an activity.</summary>
+    [Parameter]
+    public bool SeesContacts { get; set; }
+
+    private LivePagedList<ActivityInfo, ActivityPage> paged = null!;
+    private LiveRefresher? live;
+    private bool busy;
+    private bool disposed;
+
+    protected override Task OnInitializedAsync()
+    {
+        paged = new(ActivityLimits.PageSize, skip => Client.GetActivitiesAsync(PartyId, skip), page => (page.Items, page.Total), StateHasChanged);
+        live = new LiveRefresher(Live, [LiveTopic.PartyCrm], signal => CrmLive.Concerns(signal, PartyId), () => InvokeAsync(paged.ReloadSilentlyAsync));
+        return paged.LoadAsync();
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        live?.Dispose();
+    }
+
+    private async Task OpenAsync(ActivityInfo? activity)
+    {
+        var dialog = await Dialogs.ShowAsync<ActivityFormDialog>(
+            activity is null ? "Yeni aktivite" : "Aktiviteyi düzenle",
+            new DialogParameters<ActivityFormDialog> { { d => d.PartyId, PartyId }, { d => d.Activity, activity }, { d => d.SeesContacts, SeesContacts } },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var outcome = await dialog.Result;
+        if (disposed)
+        {
+            return;
+        }
+
+        if (outcome is { Canceled: false })
+        {
+            Snackbar.Add(activity is null ? "Aktivite eklendi." : "Aktivite güncellendi.", Severity.Success);
+        }
+
+        // Also when it was left: a save may have been written without its answer, or refused because the record changed.
+        await paged.LoadAsync();
+    }
+
+    private async Task DeleteAsync(ActivityInfo activity)
+    {
+        var sure = await Dialogs.ShowMessageBoxAsync(
+            "Aktiviteyi sil", $"{OperationTexts.Time(activity.OccurredAt)} tarihli {CrmTexts.KindOf(activity.Kind)} kaydı silinsin mi? Metni geri getirilemez.",
+            yesText: "Sil", cancelText: "Vazgeç");
+        if (sure != true || busy || disposed)
+        {
+            return;
+        }
+
+        busy = true;
+        var result = await Client.DeleteActivityAsync(PartyId, activity.Id);
+        busy = false;
+        if (disposed)
+        {
+            return;
+        }
+
+        Snackbar.Add(result.Succeeded ? "Aktivite silindi." : result.ErrorText, result.Succeeded ? Severity.Success : Severity.Error);
+        await paged.LoadAsync();
+    }
+}

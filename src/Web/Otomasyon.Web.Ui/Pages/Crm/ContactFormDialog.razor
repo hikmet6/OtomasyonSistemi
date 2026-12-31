@@ -1,0 +1,92 @@
+@inject ICrmClient Client
+
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="form">
+            <MudTextField @bind-Value="fullName" Label="Ad soyad" Required="true" RequiredError="Ad soyad gerekli." MaxLength="ContactLimits.FullName"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" AutoFocus="@(Contact is null)" Disabled="busy" />
+            <MudTextField @bind-Value="role" Label="Görevi" MaxLength="ContactLimits.Role" Placeholder="Satın alma, bakım şefi…"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" Disabled="busy" />
+            <MudTextField @bind-Value="mobile" Label="Cep telefonu" InputType="InputType.Telephone" MaxLength="ContactLimits.Phone"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" Disabled="busy" />
+            <MudTextField @bind-Value="phone" Label="Telefon" InputType="InputType.Telephone" MaxLength="ContactLimits.Phone"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" Disabled="busy" />
+            <MudTextField @bind-Value="email" Label="E-posta" InputType="InputType.Email" MaxLength="ContactLimits.Email"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" Disabled="busy" />
+            <MudTextField @bind-Value="note" Label="Not" Lines="2" Sizing="InputSizing.Auto" MaxLength="ContactLimits.Note" HelperText="@CrmTexts.SensitiveHint"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" Disabled="busy" />
+            @if (Contact is not null)
+            {
+                <MudSwitch T="bool" @bind-Value="isActive" Color="Color.Primary" Disabled="busy" Label="@(isActive ? "Aktif" : "Pasif (yeni kayıtlarda önerilmez)")" />
+            }
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        @if (error is not null)
+        {
+            <DialogRefusal><MudAlert Severity="Severity.Error">@error</MudAlert></DialogRefusal>
+        }
+        <MudButton Class="touch-target" Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public Guid PartyId { get; set; }
+
+    /// <summary>The person to edit; null creates a new one.</summary>
+    [Parameter]
+    public ContactInfo? Contact { get; set; }
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private DialogOptions options = new();
+    private MudForm form = default!;
+    private bool busy;
+    private string? error;
+
+    private string fullName = string.Empty;
+    private string? role;
+    private string? mobile;
+    private string? phone;
+    private string? email;
+    private string? note;
+    private bool isActive = true;
+
+    protected override void OnInitialized()
+    {
+        options = MudDialog.Options;
+        if (Contact is { } c)
+        {
+            (fullName, role, mobile, phone, email, note, isActive) = (c.FullName, c.Role, c.Mobile, c.Phone, c.Email, c.Note, c.IsActive);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        await form.ValidateAsync();
+        if (!form.IsValid || busy)
+        {
+            return;
+        }
+
+        (busy, error) = (true, null);
+        await MudDialog.HoldAsync(true, options);
+        var request = new SaveContactRequest(fullName, role, mobile, phone, email, note, isActive, Contact?.RowVersion);
+        var result = Contact is null
+            ? await Client.CreateContactAsync(PartyId, request with { IdempotencyKey = keys.KeyFor(request) })
+            : await Client.UpdateContactAsync(PartyId, Contact.Id, request);
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value));
+            return;
+        }
+
+        error = result.ErrorText;
+        await MudDialog.HoldAsync(false, options);
+    }
+}

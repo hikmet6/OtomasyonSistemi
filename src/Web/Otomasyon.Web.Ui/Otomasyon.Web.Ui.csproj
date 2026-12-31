@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Modules\Catalog\Otomasyon.Modules.Catalog.Contracts\Otomasyon.Modules.Catalog.Contracts.csproj" />
+    <ProjectReference Include="..\..\Modules\Crm\Otomasyon.Modules.Crm.Contracts\Otomasyon.Modules.Crm.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\Identity\Otomasyon.Modules.Identity.Contracts\Otomasyon.Modules.Identity.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\Inventory\Otomasyon.Modules.Inventory.Contracts\Otomasyon.Modules.Inventory.Contracts.csproj" />
     <ProjectReference Include="..\..\Modules\Jobs\Otomasyon.Modules.Jobs.Contracts\Otomasyon.Modules.Jobs.Contracts.csproj" />

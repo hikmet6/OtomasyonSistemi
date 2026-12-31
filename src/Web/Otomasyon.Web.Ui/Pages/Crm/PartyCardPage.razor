@@ -1,0 +1,152 @@
+@page "/cariler/{Id:guid}"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + PartiesPermissions.PartiesView)]
+@inject IPartiesClient Parties
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@implements IDisposable
+
+@* The company card (Firma Kartı): the party's own card, its contact persons and what happened with it; each part only for who
+   may see it. *@
+<PageTitle>@(card is null ? "Firma Kartı" : card.Title)</PageTitle>
+
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/cari-kartlar" Class="mb-2">Cari Kartlar</MudButton>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+}
+@if (card is null && error is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+
+@if (card is { } shown)
+{
+    <AuthorizeView Context="auth">
+        @{
+            var user = auth.User;
+        }
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+            <MudText Typo="Typo.h4" Class="crm-text">@shown.Title</MudText>
+            <span class="doc-code mud-text-secondary">@shown.Code</span>
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@PartyNames.KindOf(shown.Kind)</MudChip>
+            @if (shown.IsCustomer)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Info">Müşteri</MudChip>
+            }
+            @if (shown.IsSupplier)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Secondary">Tedarikçi</MudChip>
+            }
+            @if (!shown.IsActive)
+            {
+                <MudChip T="string" Size="Size.Small">Pasif</MudChip>
+            }
+            <MudSpacer />
+            @if (user.HasPermission(PartiesPermissions.PartiesManage))
+            {
+                <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.Edit" Disabled="opening" OnClick="EditAsync">Kartı düzenle</MudButton>
+            }
+        </MudStack>
+
+        @if (user.HasPermission(PartiesPermissions.PartiesDetails) || user.HasPermission(PartiesPermissions.PartiesManage))
+        {
+            <MudPaper Outlined="true" Class="pa-3 mb-4">
+                <MudGrid Spacing="2">
+                    <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">VKN / TCKN</MudText><MudText Class="crm-text">@Shown(shown.TaxNumber)</MudText></MudItem>
+                    <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Vergi dairesi</MudText><MudText Class="crm-text">@Shown(shown.TaxOffice)</MudText></MudItem>
+                    <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">Telefon</MudText><MudText Class="crm-text">@Shown(shown.Phone)</MudText></MudItem>
+                    <MudItem xs="12" sm="3"><MudText Typo="Typo.caption">E-posta</MudText><MudText Class="crm-text">@Shown(shown.Email)</MudText></MudItem>
+                    <MudItem xs="12"><MudText Typo="Typo.caption">Adres</MudText><MudText Class="crm-text">@Shown(shown.Address)</MudText></MudItem>
+                </MudGrid>
+            </MudPaper>
+        }
+
+        @if (user.HasPermission(CrmPermissions.ContactsView))
+        {
+            <ContactsSection @key="@($"kisiler-{shown.Id}")" PartyId="shown.Id" MayManage="user.HasPermission(CrmPermissions.ContactsManage)"
+                             SeesDetails="user.HasPermission(CrmPermissions.ContactsDetails) || user.HasPermission(CrmPermissions.ContactsManage)" />
+        }
+        @if (user.HasPermission(CrmPermissions.ActivitiesView))
+        {
+            <ActivitiesSection @key="@($"aktiviteler-{shown.Id}")" PartyId="shown.Id" MayManage="user.HasPermission(CrmPermissions.ActivitiesManage)"
+                               SeesContacts="user.HasPermission(CrmPermissions.ContactsView)" />
+        }
+    </AuthorizeView>
+}
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private readonly LatestRead reads = new();
+    private PartySummary? card;
+    private string? error;
+    private bool opening;
+    private bool disposed;
+
+    public void Dispose() => disposed = true;
+
+    /// <summary>The page was left, or shows another company by now: a late answer neither opens a window nor speaks.</summary>
+    private bool Left(Guid asked) => disposed || asked != Id;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (card?.Id != Id)
+        {
+            card = null;
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        var turn = reads.Start();
+        var result = await Parties.GetAsync(Id);
+        if (!reads.IsLatest(turn))
+        {
+            return;
+        }
+
+        card = result.Value ?? card;
+        error = result.Succeeded ? null : result.ErrorText;
+    }
+
+    /// <summary>The window edits the whole card, read fresh: this page may have been open for long.</summary>
+    private async Task EditAsync()
+    {
+        var asked = Id;
+        opening = true;
+        var fresh = await Parties.GetAsync(asked);
+        opening = false;
+        if (Left(asked))
+        {
+            return;
+        }
+
+        if (!fresh.Succeeded)
+        {
+            Snackbar.Add($"Cari kartı okunamadı. {fresh.ErrorText}", Severity.Error);
+            return;
+        }
+
+        var dialog = await Dialogs.ShowAsync<PartyFormDialog>(
+            $"Kartı düzenle: {fresh.Value!.Code}", new DialogParameters { [nameof(PartyFormDialog.Party)] = fresh.Value },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var outcome = await dialog.Result;
+        if (Left(asked))
+        {
+            return;
+        }
+
+        if (outcome is { Canceled: false })
+        {
+            Snackbar.Add("Cari kartı güncellendi.", Severity.Success);
+        }
+
+        // Also when it was left: a refused save was told that somebody else changed the card.
+        await LoadAsync();
+    }
+
+    private static string Shown(string? text) => string.IsNullOrEmpty(text) ? "—" : text;
+}

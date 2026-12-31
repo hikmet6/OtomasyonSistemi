@@ -775,6 +775,16 @@ code {
     }
 }
 
+/* The company card: a long word or address breaks instead of widening the page, and the text of an activity keeps its lines. */
+.crm-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.crm-lines {
+    white-space: pre-wrap;
+}
+
 /* A number with its unit ("1 sn’den az", "999 ay") stays on one line, however narrow the column is. */
 .cell-nowrap {
     white-space: nowrap;

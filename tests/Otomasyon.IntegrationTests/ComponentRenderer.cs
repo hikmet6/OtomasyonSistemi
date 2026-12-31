@@ -241,7 +241,7 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
             {
                 element = frame.ElementName;
             }
-            else if (element == "input" && frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == name && frame.AttributeEventHandlerId != 0)
+            else if (element is "input" or "textarea" && frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == name && frame.AttributeEventHandlerId != 0)
             {
                 return frame.AttributeEventHandlerId;
             }
