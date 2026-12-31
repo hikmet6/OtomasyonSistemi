@@ -60,6 +60,9 @@ TRIAL_DATABASE="${DATABASE}_Deneme_${STAMP/-/_}"
 SQL_FILE="$SQL_BACKUP_DIR/restore-$STAMP.bak"
 WORK_DIR=""
 TRIAL_EXISTS=0
+PHASE=trial # trial (nothing touched), stopped, restoring, restored, starting, done
+REPEAT=""   # the command that does this restore again
+BACK=""     # the command that brings back what was there before
 
 drop_trial_database() {
   ((TRIAL_EXISTS)) || return 0
@@ -74,7 +77,35 @@ on_exit() {
   drop_trial_database || warn "Deneme veritabanı silinemedi, elle silin: $TRIAL_DATABASE"
   rm -f "$SQL_FILE"
   if [[ -n "$WORK_DIR" ]]; then rm -rf "$WORK_DIR"; fi
+  report_phase
   exit "$status"
+}
+
+# Whatever ended the real restore, the last lines say what is stopped now and which one command goes on.
+report_phase() {
+  case "$PHASE" in
+    stopped)
+      if [[ -n "$HELD" || -z "$BEFORE" ]]; then
+        warn "Veritabanı değişmedi. Uygulama önceden de çalışmıyordu, öyle kaldı."
+      elif systemctl start "$SERVICE"; then
+        warn "Veritabanı değişmedi; uygulama yeniden başlatıldı."
+      else
+        warn "Veritabanı değişmedi ama uygulama DURDURULMUŞ durumda. Başlatmak için: sudo systemctl start otomasyon"
+      fi
+      ;;
+    restoring)
+      warn "Uygulama DURDURULMUŞ bırakıldı (sunucu yeniden başlasa da açılmaz); veritabanı kullanılamaz durumda olabilir."
+      if [[ -n "$BACK" ]]; then warn "Önceki duruma dönmek için: $BACK"; else warn "Yinelemek için: $REPEAT"; fi
+      ;;
+    restored)
+      warn "Veritabanı geri yüklendi ama iş tamamlanmadı; uygulama DURDURULMUŞ bırakıldı (sunucu yeniden başlasa da açılmaz)."
+      warn "Tamamlamak için: $REPEAT"
+      ;;
+    starting)
+      warn "Veritabanı geri yüklendi ve uygulama başlatıldı, ama yanıt vermiyor. Neden: sudo journalctl -u otomasyon -n 100"
+      if [[ -n "$BACK" ]]; then warn "Önceki duruma dönmek için: $BACK"; fi
+      ;;
+  esac
 }
 
 take_lock operation 5
@@ -82,6 +113,9 @@ trap on_exit EXIT
 trap 'exit 130' INT TERM
 
 mkdir -p "$BACKUP_DIR"
+# A run that was killed leaves the whole database here, unencrypted.
+rm -rf "$BACKUP_DIR"/.restore-*
+find "$SQL_BACKUP_DIR" -maxdepth 1 -type f -regextype posix-extended -regex '.*/restore-[0-9]{8}-[0-9]{6}\.bak' -delete
 WORK_DIR="$(mktemp -d "$BACKUP_DIR/.restore-XXXXXX")"
 
 newest() { { grep -E "$ARCHIVE_PATTERN" || true; } | sort | tail -n 1; }
@@ -89,26 +123,32 @@ newest() { { grep -E "$ARCHIVE_PATTERN" || true; } | sort | tail -n 1; }
 find_archive() {
   local remote name
   if ((FROM_REMOTE)); then
-    remote="$(env_value "$BACKUP_ENV" BACKUP_REMOTE)" || remote=""
+    check_settings_file "$BACKUP_ENV"
+    remote="$(required_setting "$BACKUP_ENV" BACKUP_REMOTE)"
     remote="${remote%/}"
     [[ -n "$remote" ]] || die "Sunucu dışı hedef ayarlı değil ($BACKUP_ENV, BACKUP_REMOTE)."
     export RCLONE_CONFIG="$RCLONE_CONF"
+    check_remote "$remote"
     name="$SOURCE"
     if [[ "$name" == latest ]]; then name="$(rclone lsf --files-only "$remote" | newest)"; fi
     [[ "$name" =~ $ARCHIVE_PATTERN ]] || die "Hedefte yedek bulunamadı ya da ad geçersiz: ${name:-yok}"
     say "Sunucu dışındaki kopya indiriliyor: $name"
-    rclone copyto "$remote/$name" "$WORK_DIR/$name"
+    rclone copyto "$(remote_file "$remote" "$name")" "$WORK_DIR/$name"
     ARCHIVE_PATH="$WORK_DIR/$name"
+    ARCHIVE_ARGUMENT="--from-remote $name"
     return
   fi
   if [[ "$SOURCE" == latest ]]; then
     name="$(find "$BACKUP_DIR" -maxdepth 1 -type f -printf '%f\n' | newest)"
     [[ -n "$name" ]] || die "$BACKUP_DIR içinde yedek yok."
     ARCHIVE_PATH="$BACKUP_DIR/$name"
+    ARCHIVE_ARGUMENT="$name"
   elif [[ "$SOURCE" == */* ]]; then
     ARCHIVE_PATH="$SOURCE"
+    ARCHIVE_ARGUMENT="$(printf %q "$(realpath "$SOURCE")")"
   else
     ARCHIVE_PATH="$BACKUP_DIR/$SOURCE"
+    ARCHIVE_ARGUMENT="$(printf %q "$SOURCE")"
   fi
   [[ -r "$ARCHIVE_PATH" ]] || die "Arşiv bulunamadı: $ARCHIVE_PATH"
 }
@@ -116,7 +156,10 @@ find_archive() {
 # '-i -' reads the private key from standard input: it is not on a command line and not on the disk.
 # https://github.com/FiloSottile/age/blob/v1.1.1/doc/age.1.ronn
 open_archive() {
-  local identity
+  local identity size
+  size="$(stat -c %s "$ARCHIVE_PATH")"
+  # Database pages shrink to a fifth or so; ten times leaves room.
+  need_space "$BACKUP_DIR" $((size * 10 / 1024 / 1024 + 1024))
   if [[ -n "$IDENTITY_FILE" ]]; then
     identity="$(cat "$IDENTITY_FILE")" || die "Özel anahtar dosyası okunamadı."
   else
@@ -133,9 +176,11 @@ open_archive() {
 
 # restore_database NAME [REPLACE]: the files get the name of the target database.
 restore_database() {
-  local target="$1" replace="${2:-}" list logical type moves="" data=0 file _
+  local target="$1" replace="${2:-}" list logical type size moves="" data=0 bytes=0 file _
   list="$(run_sql master <<< "RESTORE FILELISTONLY FROM DISK = N'$SQL_FILE';")" || return 1
-  while IFS='|' read -r logical _ type _; do
+  # https://learn.microsoft.com/en-us/sql/t-sql/statements/restore-statements-filelistonly-transact-sql
+  while IFS='|' read -r logical _ type _ size _; do
+    if [[ "$size" =~ ^[0-9]+$ ]]; then bytes=$((bytes + size)); fi
     case "$type" in
       D)
         file="$target.mdf"
@@ -152,14 +197,17 @@ restore_database() {
     return 1
   }
   if [[ "$replace" == REPLACE ]]; then
-    # One session: nobody can take the single-user place between the two statements.
+    # Offline, not single-user: another connection, such as SSMS over the tunnel, could take the one place.
+    # https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-database-transact-sql-set-options
     run_sql master <<SQL
 IF CONVERT(nvarchar(20), DATABASEPROPERTYEX(N'$target', 'Status')) = N'ONLINE'
-  ALTER DATABASE [$target] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+  ALTER DATABASE [$target] SET OFFLINE WITH ROLLBACK IMMEDIATE;
 RESTORE DATABASE [$target] FROM DISK = N'$SQL_FILE' WITH CHECKSUM, REPLACE$moves;
 ALTER DATABASE [$target] SET MULTI_USER WITH ROLLBACK IMMEDIATE;
 SQL
   else
+    # The trial needs room for a second database beside the live one, which must not run out of disk.
+    need_space "$SQL_DATA_DIR" $((bytes / 1024 / 1024 + 1024))
     run_sql master <<SQL
 RESTORE DATABASE [$target] FROM DISK = N'$SQL_FILE' WITH CHECKSUM$moves;
 SQL
@@ -198,12 +246,34 @@ run_trial() {
   drop_trial_database || die "Deneme veritabanı silinemedi, elle silin: $TRIAL_DATABASE"
 }
 
+real_command() { # release archive [other options]
+  printf 'sudo otomasyon-restore --real %s%s%s' "${3:+$3 }" "${1:+--release $1 }" "$2"
+}
+
+# An older application must not start on a newer database: it would write to it by rules that no longer hold
+# (ADR 0017). The names of the releases are times, so they compare as text.
+check_release() {
+  local starts skip=""
+  starts="${RELEASE:-$(current_release || true)}"
+  if [[ -z "$starts" || ! "$ARCHIVE_RELEASE" =~ $STAMP_PATTERN || ! "$ARCHIVE_RELEASE" > "$starts" ]]; then return 0; fi
+  if ((!SAFETY_BACKUP)); then skip=--skip-safety-backup; fi
+  warn "Bu yedek $ARCHIVE_RELEASE sürümünün veritabanıdır; başlatılacak sürüm daha eski: $starts."
+  if [[ -f "$RELEASES_DIR/$ARCHIVE_RELEASE/Otomasyon.Api.dll" ]]; then
+    die "Hiçbir şey değişmedi. Doğru sürümle: $(real_command "$ARCHIVE_RELEASE" "$ARCHIVE_ARGUMENT" "$skip")"
+  fi
+  die "Hiçbir şey değişmedi. $ARCHIVE_RELEASE sunucudan silinmiş: önce güncel sürümü yayınlayın (deploy/publish.sh), sonra: $(real_command "" "$ARCHIVE_ARGUMENT" "$skip")"
+}
+
 find_archive
 say "Arşiv: $(basename "$ARCHIVE_PATH")"
 open_archive
-say "Yedek zamanı: $(env_value "$WORK_DIR/content/manifest" STAMP || true), o günkü sürüm: $(env_value "$WORK_DIR/content/manifest" RELEASE || true)"
+ARCHIVE_RELEASE="$(env_value "$WORK_DIR/content/manifest" RELEASE)" || ARCHIVE_RELEASE=""
+say "Yedek zamanı: $(env_value "$WORK_DIR/content/manifest" STAMP || true), o günkü sürüm: ${ARCHIVE_RELEASE:-yok}"
+if ((REAL)); then check_release; fi
 
+SECONDS=0
 run_trial
+TRIAL_MINUTES=$((SECONDS / 60 + 1))
 say "DENEME BAŞARILI: arşiv açıldı, geri yüklendi, denetimden geçti ve deneme veritabanı silindi."
 if ((!REAL)); then
   say "Canlı veritabanına dokunulmadı."
@@ -221,26 +291,29 @@ say "Onaylamak için sitenin adresini yazın ($DOMAIN):"
 IFS= read -r ANSWER || ANSWER=""
 [[ "$ANSWER" == "$DOMAIN" ]] || die "Onaylanmadı; hiçbir şey değişmedi."
 
-# From here a closed terminal must not stop the work.
-trap '' HUP PIPE
-
-say "Uygulama durduruluyor..."
-systemctl stop "$SERVICE"
+load_release_state
+BEFORE="$(current_release)" || BEFORE=""
 SAFETY_STAMP="$(new_stamp)"
+REPEAT="$(real_command "$RELEASE" "$ARCHIVE_ARGUMENT" --skip-safety-backup)"
+
+say "Uygulama durduruluyor. Bundan sonra KESMEYİN (Ctrl-C işe yaramaz); yaklaşık $((TRIAL_MINUTES * 2)) dakika sürer, büyük veritabanında daha uzun."
+protect_work
+PHASE=stopped
+systemctl stop "$SERVICE"
 if ((SAFETY_BACKUP)); then
   say "Bugünkü durum yedekleniyor..."
-  if ! "$HERE/backup.sh" --local-only --stamp "$SAFETY_STAMP"; then
-    systemctl start "$SERVICE" || true
-    die "Güvenlik yedeği alınamadı; hiçbir şey değişmedi, uygulama yeniden başlatıldı. Veritabanı bozuk olduğu için alınamıyorsa --skip-safety-backup ile yineleyin."
-  fi
+  "$HERE/backup.sh" --local-only --stamp "$SAFETY_STAMP" \
+    || die "Güvenlik yedeği alınamadı. Veritabanı bozuk olduğu için alınamıyorsa: $REPEAT"
+  BACK="$(real_command "$BEFORE" "otomasyon-$SAFETY_STAMP.tar.gz.age" --skip-safety-backup)"
 fi
+# The nightly backup must not start in the middle.
+take_lock backup 900
 
 say "Geri yükleniyor..."
-if ! restore_database "$DATABASE" REPLACE; then
-  warn "Uygulama DURDURULMUŞ bırakıldı; veritabanı kullanılamaz durumda olabilir."
-  if ((SAFETY_BACKUP)); then warn "Önceki durum: sudo otomasyon-restore --real --skip-safety-backup otomasyon-$SAFETY_STAMP.tar.gz.age"; fi
-  die "Geri yükleme başarısız."
-fi
+PHASE=restoring
+hold_application
+restore_database "$DATABASE" REPLACE || die "Geri yükleme başarısız."
+PHASE=restored
 
 # The login is a part of the server, not of the backup: on another server the user in the database points to
 # a login that is not there. RESTORE keeps the snapshot options of the backup; they are set again to be sure.
@@ -253,7 +326,7 @@ ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE;
 ALTER DATABASE CURRENT SET ALLOW_SNAPSHOT_ISOLATION ON;
 SQL
 then
-  die "Veritabanı geri yüklendi ama uygulama kullanıcısı bağlanamadı; uygulama DURDURULMUŞ bırakıldı."
+  die "Uygulama kullanıcısı veritabanına bağlanamadı."
 fi
 
 # Keys that are not here come back, so that the devices of that day stay registered. Keys that are here stay.
@@ -266,18 +339,27 @@ for key in "$WORK_DIR/content/keys"/*.xml; do
 done
 
 if [[ -n "$RELEASE" ]]; then
-  switch_release "$RELEASE" || die "Sürüm değiştirilemedi; uygulama DURDURULMUŞ bırakıldı."
+  switch_release "$RELEASE" || die "Sürüm değiştirilemedi."
 fi
+allow_application
 if [[ ! -L "$CURRENT_LINK" ]]; then
-  say "GERİ YÜKLENDİ. Bu sunucuda henüz yayın yok; şimdi publish.sh ile yayın yapın."
+  PHASE="done"
+  say "GERİ YÜKLENDİ. Bu sunucuda henüz yayın yok; şimdi publish.sh ile güncel sürümü yayınlayın."
+  say "Eski sunucunun ayar dosyaları geri yüklenmedi, arşivin içinde duruyor (otomasyon.env, backup.env). Sunucu dışı hedefin ayarı ($RCLONE_CONF) hiçbir arşivde yoktur; yeniden tanımlayın."
   exit 0
 fi
 
 say "Uygulama başlatılıyor..."
+PHASE=starting
+systemctl reset-failed "$SERVICE" 2>/dev/null || true
 systemctl start "$SERVICE" || true
 if ! wait_healthy; then
   journalctl -u "$SERVICE" -n 60 --no-pager || true
-  die "Veritabanı geri yüklendi ama uygulama yanıt vermiyor. Günlüğün sonu yukarıda."
+  exit 1
 fi
+mark_good "$(current_release)"
+PHASE="done"
 say "GERİ YÜKLENDİ ve uygulama çalışıyor."
-if ((SAFETY_BACKUP)); then say "Geri yüklemeden önceki durum saklandı: otomasyon-$SAFETY_STAMP.tar.gz.age"; fi
+if ((SAFETY_BACKUP)); then
+  say "Geri yüklemeden önceki durum saklandı; ona dönmek isterseniz: $(real_command "$BEFORE" "otomasyon-$SAFETY_STAMP.tar.gz.age")"
+fi
