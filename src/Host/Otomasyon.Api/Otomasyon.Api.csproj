@@ -31,4 +31,14 @@
     <ProjectReference Include="..\..\Web\Otomasyon.Web.Client\Otomasyon.Web.Client.csproj" />
   </ItemGroup>
 
+  <!-- A page that names blazor.webassembly.js by its placeholder starts no app, and no test runs the published files. -->
+  <Target Name="CheckPublishedPage" AfterTargets="Publish">
+    <PropertyGroup>
+      <_PublishedPage>$([System.IO.Path]::Combine($(MSBuildProjectDirectory), $(PublishDir), 'wwwroot', 'index.html'))</_PublishedPage>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_PublishedPage)')" Text="The published client has no index.html ($(_PublishedPage))." />
+    <Error Condition="$([System.IO.File]::ReadAllText('$(_PublishedPage)').Contains('{fingerprint}'))"
+           Text="The published index.html still has its asset placeholders, so the app would not start (see FindHtmlFilesForPublish in Otomasyon.Web.Client.csproj)." />
+  </Target>
+
 </Project>

@@ -23,4 +23,23 @@
     <ProjectReference Include="..\Otomasyon.Web.Ui\Otomasyon.Web.Ui.csproj" />
   </ItemGroup>
 
+  <!-- Published through the API host, this project's build and publish run apart, and the SDK (10.0.404) only finds the html files in
+       the build: index.html would be published with its placeholders, without the file name of blazor.webassembly.js, and the app
+       would not start. So the publish finds them itself. Otomasyon.Api.csproj checks the result. -->
+  <Target Name="FindHtmlFilesForPublish" AfterTargets="ResolveHtmlAssetPlaceholdersPublishConfiguration" Condition="'@(_HtmlStaticWebAssets)' == ''">
+    <ItemGroup>
+      <_PublishedHtmlFile Include="wwwroot\**\*.html" />
+    </ItemGroup>
+    <DefineStaticWebAssets CandidateAssets="@(_PublishedHtmlFile)"
+                           FingerprintCandidates="$(StaticWebAssetsFingerprintContent)"
+                           FingerprintPatterns="@(StaticWebAssetFingerprintPattern)"
+                           RelativePathPattern="wwwroot/**"
+                           SourceType="Discovered"
+                           SourceId="$(PackageId)"
+                           ContentRoot="$(MSBuildProjectDirectory)\wwwroot\"
+                           BasePath="$(StaticWebAssetBasePath)">
+      <Output TaskParameter="Assets" ItemName="_HtmlStaticWebAssets" />
+    </DefineStaticWebAssets>
+  </Target>
+
 </Project>
