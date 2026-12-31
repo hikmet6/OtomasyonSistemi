@@ -63,6 +63,7 @@
 
     private IReadOnlyList<BranchInfo>? branches;
     private Dictionary<Guid, BranchAccessLevel>? access;
+    private IReadOnlyList<UserBranchAccessEntry> opened = [];
     private bool loading = true;
     private bool busy;
     private string? loadError;
@@ -76,6 +77,7 @@
         var accessResult = await Identity.GetUserBranchAccessAsync(User.Id);
         branches = branchResult.Succeeded ? branchResult.Value : null;
         access = accessResult.Succeeded ? accessResult.Value!.ToDictionary(entry => entry.BranchId, entry => entry.Level) : null;
+        opened = accessResult.Value ?? [];
         loadError = !branchResult.Succeeded ? branchResult.ErrorText : accessResult.Succeeded ? null : accessResult.ErrorText;
         loading = false;
     }
@@ -102,7 +104,7 @@
         // Only locations that exist are sent; access to a location that has since gone is dropped.
         var known = branches!.Select(branch => branch.Id).ToHashSet();
         var entries = access!.Where(pair => known.Contains(pair.Key)).Select(pair => new UserBranchAccessEntry(pair.Key, pair.Value)).ToList();
-        var result = await Identity.SetUserBranchAccessAsync(User.Id, entries);
+        var result = await Identity.SetUserBranchAccessAsync(User.Id, entries, opened);
         busy = false;
 
         if (result.Succeeded)

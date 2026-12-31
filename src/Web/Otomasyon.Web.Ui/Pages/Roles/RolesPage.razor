@@ -53,6 +53,14 @@ else
                     }
                 </MudStack>
 
+                @if (refusal is not null)
+                {
+                    <MudAlert Severity="Severity.Error" Class="mb-2">
+                        @refusal
+                        <MudButton Variant="Variant.Text" Color="Color.Inherit" Size="Size.Small" Disabled="saving" OnClick="ReadAgainAsync">Yeniden oku</MudButton>
+                    </MudAlert>
+                }
+
                 @if (isAdministrator)
                 {
                     <MudAlert Severity="Severity.Info" Class="mb-2">
@@ -83,6 +91,9 @@ else
     private bool dirty;
     private int listTurn;
     private string? error;
+
+    /// <summary>Why the last save was refused; the ticks stay until the role is read again or another one is chosen.</summary>
+    private string? refusal;
 
     private bool isAdministrator => selected?.Name == AdministratorRole;
 
@@ -139,6 +150,20 @@ else
             ? new(StringComparer.Ordinal)
             : role.Permissions.ToDictionary(g => g.Key, g => g.Channels, StringComparer.Ordinal);
         dirty = false;
+        refusal = null;
+    }
+
+    /// <summary>A colleague may have saved the role meanwhile: what is stored now takes the place of the unsaved ticks, only with a yes.</summary>
+    private async Task ReadAgainAsync()
+    {
+        if (!await MayDropTicksAsync())
+        {
+            return;
+        }
+
+        saving = true;
+        await LoadRolesAsync(selected?.Id);
+        saving = false;
     }
 
     private bool Has(PermissionTreeTable.PermissionCell cell) =>
@@ -161,8 +186,9 @@ else
 
         // Until the roles are read anew nothing can be ticked or chosen: it would go without a word.
         saving = true;
+        refusal = null;
         var grants = working.Where(entry => entry.Value != Channels.None).Select(entry => new PermissionGrant(entry.Key, entry.Value)).ToList();
-        var result = await Client.SetRolePermissionsAsync(selected.Id, grants);
+        var result = await Client.SetRolePermissionsAsync(selected.Id, grants, selected.Permissions);
         if (result.Succeeded)
         {
             Snackbar.Add("Rol izinleri kaydedildi.", Severity.Success);
@@ -170,7 +196,7 @@ else
         }
         else
         {
-            Snackbar.Add(result.ErrorText, Severity.Error);
+            refusal = result.ErrorText;
         }
 
         saving = false;

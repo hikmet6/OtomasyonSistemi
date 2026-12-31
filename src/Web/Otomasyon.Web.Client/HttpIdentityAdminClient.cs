@@ -22,8 +22,8 @@ internal sealed class HttpIdentityAdminClient(HttpClient http) : IIdentityAdminC
     public Task<ApiResult> ResetPasswordAsync(Guid id, string newPassword) =>
         SendAsync(HttpMethod.Post, $"api/users/{id}/password", new ResetPasswordRequest(newPassword));
 
-    public Task<ApiResult> SetUserRolesAsync(Guid id, IReadOnlyList<Guid> roleIds) =>
-        SendAsync(HttpMethod.Put, $"api/users/{id}/roles", new SetUserRolesRequest(roleIds));
+    public Task<ApiResult> SetUserRolesAsync(Guid id, IReadOnlyList<Guid> roleIds, IReadOnlyList<Guid> opened) =>
+        SendAsync(HttpMethod.Put, $"api/users/{id}/roles", new SetUserRolesRequest(roleIds, opened));
 
     public Task<ApiResult<IReadOnlyList<RoleReference>>> GetAssignableRolesAsync() => GetAsync<RoleReference>("api/users/assignable-roles");
 
@@ -32,8 +32,8 @@ internal sealed class HttpIdentityAdminClient(HttpClient http) : IIdentityAdminC
     public Task<ApiResult<RoleSummary>> CreateRoleAsync(string name) =>
         SendAsync<RoleSummary>(HttpMethod.Post, "api/roles", new CreateRoleRequest(name));
 
-    public Task<ApiResult> SetRolePermissionsAsync(Guid id, IReadOnlyList<PermissionGrant> permissions) =>
-        SendAsync(HttpMethod.Put, $"api/roles/{id}/permissions", new SetRolePermissionsRequest(permissions));
+    public Task<ApiResult> SetRolePermissionsAsync(Guid id, IReadOnlyList<PermissionGrant> permissions, IReadOnlyList<PermissionGrant> opened) =>
+        SendAsync(HttpMethod.Put, $"api/roles/{id}/permissions", new SetRolePermissionsRequest(permissions, opened));
 
     public Task<ApiResult<IReadOnlyList<PermissionDefinition>>> GetPermissionCatalogAsync() =>
         GetAsync<PermissionDefinition>("api/permissions");
@@ -41,8 +41,8 @@ internal sealed class HttpIdentityAdminClient(HttpClient http) : IIdentityAdminC
     public Task<ApiResult<IReadOnlyList<EffectivePermission>>> GetEffectivePermissionsAsync(Guid userId, Channels channel) =>
         GetAsync<EffectivePermission>($"api/users/{userId}/effective-permissions?channel={channel}");
 
-    public Task<ApiResult> SetUserPermissionsAsync(Guid id, IReadOnlyList<UserPermissionGrant> permissions) =>
-        SendAsync(HttpMethod.Put, $"api/users/{id}/permissions", new SetUserPermissionsRequest(permissions));
+    public Task<ApiResult> SetUserPermissionsAsync(Guid id, IReadOnlyList<UserPermissionGrant> permissions, IReadOnlyList<UserPermissionGrant> opened) =>
+        SendAsync(HttpMethod.Put, $"api/users/{id}/permissions", new SetUserPermissionsRequest(permissions, opened));
 
     public Task<ApiResult<IReadOnlyList<RegisteredDeviceSummary>>> GetDevicesAsync() => GetAsync<RegisteredDeviceSummary>("api/devices");
 
@@ -56,8 +56,8 @@ internal sealed class HttpIdentityAdminClient(HttpClient http) : IIdentityAdminC
     public Task<ApiResult<IReadOnlyList<UserBranchAccessEntry>>> GetUserBranchAccessAsync(Guid userId) =>
         GetAsync<UserBranchAccessEntry>($"api/users/{userId}/branch-access");
 
-    public Task<ApiResult> SetUserBranchAccessAsync(Guid userId, IReadOnlyList<UserBranchAccessEntry> access) =>
-        SendAsync(HttpMethod.Put, $"api/users/{userId}/branch-access", new SetUserBranchAccessRequest(access));
+    public Task<ApiResult> SetUserBranchAccessAsync(Guid userId, IReadOnlyList<UserBranchAccessEntry> access, IReadOnlyList<UserBranchAccessEntry> opened) =>
+        SendAsync(HttpMethod.Put, $"api/users/{userId}/branch-access", new SetUserBranchAccessRequest(access, opened));
 
 
     private Task<ApiResult<IReadOnlyList<T>>> GetAsync<T>(string url) => api.GetListAsync<T>(url);

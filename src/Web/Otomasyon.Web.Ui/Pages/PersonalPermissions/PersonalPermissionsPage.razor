@@ -48,6 +48,14 @@ else
                     }
                 </MudStack>
 
+                @if (refusal is not null)
+                {
+                    <MudAlert Severity="Severity.Error" Class="mb-2">
+                        @refusal
+                        <MudButton Variant="Variant.Text" Color="Color.Inherit" Size="Size.Small" Disabled="saving" OnClick="ReadAgainAsync">Yeniden oku</MudButton>
+                    </MudAlert>
+                }
+
                 @if (isAdministrator)
                 {
                     <MudAlert Severity="Severity.Info" Class="mb-2">
@@ -123,6 +131,9 @@ else
     private int boxTurn;
     private string? error;
 
+    /// <summary>Why the last save was refused; the permissions set stay until they are read again or another user is chosen.</summary>
+    private string? refusal;
+
     private bool isAdministrator => users.FirstOrDefault(u => u.Id == userId)?.Roles.Any(r => r.Name == "Yönetici") == true;
 
     protected override async Task OnInitializedAsync()
@@ -160,7 +171,22 @@ else
             return;
         }
 
+        refusal = null;
         await SelectUserAsync(id);
+    }
+
+    /// <summary>A colleague may have saved this user meanwhile: what is stored now takes the place of the unsaved permissions, only with a yes.</summary>
+    private async Task ReadAgainAsync()
+    {
+        if (userId is not { } id || !await MayDropPermissionsAsync())
+        {
+            return;
+        }
+
+        saving = true;
+        refusal = null;
+        await SelectUserAsync(id);
+        saving = false;
     }
 
     /// <summary>Reads the user's permissions; an answer about a user chosen before this one is dropped, however late it comes.</summary>
@@ -270,15 +296,12 @@ else
             return;
         }
 
-        var grants = working
-            .GroupBy(entry => (entry.Key.Key, entry.Value))
-            .Select(group => new UserPermissionGrant(
-                group.Key.Key, group.Aggregate(Channels.None, (all, entry) => all | entry.Key.Channel), group.Key.Value))
-            .ToList();
+        var grants = GrantsOf(working.Select(entry => (entry.Key.Key, entry.Key.Channel, entry.Value)));
 
         // Until the permissions are read anew nothing can be set or chosen: it would go without a word.
         saving = true;
-        var result = await Client.SetUserPermissionsAsync(id, grants);
+        refusal = null;
+        var result = await Client.SetUserPermissionsAsync(id, grants, OpenedGrants());
         if (result.Succeeded)
         {
             Snackbar.Add("Kişisel izinler kaydedildi.", Severity.Success);
@@ -286,11 +309,23 @@ else
         }
         else
         {
-            Snackbar.Add(result.ErrorText, Severity.Error);
+            refusal = result.ErrorText;
         }
 
         saving = false;
     }
+
+    /// <summary>The user's own permissions as they were read, whatever has been set on the page since.</summary>
+    private List<UserPermissionGrant> OpenedGrants() => GrantsOf(
+        from channel in effective
+        from permission in channel.Value
+        from source in permission.Sources
+        where source.Kind is PermissionSourceKind.UserGrant or PermissionSourceKind.UserDeny
+        select (permission.Key, channel.Key, source.Kind == PermissionSourceKind.UserGrant ? UserPermissionEffect.Grant : UserPermissionEffect.Deny));
+
+    private static List<UserPermissionGrant> GrantsOf(IEnumerable<(string Key, Channels Channel, UserPermissionEffect Effect)> cells) =>
+        [.. cells.GroupBy(cell => (cell.Key, cell.Effect)).Select(group => new UserPermissionGrant(
+            group.Key.Key, group.Aggregate(Channels.None, (all, cell) => all | cell.Channel), group.Key.Effect))];
 
     private string NameOf(string key) => described.TryGetValue(key, out var p) ? $"{p.Module} › {p.Feature} › {p.Action}" : key;
 

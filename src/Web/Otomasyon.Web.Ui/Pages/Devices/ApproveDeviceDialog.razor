@@ -147,7 +147,9 @@
 
         busy = true;
         error = null;
-        var request = new ApproveDeviceRequest(name, kind, branchId, allowAllUsers, allowAllUsers ? null : [.. selected]);
+        var opened = new DeviceSettings(
+            Device.Status, Device.Name, Device.Kind, Device.BranchId, Device.AllowAllUsers, [.. Device.AllowedUsers.Select(user => user.Id)]);
+        var request = new ApproveDeviceRequest(name, kind, branchId, allowAllUsers, allowAllUsers ? null : [.. selected], opened);
         var result = await Client.ApproveDeviceAsync(Device.Id, request);
         busy = false;
 

@@ -124,7 +124,8 @@
 
         ApiResult result = User is null
             ? await Client.CreateUserAsync(new CreateUserRequest(userName.Trim(), fullName.Trim(), password, emailOrNull, phoneOrNull, [.. selectedRoles], workNetworkOnly))
-            : await Client.UpdateUserAsync(User.Id, new UpdateUserRequest(fullName.Trim(), emailOrNull, phoneOrNull, workNetworkOnly));
+            : await Client.UpdateUserAsync(User.Id, new UpdateUserRequest(
+                fullName.Trim(), emailOrNull, phoneOrNull, workNetworkOnly, new UserCard(User.FullName, User.Email, User.PhoneNumber, User.WorkNetworkOnly)));
         busy = false;
 
         if (result.Succeeded)

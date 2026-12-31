@@ -183,8 +183,10 @@
         if (outcome is { Canceled: false })
         {
             Snackbar.Add(device.Status == DeviceStatus.Approved ? "Cihaz güncellendi." : "Cihaz onaylandı.", Severity.Success);
-            await LoadAsync();
         }
+
+        // Also after "Vazgeç": a window refused because a colleague had saved opens anew with what is stored now.
+        await LoadAsync();
     }
 
     private async Task RevokeAsync(RegisteredDeviceSummary device)

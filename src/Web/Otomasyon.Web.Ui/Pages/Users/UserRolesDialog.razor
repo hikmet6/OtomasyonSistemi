@@ -70,7 +70,7 @@
     {
         busy = true;
         error = null;
-        var result = await Client.SetUserRolesAsync(User.Id, [.. selected]);
+        var result = await Client.SetUserRolesAsync(User.Id, [.. selected], [.. User.Roles.Select(role => role.Id)]);
         busy = false;
 
         if (result.Succeeded)

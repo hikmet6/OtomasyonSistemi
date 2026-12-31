@@ -149,7 +149,9 @@
         if (outcome is { Canceled: false })
         {
             Snackbar.Add(successMessage, Severity.Success);
-            await LoadAsync();
         }
+
+        // Also after "Vazgeç": a window refused because a colleague had saved opens anew with what is stored now.
+        await LoadAsync();
     }
 }

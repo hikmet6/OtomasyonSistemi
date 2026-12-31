@@ -18,7 +18,8 @@ public interface IIdentityAdminClient
 
     Task<ApiResult> ResetPasswordAsync(Guid id, string newPassword);
 
-    Task<ApiResult> SetUserRolesAsync(Guid id, IReadOnlyList<Guid> roleIds);
+    /// <summary>Replaces the user's roles; refused when they are no longer <paramref name="opened"/>, the ones the screen read.</summary>
+    Task<ApiResult> SetUserRolesAsync(Guid id, IReadOnlyList<Guid> roleIds, IReadOnlyList<Guid> opened);
 
     /// <summary>Roles by id and name for pickers; needs only the right to manage users.</summary>
     Task<ApiResult<IReadOnlyList<RoleReference>>> GetAssignableRolesAsync();
@@ -27,13 +28,15 @@ public interface IIdentityAdminClient
 
     Task<ApiResult<RoleSummary>> CreateRoleAsync(string name);
 
-    Task<ApiResult> SetRolePermissionsAsync(Guid id, IReadOnlyList<PermissionGrant> permissions);
+    /// <summary>Replaces the role's permissions; refused when they are no longer <paramref name="opened"/>, the ones the screen read.</summary>
+    Task<ApiResult> SetRolePermissionsAsync(Guid id, IReadOnlyList<PermissionGrant> permissions, IReadOnlyList<PermissionGrant> opened);
 
     Task<ApiResult<IReadOnlyList<PermissionDefinition>>> GetPermissionCatalogAsync();
 
     Task<ApiResult<IReadOnlyList<EffectivePermission>>> GetEffectivePermissionsAsync(Guid userId, Channels channel);
 
-    Task<ApiResult> SetUserPermissionsAsync(Guid id, IReadOnlyList<UserPermissionGrant> permissions);
+    /// <summary>Replaces the user's personal permissions; refused when they are no longer <paramref name="opened"/>, the ones the screen read.</summary>
+    Task<ApiResult> SetUserPermissionsAsync(Guid id, IReadOnlyList<UserPermissionGrant> permissions, IReadOnlyList<UserPermissionGrant> opened);
 
     /// <summary>Registered devices, pending ones first.</summary>
     Task<ApiResult<IReadOnlyList<RegisteredDeviceSummary>>> GetDevicesAsync();
@@ -48,6 +51,6 @@ public interface IIdentityAdminClient
     /// <summary>The locations a user may view or operate at; needs the right to view users.</summary>
     Task<ApiResult<IReadOnlyList<UserBranchAccessEntry>>> GetUserBranchAccessAsync(Guid userId);
 
-    /// <summary>Replaces the user's location access with the given list.</summary>
-    Task<ApiResult> SetUserBranchAccessAsync(Guid userId, IReadOnlyList<UserBranchAccessEntry> access);
+    /// <summary>Replaces the user's location access with the given list; refused when it is no longer <paramref name="opened"/>, the one the screen read.</summary>
+    Task<ApiResult> SetUserBranchAccessAsync(Guid userId, IReadOnlyList<UserBranchAccessEntry> access, IReadOnlyList<UserBranchAccessEntry> opened);
 }
