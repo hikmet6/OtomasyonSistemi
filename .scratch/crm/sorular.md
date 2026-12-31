@@ -68,6 +68,12 @@ Aşağıdaki sorular ve cevaplar iş tanımından kaydedildi; sahibin asıl Tür
 
 **Uygulaması:** "Kaybedildi" ile kapatırken neden ve not seçilebilir; boş bırakılabilir. Kapatılan teklif yeniden açılabilir.
 
+### S72. Müşteriye özel iskontonun kuralı
+
+**Karar:** "S72- Önerdiğin gibi evet." Öneri: müşteri başına bir genel yüzde, isteğe bağlı marka ya da kategori istisnaları; en özeli geçerlidir (ör. genel %10, SKF %5).
+
+**Uygulaması:** Sıra marka istisnası, kategori istisnası (en yakın üst kategori dahil), genel yüzdedir. Yüzde teklif satırında kaynağıyla görünür ve değiştirilebilir.
+
 ## Sorulmadan verilenler
 
 Sahip isterse sonradan değiştirilebilir.
@@ -119,4 +125,4 @@ Sahip isterse sonradan değiştirilebilir.
 ## Sonradan eklenenler (sahip, 2027-01-01)
 
 - "Kur için yönetici kullanıcı genel kur'u girsin . Önerilen kur olarak o baz alınsın. Sipariş ve teslimde o kur önerilsin istenirse elle değiştirilebilsin." → issue 10. Öneri bağlayıcı değildir; S41 geçerlidir.
-- "Teklif fiyatı: müşteriye özel iskonto otomatik gelmesi eklensin." → issue 11; kuralın biçimi (S72) soruldu.
+- "Teklif fiyatı: müşteriye özel iskonto otomatik gelmesi eklensin." → issue 11.
