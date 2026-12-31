@@ -258,10 +258,10 @@ internal sealed class BeltProfileExportSource(CatalogDbContext db) : ListExportS
     {
         var profiles = await BeltProfileEndpoints.ListQuery(db).ToListAsync(cancellationToken);
         var codes = profiles.ToDictionary(p => p.Id, p => p.Code);
-        var pairs = await db.BeltProfileEquivalences.AsNoTracking().Select(e => new { e.ProfileAId, e.ProfileBId }).ToListAsync(cancellationToken);
+        var pairs = await db.BeltProfileEquivalences.AsNoTracking().ToListAsync(cancellationToken);
         return [.. profiles.Select(p => BeltProfileImportTemplate.Row(p, pairs
             .Where(e => e.ProfileAId == p.Id || e.ProfileBId == p.Id)
-            .Select(e => codes.GetValueOrDefault(e.ProfileAId == p.Id ? e.ProfileBId : e.ProfileAId) ?? string.Empty)
+            .Select(e => codes.GetValueOrDefault(BeltProfileRules.Other(e, p.Id)) ?? string.Empty)
             .Where(c => c.Length > 0)
             .Order(StringComparer.Ordinal)))];
     }

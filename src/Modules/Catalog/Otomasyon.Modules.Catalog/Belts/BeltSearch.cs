@@ -50,7 +50,7 @@ internal sealed class BeltSearch(CatalogDbContext db, BeltProfileSource profiles
 
             case BeltSizeQuery size:
                 var profileIds = table
-                    .Where(p => p.Kind is BeltKind.Classic or BeltKind.Narrow && p.TopWidthMm == size.TopWidthMm)
+                    .Where(p => BeltProfileRules.HasTopWidth(p, size.TopWidthMm))
                     .Select(p => p.Id)
                     .ToList();
                 if (profileIds.Count == 0)

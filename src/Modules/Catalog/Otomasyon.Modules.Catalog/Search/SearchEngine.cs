@@ -699,7 +699,7 @@ internal static class SearchEngine
         if (size.Belt is { } beltSize)
         {
             var taken = new HashSet<Guid>();
-            foreach (var profile in data.Dictionary.BeltProfiles.Where(p => p.Kind is BeltKind.Classic or BeltKind.Narrow && p.TopWidthMm == beltSize.TopWidthMm))
+            foreach (var profile in data.Dictionary.BeltProfiles.Where(p => BeltProfileRules.HasTopWidth(p, beltSize.TopWidthMm)))
             {
                 foreach (var baseId in data.BasesByBelt(profile.Id, beltSize.LengthMm))
                 {

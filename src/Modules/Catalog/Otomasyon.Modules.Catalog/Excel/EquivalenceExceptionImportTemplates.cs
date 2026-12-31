@@ -103,14 +103,14 @@ internal sealed class EquivalenceOverrideImportTemplate(CatalogDbContext db, Pro
                 continue;
             }
 
-            var key = EquivalenceExceptionRules.Ordered(a!.Value, b!.Value);
+            var key = SqlGuidOrder.Ordered(a!.Value, b!.Value);
             if (a == b)
             {
                 outcomes.Add(ImportOutcome.Invalid(BInternalCodeColumn, "Bir kart kendisiyle istisna olamaz."));
                 continue;
             }
 
-            if (!context.TryClaim($"{key.A}|{key.B}", row.Number, out var firstRow))
+            if (!context.TryClaim($"{key.Low}|{key.High}", row.Number, out var firstRow))
             {
                 outcomes.Add(ImportOutcome.Invalid(BInternalCodeColumn, ImportContext.SameAs(firstRow)));
                 continue;
