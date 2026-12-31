@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Data.SqlClient;
 using Otomasyon.Modules.Identity.Contracts;
 
 namespace Otomasyon.IntegrationTests;
@@ -301,6 +302,40 @@ public sealed class PrivilegeEscalationTests(OtomasyonApiFactory factory) : ICla
 
         Assert.Equal(HttpStatusCode.NoContent, revokeForInactive.StatusCode);
         await AssertForbiddenAsync(revokeForEveryone, AdministratorsOnly);
+    }
+
+    /// <summary>The device is given to an administrator while a device manager revokes it: the guard must judge the device as it is then.</summary>
+    [Fact]
+    public async Task Revoking_a_device_waits_for_the_edit_that_gives_it_to_an_administrator()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        using var manager = (await factory.SignedInWithAsync(admin, "yukseltici.yaris", IdentityPermissions.DevicesManage, IdentityPermissions.DevicesView)).Client;
+        var worker = await TestUsers.CreateAsync(admin, "yaris.calisani", []);
+        var device = await ApprovedDeviceOfAsync(admin, "yaris.calisani", allowAllUsers: false, [worker.Id]);
+
+        await using var connection = new SqlConnection(factory.DatabaseConnection);
+        await connection.OpenAsync(Ct);
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(Ct);
+        async Task<object?> SqlAsync(string sql)
+        {
+            await using var command = new SqlCommand(sql, connection, transaction);
+            return await command.ExecuteScalarAsync(Ct);
+        }
+
+        await SqlAsync($"UPDATE [identity].RegisteredDevices SET AllowAllUsers = 1 WHERE Id = '{device}'");
+        var revoking = manager.PostAsJsonAsync($"/api/devices/{device}/revoke", new { }, Ct);
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while ((int)(await SqlAsync("SELECT COUNT(*) FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID"))! == 0)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "The revoke never waited.");
+            await Task.Delay(50, Ct);
+        }
+
+        await transaction.CommitAsync(Ct);
+        using var refused = await revoking;
+
+        await AssertForbiddenAsync(refused, AdministratorsOnly);
+        Assert.Equal(DeviceStatus.Approved, (await admin.GetFromJsonAsync<List<RegisteredDeviceSummary>>("/api/devices", Ct))!.Single(d => d.Id == device).Status);
     }
 
     private static Task<HttpResponseMessage> SetAccessAsync(HttpClient client, Guid userId, params UserBranchAccessEntry[] access) =>
