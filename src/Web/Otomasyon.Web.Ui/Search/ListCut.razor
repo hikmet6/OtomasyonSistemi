@@ -1,0 +1,23 @@
+@* Under a list the server may have cut: a full one says that there may be more, and what to do about it. *@
+@if (Count >= Cap)
+{
+    <MudText Typo="Typo.caption" Class="d-block mt-2">İlk @Cap.ToString("N0", Turkish) @What gösteriliyor; @Hint</MudText>
+}
+
+@code {
+    private static readonly System.Globalization.CultureInfo Turkish = System.Globalization.CultureInfo.GetCultureInfo("tr-TR");
+
+    /// <summary>How many rows came.</summary>
+    [Parameter, EditorRequired]
+    public int Count { get; set; }
+
+    /// <summary>The most rows the server sends.</summary>
+    [Parameter, EditorRequired]
+    public int Cap { get; set; }
+
+    [Parameter]
+    public string What { get; set; } = "kayıt";
+
+    [Parameter]
+    public string Hint { get; set; } = "aramayı daraltın.";
+}

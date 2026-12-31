@@ -13,6 +13,12 @@ internal sealed class HttpInventoryClient(HttpClient http) : IInventoryClient
 
     public Task<ApiResult<IReadOnlyList<BinInfo>>> GetBinsAsync(Guid branchId) => api.GetListAsync<BinInfo>($"api/branches/{branchId}/bins");
 
+    public Task<ApiResult<IReadOnlyList<BinInfo>>> SearchShelvesAsync(Guid branchId, string? query, bool? isActive, string? prefix) =>
+        api.GetListAsync<BinInfo>($"api/branches/{branchId}/bins?kind={BinKind.Shelf}"
+            + (string.IsNullOrWhiteSpace(query) ? string.Empty : $"&q={Uri.EscapeDataString(query.Trim())}")
+            + (isActive is { } active ? $"&isActive={active}" : string.Empty)
+            + (string.IsNullOrEmpty(prefix) ? string.Empty : $"&prefix={Uri.EscapeDataString(prefix)}"));
+
     public Task<ApiResult<BinInfo>> ResolveBinAsync(string label, CancellationToken cancellationToken = default) =>
         api.GetAsync<BinInfo>($"api/bins/resolve?label={Uri.EscapeDataString(label.Trim())}", cancellationToken, notFound: $"Raf bulunamadı: {label.Trim()}");
 

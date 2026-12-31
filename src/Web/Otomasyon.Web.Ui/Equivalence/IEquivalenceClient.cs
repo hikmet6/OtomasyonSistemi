@@ -47,7 +47,7 @@ public interface IEquivalenceClient
 
     Task<ApiResult> DeleteBaseAliasAsync(Guid id);
 
-    Task<ApiResult<IReadOnlyList<BaseCodeRuleSummary>>> GetBaseRulesAsync(Guid? categoryId = null);
+    Task<ApiResult<IReadOnlyList<BaseCodeRuleSummary>>> GetBaseRulesAsync(Guid? categoryId = null, string? query = null);
 
     Task<ApiResult<BaseCodeRuleSummary>> CreateBaseRuleAsync(SaveBaseCodeRuleRequest request);
 

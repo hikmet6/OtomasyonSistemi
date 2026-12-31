@@ -57,8 +57,8 @@ internal sealed class HttpEquivalenceClient(HttpClient http) : IEquivalenceClien
 
     public Task<ApiResult> DeleteBaseAliasAsync(Guid id) => api.DeleteAsync($"api/equivalence/base-aliases/{id}");
 
-    public Task<ApiResult<IReadOnlyList<BaseCodeRuleSummary>>> GetBaseRulesAsync(Guid? categoryId = null) =>
-        api.GetListAsync<BaseCodeRuleSummary>("api/equivalence/base-rules" + Query(("categoryId", categoryId?.ToString())));
+    public Task<ApiResult<IReadOnlyList<BaseCodeRuleSummary>>> GetBaseRulesAsync(Guid? categoryId = null, string? query = null) =>
+        api.GetListAsync<BaseCodeRuleSummary>("api/equivalence/base-rules" + Query(("categoryId", categoryId?.ToString()), ("q", query)));
 
     public Task<ApiResult<BaseCodeRuleSummary>> CreateBaseRuleAsync(SaveBaseCodeRuleRequest request) =>
         api.SendAsync<BaseCodeRuleSummary>(HttpMethod.Post, "api/equivalence/base-rules", request);

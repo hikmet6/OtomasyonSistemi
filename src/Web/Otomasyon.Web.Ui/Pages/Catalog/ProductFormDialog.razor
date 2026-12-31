@@ -25,14 +25,15 @@
                     </MudSelect>
                 </MudItem>
                 <MudItem xs="12" sm="@(isEdit ? 4 : 6)">
-                    <MudSelect T="Guid?" @bind-Value="baseCodeId" Label="Ana kod" Clearable="true"
-                               HelperText="İsteğe bağlı; seçilen kategoriye ait ana kodlar"
-                               Variant="Variant.Outlined" Margin="Margin.Dense">
-                        @foreach (var baseCode in baseCodes)
-                        {
-                            <MudSelectItem T="Guid?" Value="@((Guid?)baseCode.Id)">@baseCode.Code</MudSelectItem>
-                        }
-                    </MudSelect>
+                    <MudAutocomplete T="BaseCodeSummary" Value="ChosenBaseCode" ValueChanged="BaseCodeChosen" Label="Ana kod" Clearable="true"
+                                     SearchFunc="SearchBaseCodesAsync" ToStringFunc="@(b => b?.Code ?? string.Empty)" DebounceInterval="250"
+                                     MaxItems="MaxOffered" ResetValueOnEmptyText="true"
+                                     HelperText="@(baseCodeId is null || ChosenBaseCode is not null ? "İsteğe bağlı; seçilen kategorinin ana kodları, yazdıkça aranır" : "Kartın ana kodu okunamadı; değiştirmezseniz olduğu gibi kalır.")"
+                                     Variant="Variant.Outlined" Margin="Margin.Dense">
+                        <MoreItemsTemplate>
+                            <MudText Typo="Typo.caption" Class="px-4 py-1">İlk @MaxOffered ana kod gösteriliyor; aramayı daraltın.</MudText>
+                        </MoreItemsTemplate>
+                    </MudAutocomplete>
                 </MudItem>
                 <MudItem xs="12" sm="6">
                     <MudSelect T="Guid?" Value="brandId" ValueChanged="OnBrandChangedAsync" Label="Marka" Error="@(submitted && brandId is null)" ErrorText="Marka seçin."
@@ -247,7 +248,7 @@
         @if (equivalents is { } found)
         {
             <MudExpansionPanels Class="mt-3" Elevation="0" Outlined="true">
-                <MudExpansionPanel Text="@($"Eşdeğerler ({EquivalentCount(found)})")">
+                <MudExpansionPanel Text="@($"Eşdeğerler ({EquivalentCount(found)}{(EquivalentsCut(found) ? "+" : string.Empty)})")">
                     @foreach (var reading in found.Readings ?? [])
                     {
                         @* A Belirsiz card that reads two ways (issue 08): the equivalents of each reading in a group of its own. *@
@@ -258,6 +259,7 @@
                             {
                                 <MudText Typo="Typo.subtitle2" Class="mt-1">@title</MudText>
                                 @EquivalentTable(rows)
+                                <ListCut Count="rows.Count" Cap="CatalogLists.Equivalents" What="kart" Hint="@EquivalentsHint" />
                             }
                         }
                         @if (reading.Exact.Count + reading.Conditional.Count == 0)
@@ -271,6 +273,7 @@
                         {
                             <MudText Typo="Typo.subtitle2" Class="mt-2">@title</MudText>
                             @EquivalentTable(rows)
+                            <ListCut Count="rows.Count" Cap="CatalogLists.Equivalents" What="kart" Hint="@EquivalentsHint" />
                         }
                     }
                     @if (EquivalentCount(found) == 0)
@@ -374,7 +377,15 @@
     private readonly List<LevelRow> levelRows = [];
 
     private IReadOnlyList<(CategorySummary Category, int Depth)> categoryRows = [];
+
+    /// <summary>The most base codes the box offers at once.</summary>
+    private const int MaxOffered = 50;
+
+    // The base codes of the category the dialog knows: the first ones, and of a longer list those it asked for by name.
     private List<BaseCodeSummary> baseCodes = [];
+    private bool moreBaseCodes;
+
+    private BaseCodeSummary? ChosenBaseCode => baseCodes.FirstOrDefault(b => b.Id == baseCodeId);
     private List<BranchInfo> branches = [];
 
     private bool isEdit => Product is not null;
@@ -413,6 +424,11 @@
         }
 
         await LoadBaseCodesAsync();
+        if (baseCodeId is { } used && ChosenBaseCode is null && moreBaseCodes && await Client.GetBaseCodeAsync(used) is { Succeeded: true } own)
+        {
+            baseCodes.Add(own.Value!);
+        }
+
         await PreviewAsync();
         if (Product is { } current)
         {
@@ -444,9 +460,10 @@
             return [];
         }
 
-        var result = await Parties.SearchAsync(text.Trim());
+        // The suppliers are asked for: among the first matches of every kind of party there may be none of them.
+        var result = await Parties.SearchAsync(text.Trim(), PartyRoles.Supplier);
         return result.Succeeded
-            ? result.Value!.Where(p => p.IsSupplier && p.IsActive).Select(p => new SupplierItem(p.Id, $"{p.Title} ({p.Code})")).ToList()
+            ? result.Value!.Where(p => p.IsActive).Select(p => new SupplierItem(p.Id, $"{p.Title} ({p.Code})")).ToList()
             : [];
     }
 
@@ -486,7 +503,27 @@
             return;
         }
 
-        preview = result.Succeeded ? result.Value : null;
+        var read = result.Succeeded ? result.Value : null;
+        if (moreBaseCodes && read?.DerivedCanonicalCode is { } canonical && baseCodes.All(b => b.CanonicalCode != canonical))
+        {
+            // Not among those known here, which says nothing yet: the server knows whether the code is there.
+            var found = await Client.SearchBaseCodesAsync(canonical, category);
+            if (request != latestPreview)
+            {
+                return;
+            }
+
+            if (found.Succeeded)
+            {
+                baseCodes.AddRange(found.Value!.Where(b => b.CanonicalCode == canonical));
+            }
+            else
+            {
+                read = null; // Whether the code is there is not known, so nothing is said about it.
+            }
+        }
+
+        preview = read;
     }
 
     private static IEnumerable<(string Title, IReadOnlyList<EquivalentProduct> Rows)> EquivalentLists(ProductEquivalents found) =>
@@ -494,6 +531,12 @@
 
     private static IEnumerable<(string Title, IReadOnlyList<EquivalentProduct> Rows)> ReadingLists(EquivalentReading reading) =>
         [("Eşdeğer", reading.Exact), ("Koşullu", reading.Conditional)];
+
+    /// <summary>Ürün Ara lists the equivalents of a code page by page.</summary>
+    private const string EquivalentsHint = "kalanlar için tam kodu Ürün Ara'da arayın.";
+
+    private static bool EquivalentsCut(ProductEquivalents found) =>
+        EquivalentLists(found).Concat((found.Readings ?? []).SelectMany(ReadingLists)).Any(l => l.Rows.Count >= CatalogLists.Equivalents);
 
     private static int EquivalentCount(ProductEquivalents found) =>
         found.Exact.Count + found.Conditional.Count + found.Group.Count
@@ -552,18 +595,48 @@
     }
 
     private string? SelectedWithoutSize() =>
-        baseCodes.FirstOrDefault(b => b.Id == baseCodeId) is { Values.Count: 0, Belt: null } bare ? bare.Code : null;
+        ChosenBaseCode is { Values.Count: 0, Belt: null } bare ? bare.Code : null;
 
     private async Task LoadBaseCodesAsync()
     {
-        if (categoryId is null)
+        var category = categoryId;
+        if (category is null)
         {
-            baseCodes = [];
+            (baseCodes, moreBaseCodes) = ([], false);
             return;
         }
 
-        var result = await Client.SearchBaseCodesAsync(categoryId: categoryId);
+        var result = await Client.SearchBaseCodesAsync(categoryId: category);
+        if (category != categoryId)
+        {
+            return;
+        }
+
         baseCodes = result.Succeeded ? [.. result.Value!] : [];
+        moreBaseCodes = baseCodes.Count >= CatalogLists.BaseCodes;
+    }
+
+    /// <summary>The base codes of the category by a part of their code; the box opened on the chosen one offers the others too.</summary>
+    private async Task<IEnumerable<BaseCodeSummary>> SearchBaseCodesAsync(string? text, CancellationToken cancellationToken)
+    {
+        var typed = text?.Trim();
+        if (categoryId is not { } category || string.IsNullOrEmpty(typed) || typed == ChosenBaseCode?.Code)
+        {
+            return baseCodes;
+        }
+
+        var result = await Client.SearchBaseCodesAsync(typed, category);
+        return result.Value ?? [];
+    }
+
+    private void BaseCodeChosen(BaseCodeSummary? chosen)
+    {
+        if (chosen is not null && baseCodes.All(b => b.Id != chosen.Id))
+        {
+            baseCodes.Add(chosen);
+        }
+
+        baseCodeId = chosen?.Id;
     }
 
     private void AddBarcode()

@@ -82,6 +82,7 @@
             <MudText>@(searching ? "Aramaya uyan cari yok." : "Cari kartı yok.")</MudText>
         </NoRecordsContent>
     </MudTable>
+    <ListCut Count="parties.Count" Cap="PartyLists.Parties" What="cari" />
 </AuthorizeView>
 
 @code {
@@ -127,7 +128,7 @@
         var request = ++latestRequest;
         loading = true;
 
-        var result = await Client.SearchAsync(searching ? trimmed : null);
+        var result = await Client.ListAsync(searching ? trimmed : null);
         if (request != latestRequest)
         {
             return;

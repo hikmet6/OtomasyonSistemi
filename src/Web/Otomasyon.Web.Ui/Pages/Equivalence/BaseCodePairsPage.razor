@@ -13,6 +13,9 @@
         <RecomputeBadge @ref="badge" Finished="LoadAsync" />
         <MudSpacer />
         <ExcelExportButton Key="ana-kod-esleri" Permission="@CatalogPermissions.EquivalenceExport" ImportKey="ana-kod-esleri" ImportPermission="@CatalogPermissions.EquivalenceImport" Query="ExportQuery" />
+        <MudTextField T="string" Value="query" ValueChanged="OnQueryChangedAsync" Immediate="true" DebounceInterval="250" Label="Ara" Clearable="true"
+                      Placeholder="Ana kod, eş kod ya da desen" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width: 220px" />
         <CategorySelect Categories="categories" Value="categoryId" ValueChanged="OnCategoryChangedAsync" Clearable="true" Style="min-width: 220px" />
     </MudStack>
 
@@ -61,8 +64,9 @@
                         </MudTd>
                     }
                 </RowTemplate>
-                <NoRecordsContent><MudText>Ana kod eşi yok.</MudText></NoRecordsContent>
+                <NoRecordsContent><MudText>@(string.IsNullOrWhiteSpace(query) ? "Ana kod eşi yok." : "Aramaya uyan eş yok.")</MudText></NoRecordsContent>
             </MudTable>
+            <ListCut Count="aliases.Count" Cap="CatalogLists.Equivalence" What="eş" />
         </MudTabPanel>
         <MudTabPanel Text="Kurallar">
             <MudStack Row="true" AlignItems="AlignItems.Center" Class="mb-2">
@@ -100,15 +104,16 @@
                         </MudTd>
                     }
                 </RowTemplate>
-                <NoRecordsContent><MudText>Kural yok.</MudText></NoRecordsContent>
+                <NoRecordsContent><MudText>@(string.IsNullOrWhiteSpace(query) ? "Kural yok." : "Aramaya uyan kural yok.")</MudText></NoRecordsContent>
             </MudTable>
+            <ListCut Count="rules.Count" Cap="CatalogLists.Equivalence" What="kural" />
         </MudTabPanel>
     </MudTabs>
 </AuthorizeView>
 
 @code {
     /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
-    private string? ExportQuery() => ExcelQuery.Of(("categoryId", categoryId));
+    private string? ExportQuery() => ExcelQuery.Of(("categoryId", categoryId), ("q", query));
 
     private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
         user => user.HasPermission(CatalogPermissions.EquivalenceManage);
@@ -118,8 +123,10 @@
     private List<BaseCodeRuleSummary> rules = [];
     private List<CategorySummary> categories = [];
     private Guid? categoryId;
+    private string? query;
     private bool loading = true;
     private string? error;
+    private readonly Otomasyon.Web.Ui.Operations.LatestRead read = new();
 
     protected override async Task OnInitializedAsync()
     {
@@ -130,11 +137,19 @@
 
     private Task OnCategoryChangedAsync(Guid? id) { categoryId = id; return LoadAsync(); }
 
+    private Task OnQueryChangedAsync(string? text) { query = text; return LoadAsync(); }
+
     private async Task LoadAsync()
     {
+        var turn = read.Start();
         loading = true;
-        var aliasResult = await Client.GetBaseAliasesAsync(categoryId);
-        var ruleResult = await Client.GetBaseRulesAsync(categoryId);
+        var aliasResult = await Client.GetBaseAliasesAsync(categoryId, query?.Trim());
+        var ruleResult = await Client.GetBaseRulesAsync(categoryId, query?.Trim());
+        if (!read.IsLatest(turn))
+        {
+            return;
+        }
+
         error = aliasResult.Succeeded ? ruleResult.Succeeded ? null : ruleResult.ErrorText : aliasResult.ErrorText;
         aliases = aliasResult.Succeeded ? [.. aliasResult.Value!] : [];
         rules = ruleResult.Succeeded ? [.. ruleResult.Value!] : [];

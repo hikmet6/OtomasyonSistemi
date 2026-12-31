@@ -69,12 +69,12 @@
         </MudChipSet>
 
         <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-2">
-            <MudTextField T="string" Value="query" ValueChanged="SetQuery" Immediate="true" DebounceInterval="150"
+            <MudTextField T="string" Value="query" ValueChanged="SetQueryAsync" Immediate="true" DebounceInterval="150"
                           Placeholder="Raf kodunda ara" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                           Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Class="bins-search" />
             @if (prefixes.Count > 1)
             {
-                <MudSelect T="string" @bind-Value="prefix" Label="Raf harfi" Variant="Variant.Outlined" Margin="Margin.Dense"
+                <MudSelect T="string" Value="prefix" ValueChanged="SetPrefixAsync" Label="Raf harfi" Variant="Variant.Outlined" Margin="Margin.Dense"
                            Dense="true" Class="bins-prefix">
                     <MudSelectItem T="string" Value="@string.Empty">Tümü</MudSelectItem>
                     @foreach (var letter in prefixes)
@@ -83,7 +83,7 @@
                     }
                 </MudSelect>
             }
-            <MudSwitch T="bool" @bind-Value="showInactive" Color="Color.Primary" Label="Pasifleri göster" />
+            <MudSwitch T="bool" Value="showInactive" ValueChanged="SetShowInactiveAsync" Color="Color.Primary" Label="Pasifleri göster" />
             <MudSpacer />
             @if (CanPrint(auth.User) && !isPhone)
             {
@@ -133,13 +133,17 @@
                 </MudTd>
             </RowTemplate>
             <NoRecordsContent>
-                <MudText>@(shelves.Count == 0 ? "Bu lokasyonda raf yok." : "Aramaya uyan raf yok.")</MudText>
+                <MudText>@(shelves.Count == 0 && !cut ? "Bu lokasyonda raf yok." : "Aramaya uyan raf yok.")</MudText>
             </NoRecordsContent>
             <PagerContent>
                 <MudTablePager RowsPerPageString="Sayfa başına:" InfoFormat="{first_item}-{last_item} / {all_items}"
                                PageSizeOptions="@(new[] { 50, 100, 250, 500 })" />
             </PagerContent>
         </MudTable>
+        @if (cut)
+        {
+            <ListCut Count="shelves.Count" Cap="BinLists.Bins" What="raf" />
+        }
 
         @if (CanChange(auth.User) && isPhone)
         {
@@ -163,6 +167,10 @@
     private List<BinInfo> shelves = [];
     private List<string> prefixes = [];
     private HashSet<BinInfo> selected = [];
+
+    // The location has more bins than the server lists at once: the shelves come by a search of the server, under the same filters.
+    private bool cut;
+    private readonly Otomasyon.Web.Ui.Operations.LatestRead read = new();
     private readonly HashSet<Guid> pickedAreas = [];
     private string query = string.Empty;
     private string prefix = string.Empty;
@@ -233,17 +241,52 @@
             return;
         }
 
+        var turn = read.Start();
         loading = true;
         var result = await Client.GetBinsAsync(id);
+        if (!read.IsLatest(turn))
+        {
+            return;
+        }
+
         error = result.Succeeded ? null : result.ErrorText;
         var bins = result.Succeeded ? result.Value! : [];
+        cut = bins.Count >= BinLists.Bins;
         areas = [.. bins.Where(b => b.Kind != BinKind.Shelf)];
-        shelves = [.. bins.Where(b => b.Kind == BinKind.Shelf)];
+        ShowShelves([.. bins.Where(b => b.Kind == BinKind.Shelf)]);
         prefixes = [.. shelves.Select(b => BinNames.LetterPrefix(b.Code)).Where(p => p.Length > 0).Distinct().Order(StringComparer.Ordinal)];
-        var ids = shelves.Select(b => b.Id).ToHashSet();
-        selected = [.. selected.Where(b => ids.Contains(b.Id)).Select(b => shelves.First(s => s.Id == b.Id))];
         loading = false;
+        await SearchCutListAsync();
         await RefreshCountsAsync();
+    }
+
+    /// <summary>The shelves under the filters, from the server; a list that came whole is filtered here (<see cref="Visible"/>).</summary>
+    private async Task SearchCutListAsync()
+    {
+        if (!cut || branchId is not { } id)
+        {
+            return;
+        }
+
+        var turn = read.Start();
+        loading = true;
+        var result = await Client.SearchShelvesAsync(id, query, showInactive ? null : true, prefix);
+        if (!read.IsLatest(turn))
+        {
+            return;
+        }
+
+        error = result.Succeeded ? null : result.ErrorText;
+        ShowShelves(result.Succeeded ? [.. result.Value!] : []);
+        loading = false;
+    }
+
+    /// <summary>The chosen shelves that are still shown stay chosen, as they are now.</summary>
+    private void ShowShelves(List<BinInfo> now)
+    {
+        shelves = now;
+        var known = shelves.ToDictionary(b => b.Id);
+        selected = [.. selected.Where(b => known.ContainsKey(b.Id)).Select(b => known[b.Id])];
     }
 
     private async Task RefreshCountsAsync()
@@ -256,7 +299,23 @@
         }
     }
 
-    private void SetQuery(string? value) => query = value ?? string.Empty;
+    private Task SetQueryAsync(string? value)
+    {
+        query = value ?? string.Empty;
+        return SearchCutListAsync();
+    }
+
+    private Task SetPrefixAsync(string? value)
+    {
+        prefix = value ?? string.Empty;
+        return SearchCutListAsync();
+    }
+
+    private Task SetShowInactiveAsync(bool value)
+    {
+        showInactive = value;
+        return SearchCutListAsync();
+    }
 
     private string RowClass(BinInfo bin, int index) => bin.IsActive ? string.Empty : "bins-inactive";
 

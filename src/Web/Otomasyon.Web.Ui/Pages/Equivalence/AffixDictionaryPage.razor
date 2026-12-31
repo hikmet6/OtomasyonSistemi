@@ -109,10 +109,7 @@
             <MudText>Sözlükte kayıt yok. “Standart ek kodlarını yükle” ile başlangıç sözlüğünü ekleyebilirsiniz.</MudText>
         </NoRecordsContent>
     </MudTable>
-    @if (affixes.Count >= 500)
-    {
-        <MudText Typo="Typo.caption" Class="mt-2">İlk 500 kayıt gösteriliyor; süzgeçleri daraltın.</MudText>
-    }
+    <ListCut Count="affixes.Count" Cap="CatalogLists.Equivalence" Hint="süzgeçleri daraltın." />
 </AuthorizeView>
 
 @code {

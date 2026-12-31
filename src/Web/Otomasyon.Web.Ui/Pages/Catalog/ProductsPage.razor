@@ -104,11 +104,7 @@
             <MudText>@(searching ? "Aramaya uyan kart yok." : "Stok kartı yok.")</MudText>
         </NoRecordsContent>
     </MudTable>
-
-    @if (products.Count >= 200)
-    {
-        <MudText Typo="Typo.caption" Class="mt-2">İlk 200 kart gösteriliyor; aramayı daraltın.</MudText>
-    }
+    <ListCut Count="products.Count" Cap="CatalogLists.Products" What="kart" />
 </AuthorizeView>
 
 @code {

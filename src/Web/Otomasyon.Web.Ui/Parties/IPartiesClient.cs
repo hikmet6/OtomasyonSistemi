@@ -10,6 +10,12 @@ namespace Otomasyon.Web.Ui.Parties;
 public interface IPartiesClient
 {
     /// <summary>
+    /// The Cariler list: the cards by code, or those a search of at least 3 characters finds, at most <see cref="PartyLists.Parties"/>.
+    /// Tax number and phone are filled as in <see cref="SearchAsync"/>.
+    /// </summary>
+    Task<ApiResult<IReadOnlyList<PartyListItem>>> ListAsync(string? query);
+
+    /// <summary>
     /// The cards by code when <paramref name="query"/> is null, otherwise the suggestions for it (at least 3 characters).
     /// Tax number and phone are filled only for holders of the details or manage permission.
     /// <paramref name="role"/> (<see cref="PartyRoles"/>) keeps customers or suppliers only (issue 11).

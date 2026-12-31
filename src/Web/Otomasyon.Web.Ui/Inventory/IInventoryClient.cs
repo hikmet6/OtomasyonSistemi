@@ -11,7 +11,11 @@ public interface IInventoryClient
 {
     Task<ApiResult<IReadOnlyList<BinBranchSummary>>> GetBinBranchesAsync();
 
+    /// <summary>The areas and shelves of a location, the areas first, at most <see cref="BinLists.Bins"/>.</summary>
     Task<ApiResult<IReadOnlyList<BinInfo>>> GetBinsAsync(Guid branchId);
+
+    /// <summary>The shelves the server finds by a part of their code, their state and their first letters: for a location whose list came full.</summary>
+    Task<ApiResult<IReadOnlyList<BinInfo>>> SearchShelvesAsync(Guid branchId, string? query, bool? isActive, string? prefix);
 
     /// <summary>The bin a label (B:LOKASYON:RAF) names; a passive bin too. The failure says in Turkish what was wrong with the label.</summary>
     Task<ApiResult<BinInfo>> ResolveBinAsync(string label, CancellationToken cancellationToken = default);

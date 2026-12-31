@@ -121,8 +121,8 @@ public sealed class PendingReads(IOrdersClient reservations, ICountsClient count
 /// </summary>
 public sealed class PendingWork
 {
-    /// <summary>The most rows the undefined-affix list returns (EquivalenceRules.ListCount); a full page reads "500+".</summary>
-    public const int UndefinedAffixCap = 500;
+    /// <summary>The most rows the undefined-affix list returns ; a full page reads "500+".</summary>
+    public const int UndefinedAffixCap = CatalogLists.Equivalence;
 
     private readonly IOrdersClient reservations;
     private readonly ICountsClient counts;

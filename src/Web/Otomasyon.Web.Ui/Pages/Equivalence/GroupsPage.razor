@@ -53,6 +53,7 @@
         </RowTemplate>
         <NoRecordsContent><MudText>Eşdeğer grubu yok.</MudText></NoRecordsContent>
     </MudTable>
+    <ListCut Count="groups.Count" Cap="CatalogLists.Equivalence" What="grup" />
 </AuthorizeView>
 
 @code {
@@ -66,6 +67,7 @@
     private string? query;
     private bool loading = true;
     private string? error;
+    private readonly Otomasyon.Web.Ui.Operations.LatestRead read = new();
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -73,8 +75,14 @@
 
     private async Task LoadAsync()
     {
+        var turn = read.Start();
         loading = true;
         var result = await Client.GetGroupsAsync(query?.Trim());
+        if (!read.IsLatest(turn))
+        {
+            return;
+        }
+
         error = result.Succeeded ? null : result.ErrorText;
         groups = result.Succeeded ? [.. result.Value!] : [];
         loading = false;

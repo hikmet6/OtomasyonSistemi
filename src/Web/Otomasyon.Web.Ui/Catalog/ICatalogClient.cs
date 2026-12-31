@@ -31,6 +31,8 @@ public interface ICatalogClient
     Task<ApiResult<IReadOnlyList<BaseCodeSummary>>> SearchBaseCodesAsync(
         string? query = null, Guid? categoryId = null, Guid? attributeId = null, decimal? min = null, decimal? max = null);
 
+    Task<ApiResult<BaseCodeSummary>> GetBaseCodeAsync(Guid id);
+
     Task<ApiResult<BaseCodeSummary>> CreateBaseCodeAsync(SaveBaseCodeRequest request);
 
     Task<ApiResult<BaseCodeSummary>> UpdateBaseCodeAsync(Guid id, SaveBaseCodeRequest request);

@@ -34,6 +34,8 @@ internal sealed class HttpCatalogClient(HttpClient http) : ICatalogClient
             ("q", query), ("categoryId", categoryId?.ToString()), ("attributeId", attributeId?.ToString()),
             ("min", min?.ToString(CultureInfo.InvariantCulture)), ("max", max?.ToString(CultureInfo.InvariantCulture))));
 
+    public Task<ApiResult<BaseCodeSummary>> GetBaseCodeAsync(Guid id) => api.GetAsync<BaseCodeSummary>($"api/base-codes/{id}");
+
     public Task<ApiResult<BaseCodeSummary>> CreateBaseCodeAsync(SaveBaseCodeRequest request) => api.SendAsync<BaseCodeSummary>(HttpMethod.Post, "api/base-codes", request);
 
     public Task<ApiResult<BaseCodeSummary>> UpdateBaseCodeAsync(Guid id, SaveBaseCodeRequest request) => api.SendAsync<BaseCodeSummary>(HttpMethod.Put, $"api/base-codes/{id}", request);
