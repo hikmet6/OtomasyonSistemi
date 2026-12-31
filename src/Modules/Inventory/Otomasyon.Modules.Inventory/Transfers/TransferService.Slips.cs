@@ -10,7 +10,8 @@ namespace Otomasyon.Modules.Inventory.Transfers;
 internal sealed partial class TransferService
 {
     /// <summary>
-    /// What "Araç çıktı" writes last, after every check that can refuse it: the slip of its movement. The number is drawn once,
+    /// What every departure of a vehicle ("Araç çıktı", "Sevke ekle") writes last, after every check that can refuse it: the slip
+    /// of its movement, and the receiver's notification (T2-13). The number is drawn once,
     /// so a refusal uses up none and a deadlock retry keeps it; the transfer's header is locked by then.
     /// </summary>
     private Func<InventoryDbContext, Guid, CancellationToken, Task> WriteSlip(Transfer transfer)
@@ -29,6 +30,8 @@ internal sealed partial class TransferService
                 CreatedAt = clock.GetUtcNow(),
                 CreatedBy = user.UserId,
             });
+            await notifications.AddNextAsync(
+                NotificationKind.IncomingTransfer, transfer.TargetBranchId, new DocumentRef(DocumentKind.Transfer, transfer.Id), cancellationToken, movementId);
         };
     }
 

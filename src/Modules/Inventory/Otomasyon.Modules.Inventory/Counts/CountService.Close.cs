@@ -68,7 +68,12 @@ internal sealed partial class CountService
                     .SetProperty(c => c.SubmittedAt, at)
                     .SetProperty(c => c.SubmittedBy, user.UserId),
                 cancellationToken);
+            notifications.Clear();
+            await notifications.AddNextAsync(
+                NotificationKind.CountApproval, count.BranchId, new DocumentRef(DocumentKind.CountSession, id), cancellationToken);
+            await notifications.SaveAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            notifications.Publish();
             return (new SubmitCountResult(CountStatus.PendingApproval), null);
         }
 

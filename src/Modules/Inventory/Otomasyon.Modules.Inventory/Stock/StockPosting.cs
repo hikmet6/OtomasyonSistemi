@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Notifications;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
@@ -32,6 +33,7 @@ internal sealed partial class StockPosting(
     IEnumerable<IStockPostedHandler> handlers,
     IEnumerable<IPostingProbe> probes,
     IOptionsMonitor<CountLockOptions> countLock,
+    NotificationWriter notifications,
     ILogger<StockPosting> logger) : IStockPosting
 {
     /// <summary>Attempts in all when the posting keeps losing deadlocks.</summary>

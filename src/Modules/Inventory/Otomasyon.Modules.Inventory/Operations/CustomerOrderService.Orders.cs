@@ -146,12 +146,23 @@ internal sealed partial class CustomerOrderService
                 if (request.SourceBranchId is not { } source)
                 {
                     await work.SaveAsync(settle: true, ct);
+                    if (order.Priority == OrderPriority.Urgent)
+                    {
+                        await TellUrgentAsync(order, ct);
+                    }
+
                     return null;
                 }
 
                 Ask(work, transferId, transferCode ??= await db.NextTransferCodeAsync(ct), source, asked);
                 await work.SaveAsync(settle: true, ct);
                 await AllocateAtAsync(source, asked, ct);
+                if (order.Priority == OrderPriority.Urgent)
+                {
+                    await TellUrgentAsync(order, ct);
+                    await TellUrgentRequestAsync(transferId, source, ct);
+                }
+
                 return null;
             },
             cancellationToken);
@@ -638,7 +649,7 @@ internal sealed partial class CustomerOrderService
 
     /// <summary>
     /// One transaction of an order operation without a movement, in the lock order of every posting (K9): the allocation
-    /// <paramref name="rows"/>, then whatever <paramref name="write"/> locks. A deadlock or an order that moved
+    /// <paramref name="rows"/>, then whatever <paramref name="write"/> locks, and its notifications (T2-13) last. A deadlock or an order that moved
     /// meanwhile starts it over, with the posting engine's limit.
     /// </summary>
     private async Task<OperationProblem?> WriteAsync(
@@ -648,6 +659,7 @@ internal sealed partial class CustomerOrderService
         for (var attempt = 1; attempt <= StockPosting.MaxAttempts; attempt++)
         {
             db.ChangeTracker.Clear();
+            notifications.Clear();
             await using (var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, cancellationToken))
             {
                 try
@@ -659,7 +671,9 @@ internal sealed partial class CustomerOrderService
                         return refused;
                     }
 
+                    await notifications.SaveAsync(cancellationToken);
                     await transaction.CommitAsync(cancellationToken);
+                    notifications.Publish();
                     db.ChangeTracker.Clear();
                     return null;
                 }

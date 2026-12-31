@@ -85,7 +85,14 @@ internal sealed partial class CustomerOrderService
                     Ask(work, transferId, code ??= await db.NextTransferCodeAsync(ct), request.SourceBranchId, asked);
                     return null;
                 },
-                after: ct => AllocateAtAsync(request.SourceBranchId, asked, ct),
+                after: async ct =>
+                {
+                    await AllocateAtAsync(request.SourceBranchId, asked, ct);
+                    if (order.Priority == OrderPriority.Urgent)
+                    {
+                        await TellUrgentRequestAsync(transferId, request.SourceBranchId, ct);
+                    }
+                },
                 cancellationToken);
         }, cancellationToken);
         return Of(outcome, transferId);

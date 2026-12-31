@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Notifications;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
@@ -51,6 +52,7 @@ internal sealed partial class TransferService(
     BinAccess access,
     ICurrentUser user,
     IOptionsMonitor<CountLockOptions> countLock,
+    NotificationWriter notifications,
     TimeProvider clock)
 {
     public const string NotFoundMessage = "Transfer bulunamadı.";

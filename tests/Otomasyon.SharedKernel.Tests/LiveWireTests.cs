@@ -28,7 +28,8 @@ public sealed class LiveWireTests
         Assert.Equal(8, (int)LiveTopic.Putaway);
         Assert.Equal(9, (int)LiveTopic.Picking);
         Assert.Equal(10, (int)LiveTopic.Transfers);
-        Assert.Equal(10, Enum.GetValues<LiveTopic>().Length);
+        Assert.Equal(11, (int)LiveTopic.Notifications);
+        Assert.Equal(11, Enum.GetValues<LiveTopic>().Length);
     }
 
     [Fact]

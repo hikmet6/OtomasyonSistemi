@@ -203,7 +203,11 @@ internal sealed partial class CustomerOrderService
                 return OperationProblem.Invalid("deliveryDate", wrong);
             }
 
-            return await WriteAsync(order, form, request.Version!, [], work =>
+            var raised = false;
+            return await WriteAsync(order, form, request.Version!, [], elsewhere: null, before: null, (work, _) => Task.FromResult(Correct(work)),
+                after: ct => raised ? TellRaisedAsync(order, ct) : Task.CompletedTask, cancellationToken);
+
+            OperationProblem? Correct(OrderWork work)
             {
                 var header = work.Order;
                 var changes = new List<string>(3);
@@ -227,10 +231,11 @@ internal sealed partial class CustomerOrderService
                     return OperationProblem.Invalid("order", NothingChangedMessage);
                 }
 
+                raised = header.Type == CustomerOrderType.Order && header.Priority != OrderPriority.Urgent && request.Priority == OrderPriority.Urgent;
                 (header.Priority, header.DeliveryDate, header.Note) = (request.Priority, request.DeliveryDate, note);
                 work.Record(OrderEventKind.HeaderChanged, note: string.Join(" · ", changes));
                 return null;
-            }, cancellationToken);
+            }
         }, cancellationToken);
     }
 

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Notifications;
 using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Stock;
@@ -29,6 +30,7 @@ internal sealed partial class ReceiptService(
     ICurrentUser user,
     StockOperations operations,
     Putaway.PutawayQueries putaway,
+    NotificationWriter notifications,
     TimeProvider clock)
 {
     private const string PrimaryKey = "PK_GoodsReceipts";

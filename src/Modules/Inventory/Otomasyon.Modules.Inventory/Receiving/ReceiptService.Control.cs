@@ -114,6 +114,11 @@ internal sealed partial class ReceiptService
             }
 
             context.GoodsReceiptDiscrepancies.AddRange(splits.SelectMany(s => Discrepancies(id, s.Line.Id, s.Split)));
+            if (closedAt is null)
+            {
+                await notifications.AddNextAsync(NotificationKind.ReceiptDiscrepancy, receipt.BranchId, document, token);
+            }
+
             return null;
         }
 
@@ -172,6 +177,7 @@ internal sealed partial class ReceiptService
     private async Task<(ReceiptDetail? Value, OperationProblem? Problem)> ControlWithoutGoodsAsync(
         Guid id, Func<InventoryDbContext, CancellationToken, Task<PostingFailure?>> markControlledAsync, CancellationToken cancellationToken)
     {
+        notifications.Clear();
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
         {
             if (await markControlledAsync(db, cancellationToken) is not null)
@@ -184,7 +190,9 @@ internal sealed partial class ReceiptService
             }
 
             await db.SaveChangesAsync(cancellationToken);
+            await notifications.SaveAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            notifications.Publish();
         }
 
         return (await DetailOfAsync(id, cancellationToken), null);

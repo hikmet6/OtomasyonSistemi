@@ -44,7 +44,11 @@ internal sealed partial class CustomerOrderService
                     return OperationProblem.Invalid("deliveryDate", wrong);
                 }
 
-                return await WriteAsync(order, form, request.Version!, [], work =>
+                return await WriteAsync(order, form, request.Version!, [], elsewhere: null, before: null, (work, _) => Task.FromResult(Convert(work)),
+                    // An urgent reservation is an urgent order from now on (T2-13); under the version read its priority is this one.
+                    after: ct => order.Priority == OrderPriority.Urgent ? TellUrgentAsync(order, ct) : Task.CompletedTask, cancellationToken);
+
+                OperationProblem? Convert(OrderWork work)
                 {
                     // Read again under the lock: the last goods may have been delivered since.
                     if (work.Goods.Values.All(g => g.Held <= 0))
@@ -66,6 +70,6 @@ internal sealed partial class CustomerOrderService
                     work.Order.ConvertedAt = form.At;
                     work.Order.ConvertedBy = form.UserId;
                     return null;
-                }, cancellationToken);
+                }
             }, cancellationToken);
 }

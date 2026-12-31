@@ -38,6 +38,9 @@ public enum LiveTopic
 
     /// <summary>A transfer was opened, picked for, cancelled or its goods moved (T2-06): the document is the transfer, the locations are both of its ends.</summary>
     Transfers = 10,
+
+    /// <summary>A notification was written for somebody at the locations (T2-13); it names no document, the reader asks for what is theirs.</summary>
+    Notifications = 11,
 }
 
 /// <summary>How hurried a signal is: a bulk write (the opening import) is sent at most every ten seconds.</summary>

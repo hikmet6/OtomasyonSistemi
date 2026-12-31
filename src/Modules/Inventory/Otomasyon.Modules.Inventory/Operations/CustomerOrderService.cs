@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Inventory.Notifications;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Picking;
@@ -46,6 +47,7 @@ internal sealed partial class CustomerOrderService(
     PickListService pickLists,
     ICurrentUser user,
     IOptionsMonitor<CountLockOptions> countLock,
+    NotificationWriter notifications,
     TimeProvider clock,
     ILogger<CustomerOrderService> logger)
 {

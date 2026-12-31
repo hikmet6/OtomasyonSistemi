@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
+using Otomasyon.SharedKernel.Live;
 
 namespace Otomasyon.Modules.Inventory.Stock;
 
@@ -28,7 +29,7 @@ internal sealed partial class StockPosting
     /// Writes a movement in one transaction, attempt by attempt: lock the allocation rows of the products it may
     /// lower (<paramref name="products"/>), plan (resolve sources), share-lock the bins and re-check them, find or open
     /// batches, change the balances in key order, add the movement and its lines, hold them against what is allocated to
-    /// orders (T2-03), add the document that takes a number (T2-04), commit, then run the hooks. When an exit finds less than planned, <paramref name="shortfall"/> says what to answer; when it gives null,
+    /// orders (T2-03), add the document that takes a number (T2-04) and the notifications (T2-13), commit, then run the hooks. When an exit finds less than planned, <paramref name="shortfall"/> says what to answer; when it gives null,
     /// the attempt starts over. A deadlock is retried at most <see cref="MaxAttempts"/> times in all; stock that moved
     /// meanwhile is retried up to <see cref="MaxMovedAttempts"/> times, since each such retry means another posting
     /// committed (racers aiming at the same first balance pick again while stock is left instead of answering "busy").
@@ -48,6 +49,7 @@ internal sealed partial class StockPosting
         while (deadlocks < MaxAttempts && moved < MaxMovedAttempts)
         {
             db.ChangeTracker.Clear();
+            notifications.Clear();
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
             try
             {
@@ -109,6 +111,7 @@ internal sealed partial class StockPosting
                     await db.SaveChangesAsync(cancellationToken);
                 }
 
+                await notifications.SaveAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
 
                 await NotifyAsync(movement, context, held, cancellationToken);
@@ -491,6 +494,7 @@ internal sealed partial class StockPosting
         {
             OrderBranchIds = [.. held.OrderBranches],
         };
+        notifications.Publish(movement.Kind == MovementKind.OpeningBalance ? LivePace.Bulk : LivePace.Normal);
         foreach (var handler in handlers)
         {
             try

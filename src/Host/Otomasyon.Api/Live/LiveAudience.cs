@@ -21,6 +21,9 @@ internal static class LiveAudience
     private static readonly string[] Putaway = [PutawayPermissions.View];
     private static readonly string[] Picking = [PickListPermissions.View];
     private static readonly string[] Transfers = [TransferPermissions.View];
+    // The views of the kinds of notification; the reading endpoint decides exactly who sees which (T2-13).
+    private static readonly string[] Notifications =
+        [InventoryPermissions.ReservationsView, TransferPermissions.View, InventoryPermissions.ReceivingView, InventoryPermissions.CountsView];
     private static readonly string[] Devices = [IdentityPermissions.DevicesView];
     private static readonly string[] Catalog = [CatalogPermissions.ProductsView, CatalogPermissions.EquivalenceView];
 
@@ -34,6 +37,7 @@ internal static class LiveAudience
         LiveTopic.Putaway => Putaway,
         LiveTopic.Picking => Picking,
         LiveTopic.Transfers => Transfers,
+        LiveTopic.Notifications => Notifications,
         LiveTopic.Devices => Devices,
         LiveTopic.Catalog => Catalog,
         _ => [],

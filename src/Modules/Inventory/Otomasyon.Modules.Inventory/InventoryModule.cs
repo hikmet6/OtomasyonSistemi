@@ -51,6 +51,7 @@ public static class InventoryModule
         services.AddScoped<Operations.SalePriceService>();
         services.AddScoped<Receiving.ReceiptService>();
         services.AddScoped<StockPicker>();
+        services.AddScoped<Notifications.NotificationWriter>();
         services.AddScoped<IStockPosting, StockPosting>();
         services.AddScoped<IStockPostedHandler, StockLiveHandler>();
         services.AddScoped<StockAvailability>();
