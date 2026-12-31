@@ -204,7 +204,7 @@ internal sealed class CategoryExportSource(CatalogDbContext db) : ListExportSour
             c.CodeScheme == CodeScheme.Belt ? "Kayış" : "Standart",
             c.EquivalenceMode == EquivalenceMode.Manual ? "Elle" : "Otomatik",
             c.TracksStorageCondition, c.TargetMonths, c.AllowsLotNumber,
-            string.Join(";", c.Attributes.Select(a => a.Unit is { Length: > 0 } unit ? $"{a.Name} ({unit})" : a.Name)),
+            string.Join(";", c.Attributes.Select(a => BaseCodeImportTemplate.HeaderOf(a.Name, a.Unit))),
         ])];
     }
 }

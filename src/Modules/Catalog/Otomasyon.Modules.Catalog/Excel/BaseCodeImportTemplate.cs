@@ -62,7 +62,9 @@ internal sealed class BaseCodeImportTemplate(CatalogDbContext db, BaseCodeWriter
                 + (a.IncludedInBaseCode ? "; ana koda dahil." : "."),
             Example: string.Empty))];
 
-    public static string HeaderOf(AttributeDefinition attribute) => attribute.Unit is { Length: > 0 } unit ? $"{attribute.Name} ({unit})" : attribute.Name;
+    public static string HeaderOf(string name, string? unit) => unit is { Length: > 0 } ? $"{name} ({unit})" : name;
+
+    private static string HeaderOf(AttributeDefinition attribute) => HeaderOf(attribute.Name, attribute.Unit);
 
     public async Task<IReadOnlyList<ImportOutcome>> ValidateAsync(IReadOnlyList<ExcelRow> part, ImportContext context, CancellationToken cancellationToken)
     {
@@ -145,7 +147,7 @@ internal sealed class BaseCodeImportTemplate(CatalogDbContext db, BaseCodeWriter
             if (!known.TryGetValue(canonical, out var id))
             {
                 var added = await writer.AddAsync(new SaveBaseCodeRequest(row[CodeColumn], target.Id, [.. cells.Values]), cancellationToken);
-                outcomes.Add(added.Error is { } error ? ImportOutcome.Invalid(ColumnOf(error.Message), error.Message!) : ImportOutcome.Create);
+                outcomes.Add(added.Error is { } error ? ImportOutcome.Invalid(ColumnOf(error), error.Message!) : ImportOutcome.Create);
                 continue;
             }
 
@@ -171,16 +173,16 @@ internal sealed class BaseCodeImportTemplate(CatalogDbContext db, BaseCodeWriter
             }
 
             var problem = await writer.ChangeAsync(tracked, new SaveBaseCodeRequest(tracked.Code, target.Id, [.. values.Values]), cancellationToken);
-            outcomes.Add(problem is not null ? ImportOutcome.Invalid(ColumnOf(problem.Message), problem.Message!) : ImportOutcome.Update);
+            outcomes.Add(problem is not null ? ImportOutcome.Invalid(ColumnOf(problem), problem.Message!) : ImportOutcome.Update);
         }
 
         return outcomes;
     }
 
-    /// <summary>A value problem names the attribute in quotes; it goes under that attribute's column when it can be found.</summary>
-    private string ColumnOf(string? message)
+    /// <summary>A value problem says which attribute it is about; it goes under that attribute's column.</summary>
+    private string ColumnOf(WriteError error)
     {
-        var attribute = category is null ? null : AttributesOf(category).FirstOrDefault(a => message?.Contains($"\"{a.Name}\"", StringComparison.Ordinal) == true);
+        var attribute = category is null ? null : AttributesOf(category).FirstOrDefault(a => a.Id == error.AttributeId);
         return attribute is null ? CodeColumn : HeaderOf(attribute);
     }
 
