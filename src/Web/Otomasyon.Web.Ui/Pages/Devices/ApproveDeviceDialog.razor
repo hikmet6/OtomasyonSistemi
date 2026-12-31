@@ -45,22 +45,20 @@
 
         @if (!allowAllUsers)
         {
-            @if (users is null)
+            @if (usersError is not null)
             {
-                <MudAlert Severity="Severity.Warning">Kullanıcılar listelenemedi: @usersError</MudAlert>
+                <MudAlert Severity="Severity.Warning">Kullanıcılar listelenemedi, yalnızca seçili gelenler gösteriliyor: @usersError</MudAlert>
             }
-            else
-            {
-                <MudPaper Outlined="true" Class="pa-2" Style="max-height: 240px; overflow-y: auto;">
-                    @foreach (var user in users)
-                    {
-                        <div>
-                            <MudCheckBox T="bool" Value="selected.Contains(user.Id)" ValueChanged="@(on => Toggle(user.Id, on))"
-                                         Label="@($"{user.FullName} ({user.UserName})")" Color="Color.Primary" Dense="true" />
-                        </div>
-                    }
-                </MudPaper>
-            }
+            <MudPaper Outlined="true" Class="pa-2" Style="max-height: 240px; overflow-y: auto;">
+                @foreach (var user in users ?? [])
+                {
+                    @UserBox(user, $"{user.FullName} ({user.UserName})")
+                }
+                @foreach (var user in UnlistedUsers)
+                {
+                    @UserBox(user, $"{user.FullName} ({user.UserName}){(users is null ? string.Empty : " · pasif")}")
+                }
+            </MudPaper>
         }
 
         @if (error is not null)
@@ -92,6 +90,11 @@
     private string? branchesError;
     private IReadOnlyList<UserReference>? users;
     private string? usersError;
+
+    // Who came ticked, by name: the window shows them also when the list of active users has not come or does not have them.
+    private IReadOnlyList<UserReference> preselected = [];
+
+    private IEnumerable<UserReference> UnlistedUsers => preselected.Where(p => users?.Any(u => u.Id == p.Id) != true);
     private bool busy;
     private string? error;
 
@@ -101,12 +104,9 @@
         kind = Device.Kind;
         branchId = Device.BranchId;
         allowAllUsers = Device.Status == DeviceStatus.Pending || Device.AllowAllUsers;
-        selected.UnionWith(Device.AllowedUsers.Select(user => user.Id));
-        if (selected.Count == 0 && Device.RequestedBy is { } requester)
-        {
-            // Limiting a new device usually means to the person who asked for it.
-            selected.Add(requester.Id);
-        }
+        // Limiting a new device usually means to the person who asked for it.
+        preselected = Device.AllowedUsers.Count == 0 && Device.RequestedBy is { } requester ? [requester] : Device.AllowedUsers;
+        selected.UnionWith(preselected.Select(user => user.Id));
 
         var branchResult = await Organization.GetBranchesAsync();
         branches = branchResult.Succeeded ? branchResult.Value! : [];
@@ -116,6 +116,14 @@
         users = result.Succeeded ? result.Value : null;
         usersError = result.Succeeded ? null : result.ErrorText;
     }
+
+    private RenderFragment UserBox(UserReference user, string label) => __builder =>
+    {
+        <div>
+            <MudCheckBox T="bool" Value="selected.Contains(user.Id)" ValueChanged="@(on => Toggle(user.Id, on))"
+                         Label="@label" Color="Color.Primary" Dense="true" />
+        </div>
+    };
 
     private void Toggle(Guid userId, bool on)
     {
