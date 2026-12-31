@@ -92,6 +92,14 @@ ADR 0006
 - 5 yeni göç: `CardRowVersions` ve `EquivalenceRowVersions` (Catalog), `CardRowVersion` (Parties), `BranchRowVersion` (Organization), `DefinitionRowVersions` (Inventory). Gerçek verinin bir kopyasında 2026-12-31'de denendi.
 - Cihaz kurtarma komutu, kalan tek yönetici işyeri ağıyla kısıtlı olduğunda da işe yaramalıdır.
 
+**2026-12-31 — hazırlık yazıldı (uygulama, `deploy/`, `docs/yonetim-rehberi.md`).** Sahibin izleyeceği yol rehberdedir; aşağıdakiler geliştirici içindir.
+- **Bu notlardan yapılanlar:** yönlendirme başlıkları (yalnız loopback vekil), HSTS, kalıcı anahtar klasörü, hub için `Site:Origin`, `AllowedHosts`, açılışta `READ_COMMITTED_SNAPSHOT`/snapshot denetimi, tanımadığı göçü olan veritabanında durma, yayınlanan istemcinin önbellek başlıkları. Bir ayar eksik ya da yanlışsa uygulama açılmaz ve nedenini yazar.
+- **Kurtarma:** `otomasyon-admin status | approve-device | clear-work-network | activate | reset-password`. Yukarıdaki "bütün cihazları iptal etme" ve SQL ile bayrak kaldırma adımlarının yerini alır.
+- **Giriş koruması:** onaylı cihazı olmayan tarayıcının yanlış şifreleri hesabı kilitlemez, ayrı sayılır (ad ve ağ başına 5, ad başına 50, 15 dakika); adres başına dakikada 30 giriş (`Identity:SignInsPerMinute`). Başarısız girişler günlüğe yazılır.
+- **İşlem anahtarı (11 N6) kararı:** stok ve sipariş yazan bütün uçlar anahtarı ister. Maliyet ve satış fiyatı düzeltmesi ile mal kabul denetimi anahtarsız kaldı; durum denetimi korur.
+- **Ayrılıklar:** yedek cron ile değil systemd zamanlayıcısıyla çalışır; sunucuda 7, dışarıda 30 gün durur. SSH, işyerinin sabit IP'si verilmezse yalnız anahtarla ama her adresten açıktır.
+- **Hiç denenmeyenler:** betikler gerçek bir Ubuntu'da çalışmadı (yalnız taklit komutlarla, `deploy/tests/run.sh`); Caddy, sertifika, systemd, iPhone. Gerçek veriden önce rehberin 6. bölümündeki prova yapılır.
+
 **2026-12-31 — sahipte kalan denemeler (T1 ve T2'nin bütün iş kayıtlarından toplandı).** Yalnız gerçek cihazda yapılabilenler; kod ve testler hazırdır.
 
 Gerçek yazıcı (A4):

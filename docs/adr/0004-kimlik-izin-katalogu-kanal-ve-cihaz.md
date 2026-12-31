@@ -16,3 +16,4 @@ Kullanıcının istediği yetki, modülün ötesinde özelliğe ve cihaza iniyor
 ## Consequences
 
 - Her yeni cihaz (telefon, mağaza bilgisayarı, ileride masaüstü uygulaması) ilk girişte yönetici onayı bekler; iPhone'da ana ekrana eklenen uygulama Safari'den ayrı bir cihaz sayılır.
+- Yanlış şifre hesabı yalnız kullanıcının onaylı bir cihazından gelirse kilitler; başka tarayıcıların denemeleri bellekte ayrı sayılır (2026-12-31). Böylece adı bilen bir yabancı, kullanıcıyı onaylı cihazlarından kilitleyemez.
