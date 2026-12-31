@@ -26,7 +26,7 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
 
     public const string StaleMessage = "Raf siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
 
-    /// <summary>What an edit answers that lost every attempt to a deadlock.</summary>
+    /// <summary>What a write answers that lost every attempt to a deadlock.</summary>
     private const string BusyMessage = "Raf şu an değişiyor, tekrar deneyin.";
 
     public const string ChangedWhileDeletingMessage = "Raf siz silerken başka biri tarafından değiştirildi; listeyi yenileyip yeniden deneyin.";
@@ -36,7 +36,11 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
     /// <summary>The location of the count task this request closed with its shelf, once that is committed (T2-05); null when it closed none.</summary>
     public Guid? TaskClosedAt { get; private set; }
 
-    public async Task<WriteResult<Bin>> CreateAsync(Guid branchId, CreateBinRequest request, CancellationToken cancellationToken)
+    public Task<WriteResult<Bin>> CreateAsync(Guid branchId, CreateBinRequest request, CancellationToken cancellationToken) =>
+        Stock.StepRetry.RunAsync(db, () => CreateOnceAsync(branchId, request, cancellationToken), WriteError.Conflict(BusyMessage), cancellationToken);
+
+    /// <summary>One save, so a deadlock leaves no shelf behind: started over, it looks for the code again and builds the shelf again.</summary>
+    private async Task<WriteResult<Bin>> CreateOnceAsync(Guid branchId, CreateBinRequest request, CancellationToken cancellationToken)
     {
         if (!await branches.ExistsAsync(branchId, cancellationToken))
         {
@@ -169,9 +173,14 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
     /// invalid with the reason. Nothing is written on a dry run or when a single code is invalid; otherwise every new
     /// bin is written in one save, so the list goes in whole or not at all.
     /// </summary>
-    public async Task<WriteResult<BinBatchResult>> CreateManyAsync(
+    public Task<WriteResult<BinBatchResult>> CreateManyAsync(
         Guid branchId, IReadOnlyList<string?>? lines, string? note, bool dryRun, CancellationToken cancellationToken,
-        IReadOnlyList<string?>? lineNotes = null)
+        IReadOnlyList<string?>? lineNotes = null) =>
+        Stock.StepRetry.RunAsync(
+            db, () => CreateManyOnceAsync(branchId, lines, note, dryRun, lineNotes, cancellationToken), WriteError.Conflict(BusyMessage), cancellationToken);
+
+    private async Task<WriteResult<BinBatchResult>> CreateManyOnceAsync(
+        Guid branchId, IReadOnlyList<string?>? lines, string? note, bool dryRun, IReadOnlyList<string?>? lineNotes, CancellationToken cancellationToken)
     {
         if (!await branches.ExistsAsync(branchId, cancellationToken))
         {
@@ -272,14 +281,27 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
     }
 
     /// <summary>Deletes an empty shelf bin that never held stock; null when it is gone.</summary>
-    public async Task<WriteError?> DeleteAsync(Guid id, CancellationToken cancellationToken)
+    public Task<WriteError?> DeleteAsync(Guid id, CancellationToken cancellationToken)
     {
-        var bin = await db.Bins.SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
-        if (bin is null)
-        {
-            return WriteError.NotFound;
-        }
+        var seen = false;
+        return Stock.StepRetry.RunAsync<WriteError?>(db, DeleteOnceAsync, WriteError.Conflict(BusyMessage), cancellationToken);
 
+        async Task<WriteError?> DeleteOnceAsync()
+        {
+            var bin = await db.Bins.SingleOrDefaultAsync(b => b.Id == id, cancellationToken);
+            if (bin is null)
+            {
+                // Deleted by someone else while this one started over: gone, as below.
+                return seen ? null : WriteError.NotFound;
+            }
+
+            seen = true;
+            return await DeleteAsync(bin, cancellationToken);
+        }
+    }
+
+    private async Task<WriteError?> DeleteAsync(Bin bin, CancellationToken cancellationToken)
+    {
         if (BinAreas.IsArea(bin.Kind))
         {
             return WriteError.Invalid("bin", AreaMessage);
@@ -304,7 +326,7 @@ internal sealed class BinWriter(InventoryDbContext db, ICompanyDirectory company
         {
             // Someone else deleted it meanwhile: it is gone, which is what was asked. An edit that came first is not that.
             db.Entry(bin).State = EntityState.Detached;
-            if (await db.Bins.AnyAsync(b => b.Id == id, cancellationToken))
+            if (await db.Bins.AnyAsync(b => b.Id == bin.Id, cancellationToken))
             {
                 return WriteError.Conflict(ChangedWhileDeletingMessage);
             }

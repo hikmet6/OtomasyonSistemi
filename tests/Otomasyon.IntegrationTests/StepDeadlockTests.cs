@@ -30,7 +30,7 @@ public sealed class StepDeadlockTests(DeadlockApiFactory factory) : IClassFixtur
         "count approved without a movement", "count sent back", "count cancelled",
         "receipt line", "receipt line changed", "receipt line deleted", "receipt controlled, nothing came", "receipt cancelled, nothing came", "shortage accepted",
         "receipt opened", "receipt header changed", "receipt cancelled before its control",
-        "shelf changed", "shelf made passive", "condition added", "condition made the default",
+        "shelf changed", "shelf made passive", "shelf added", "shelf deleted", "shelf list added", "condition added", "condition made the default",
     ];
 
     [Theory]
@@ -84,6 +84,19 @@ public sealed class StepDeadlockTests(DeadlockApiFactory factory) : IClassFixtur
 
     private static Step ShelfStep(string name, StockWorld world)
     {
+        const string busy = "Raf şu an değişiyor, tekrar deneyin.";
+        var bins = $"/api/branches/{world.Branch.Id}/bins";
+        switch (name)
+        {
+            case "shelf added":
+                return new("INSERT", "Bins", () => world.Admin.PostAsJsonAsync(bins, new CreateBinRequest("AA02", "Yeni"), Ct), () => ShelvesAsync("AA01", "AA02")) { Busy = busy };
+            case "shelf list added":
+                return new("INSERT", "Bins", () => world.Admin.PostAsJsonAsync($"{bins}/batch", new BinBatchRequest(["AA01", "AA02", "AA03"], DryRun: false), Ct),
+                    () => ShelvesAsync("AA01", "AA02", "AA03")) { Busy = busy };
+            case "shelf deleted":
+                return new("DELETE", "Bins", () => world.Admin.DeleteAsync($"/api/bins/{world.Bin("AA01").Id}", Ct), () => ShelvesAsync()) { Busy = busy };
+        }
+
         var passive = name == "shelf made passive";
         var shelf = world.Bin("AA01");
         var request = new UpdateBinRequest("AA01", "Kapının yanı", !passive);
@@ -97,8 +110,12 @@ public sealed class StepDeadlockTests(DeadlockApiFactory factory) : IClassFixtur
                 return (stored.Note, stored.IsActive);
             })))
         {
-            Busy = "Raf şu an değişiyor, tekrar deneyin.",
+            Busy = busy,
         };
+
+        async Task ShelvesAsync(params string[] codes) =>
+            Assert.Equal(codes, await world.InventoryAsync(db => db.Bins.Where(b => b.BranchId == world.Branch.Id && b.Kind == BinKind.Shelf)
+                .OrderBy(b => b.Code).Select(b => b.Code).ToListAsync(Ct)));
     }
 
     private static async Task<Step> ConditionStepAsync(string name, StockWorld world)
