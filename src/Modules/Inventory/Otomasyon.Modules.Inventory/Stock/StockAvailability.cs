@@ -118,7 +118,7 @@ internal sealed class StockAvailability(
         decimal allocated, Dictionary<Guid, StorageCondition> conditions)
     {
         decimal Of(BinKind kind) => sums.Where(s => s.Kind == kind).Sum(s => s.Quantity);
-        var available = sums.Where(s => s.Kind is BinKind.Shelf or BinKind.Incoming).ToList();
+        var available = sums.Where(s => BinKinds.IsAvailable(s.Kind)).ToList();
         var byCondition = available
             .GroupBy(s => s.ConditionId)
             .Select(g => (Condition: conditions[g.Key], Quantity: g.Sum(s => s.Quantity)))

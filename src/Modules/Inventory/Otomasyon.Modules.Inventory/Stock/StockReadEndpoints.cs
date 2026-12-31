@@ -73,7 +73,7 @@ internal static class StockReadEndpoints
         var transferCodes = transferIds.Count == 0 ? [] : await db.Transfers.AsNoTracking()
             .Where(t => transferIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.Code, cancellationToken);
         var productIds = balances.Select(b => b.ProductId).Distinct().ToList();
-        var allocated = bin.Kind is not (BinKind.Shelf or BinKind.Incoming) ? [] : await db.ProductAllocations.AsNoTracking()
+        var allocated = !BinKinds.IsAvailable(bin.Kind) ? [] : await db.ProductAllocations.AsNoTracking()
             .Where(a => a.BranchId == bin.BranchId && a.Quantity > 0 && productIds.Contains(a.ProductId))
             .ToDictionaryAsync(a => a.ProductId, a => a.Quantity, cancellationToken);
         var products = await catalog.FindManyAsync(productIds, cancellationToken);

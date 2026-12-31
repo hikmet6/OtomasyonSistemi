@@ -26,6 +26,16 @@ public enum BinKind
     InTransit = 6,
 }
 
+/// <summary>What the kinds of stock place have in common.</summary>
+public static class BinKinds
+{
+    /// <summary>
+    /// Whether goods that stand here count as available, allocated or not: on a shelf or in Gelenler (T2-03, K8). For values in
+    /// memory only: a query cannot translate the call, so expressions name the same two kinds.
+    /// </summary>
+    public static bool IsAvailable(BinKind kind) => kind is BinKind.Shelf or BinKind.Incoming;
+}
+
 /// <summary>
 /// A bin or special area as other modules and the screens see it. <see cref="Enabled"/> is false only for the
 /// Ayrılanlar area of a location that keeps no reserved area; stock must not move into a bin that is inactive or

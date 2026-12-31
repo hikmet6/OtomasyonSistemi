@@ -58,7 +58,7 @@ internal static class OrderRules
     /// area of it held them (T2-04, K18): a delivery straight from a shelf that is undone, like one of picked goods.
     /// </summary>
     public static bool UndoneDeliveryReturns(MovementKind? undone, BinKind to) =>
-        undone == MovementKind.Deliver && to is (BinKind.Shelf or BinKind.Incoming);
+        undone == MovementKind.Deliver && BinKinds.IsAvailable(to);
 
     /// <summary>What a waiting line takes of the free goods: first come, first served (K11).</summary>
     public static decimal ToAllocate(decimal waiting, decimal free) => Math.Max(0m, Math.Min(waiting, free));

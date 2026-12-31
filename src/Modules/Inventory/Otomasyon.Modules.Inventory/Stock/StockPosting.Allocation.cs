@@ -45,7 +45,7 @@ internal sealed partial class StockPosting
         public Dictionary<Guid, BinKind> Kinds { get; } = [];
 
         /// <summary>Whether goods in this bin count as available: a shelf or Gelenler.</summary>
-        public bool IsAvailable(Guid? binId) => binId is { } id && Kinds.GetValueOrDefault(id, BinKind.InTransit) is BinKind.Shelf or BinKind.Incoming;
+        public bool IsAvailable(Guid? binId) => binId is { } id && BinKinds.IsAvailable(Kinds.GetValueOrDefault(id, BinKind.InTransit));
     }
 
     /// <summary>
