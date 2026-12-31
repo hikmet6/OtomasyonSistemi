@@ -97,7 +97,7 @@
 
 @code {
     /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
-    private string? ExportQuery() => ExcelQuery.Of(("branchId", branchId), ("from", from), ("to", to), ("productId", product?.ProductId), ("binId", bin?.Id));
+    private string? ExportQuery() => Query(0).Filters();
 
     private const int PageSize = 100;
 

@@ -1,5 +1,5 @@
-using System.Globalization;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 
 namespace Otomasyon.Web.Ui.Inventory;
@@ -39,21 +39,13 @@ public sealed record ReceiptListQuery(
     ReceiptState State = ReceiptState.Open, Guid? BranchId = null, Guid? SupplierId = null, DateOnly? From = null, DateOnly? To = null,
     Guid? ProductId = null, string? Text = null, int Skip = 0, int Take = 50)
 {
-    public string ToQueryString()
-    {
-        var parts = new List<string> { $"state={ReceiptStates.ApiName(State)}", $"skip={Skip}", $"take={Take}" };
-        ReceiptQueries.Add(parts, "branchId", BranchId);
-        ReceiptQueries.Add(parts, "supplierId", SupplierId);
-        ReceiptQueries.Add(parts, "from", From);
-        ReceiptQueries.Add(parts, "to", To);
-        ReceiptQueries.Add(parts, "productId", ProductId);
-        if (!string.IsNullOrWhiteSpace(Text))
-        {
-            parts.Add($"q={Uri.EscapeDataString(Text.Trim())}");
-        }
+    /// <summary>The filters as the Excel export reads them.</summary>
+    public string? Filters() => ExcelQuery.Of([("state", ReceiptStates.ApiName(State)), .. Conditions]);
 
-        return string.Join("&", parts);
-    }
+    public string ToQueryString() => ExcelQuery.Of([("state", ReceiptStates.ApiName(State)), ("skip", Skip), ("take", Take), .. Conditions])!;
+
+    private (string, object?)[] Conditions =>
+        [("branchId", BranchId), ("supplierId", SupplierId), ("from", From), ("to", To), ("productId", ProductId), ("q", Text)];
 }
 
 /// <summary>Which discrepancies Uyuşmazlıklar lists: open (open or waiting to be returned, default), decided, all.</summary>
@@ -69,40 +61,13 @@ public sealed record DiscrepancyQuery(
     DiscrepancyState State = DiscrepancyState.Open, Guid? BranchId = null, DiscrepancyType? Type = null, Guid? SupplierId = null,
     DateOnly? From = null, DateOnly? To = null, Guid? ProductId = null, int Skip = 0, int Take = 50)
 {
-    public string ToQueryString()
-    {
-        var parts = new List<string> { $"state={State.ToString().ToLowerInvariant()}", $"skip={Skip}", $"take={Take}" };
-        ReceiptQueries.Add(parts, "branchId", BranchId);
-        if (Type is { } type)
-        {
-            parts.Add($"type={type}");
-        }
+    /// <summary>The filters as the Excel export reads them.</summary>
+    public string? Filters() => ExcelQuery.Of([("state", State.ToString().ToLowerInvariant()), .. Conditions]);
 
-        ReceiptQueries.Add(parts, "supplierId", SupplierId);
-        ReceiptQueries.Add(parts, "from", From);
-        ReceiptQueries.Add(parts, "to", To);
-        ReceiptQueries.Add(parts, "productId", ProductId);
-        return string.Join("&", parts);
-    }
-}
+    public string ToQueryString() => ExcelQuery.Of([("state", State.ToString().ToLowerInvariant()), ("skip", Skip), ("take", Take), .. Conditions])!;
 
-internal static class ReceiptQueries
-{
-    public static void Add(List<string> parts, string name, Guid? id)
-    {
-        if (id is { } value)
-        {
-            parts.Add($"{name}={value}");
-        }
-    }
-
-    public static void Add(List<string> parts, string name, DateOnly? day)
-    {
-        if (day is { } value)
-        {
-            parts.Add($"{name}={value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
-        }
-    }
+    private (string, object?)[] Conditions =>
+        [("branchId", BranchId), ("type", Type), ("supplierId", SupplierId), ("from", From), ("to", To), ("productId", ProductId)];
 }
 
 /// <summary>

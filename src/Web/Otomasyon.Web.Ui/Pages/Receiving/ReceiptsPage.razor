@@ -178,9 +178,7 @@
     private static DateOnly? Day(DateTime? value) => value is { } date ? DateOnly.FromDateTime(date) : null;
 
     /// <summary>The list's current filters for "Excel'e aktar".</summary>
-    private string? ExportQuery() => ExcelQuery.Of(
-        ("state", ReceiptStates.ApiName(state)), ("branchId", branchId), ("supplierId", supplier?.Id), ("from", Day(from)), ("to", Day(to)),
-        ("productId", product?.ProductId), ("q", text));
+    private string? ExportQuery() => Query(0).Filters();
 
     protected override async Task OnInitializedAsync()
     {

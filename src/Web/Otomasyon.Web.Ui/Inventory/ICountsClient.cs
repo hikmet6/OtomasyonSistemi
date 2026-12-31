@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 
 namespace Otomasyon.Web.Ui.Inventory;
@@ -16,26 +17,12 @@ public enum CountState
 /// <summary>One page of Raf Sayımı's list.</summary>
 public sealed record CountListQuery(CountState State = CountState.Open, Guid? BranchId = null, string? Code = null, int Skip = 0, int Take = 50, Guid? BinId = null)
 {
-    public string ToQueryString()
-    {
-        var parts = new List<string> { $"state={State.ToString().ToLowerInvariant()}", $"skip={Skip}", $"take={Take}" };
-        if (BranchId is { } branch)
-        {
-            parts.Add($"branchId={branch}");
-        }
+    /// <summary>The filters as the Excel export reads them.</summary>
+    public string? Filters() => ExcelQuery.Of([("state", State.ToString().ToLowerInvariant()), .. Conditions]);
 
-        if (!string.IsNullOrWhiteSpace(Code))
-        {
-            parts.Add($"q={Uri.EscapeDataString(Code.Trim())}");
-        }
+    public string ToQueryString() => ExcelQuery.Of([("state", State.ToString().ToLowerInvariant()), ("skip", Skip), ("take", Take), .. Conditions])!;
 
-        if (BinId is { } bin)
-        {
-            parts.Add($"binId={bin}");
-        }
-
-        return string.Join("&", parts);
-    }
+    private (string, object?)[] Conditions => [("branchId", BranchId), ("q", Code), ("binId", BinId)];
 }
 
 /// <summary>Sayılmamış raflar: the location, how old a count may be (null: never counted only), and whether empty shelves show.</summary>
@@ -68,44 +55,27 @@ public sealed record CountTaskQuery(Guid? BranchId = null, int Skip = 0, int Tak
 public sealed record CountDifferenceQuery(
     Guid? BranchId = null, DateOnly? From = null, DateOnly? To = null, Guid? ProductId = null, Guid? BinId = null, int Skip = 0, int Take = 100)
 {
-    public string ToQueryString()
-    {
-        var parts = new List<string> { $"skip={Skip}", $"take={Take}" };
-        if (BranchId is { } branch)
-        {
-            parts.Add($"branchId={branch}");
-        }
+    /// <summary>The filters as the Excel export reads them.</summary>
+    public string? Filters() => ExcelQuery.Of(Conditions);
 
-        if (From is { } from)
-        {
-            parts.Add("from=" + from.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
-        }
+    public string ToQueryString() => ExcelQuery.Of([("skip", Skip), ("take", Take), .. Conditions])!;
 
-        if (To is { } to)
-        {
-            parts.Add("to=" + to.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
-        }
-
-        if (ProductId is { } product)
-        {
-            parts.Add($"productId={product}");
-        }
-
-        if (BinId is { } bin)
-        {
-            parts.Add($"binId={bin}");
-        }
-
-        return string.Join("&", parts);
-    }
+    private (string, object?)[] Conditions =>
+        [("branchId", BranchId), ("from", From), ("to", To), ("productId", ProductId), ("binId", BinId)];
 }
 
 /// <summary>Bulunamayanlar (T2-05, K14): the filters and the page; no state is every mark.</summary>
 public sealed record MissingQuery(
     Guid? BranchId = null, DateOnly? From = null, DateOnly? To = null, Guid? ProductId = null, Guid? BinId = null, ShelfMissState? State = null, int Skip = 0, int Take = 100)
 {
-    public string ToQueryString() => new CountDifferenceQuery(BranchId, From, To, ProductId, BinId, Skip, Take).ToQueryString()
-        + (State is { } state ? $"&state={StateName(state)}" : string.Empty);
+    /// <summary>The filters as the Excel export reads them.</summary>
+    public string? Filters() => ExcelQuery.Of(Conditions);
+
+    public string ToQueryString() => ExcelQuery.Of([("skip", Skip), ("take", Take), .. Conditions])!;
+
+    private (string, object?)[] Conditions =>
+        [("branchId", BranchId), ("from", From), ("to", To), ("productId", ProductId), ("binId", BinId),
+            ("state", State is { } state ? StateName(state) : null)];
 
     /// <summary>The state as the API reads it.</summary>
     public static string StateName(ShelfMissState state) => state.ToString().ToLowerInvariant();

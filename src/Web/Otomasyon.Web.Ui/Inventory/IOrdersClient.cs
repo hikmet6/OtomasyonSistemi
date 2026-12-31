@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 
 namespace Otomasyon.Web.Ui.Inventory;
@@ -54,61 +55,26 @@ public sealed record OrderListQuery(
     OrderState State = OrderState.Open, Guid? BranchId = null, Guid? PartyId = null, string? Code = null, int Skip = 0, int Take = 50,
     CustomerOrderType? Type = null)
 {
-    public string ToQueryString()
-    {
-        var parts = new List<string> { $"state={State.ToString().ToLowerInvariant()}", $"skip={Skip}", $"take={Take}" };
-        if (BranchId is { } branch)
-        {
-            parts.Add($"branchId={branch}");
-        }
+    /// <summary>The filters as the Excel export reads them. The list names them in its own order below: a filter added to one belongs in the other.</summary>
+    public string? Filters() => ExcelQuery.Of(
+        ("state", StateName), ("branchId", BranchId), ("partyId", PartyId), ("q", Code), ("type", Type));
 
-        if (PartyId is { } party)
-        {
-            parts.Add($"partyId={party}");
-        }
+    public string ToQueryString() => ExcelQuery.Of(
+        ("state", StateName), ("skip", Skip), ("take", Take), ("branchId", BranchId), ("partyId", PartyId), ("type", Type), ("q", Code))!;
 
-        if (Type is { } type)
-        {
-            parts.Add($"type={type}");
-        }
-
-        if (!string.IsNullOrWhiteSpace(Code))
-        {
-            parts.Add($"q={Uri.EscapeDataString(Code.Trim())}");
-        }
-
-        return string.Join("&", parts);
-    }
+    private string StateName => State.ToString().ToLowerInvariant();
 }
 
 /// <summary>One page of Gidecekler ve Teslim (T2-04): the documents with goods in Gidecekler, those in Ayrılanlar too when asked.</summary>
 public sealed record OutgoingQuery(Guid? BranchId = null, Guid? PartyId = null, bool IncludeReserved = false, string? Code = null, int Skip = 0, int Take = 50)
 {
-    public string ToQueryString()
-    {
-        var parts = new List<string> { $"skip={Skip}", $"take={Take}" };
-        if (BranchId is { } branch)
-        {
-            parts.Add($"branchId={branch}");
-        }
+    /// <summary>The filters as the Excel export reads them; whether Ayrılanlar counts is always said, the list only says that it does.</summary>
+    public string? Filters() => ExcelQuery.Of(Conditions(IncludeReserved));
 
-        if (PartyId is { } party)
-        {
-            parts.Add($"partyId={party}");
-        }
+    public string ToQueryString() => ExcelQuery.Of([("skip", Skip), ("take", Take), .. Conditions(IncludeReserved ? true : null)])!;
 
-        if (IncludeReserved)
-        {
-            parts.Add("includeReserved=true");
-        }
-
-        if (!string.IsNullOrWhiteSpace(Code))
-        {
-            parts.Add($"q={Uri.EscapeDataString(Code.Trim())}");
-        }
-
-        return string.Join("&", parts);
-    }
+    private (string, object?)[] Conditions(bool? includeReserved) =>
+        [("branchId", BranchId), ("partyId", PartyId), ("includeReserved", includeReserved), ("q", Code)];
 }
 
 /// <summary>

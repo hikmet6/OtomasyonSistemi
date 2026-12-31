@@ -103,7 +103,7 @@
             <MudTd DataLabel="Müşteri"><div class="cell-value">@context.PartyName <span class="mud-text-secondary doc-code">@context.PartyCode</span></div></MudTd>
             <MudTd DataLabel="Lokasyon">@context.BranchCode</MudTd>
             <MudTd DataLabel="Ürün sayısı">@context.ProductCount</MudTd>
-            <MudTd DataLabel="Oluşturma">@context.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish)</MudTd>
+            <MudTd DataLabel="Oluşturma">@OperationTexts.Time(context.CreatedAt)</MudTd>
             <MudTd DataLabel="@(context.Type == CustomerOrderType.Order ? "Teslim" : "Son gün")">
                 <div class="cell-value">
                     @OperationTexts.Date(context.ExpiresAt ?? context.DeliveryDate)
@@ -144,7 +144,9 @@
 
 @code {
     /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
-    private string? ExportQuery() => ExcelQuery.Of(("state", state.ToString().ToLowerInvariant()), ("branchId", branchId), ("partyId", customer?.Id), ("q", code), ("type", type?.ToString()));
+    private OrderListQuery Query(int skip) => new(state, branchId, customer?.Id, code, skip, PageSize, type);
+
+    private string? ExportQuery() => Query(0).Filters();
 
     /// <summary>The state to open at (<c>?durum=suresi-dolan</c>, from Bekleyen İşler); an unknown name is ignored.</summary>
     [SupplyParameterFromQuery(Name = "durum")]
@@ -240,7 +242,7 @@
         loading = true;
         listChanged = false;
         reload.Loading();
-        var listCall = Orders.ListAsync(new OrderListQuery(state, branchId, customer?.Id, code, 0, PageSize, type));
+        var listCall = Orders.ListAsync(Query(0));
         var summaryCall = Orders.GetSummaryAsync(branchId);
         await Task.WhenAll(listCall, summaryCall);
         if (mine != generation)
@@ -275,7 +277,7 @@
         }
 
         var (mine, shown) = (generation, items.Count);
-        var listCall = Orders.ListAsync(new OrderListQuery(state, branchId, customer?.Id, code, 0, PageSize, type));
+        var listCall = Orders.ListAsync(Query(0));
         var summaryCall = Orders.GetSummaryAsync(branchId);
         await Task.WhenAll(listCall, summaryCall);
         if (listCall.Result.Succeeded && reload.Applies(mine == generation, loading, shown, items.Count))
@@ -305,7 +307,7 @@
     {
         var mine = generation;
         loading = true;
-        var page = await Orders.ListAsync(new OrderListQuery(state, branchId, customer?.Id, code, items.Count, PageSize, type));
+        var page = await Orders.ListAsync(Query(items.Count));
         if (mine != generation)
         {
             return;

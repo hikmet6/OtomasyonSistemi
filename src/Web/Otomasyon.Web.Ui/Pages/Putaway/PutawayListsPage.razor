@@ -111,7 +111,7 @@
                 <MudTd DataLabel="Planlanan">@SearchNames.Number(context.Planned)</MudTd>
                 <MudTd DataLabel="Raflanan">@SearchNames.Number(context.Shelved)</MudTd>
                 <MudTd DataLabel="Kalan"><b>@SearchNames.Number(context.Remaining)</b></MudTd>
-                <MudTd DataLabel="Açılış">@context.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish) @context.CreatedByName</MudTd>
+                <MudTd DataLabel="Açılış">@OperationTexts.Time(context.CreatedAt) @context.CreatedByName</MudTd>
                 <MudTd DataLabel="Not">@context.Note</MudTd>
             </RowTemplate>
             <NoRecordsContent>
@@ -155,8 +155,7 @@
 
     private PutawayListQuery Query(int skip, int take = PageSize) => new(state, branchId, product?.ProductId, code, skip, take);
 
-    private string? ExportQuery() =>
-        ExcelQuery.Of(("state", state.ToString().ToLowerInvariant()), ("branchId", branchId), ("productId", product?.ProductId), ("q", code));
+    private string? ExportQuery() => Query(0).Filters();
 
     protected override async Task OnInitializedAsync()
     {

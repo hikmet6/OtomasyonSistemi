@@ -97,13 +97,13 @@
                         {
                             <MudText Typo="Typo.caption" Color="Color.Error">@reason</MudText>
                         }
-                        @if (BaseCodeNote(read) is { } baseNote)
+                        @if (BaseCodeNotes.Of(read, baseCodeId, baseCodes) is { } baseNote)
                         {
                             <MudText Typo="Typo.caption" Color="@baseNote.Color">@baseNote.Text</MudText>
                         }
                     </MudItem>
                 }
-                else if (SelectedWithoutSize() is { } bare)
+                else if (BaseCodeNotes.WithoutSize(ChosenBaseCode) is { } bare)
                 {
                     <MudItem xs="12">
                         <MudText Typo="Typo.caption" Color="Color.Warning">@bare ana kodunun ölçüsü girilmemiş; ölçü aramasında görünmez. Ana Kodlar ekranından girin.</MudText>
@@ -252,12 +252,12 @@
         @if (equivalents is { } found)
         {
             <MudExpansionPanels Class="mt-3" Elevation="0" Outlined="true">
-                <MudExpansionPanel Text="@($"Eşdeğerler ({EquivalentCount(found)}{(EquivalentsCut(found) ? "+" : string.Empty)})")">
+                <MudExpansionPanel Text="@($"Eşdeğerler ({EquivalentRows.Count(found)}{(EquivalentRows.Cut(found) ? "+" : string.Empty)})")">
                     @foreach (var reading in found.Readings ?? [])
                     {
                         @* A Belirsiz card that reads two ways (issue 08): the equivalents of each reading in a group of its own. *@
                         <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Class="mt-2">Okuma: @reading.Label@(reading.Key is { } readingKey ? $" · {readingKey}" : string.Empty)</MudChip>
-                        @foreach (var (title, rows) in ReadingLists(reading))
+                        @foreach (var (title, rows) in EquivalentRows.Lists(reading))
                         {
                             @if (rows.Count > 0)
                             {
@@ -271,7 +271,7 @@
                             <MudText Typo="Typo.body2">Bu okumada eşdeğer kart yok.</MudText>
                         }
                     }
-                    @foreach (var (title, rows) in EquivalentLists(found))
+                    @foreach (var (title, rows) in EquivalentRows.Lists(found))
                     {
                         @if (rows.Count > 0)
                         {
@@ -280,7 +280,7 @@
                             <ListCut Count="rows.Count" Cap="CatalogLists.Equivalents" What="kart" Hint="@EquivalentsHint" />
                         }
                     }
-                    @if (EquivalentCount(found) == 0)
+                    @if (EquivalentRows.Count(found) == 0)
                     {
                         <MudText Typo="Typo.body2">@(found.Status == ParseStatus.Parsed ? "Bu kartın eşdeğeri yok." : $"Kart {EquivalenceNames.Of(found.Status)}: yalnızca kart istisnası ya da grupla eşleşir.")</MudText>
                     }
@@ -543,21 +543,8 @@
         preview = read;
     }
 
-    private static IEnumerable<(string Title, IReadOnlyList<EquivalentProduct> Rows)> EquivalentLists(ProductEquivalents found) =>
-        [("Eşdeğer", found.Exact), ("Koşullu", found.Conditional), ("Grup", found.Group)];
-
-    private static IEnumerable<(string Title, IReadOnlyList<EquivalentProduct> Rows)> ReadingLists(EquivalentReading reading) =>
-        [("Eşdeğer", reading.Exact), ("Koşullu", reading.Conditional)];
-
     /// <summary>Ürün Ara lists the equivalents of a code page by page.</summary>
     private const string EquivalentsHint = "kalanlar için tam kodu Ürün Ara'da arayın.";
-
-    private static bool EquivalentsCut(ProductEquivalents found) =>
-        EquivalentLists(found).Concat((found.Readings ?? []).SelectMany(ReadingLists)).Any(l => l.Rows.Count >= CatalogLists.Equivalents);
-
-    private static int EquivalentCount(ProductEquivalents found) =>
-        found.Exact.Count + found.Conditional.Count + found.Group.Count
-        + (found.Readings ?? []).Sum(r => r.Exact.Count + r.Conditional.Count);
 
     private RenderFragment EquivalentTable(IReadOnlyList<EquivalentProduct> rows) => __builder =>
     {
@@ -581,38 +568,6 @@
         affix.IsDefined
             ? $"{EquivalenceNames.Of(affix.Position)}, {EquivalenceNames.Of(affix.Effect)}{(affix.Classes.Count > 0 ? ": " + string.Join(", ", affix.Classes) : string.Empty)}"
             : "Tanımsız ek: sözlükte yok (Tanımsız Ekler)";
-
-    /// <summary>What the derived base code means for the card: chosen differently (the save is refused), new (opened on save), or without dimensions.</summary>
-    private (string Text, Color Color)? BaseCodeNote(DesignationPreview read)
-    {
-        if (read is not { BaseCode: { } derived, DerivedCanonicalCode: { } canonical })
-        {
-            return baseCodeId is null && read.Status != ParseStatus.Manual
-                ? (read.BaseCode is null
-                    ? ("Tam koddan ana kod okunamadı; gerekiyorsa ana kodu elle seçin (kart Elle işaretlenir).", Color.Warning)
-                    : ("Tam koddan ana kod kesin okunamadı; kart Belirsiz kalır ve kaydedince ana kod açılmaz.", Color.Warning))
-                : SelectedWithoutSize() is { } bare ? ($"{bare} ana kodunun ölçüsü girilmemiş; ölçü aramasında görünmez.", Color.Warning) : null;
-        }
-
-        var existing = baseCodes.FirstOrDefault(b => b.CanonicalCode == canonical);
-        if (baseCodeId is { } chosen && existing?.Id != chosen)
-        {
-            var chosenCode = baseCodes.FirstOrDefault(b => b.Id == chosen)?.Code ?? "?";
-            return ($"Tam kod {derived} ana kodunu gösteriyor; seçilen ana kod {chosenCode}. Seçimi kaldırın ya da düzeltin.", Color.Error);
-        }
-
-        if (existing is null)
-        {
-            return ($"{derived} ana kodu yok; kaydedince açılır. Ölçülerini sonra Ana Kodlar ekranından girin.", Color.Info);
-        }
-
-        return existing.Values.Count == 0 && existing.Belt is null
-            ? ($"{existing.Code} ana kodunun ölçüsü girilmemiş; ölçü aramasında görünmez. Ana Kodlar ekranından girin.", Color.Warning)
-            : null;
-    }
-
-    private string? SelectedWithoutSize() =>
-        ChosenBaseCode is { Values.Count: 0, Belt: null } bare ? bare.Code : null;
 
     private async Task LoadBaseCodesAsync()
     {

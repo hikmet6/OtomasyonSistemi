@@ -70,7 +70,7 @@
             <MudItem xs="12" sm="4"><MudText Typo="Typo.caption">Müşteri</MudText><MudText>@header.PartyName <span class="mud-text-secondary">@header.PartyCode</span></MudText></MudItem>
             <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Lokasyon</MudText><MudText>@header.BranchCode</MudText></MudItem>
             <MudItem xs="6" sm="3"><MudText Typo="Typo.caption">@(isOrder ? "Teslim tarihi" : "Son gün")</MudText><MudText>@OperationTexts.Date(isOrder ? header.DeliveryDate : header.ExpiresAt)</MudText></MudItem>
-            <MudItem xs="12" sm="3"><MudText Typo="Typo.caption">Oluşturma</MudText><MudText>@header.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish)</MudText></MudItem>
+            <MudItem xs="12" sm="3"><MudText Typo="Typo.caption">Oluşturma</MudText><MudText>@OperationTexts.Time(header.CreatedAt)</MudText></MudItem>
             @if (header.Note is { Length: > 0 } text)
             {
                 <MudItem xs="12"><MudText Typo="Typo.caption">Not</MudText><MudText>@text</MudText></MudItem>
@@ -350,7 +350,7 @@
             {
                 <div class="mb-1">
                     <MudText Typo="Typo.body2">@OrderScreen.HistoryText(entry)</MudText>
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@entry.At.ToLocalTime().ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish)@(entry.UserName is { } who ? " · " + who : string.Empty)</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@OperationTexts.Time(entry.At)@(entry.UserName is { } who ? " · " + who : string.Empty)</MudText>
                 </div>
             }
             @if (!allHistory && shown.History.Count > HistoryRows)
@@ -389,7 +389,7 @@
     /// The locations the user may operate at: the action buttons show only there (review 11, N8). Null when the list could
     /// not be read; the buttons then show and the API still refuses another location.
     /// </summary>
-    private HashSet<Guid>? operable;
+    private OperableBranches operable = new(null);
 
     /// <summary>The locations the user sees; empty when the list could not be read.</summary>
     private IReadOnlyList<BinBranchSummary> seen = [];
@@ -404,7 +404,7 @@
 
     private static readonly DialogOptions options = new() { MaxWidth = MaxWidth.Medium, FullWidth = true, CloseOnEscapeKey = true };
 
-    private bool CanOperate => detail is { } shown && operable?.Contains(shown.Header.BranchId) != false;
+    private bool CanOperate => detail is { } shown && operable.Allows(shown.Header.BranchId);
 
     private LiveRefresher? live;
 
@@ -440,7 +440,7 @@
         (delivered, lostFetch) = (null, null);
         var branches = await Inventory.GetBinBranchesAsync();
         seen = branches.Value ?? [];
-        operable = branches.Succeeded ? [.. branches.Value!.Where(b => b.CanOperate).Select(b => b.BranchId)] : null;
+        operable = OperableBranches.Of(branches);
         await LoadAsync();
     }
 

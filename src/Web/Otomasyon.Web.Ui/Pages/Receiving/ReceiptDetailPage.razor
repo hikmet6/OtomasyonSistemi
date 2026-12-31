@@ -34,7 +34,7 @@
             <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">@PutawayTexts.Shelved</MudChip>
         }
         <MudSpacer />
-        @if (shown.Shelving == ShelvingState.Waiting && PutawayScreen.MayOpenAt(operable, shown.BranchId))
+        @if (shown.Shelving == ShelvingState.Waiting && operable.Allows(shown.BranchId))
         {
             <AuthorizeView Policy="@(PermissionPolicy.Prefix + PutawayPermissions.Perform)">
                 @if (operableError is not null)
@@ -238,7 +238,7 @@
     private IReadOnlyList<StorageConditionInfo> conditions = [];
 
     /// <summary>Where the user may operate: a putaway list can be opened only there; null when it could not be read.</summary>
-    private HashSet<Guid>? operable = [];
+    private OperableBranches operable = new([]);
     private string? operableError;
     private string? error;
     private ApiResult? failure;
@@ -270,7 +270,7 @@
         var list = await Inventory.GetStorageConditionsAsync();
         conditions = list.Succeeded ? list.Value! : [];
         var branches = await Inventory.GetBinBranchesAsync();
-        operable = branches.Succeeded ? [.. branches.Value!.Where(b => b.CanOperate).Select(b => b.BranchId)] : null;
+        operable = OperableBranches.Of(branches);
         operableError = branches.Succeeded ? null : branches.ErrorText;
         await LoadAsync();
     }

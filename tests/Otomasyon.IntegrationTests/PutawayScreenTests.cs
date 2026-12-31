@@ -1,5 +1,6 @@
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.SharedKernel.Live;
+using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Operations;
 
@@ -89,10 +90,22 @@ public sealed class PutawayScreenTests
         Assert.Equal((null, failed), PutawayScreen.StartAt(Branch, null, remembered: null, failed));
         Assert.Equal((null, failed), PutawayScreen.StartAt(null, null, remembered: Branch, failed));
 
-        Assert.True(PutawayScreen.MayOpenAt(null, Branch));
-        Assert.True(PutawayScreen.MayOpenAt([Branch], Branch));
-        Assert.False(PutawayScreen.MayOpenAt([Guid.NewGuid()], Branch));
-        Assert.False(PutawayScreen.MayOpenAt([], Branch));
+        Assert.True(new OperableBranches(null).Allows(Branch));
+        Assert.True(new OperableBranches([Branch]).Allows(Branch));
+        Assert.False(new OperableBranches([Guid.NewGuid()]).Allows(Branch));
+        Assert.False(new OperableBranches([]).Allows(Branch));
+    }
+
+    [Fact]
+    public void The_pages_of_a_document_ask_for_the_right_to_work_at_its_location()
+    {
+        static OperableBranches Read(params BinBranchSummary[] seen) => OperableBranches.Of(ApiResult<IReadOnlyList<BinBranchSummary>>.Success(seen));
+        var shop = new BinBranchSummary(Branch, "MAGAZA", "Mağaza", CanOperate: true, 1, 1);
+
+        Assert.True(Read(shop).Allows(Branch));
+        Assert.False(Read(shop with { CanOperate = false }).Allows(Branch));
+        Assert.False(Read().Allows(Branch));
+        Assert.True(OperableBranches.Of(ApiResult<IReadOnlyList<BinBranchSummary>>.Failed(["Sunucuya ulaşılamadı."])).Allows(Branch));
     }
 
     [Fact]

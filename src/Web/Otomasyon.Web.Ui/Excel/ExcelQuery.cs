@@ -4,7 +4,8 @@ namespace Otomasyon.Web.Ui.Excel;
 
 /// <summary>
 /// The query string an "Excel'e aktar" button sends: the list screen's current filters under the names its export source
-/// reads (issue 13 fix round, platform I1), so the file holds what the screen shows. Empty values are left out.
+/// reads (issue 13 fix round, platform I1), so the file holds what the screen shows. A list's own request is written with it
+/// too. Empty values are left out.
 /// </summary>
 public static class ExcelQuery
 {

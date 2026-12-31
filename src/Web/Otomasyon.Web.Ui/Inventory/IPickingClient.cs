@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Search;
 
@@ -15,21 +16,12 @@ public enum PickListState
 /// <summary>One page of Toplama (the list or Ayrıntılı Liste: the same filters); <see cref="Code"/> finds a list's or an order's number.</summary>
 public sealed record PickListQuery(PickListState State = PickListState.Open, Guid? BranchId = null, string? Code = null, int Skip = 0, int Take = 50)
 {
-    public string ToQueryString()
-    {
-        var parts = new List<string> { $"state={State.ToString().ToLowerInvariant()}", $"skip={Skip}", $"take={Take}" };
-        if (BranchId is { } branch)
-        {
-            parts.Add($"branchId={branch}");
-        }
+    /// <summary>The filters as the Excel export reads them.</summary>
+    public string? Filters() => ExcelQuery.Of([("state", State.ToString().ToLowerInvariant()), .. Conditions]);
 
-        if (!string.IsNullOrWhiteSpace(Code))
-        {
-            parts.Add($"q={Uri.EscapeDataString(Code.Trim())}");
-        }
+    public string ToQueryString() => ExcelQuery.Of([("state", State.ToString().ToLowerInvariant()), ("skip", Skip), ("take", Take), .. Conditions])!;
 
-        return string.Join("&", parts);
-    }
+    private (string, object?)[] Conditions => [("branchId", BranchId), ("q", Code)];
 }
 
 /// <summary>Turkish texts of the pick list screens.</summary>

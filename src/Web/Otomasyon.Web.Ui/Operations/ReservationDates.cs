@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Web.Ui.Operations;
 
@@ -8,23 +9,8 @@ namespace Otomasyon.Web.Ui.Operations;
 /// </summary>
 public static class ReservationDates
 {
-    private static readonly TimeSpan TurkeyOffset = TimeSpan.FromHours(3);
-
-    /// <summary>Today in Istanbul at <paramref name="now"/>; Turkey keeps UTC+3 all year, used when the zone is unknown.</summary>
-    public static DateOnly Today(DateTimeOffset now)
-    {
-        TimeSpan offset;
-        try
-        {
-            offset = TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul").GetUtcOffset(now);
-        }
-        catch (TimeZoneNotFoundException)
-        {
-            offset = TurkeyOffset;
-        }
-
-        return DateOnly.FromDateTime(now.ToOffset(offset).DateTime);
-    }
+    /// <summary>Today in Istanbul at <paramref name="now"/>.</summary>
+    public static DateOnly Today(DateTimeOffset now) => IstanbulTime.DayOf(now);
 
     /// <summary>The latest last day a reservation may open with: the default week, or a year for one who may extend.</summary>
     public static DateOnly LatestOpen(DateOnly today, bool mayExtend) =>

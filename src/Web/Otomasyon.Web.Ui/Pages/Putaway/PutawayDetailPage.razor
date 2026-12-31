@@ -55,7 +55,7 @@
         <MudPaper Outlined="true" Class="pa-3 mb-3">
             <MudGrid Spacing="2">
                 <MudItem xs="6" sm="2"><MudText Typo="Typo.caption">Lokasyon</MudText><MudText>@header.BranchCode</MudText></MudItem>
-                <MudItem xs="6" sm="4"><MudText Typo="Typo.caption">Açılış</MudText><MudText>@Time(header.CreatedAt) @header.CreatedByName</MudText></MudItem>
+                <MudItem xs="6" sm="4"><MudText Typo="Typo.caption">Açılış</MudText><MudText>@OperationTexts.Time(header.CreatedAt) @header.CreatedByName</MudText></MudItem>
                 <MudItem xs="12" sm="6">
                     @* Lines, not quantities: the products may be counted in different units. *@
                     <MudText Typo="Typo.caption">Malı kalan satır</MudText>
@@ -63,7 +63,7 @@
                 </MudItem>
                 @if (header.ClosedAt is { } closedAt)
                 {
-                    <MudItem xs="12" sm="6"><MudText Typo="Typo.caption">Kapanış</MudText><MudText>@Time(closedAt) @header.CloseReason</MudText></MudItem>
+                    <MudItem xs="12" sm="6"><MudText Typo="Typo.caption">Kapanış</MudText><MudText>@OperationTexts.Time(closedAt) @header.CloseReason</MudText></MudItem>
                 }
                 @if (header.Note is { Length: > 0 } text)
                 {
@@ -151,7 +151,7 @@
                         @foreach (var placement in context.Placements)
                         {
                             <div class="@(placement.IsReversal ? "mud-text-secondary" : null)">
-                                @placement.BinCode @SearchNames.Number(placement.Quantity) · @Time(placement.At) @placement.ByName@(placement.IsReversal ? " · geri alındı" : string.Empty)
+                                @placement.BinCode @SearchNames.Number(placement.Quantity) · @OperationTexts.Time(placement.At) @placement.ByName@(placement.IsReversal ? " · geri alındı" : string.Empty)
                             </div>
                         }
                     </div>
@@ -163,7 +163,7 @@
     @* The A4 sheet: what is left, by the suggested shelf's code; lines with no suggestion last; empty boxes to write in. *@
     <div class="print-only putaway-print">
         <h2>Raflama listesi @header.Code · @header.BranchCode</h2>
-        <p>@Time(header.CreatedAt) @header.CreatedByName @(header.Note is { Length: > 0 } n ? $"· {n}" : string.Empty)</p>
+        <p>@OperationTexts.Time(header.CreatedAt) @header.CreatedByName @(header.Note is { Length: > 0 } n ? $"· {n}" : string.Empty)</p>
         <table>
             <thead>
                 <tr><th>Raf</th><th>Ürün</th><th>Muhafaza</th><th>Miktar</th><th>Gerçekleşen raf</th><th>Gerçekleşen adet</th></tr>
@@ -217,7 +217,7 @@
 
     private PutawayDetail? detail;
     private string? error;
-    private HashSet<Guid>? operable;
+    private OperableBranches operable = new(null);
     private LiveRefresher? live;
 
     private readonly IdempotencyKeyHolder keys = new();
@@ -232,9 +232,7 @@
     private bool busy;
     private int productTurn;
 
-    private bool CanOperate => detail is { } shown && operable?.Contains(shown.Header.BranchId) != false;
-
-    private static string Time(DateTimeOffset at) => at.ToLocalTime().ToString("dd.MM.yyyy HH:mm", OperationTexts.Turkish);
+    private bool CanOperate => detail is { } shown && operable.Allows(shown.Header.BranchId);
 
     /// <summary>The A4 order: by the suggested shelf's sort key, then product code; lines with no suggestion last.</summary>
     public static IEnumerable<PutawayLine> PrintOrder(IEnumerable<PutawayLine> lines) =>
@@ -253,7 +251,7 @@
     protected override async Task OnParametersSetAsync()
     {
         var branches = await Inventory.GetBinBranchesAsync();
-        operable = branches.Succeeded ? [.. branches.Value!.Where(b => b.CanOperate).Select(b => b.BranchId)] : null;
+        operable = OperableBranches.Of(branches);
         await LoadAsync();
     }
 

@@ -177,8 +177,7 @@
 
     private PickListQuery Query(int skip) => new(state, branchId, code, skip, PageSize);
 
-    private string? ExportQuery() =>
-        ExcelQuery.Of(("state", state.ToString().ToLowerInvariant()), ("branchId", branchId), ("q", code));
+    private string? ExportQuery() => Query(0).Filters();
 
     protected override async Task OnInitializedAsync()
     {

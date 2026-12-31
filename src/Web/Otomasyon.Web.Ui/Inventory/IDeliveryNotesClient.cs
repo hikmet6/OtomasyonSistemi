@@ -1,5 +1,5 @@
-using System.Globalization;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 
 namespace Otomasyon.Web.Ui.Inventory;
@@ -28,41 +28,13 @@ public sealed record DeliveryNoteQuery(
     /// <summary>The API's word for <see cref="Source"/>; null for both.</summary>
     public string? SourceName => Source == DeliveryNoteSource.All ? null : Source.ToString().ToLowerInvariant();
 
-    public string ToQueryString()
-    {
-        var parts = new List<string> { $"skip={Skip}", $"take={Take}" };
-        if (BranchId is { } branch)
-        {
-            parts.Add($"branchId={branch}");
-        }
+    /// <summary>The filters as the Excel export reads them.</summary>
+    public string? Filters() => ExcelQuery.Of(Conditions);
 
-        if (PartyId is { } party)
-        {
-            parts.Add($"partyId={party}");
-        }
+    public string ToQueryString() => ExcelQuery.Of([("skip", Skip), ("take", Take), .. Conditions])!;
 
-        if (SourceName is { } source)
-        {
-            parts.Add($"source={source}");
-        }
-
-        if (!string.IsNullOrWhiteSpace(Code))
-        {
-            parts.Add($"q={Uri.EscapeDataString(Code.Trim())}");
-        }
-
-        if (From is { } from)
-        {
-            parts.Add($"from={from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
-        }
-
-        if (To is { } to)
-        {
-            parts.Add($"to={to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}");
-        }
-
-        return string.Join("&", parts);
-    }
+    private (string, object?)[] Conditions =>
+        [("branchId", BranchId), ("partyId", PartyId), ("source", SourceName), ("q", Code), ("from", From), ("to", To)];
 }
 
 /// <summary>The delivery slips of T2-04 (Teslim fişi) as the screens read them; a slip is written by the delivery or the sale itself.</summary>
