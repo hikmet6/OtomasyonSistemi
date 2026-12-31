@@ -18,7 +18,7 @@ else
 {
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4">
-            <OperationLocationSelect Session="session" OnChanged="LocationChangedAsync" Disabled="busy" />
+            <OperationLocationSelect Session="session" OnChanged="LocationChangedAsync" OnReadAgain="LoadAreaAsync" Disabled="busy" />
         </MudItem>
     </MudGrid>
 
@@ -259,8 +259,7 @@ else
         loadingArea = false;
         if (session.Area(BinKind.Damaged) is not { } area)
         {
-            // Every location has the area: without any bin they were not read.
-            areaError = session.Branch is not null && session.Bins.Count == 0 ? session.Error : null;
+            areaError = session.BinsError;
             return;
         }
 

@@ -1,11 +1,22 @@
-@* A list a form chooses from (conditions, reasons) that could not be read: without a word its box would only be empty. *@
+@* A list a form chooses from (locations, conditions, reasons) that could not be read: without a word its box would only be empty. *@
 @if (Error is not null)
 {
     <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@Error</MudAlert>
+    @if (OnAgain.HasDelegate)
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="touch-target mb-2" Disabled="Disabled" OnClick="OnAgain">Yeniden dene</MudButton>
+    }
 }
 
 @code {
     /// <summary>What could not be read and why; null when it was read or this form does not need it.</summary>
     [Parameter, EditorRequired]
     public string? Error { get; set; }
+
+    /// <summary>Reads the list again; without it the user reloads the page.</summary>
+    [Parameter]
+    public EventCallback OnAgain { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
 }

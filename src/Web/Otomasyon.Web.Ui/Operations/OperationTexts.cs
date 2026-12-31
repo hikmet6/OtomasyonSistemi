@@ -145,6 +145,9 @@ public static partial class OperationTexts
     /// <summary>The first message of a line field (<c>lines[0].toBinId</c>).</summary>
     public static string? LineError(ApiResult? result, int line, string field) => FieldError(result, $"lines[{line}].{field}");
 
+    /// <summary>Why a page has no locations to choose from; null when they were read.</summary>
+    public static string? LocationsNotRead(ApiResult read) => read.Succeeded ? null : $"Lokasyonlar okunamadı: {read.ErrorText}";
+
     /// <summary>Why a form has no storage conditions to choose from; null when they were read.</summary>
     public static string? ConditionsNotRead(ApiResult read) => read.Succeeded ? null : $"Muhafaza durumları okunamadı: {read.ErrorText}";
 

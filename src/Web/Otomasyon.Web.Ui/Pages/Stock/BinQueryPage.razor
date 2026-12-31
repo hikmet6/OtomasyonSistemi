@@ -1,5 +1,6 @@
 @page "/raf-sorgula"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.BinsView)]
+@using Otomasyon.Web.Ui.Operations
 @implements IDisposable
 @inject IInventoryClient Inventory
 @inject IStockClient Stock
@@ -37,7 +38,11 @@
             </MudItem>
         </MudGrid>
 
-        @if (branches.Count == 0 && !loading)
+        @if (locationsNotRead is not null)
+        {
+            <ListNotRead Error="@locationsNotRead" OnAgain="ReadLocationsAsync" Disabled="loading" />
+        }
+        else if (branches.Count == 0 && !loading)
         {
             <MudAlert Severity="Severity.Info" Class="mb-2">Raflarını görebileceğiniz bir lokasyon yok. Lokasyon erişimini yöneticiden isteyin.</MudAlert>
         }
@@ -143,6 +148,7 @@
     private BinQuery query = null!;
     private LiveRefresher? live;
     private bool loading = true;
+    private string? locationsNotRead;
     private string? error;
 
     protected override async Task OnInitializedAsync()
@@ -154,13 +160,20 @@
         live = new LiveRefresher(Live, [LiveTopic.Stock], query.Concerns, () => InvokeAsync(ReloadSilentlyAsync));
 
         // The three lookups at once (review 08 platform M6).
+        await ReadLocationsAsync();
+    }
+
+    /// <summary>The locations with the names the rows show; once more when the locations could not be read.</summary>
+    private async Task ReadLocationsAsync()
+    {
+        loading = true;
         var branchCall = Inventory.GetBinBranchesAsync();
         var conditionCall = Inventory.GetStorageConditionsAsync();
         var unitCall = Catalog.GetUnitsAsync();
         await Task.WhenAll(branchCall, conditionCall, unitCall);
         var (branchList, conditions, units) = (branchCall.Result, conditionCall.Result, unitCall.Result);
         branches = branchList.Succeeded ? [.. branchList.Value!] : [];
-        error = branchList.Succeeded ? null : branchList.ErrorText;
+        locationsNotRead = OperationTexts.LocationsNotRead(branchList);
         lookups = new StockLookups(
             branches.ToDictionary(b => b.BranchId, b => new StockBranchSummary(b.BranchId, b.Code, b.Name)),
             conditions.Succeeded ? conditions.Value!.ToDictionary(c => c.Id) : new Dictionary<Guid, StorageConditionInfo>(),

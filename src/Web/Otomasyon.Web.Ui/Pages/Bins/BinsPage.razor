@@ -1,5 +1,6 @@
 @page "/raflar"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + InventoryPermissions.BinsView)]
+@using Otomasyon.Web.Ui.Operations
 @inject IInventoryClient Client
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
@@ -30,10 +31,7 @@
         }
     </MudStack>
 
-    @if (error is not null)
-    {
-        <MudAlert Severity="Severity.Error" Class="mb-3">@error</MudAlert>
-    }
+    <ListNotRead Error="@error" OnAgain="ReadAgainAsync" Disabled="loading" />
 
     <MudSelect T="Guid?" Value="branchId" ValueChanged="SelectBranchAsync" Label="Lokasyon" Variant="Variant.Outlined"
                Margin="Margin.Dense" FullWidth="true" Class="mb-3 bins-branch">
@@ -43,7 +41,7 @@
         }
     </MudSelect>
 
-    @if (branches.Count == 0 && !loading)
+    @if (branches.Count == 0 && !loading && error is null)
     {
         <MudAlert Severity="Severity.Info">Raflarını görebileceğiniz bir lokasyon yok. Lokasyon erişimini yöneticiden isteyin.</MudAlert>
     }
@@ -133,7 +131,7 @@
                 </MudTd>
             </RowTemplate>
             <NoRecordsContent>
-                <MudText>@(shelves.Count == 0 && !cut ? "Bu lokasyonda raf yok." : "Aramaya uyan raf yok.")</MudText>
+                <MudText>@(error is not null && shelves.Count == 0 ? null : shelves.Count == 0 && !cut ? "Bu lokasyonda raf yok." : "Aramaya uyan raf yok.")</MudText>
             </NoRecordsContent>
             <PagerContent>
                 <MudTablePager RowsPerPageString="Sayfa başına:" InfoFormat="{first_item}-{last_item} / {all_items}"
@@ -198,12 +196,18 @@
 
     private static bool CanPrint(System.Security.Claims.ClaimsPrincipal user) => user.HasPermission(InventoryPermissions.BinsPrintLabels);
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadBranchesAsync();
+
+    /// <summary>What could not be read, once more: the locations, else the shelves of the chosen one.</summary>
+    private Task ReadAgainAsync() => branches.Count == 0 ? LoadBranchesAsync() : LoadBinsAsync();
+
+    private async Task LoadBranchesAsync()
     {
+        loading = true;
         var result = await Client.GetBinBranchesAsync();
+        error = OperationTexts.LocationsNotRead(result);
         if (!result.Succeeded)
         {
-            error = result.ErrorText;
             loading = false;
             return;
         }

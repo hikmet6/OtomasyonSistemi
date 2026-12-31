@@ -20,7 +20,7 @@ else
 {
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4">
-            <OperationLocationSelect Session="session" OnChanged="LocationChangedAsync" Disabled="busy" />
+            <OperationLocationSelect Session="session" OnChanged="LocationChangedAsync" OnReadAgain="StateHasChanged" Disabled="busy" />
         </MudItem>
     </MudGrid>
 

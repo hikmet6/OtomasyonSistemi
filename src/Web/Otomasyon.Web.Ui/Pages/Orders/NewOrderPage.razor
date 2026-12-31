@@ -22,7 +22,7 @@
         <PartyPicker Role="@PartyRoles.Customer" Label="Müşteri" @bind-Value="customer" Error="@OperationTexts.FieldError(failure, "partyId")" />
     </MudItem>
     <MudItem xs="12" sm="6">
-        <OperationLocationSelect Session="session" OnChanged="StateHasChanged" Disabled="busy" />
+        <OperationLocationSelect Session="session" OnChanged="StateHasChanged" OnReadAgain="StateHasChanged" Disabled="busy" />
     </MudItem>
     <MudItem xs="12" sm="4" lg="3">
         <MudSelect T="OrderPriority" @bind-Value="priority" Label="Öncelik" Variant="Variant.Outlined" Margin="Margin.Dense">

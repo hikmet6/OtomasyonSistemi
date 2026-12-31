@@ -34,7 +34,11 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
 
     public bool Loading { get; private set; } = true;
 
-    public string? Error { get; private set; }
+    /// <summary>Why <see cref="Visible"/> is empty, when the locations could not be read: the user may well have one.</summary>
+    public string? LocationsNotRead { get; private set; }
+
+    /// <summary>What the server said when <see cref="Bins"/> of the chosen location could not be read.</summary>
+    public string? BinsError { get; private set; }
 
     /// <summary>The conditions a form offers: the active ones, by priority.</summary>
     public IEnumerable<StorageConditionInfo> ActiveConditions => Conditions.Where(c => c.IsActive).OrderBy(c => c.Priority);
@@ -44,8 +48,8 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
 
     public BinInfo? Area(BinKind kind) => Bins.Values.FirstOrDefault(b => b.Kind == kind);
 
-    /// <summary>Whether the chosen location keeps reservations (its Ayrılanlar area is enabled).</summary>
-    public bool ReservedAreaOpen => Area(BinKind.Reserved) is { Enabled: true };
+    /// <summary>Whether the chosen location keeps reservations (its Ayrılanlar area is enabled); not known without its bins, the server decides then.</summary>
+    public bool ReservedAreaOpen => BinsError is not null || Area(BinKind.Reserved) is { Enabled: true };
 
     public string? BinCode(Guid id) => Bins.TryGetValue(id, out var bin) ? OperationTexts.BinName(bin) : null;
 
@@ -54,14 +58,19 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
     public async Task LoadAsync()
     {
         var branchCall = inventory.GetBinBranchesAsync();
-        var conditionCall = inventory.GetStorageConditionsAsync();
-        await Task.WhenAll(branchCall, conditionCall);
-        var (branchList, conditions) = (branchCall.Result, conditionCall.Result);
+        // Read again for the locations' sake, the conditions already there stay.
+        var conditionCall = Conditions.Count == 0 ? inventory.GetStorageConditionsAsync() : null;
+        await Task.WhenAll(branchCall, conditionCall ?? Task.CompletedTask);
+        var branchList = branchCall.Result;
         Visible = branchList.Succeeded ? branchList.Value! : [];
         Branches = [.. Visible.Where(b => b.CanOperate)];
-        Error = branchList.Succeeded ? null : branchList.ErrorText;
-        Conditions = conditions.Succeeded ? conditions.Value! : [];
-        ConditionsNotRead = OperationTexts.ConditionsNotRead(conditions);
+        LocationsNotRead = OperationTexts.LocationsNotRead(branchList);
+        if (conditionCall?.Result is { } conditions)
+        {
+            Conditions = conditions.Succeeded ? conditions.Value! : [];
+            ConditionsNotRead = OperationTexts.ConditionsNotRead(conditions);
+        }
+
         Lookups = new StockLookups(
             Visible.ToDictionary(b => b.BranchId, b => new StockBranchSummary(b.BranchId, b.Code, b.Name)),
             Conditions.ToDictionary(c => c.Id),
@@ -94,8 +103,8 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
     /// <summary>Why the reasons of a scope are empty, when they were asked for and could not be read.</summary>
     public string? ReasonsNotRead(StockReasonScope scope) => reasonsNotRead.GetValueOrDefault(scope);
 
-    /// <summary>The bins again, after something may have changed them (a Hasarlı list, a shelf made passive).</summary>
-    public Task RefreshBinsAsync() => SetBranchAsync(Branch?.BranchId);
+    /// <summary>What could not be read, once more: the locations, else the bins of the chosen one.</summary>
+    public Task ReadAgainAsync() => LocationsNotRead is not null ? LoadAsync() : SetBranchAsync(Branch?.BranchId);
 
     private async Task SetBranchAsync(Guid? branchId)
     {
@@ -103,6 +112,7 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
         if (Branch is null)
         {
             Bins = new Dictionary<Guid, BinInfo>();
+            BinsError = null;
             return;
         }
 
@@ -113,6 +123,6 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
         }
 
         Bins = bins.Succeeded ? bins.Value!.ToDictionary(b => b.Id) : new Dictionary<Guid, BinInfo>();
-        Error = bins.Succeeded ? Error : bins.ErrorText;
+        BinsError = bins.Succeeded ? null : bins.ErrorText;
     }
 }

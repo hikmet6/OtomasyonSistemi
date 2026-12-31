@@ -23,7 +23,7 @@
 else
 {
     <MudStack Spacing="2" Class="op-quick">
-        <OperationLocationSelect Session="session" OnChanged="LocationChanged" Disabled="busy" />
+        <OperationLocationSelect Session="session" OnChanged="LocationChanged" OnReadAgain="StateHasChanged" Disabled="busy" />
         <ListNotRead Error="@session.ConditionsNotRead" />
 
         <MudText Typo="Typo.h6">1) Raf</MudText>
@@ -337,7 +337,8 @@ else
             if (session.Branches.FirstOrDefault(b => b.BranchId == found.Value.BranchId) is null)
             {
                 loadingBin = false;
-                binError = "Bu lokasyonda işlem yetkiniz yok.";
+                // Without the locations nobody knows it yet.
+                binError = session.LocationsNotRead ?? "Bu lokasyonda işlem yetkiniz yok.";
                 ResetBin();
                 return;
             }

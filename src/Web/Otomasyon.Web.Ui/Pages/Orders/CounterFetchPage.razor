@@ -21,11 +21,6 @@
 <MudText Typo="Typo.h4" Class="mb-1">@OrderScreen.Fetch</MudText>
 <MudText Typo="Typo.body2" Class="mb-3">Mal seçtiğiniz lokasyonda müşteri için tutulur ve toplanır; acil bir sipariş açılır. Rafınızda olan malı "Stok Çıkış"tan satın.</MudText>
 
-@if (session.Error is not null)
-{
-    <MudAlert Severity="Severity.Error" Class="mb-2">@session.Error</MudAlert>
-}
-
 <MudGrid Spacing="2" Class="mb-2">
     <MudItem xs="12" sm="6">
         <div class="d-flex align-start" style="gap: 8px">
@@ -39,11 +34,11 @@
         </div>
     </MudItem>
     <MudItem xs="12" sm="6">
-        <OperationLocationSelect Session="session" OnChanged="LocationChanged" Disabled="Held" />
+        <OperationLocationSelect Session="session" OnChanged="LocationChanged" OnReadAgain="Senders" Disabled="Held" />
     </MudItem>
     <MudItem xs="12" sm="6">
         <MudSelect T="Guid?" ShrinkLabel="true" Value="senderId" ValueChanged="ChooseSender" Label="Nereden" Variant="Variant.Outlined" Margin="Margin.Dense"
-                   AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Disabled="Held" HelperText="@(senders.Count == 0 && !session.Loading ? "Görebildiğiniz başka lokasyon yok." : null)"
+                   AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Disabled="Held" HelperText="@(senders.Count == 0 && !session.Loading && session.LocationsNotRead is null ? "Görebildiğiniz başka lokasyon yok." : null)"
                    Error="@(SenderError is not null)" ErrorText="@SenderError">
             @foreach (var branch in senders)
             {
@@ -144,6 +139,7 @@
 
     /// <summary>The user, or the page that led here, named the sender: the products do not change it any more.</summary>
     private bool senderNamed;
+    private bool senderTaken;
     private PartyListItem? customer;
 
     /// <summary>The counter customer nobody asks the name of; null when it may not be sold to.</summary>
@@ -203,11 +199,6 @@
         }
 
         Senders();
-        if (Guid.TryParse(AskedSender, out var sender) && senders.Any(b => b.BranchId == sender))
-        {
-            (senderId, senderNamed) = (sender, true);
-        }
-
         var read = formCall is null ? null : await formCall;
         cardError = read is { Succeeded: false } && lines[0].Product is null ? read.ErrorText : null;
         if (read?.Value is { } form && lines[0].Product is null)
@@ -227,6 +218,16 @@
         if (senders.All(b => b.BranchId != senderId))
         {
             (senderId, senderNamed) = (null, false);
+        }
+
+        if (!senderTaken && senders.Count > 0)
+        {
+            // Of the address, once: with the locations first read at a second try, then.
+            senderTaken = true;
+            if (Guid.TryParse(AskedSender, out var sender) && senders.Any(b => b.BranchId == sender))
+            {
+                (senderId, senderNamed) = (sender, true);
+            }
         }
 
         SuggestSender();
