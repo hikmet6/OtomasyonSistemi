@@ -6,7 +6,7 @@
 - [ ] **Alan adı**, `firma.com.tr` (hosting.com.tr). Kayıt sahibi firma unvanı ve vergi numarasıyla. Şimdi alınabilir.
 - [ ] **VPS Medium**, işletim sistemi **Ubuntu 24.04**, veri merkezi **İstanbul**. Canlıya geçmeden yaklaşık iki hafta önce.
 - [ ] Windows lisansı, kontrol paneli ve ek uygulama **seçilmedi**. KDV sepette kontrol edildi.
-- [ ] **Yedek yeri**, sunucunun dışında: FTP/SFTP yedek alanı ya da rclone'un desteklediği bir bulut depolama.
+- [ ] **Yedek yeri**: Google Drive. Tercihen yalnız yedek için ayrı bir Google hesabı, iki adımlı doğrulama açık.
 - [ ] **İzleme servisi** (isteğe bağlı): gece yedeği gelmezse e-posta atan bir servis.
 - [ ] **Parola yöneticisi** (yoksa bir tane kurun).
 
@@ -46,15 +46,15 @@ Bu adresler iki işe yarar: sunucunun yönetimi yalnız bu yerlere açılır ve 
 ## Yedek yeri
 | Bilgi | Yazın (parola hariç) |
 |---|---|
-| Türü (FTP / SFTP / bulut) | |
-| Adresi | |
-| Kullanıcı adı | |
-| Klasör adı | |
+| Türü | **Google Drive** |
+| Google hesabı (e-posta) | |
+| Klasör adı | `otomasyon` |
+| Client ID ve secret parola yöneticisine yazıldı mı | |
 
 ## Önceden verilecek kararlar
 | Karar | Yazın |
 |---|---|
 | Satış personeli depoyu görebilir mi | **Evet** (depoda Görüntüle). Adları: |
-| Hareket geri alma yetkisi kimde olacak | |
+| Hareket geri alma yetkisi kimde olacak | **Yönetici ve Şube Sorumlusu** |
 | Yalnız işyerinden girecek kişiler | |
-| Logo hazır mı (yoksa geçici simge kalır) | |
+| Logo | Geçici simgeyle başlanır, sonra ayarlardan değiştirilir |
