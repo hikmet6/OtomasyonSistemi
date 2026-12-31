@@ -44,13 +44,14 @@ internal static class PartyEndpoints
         var manage = parties.MapGroup("").RequireAuthorization(PermissionPolicy.For(PartiesPermissions.PartiesManage));
         manage.MapPost("/", CreateAsync);
         manage.MapPut("/{id:guid}", UpdateAsync);
+        manage.MapPost("/{id:guid}/make-customer", MakeCustomerAsync);
     }
 
     /// <summary>
     /// Type-ahead search over title and code, and for holders of the details permission also over tax number
     /// and phone; needs <see cref="PartySearch.MinLength"/> characters. Without <c>q</c> it lists the cards by
     /// code. Rows are <see cref="PartyListItem"/>s; their tax number and phone are null without the details permission.
-    /// <c>role</c> (<see cref="PartyRoles"/>) keeps customers or suppliers only, in SQL before the suggestion cap, so a
+    /// <c>role</c> (<see cref="PartyRoles"/>) keeps the cards of that role only, in SQL before the suggestion cap, so a
     /// stock form's customer picker is never filled with suppliers (issue 11); <c>active</c>=true likewise leaves out
     /// the passive cards, which a form does not offer. <c>list</c> is the Cariler list asking: its search has the list's cap
     /// and not that of the boxes.
@@ -92,8 +93,17 @@ internal static class PartyEndpoints
             case PartyRoles.Supplier:
                 parties = parties.Where(p => p.IsSupplier);
                 break;
+            case PartyRoles.Candidate:
+                parties = parties.Where(p => p.IsCandidate);
+                break;
+            case PartyRoles.Quotable:
+                parties = parties.Where(p => p.IsCustomer || p.IsCandidate);
+                break;
+            case PartyRoles.Recorded:
+                parties = parties.Where(p => !p.IsCandidate || p.IsSupplier);
+                break;
             default:
-                return (null, "role", $"Rol {PartyRoles.Customer} ya da {PartyRoles.Supplier} olmalı.");
+                return (null, "role", $"Rol {PartyRoles.Customer}, {PartyRoles.Candidate}, {PartyRoles.Quotable}, {PartyRoles.Supplier} ya da {PartyRoles.Recorded} olmalı.");
         }
 
         if (q is null)
@@ -193,13 +203,28 @@ internal static class PartyEndpoints
         return Results.Ok(ToSummary(party));
     }
 
+    /// <summary>"Müşteriye çevir": a candidate becomes a customer; a repeat answers the same card.</summary>
+    private static async Task<IResult> MakeCustomerAsync(Guid id, IPartyConversion conversion, PartiesDbContext db, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await conversion.MakeCustomerAsync(id, cancellationToken) is null
+                ? Results.NotFound()
+                : Results.Ok(ToSummary(await db.Parties.AsNoTracking().SingleAsync(p => p.Id == id, cancellationToken)));
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ApiProblems.Conflict(StaleMessage);
+        }
+    }
+
     private static Task<List<PartyListItem>> ListItems(IQueryable<Party> query, bool showDetails, CancellationToken cancellationToken) =>
         query.Select(p => new PartyListItem(
                 p.Id, p.Code, p.Title, p.Kind, p.IsCustomer, p.IsSupplier, p.IsActive,
-                showDetails ? p.TaxNumber : null, showDetails ? p.Phone : null))
+                showDetails ? p.TaxNumber : null, showDetails ? p.Phone : null, p.IsCandidate))
             .ToListAsync(cancellationToken);
 
     internal static PartySummary ToSummary(Party p) =>
         new(p.Id, p.Code, p.Title, p.Kind, p.TaxNumber, p.TaxOffice, p.Phone, p.Email, p.Address,
-            p.IsCustomer, p.IsSupplier, p.IsActive, p.CreatedAt, p.UpdatedAt, p.RowVersion);
+            p.IsCustomer, p.IsSupplier, p.IsActive, p.CreatedAt, p.UpdatedAt, p.RowVersion, p.IsCandidate);
 }

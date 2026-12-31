@@ -33,6 +33,7 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
     public const string TitleColumn = "Unvan";
     public const string KindColumn = "Tür";
     public const string CustomerColumn = "Müşteri mi";
+    public const string CandidateColumn = "Aday";
     public const string SupplierColumn = "Tedarikçi mi";
     public const string TaxNumberColumn = "Vergi no";
     public const string TaxOfficeColumn = "Vergi dairesi";
@@ -48,6 +49,9 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
         new(TitleColumn, Required: true, Description: $"Cari unvanı; yeni caride zorunlu, en çok {PartyRules.TitleLength} karakter.", Example: "ÖRNEK RULMAN LTD. ŞTİ."),
         new(KindColumn, Description: "Firma ya da Şahıs (boşsa yeni caride Firma).", Example: "Firma"),
         new(CustomerColumn, ExcelColumnKind.Boolean, Description: "Evet / Hayır.", Example: "Evet"),
+        new(CandidateColumn, ExcelColumnKind.Boolean,
+            Description: "Aday müşteri: Evet / Hayır (boşsa durum değişmez). Müşteri Evet ise aday müşteri de olamaz; adayı müşteri yapmak için Müşteri mi sütununa Evet yazın.",
+            Example: "Hayır"),
         new(SupplierColumn, ExcelColumnKind.Boolean, Description: "Evet / Hayır.", Example: "Hayır"),
         new(TaxNumberColumn, ExcelColumnKind.Code,
             Description: "VKN (10 hane) ya da şahıs için TCKN (11 hane); kontrol hanesi denetlenir. Başka bir caride kayıtlı numara uyarıyla yazılır.",
@@ -240,6 +244,12 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
         }
 
         request = Flag(row, CustomerColumn, request, (r, v) => r with { IsCustomer = v }, issues);
+        if (request.IsCustomer)
+        {
+            request = request with { IsCandidate = false };
+        }
+
+        request = Flag(row, CandidateColumn, request, (r, v) => r with { IsCandidate = v }, issues);
         request = Flag(row, SupplierColumn, request, (r, v) => r with { IsSupplier = v }, issues);
         request = Flag(row, ActiveColumn, request, (r, v) => r with { IsActive = v }, issues);
         if (personalAllowed)
@@ -259,7 +269,7 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
             return (ImportOutcome.Invalid(issues), null, party);
         }
 
-        if (PartyWriter.Check(request) is { } problem)
+        if (PartyWriter.Check(request, party) is { } problem)
         {
             return (ImportOutcome.Invalid(ColumnOf(problem.Field), problem.Message), null, party);
         }
@@ -393,6 +403,7 @@ internal sealed class PartyImportTemplate(PartiesDbContext db, PartyWriter write
         "phone" => PhoneColumn,
         "email" => EmailColumn,
         "address" => AddressColumn,
+        "isCandidate" => CandidateColumn,
         _ => CodeColumn,
     };
 }

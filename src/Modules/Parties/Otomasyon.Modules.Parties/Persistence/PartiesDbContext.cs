@@ -34,11 +34,13 @@ internal sealed class PartiesDbContext(DbContextOptions<PartiesDbContext> option
 
         builder.Entity<Party>(party =>
         {
+            party.ToTable(t => t.HasCheckConstraint("CK_Parties_Candidate", "NOT ([IsCandidate] = 1 AND [IsCustomer] = 1)"));
             party.HasKey(p => p.Id);
             party.Property(p => p.RowVersion).IsRowVersion();
             party.Property(p => p.Code).HasMaxLength(20).IsRequired();
             party.Property(p => p.Title).HasMaxLength(PartyRules.TitleLength).IsRequired();
             party.Property(p => p.TitleSearchKey).HasMaxLength(PartyRules.TitleLength).IsRequired();
+            party.Property(p => p.IsCandidate).HasDefaultValue(false);
             party.Property(p => p.TaxNumber).HasMaxLength(TaxNumber.TcknLength);
             party.Property(p => p.TaxOffice).HasMaxLength(PartyRules.TaxOfficeLength);
             party.Property(p => p.Phone).HasMaxLength(PartyRules.PhoneLength);

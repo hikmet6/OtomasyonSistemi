@@ -3,7 +3,7 @@ using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Parties.Persistence;
 
-/// <summary>A party card (Cari): a customer, a supplier or both.</summary>
+/// <summary>A party card (Cari): a customer or a candidate (Aday), a supplier, or both.</summary>
 internal sealed class Party : IAuditable
 {
     private string title = string.Empty;
@@ -46,6 +46,9 @@ internal sealed class Party : IAuditable
     public string? Address { get; set; }
 
     public bool IsCustomer { get; set; }
+
+    /// <summary>"Aday müşteri": quotes may be written for it, sales and orders not. Never together with <see cref="IsCustomer"/>.</summary>
+    public bool IsCandidate { get; set; }
 
     public bool IsSupplier { get; set; }
 

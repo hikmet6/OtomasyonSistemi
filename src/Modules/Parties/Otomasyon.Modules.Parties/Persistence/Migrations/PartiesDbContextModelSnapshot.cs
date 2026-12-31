@@ -56,6 +56,11 @@ namespace Otomasyon.Modules.Parties.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsCandidate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("IsCustomer")
                         .HasColumnType("bit");
 
@@ -108,7 +113,10 @@ namespace Otomasyon.Modules.Parties.Persistence.Migrations
                     b.HasIndex("CompanyId", "Code")
                         .IsUnique();
 
-                    b.ToTable("Parties", "parties");
+                    b.ToTable("Parties", "parties", t =>
+                        {
+                            t.HasCheckConstraint("CK_Parties_Candidate", "NOT ([IsCandidate] = 1 AND [IsCustomer] = 1)");
+                        });
                 });
 #pragma warning restore 612, 618
         }

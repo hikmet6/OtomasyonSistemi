@@ -12,7 +12,7 @@ internal sealed class PartyDirectory(PartiesDbContext db, ICompanyDirectory comp
     public Task<PartyReference?> FindAsync(Guid id, CancellationToken cancellationToken = default) =>
         db.Parties.AsNoTracking()
             .Where(p => p.Id == id)
-            .Select(p => new PartyReference(p.Id, p.Code, p.Title, p.IsSupplier, p.IsActive, p.IsCustomer))
+            .Select(p => new PartyReference(p.Id, p.Code, p.Title, p.IsSupplier, p.IsActive, p.IsCustomer, p.IsCandidate))
             .SingleOrDefaultAsync(cancellationToken);
 
     public async Task<PartyReference?> FindRetailAsync(CancellationToken cancellationToken = default) =>
@@ -25,7 +25,7 @@ internal sealed class PartyDirectory(PartiesDbContext db, ICompanyDirectory comp
         {
             var rows = await db.Parties.AsNoTracking()
                 .Where(p => chunk.Contains(p.Id))
-                .Select(p => new PartyReference(p.Id, p.Code, p.Title, p.IsSupplier, p.IsActive, p.IsCustomer))
+                .Select(p => new PartyReference(p.Id, p.Code, p.Title, p.IsSupplier, p.IsActive, p.IsCustomer, p.IsCandidate))
                 .ToListAsync(cancellationToken);
             foreach (var row in rows)
             {
@@ -43,7 +43,7 @@ internal sealed class PartyDirectory(PartiesDbContext db, ICompanyDirectory comp
         {
             var rows = await db.Parties.AsNoTracking()
                 .Where(p => chunk.Contains(p.Code))
-                .Select(p => new PartyReference(p.Id, p.Code, p.Title, p.IsSupplier, p.IsActive, p.IsCustomer))
+                .Select(p => new PartyReference(p.Id, p.Code, p.Title, p.IsSupplier, p.IsActive, p.IsCustomer, p.IsCandidate))
                 .ToListAsync(cancellationToken);
             foreach (var row in rows)
             {

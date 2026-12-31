@@ -31,9 +31,10 @@ public sealed class ExcelRoundTripTests(OtomasyonApiFactory factory) : IClassFix
         var branch = await admin.CreateBranchAsync();
         await admin.ImportAsync("raflar", ExcelTestData.Xlsx(["Lokasyon kodu", "Raf kodu", "Not"], [branch.Code, "A1", "Üst"], [branch.Code, "A2", ""]));
         await admin.ImportAsync("cariler", ExcelTestData.Xlsx(
-            ["Kod", "Unvan", "Tür", "Müşteri mi", "Tedarikçi mi", "Vergi no", "Vergi dairesi", "Telefon", "E-posta", "Adres", "Aktif"],
-            ["", "ÖRNEK RULMAN", "Firma", "Evet", "Hayır", "1234567890", "Kadıköy", "0216 555 00 00", "a@ornek.com", "İstanbul", "Evet"],
-            ["", "DENEME KAYIŞ", "Firma", "Hayır", "Evet", "", "", "", "", "", ""]));
+            ["Kod", "Unvan", "Tür", "Müşteri mi", "Aday", "Tedarikçi mi", "Vergi no", "Vergi dairesi", "Telefon", "E-posta", "Adres", "Aktif"],
+            ["", "ÖRNEK RULMAN", "Firma", "Evet", "", "Hayır", "1234567890", "Kadıköy", "0216 555 00 00", "a@ornek.com", "İstanbul", "Evet"],
+            ["", "DENEME KAYIŞ", "Firma", "Hayır", "", "Evet", "", "", "", "", "", ""],
+            ["", "ADAY ZİNCİR", "Firma", "Hayır", "Evet", "Evet", "", "", "", "", "", ""]));
         var category = await admin.CreateCategoryAsync();
         await admin.ImportAsync("ek-kod-sozlugu", ExcelTestData.Xlsx(
             ["Kategori", "Konum", "Jeton", "Marka", "Sınıflar", "Etki", "Açıklama", "Aktif"],
