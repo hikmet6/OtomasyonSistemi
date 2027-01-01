@@ -26,15 +26,22 @@ internal sealed class FileHandover(WorkspaceTabs tabs, StatusLine status, IOutsi
 
     public async Task OpenAsync(string contentType, Func<Task<ExcelFile?>> file)
     {
+        var asking = tabs.Active;
         if (await file() is not { } found)
         {
             return;
         }
 
+        // Whoever has gone to another tab meanwhile may be typing there.
+        var behind = tabs.Active != asking;
         // Without room for one more tab the tabs have said so.
-        if (contentType != FileKind.PdfType || tabs.OpenDocument(found) is null)
+        if (contentType != FileKind.PdfType || tabs.OpenDocument(found, behind) is null)
         {
             await DownloadAsync(found.FileName, found.Content, contentType);
+        }
+        else if (behind)
+        {
+            status.Say(FileTexts.OpenedBehind(found.FileName));
         }
     }
 

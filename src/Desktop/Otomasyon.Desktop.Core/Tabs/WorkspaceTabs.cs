@@ -85,12 +85,13 @@ public sealed class WorkspaceTabs : Observable
         return TabAddress.IsInApp(address) ? Add(new WorkspaceTab(this, address, isPinned: false), behind) : null;
     }
 
-    /// <summary>A tab in front that shows this file (<see cref="WorkspaceTab.IsDocument"/>). It counts as every other one.</summary>
+    /// <summary>A tab that shows this file (<see cref="WorkspaceTab.IsDocument"/>). It counts as every other one.</summary>
+    /// <param name="behind">The tab in front stays in front.</param>
     /// <returns>Null without room for it, and when the workspace was closed while the file was on its way.</returns>
-    public WorkspaceTab? OpenDocument(ExcelFile file)
+    public WorkspaceTab? OpenDocument(ExcelFile file, bool behind = false)
     {
         ui.Verify();
-        return all.Count == 0 ? null : Add(new WorkspaceTab(this, file), behind: false);
+        return all.Count == 0 ? null : Add(new WorkspaceTab(this, file), behind);
     }
 
     /// <summary>The "+": the home view in a tab like any other, where what is chosen opens in its place.</summary>

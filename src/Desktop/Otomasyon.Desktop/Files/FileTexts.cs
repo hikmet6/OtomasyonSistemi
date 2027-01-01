@@ -34,6 +34,8 @@ internal static class FileTexts
 
     public static string Saved(string fileName) => $"Kaydedildi: {fileName}";
 
+    public static string OpenedBehind(string fileName) => $"PDF arkadaki bir sekmede açıldı: {fileName}";
+
     public static string NotSaved(string fileName, Exception exception) => $"Kaydedilemedi: {fileName}. {Why(exception)}";
 
     /// <summary>Read by the person when they come back.</summary>

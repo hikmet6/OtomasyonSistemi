@@ -169,13 +169,33 @@ public sealed class FileHandoverTests
     public Task A_pdf_is_read_in_a_tab_of_the_same_workspace() => ProgramStage.RunAsync(async stage =>
     {
         var (ayse, mehmet) = (await stage.SignInAsync("ayse"), await stage.SignInAsync("mehmet"));
+        var said = Said(mehmet);
         var file = new ExcelFile("TK-000002-R1.pdf", Content);
 
         await Files(mehmet).OpenAsync("application/pdf", () => Task.FromResult<ExcelFile?>(file));
 
         Assert.Same(file, mehmet.Tabs.Active.Document);
+        Assert.Empty(said);
         Assert.Single(ayse.Tabs.All);
         Assert.Empty(stage.PlacesAsked);
+    });
+
+    /// <summary>The server takes its time, and somebody types in an order by then.</summary>
+    [Fact]
+    public Task A_pdf_that_comes_late_stays_behind_the_tab_the_person_has_gone_to() => ProgramStage.RunAsync(async stage =>
+    {
+        var ayse = await stage.SignInAsync("ayse", tabs: 2);
+        var said = Said(ayse);
+        var file = new TaskCompletionSource<ExcelFile?>();
+
+        var opening = Files(ayse).OpenAsync("application/pdf", () => file.Task);
+        ayse.Tabs.Activate(ayse.Tabs.Home);
+        file.SetResult(new("teklif.pdf", Content));
+        await opening;
+
+        Assert.Same(ayse.Tabs.Home, ayse.Tabs.Active);
+        Assert.Equal("teklif.pdf", ayse.Tabs.All[^1].Title);
+        Assert.Equal(("PDF arkadaki bir sekmede açıldı: teklif.pdf", false, null), Assert.Single(said));
     });
 
     [Fact]
