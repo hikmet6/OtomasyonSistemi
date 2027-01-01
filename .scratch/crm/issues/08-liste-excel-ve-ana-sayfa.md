@@ -13,8 +13,8 @@ Blocked by: 07
 
 ## Kabul ölçütleri
 
-- [ ] Metin süzgeci Türkçe harflere duyarsızdır (i/İ, ı/I).
-- [ ] Liste sunucuda sayfalanır, telefonda kart olur ve canlı yenilenir.
-- [ ] Tutar sütununda para birimleri ayrı satırdadır ve toplanmaz.
-- [ ] Excel ekrandaki süzgeçle aynı kayıtları tek snapshot'tan verir; izinsiz kullanıcı alamaz.
-- [ ] `Crm.Quotes.View` olmayan kutucuğu, menüyü ve Firma Kartı bölümünü görmez.
+- [x] Metin süzgeci Türkçe harflere duyarsızdır (i/İ, ı/I).
+- [x] Liste sunucuda sayfalanır, telefonda kart olur ve canlı yenilenir.
+- [x] Tutar sütununda para birimleri ayrı satırdadır ve toplanmaz.
+- [x] Excel ekrandaki süzgeçle aynı kayıtları tek snapshot'tan verir; izinsiz kullanıcı alamaz.
+- [x] `Crm.Quotes.View` olmayan kutucuğu, menüyü ve Firma Kartı bölümünü görmez.
