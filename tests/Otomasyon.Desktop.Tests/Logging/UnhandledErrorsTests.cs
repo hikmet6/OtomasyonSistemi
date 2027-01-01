@@ -94,21 +94,28 @@ public sealed class UnhandledErrorsTests : IDisposable
         Assert.Equal((3, 5), (raised, logger.Entries.Count));
     }
 
-    /// <summary>WPF tries a layout that failed again and again, as soon as there is nothing else to do.</summary>
-    [Fact(Explicit = true)]
-    public void A_window_that_cannot_be_drawn_does_not_end_the_program()
+    /// <summary>
+    /// WPF tries a layout that failed again and again, as soon as there is nothing else to do. It does so without a window too, for everything that was laid out once.
+    /// </summary>
+    [Fact]
+    public void A_part_of_the_window_that_cannot_be_laid_out_does_not_end_the_program()
     {
         ui.Run(() =>
         {
-            var window = new Window { ShowActivated = false };
-            window.Show();
-            window.Content = new Broken();
+            var part = new Broken { IsStillWhole = true };
+            part.Measure(new Size(100, 100));
+            part.IsStillWhole = false;
+            part.InvalidateMeasure();
         });
-        ui.Settle();
+        for (var tries = 0; tries < 5; tries++)
+        {
+            // In line behind the next try, which has the same priority.
+            ui.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle, TestContext.Current.CancellationToken);
+        }
 
         Assert.Equal(1, raised);
-        Assert.NotEmpty(logger.Entries);
-        Assert.Equal(5, ui.Run(() => 2 + 3));
+        Assert.InRange(logger.Entries.Count, 5, int.MaxValue);
+        Assert.All(logger.Entries, entry => Assert.Equal("çizilemez", entry.Exception!.Message));
     }
 
     [Fact]
@@ -184,7 +191,9 @@ public sealed class UnhandledErrorsTests : IDisposable
 
     private sealed class Broken : FrameworkElement
     {
-        protected override Size MeasureOverride(Size availableSize) => throw new InvalidOperationException("çizilemez");
+        public bool IsStillWhole { get; set; }
+
+        protected override Size MeasureOverride(Size availableSize) => IsStillWhole ? default : throw new InvalidOperationException("çizilemez");
     }
 
     private sealed class FailingLogger : ILogger<UnhandledErrors>
