@@ -79,6 +79,8 @@ internal static class ProgramTexts
 
     public const string ChangeServer = "Değiştir";
 
+    public const string AnswerFirst = "Sunucu değiştirilmedi. Önce açık sekmedeki soruyu yanıtlayın, sonra yeniden deneyin.";
+
     // The settings.
     public const string Server = "Sunucu";
 

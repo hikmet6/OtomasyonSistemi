@@ -18,6 +18,13 @@ public sealed class WorkspaceTabs : Observable
     private readonly ILogger logger;
     private bool shown;
 
+    // The questions of all tabs, as long as they go on.
+    private Task<bool> asking = Task.FromResult(false);
+
+    // The tab whose question waits for its answer then, and what ends the waiting when nobody can give one any more.
+    private WorkspaceTab? asked;
+    private TaskCompletionSource? hidden;
+
     internal WorkspaceTabs(IUiThread ui, ILogger<WorkspaceTabs> logger)
     {
         this.ui = ui;
@@ -151,8 +158,24 @@ public sealed class WorkspaceTabs : Observable
     /// <summary>
     /// The questions of all tabs, one after the other. The first "stay" ends it. While one waits for its answer the person can go on typing in the
     /// others, or open another one: so the tabs are asked again until no question came. Only a tab whose question was answered is not asked again.
+    /// Wanted twice, it is one round, and the question that waits comes to the front. Locked meanwhile, it is over: the person stays.
     /// </summary>
-    internal async Task<bool> MayLeaveAsync()
+    internal Task<bool> MayLeaveAsync()
+    {
+        if (asking.IsCompleted)
+        {
+            hidden = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            asking = AskAllAsync(hidden.Task);
+        }
+        else if (asked is not null)
+        {
+            Activate(asked);
+        }
+
+        return asking;
+    }
+
+    private async Task<bool> AskAllAsync(Task end)
     {
         HashSet<WorkspaceTab> answered = [];
         int before;
@@ -165,6 +188,13 @@ public sealed class WorkspaceTabs : Observable
                 if (!answer.IsCompleted)
                 {
                     answered.Add(tab);
+                    asked = tab;
+                    await Task.WhenAny(answer, end);
+                    asked = null;
+                    if (end.IsCompleted)
+                    {
+                        return false;
+                    }
                 }
 
                 if (!await answer)
@@ -182,6 +212,11 @@ public sealed class WorkspaceTabs : Observable
     internal void Show(bool show)
     {
         shown = show;
+        if (!show)
+        {
+            hidden?.TrySetResult();
+        }
+
         Active.Show(show);
     }
 

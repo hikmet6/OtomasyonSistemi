@@ -394,6 +394,25 @@ public sealed class WorkspaceTabsTests : IDisposable
         Assert.True(await closing);
     });
 
+    /// <summary>The cross is pressed again while a later tab asks: the one that has answered is not asked a second time.</summary>
+    [Fact]
+    public Task Wanted_twice_all_tabs_are_asked_in_one_round() => ui.RunAsync(async () =>
+    {
+        var (first, second) = (Load(tabs.OpenNew("/a")!), Load(tabs.OpenNew("/b")!));
+        (first.Unsaved, second.Unsaved) = (new(), new());
+        var leaving = tabs.MayLeaveAsync();
+        first.Unsaved.SetResult(true);
+        await ui.IdleAsync();
+        tabs.Activate(tabs.Home);
+
+        var again = tabs.MayLeaveAsync();
+
+        Assert.Equal("/b", tabs.Active.Address);
+        second.Unsaved.SetResult(true);
+        Assert.Equal((true, true), (await leaving, await again));
+        Assert.Equal((1, 1), (first.Questions, second.Questions));
+    });
+
     [Fact]
     public Task A_page_that_fails_to_ask_does_not_keep_its_tab_open_for_ever() => ui.RunAsync(async () =>
     {

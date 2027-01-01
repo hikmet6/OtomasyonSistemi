@@ -62,12 +62,7 @@ internal sealed partial class MainWindow
 
         if (isAsking)
         {
-            if (areAskingPages)
-            {
-                // Whoever asked first waits for the answer.
-                _ = AskPagesAsync();
-            }
-
+            BringQuestion();
             return;
         }
 
@@ -103,8 +98,16 @@ internal sealed partial class MainWindow
 
     private async void UseServer(Uri address)
     {
-        if (isAsking || ending is not null)
+        if (ending is not null)
         {
+            return;
+        }
+
+        if (isAsking)
+        {
+            // The cross was pressed, a page asks, and the person went to the settings instead of answering.
+            BringQuestion();
+            SayInFront(ProgramTexts.AnswerFirst);
             return;
         }
 
@@ -152,6 +155,15 @@ internal sealed partial class MainWindow
         return others.Count == 0 || await questions.AskAsync(new Question(
             title, ProgramTexts.OthersAreLost, yes,
             [.. others.Select(workspace => ProgramTexts.Of(workspace.User.UserName, ProgramTexts.Open(workspace.Tabs.All.Count)))]));
+    }
+
+    /// <summary>The one that a page asks already. Whoever wanted it first waits for the answer.</summary>
+    private void BringQuestion()
+    {
+        if (areAskingPages)
+        {
+            _ = AskPagesAsync();
+        }
     }
 
     private Task<bool> AskPagesAsync()

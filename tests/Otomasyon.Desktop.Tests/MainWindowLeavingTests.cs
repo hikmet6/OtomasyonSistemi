@@ -1,4 +1,5 @@
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Settings;
 using Otomasyon.Desktop.Tests.Core;
@@ -226,6 +227,68 @@ public sealed class MainWindowLeavingTests
         Assert.Equal(1, stage.PlacesKept);
     });
 
+    /// <summary>It stands in a page nobody sees any more, and only the person who is gone could answer it.</summary>
+    [Theory]
+    [InlineData(LockReason.Switched)]
+    [InlineData(LockReason.SessionEnded)]
+    public Task A_question_of_a_page_holds_up_nobody_once_its_person_is_locked_out(LockReason reason) => ProgramStage.RunAsync(async stage =>
+    {
+        var window = Open(stage, out var isClosed);
+        await AskAndLockAsync(stage, window, reason);
+
+        // On the sign-in the cross asks for the one who is gone, and "Vazgeç" leaves everything as it is.
+        stage.Reply = "Vazgeç";
+        window.Close();
+        await ProgramStage.UntilAsync(() => stage.Asked.Count == 1, "the question about the others");
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+        // The next person is asked by their own page.
+        var page = Unsaved(await stage.SignInAsync("mehmet"));
+        stage.Reply = "Kapat";
+        window.Close();
+        await ProgramStage.UntilAsync(() => page.Questions == 1, "the question of the next person");
+        Assert.False(isClosed());
+        page.Unsaved!.SetResult(true);
+
+        await ProgramStage.UntilAsync(isClosed, "the end");
+        Assert.Empty(stage.Server.Sessions);
+    });
+
+    [Fact]
+    public Task Nor_does_it_keep_the_old_server() => ProgramStage.RunAsync(async stage =>
+    {
+        MainWindowTests.Healthy(stage);
+        var window = Open(stage, out _);
+        await AskAndLockAsync(stage, window, LockReason.Switched);
+        InSettings(stage, "baska-sunucu.ornek", "Değiştir");
+
+        Seen.In(window).Press("Ayarlar");
+
+        await ProgramStage.UntilAsync(() => stage.Core.Settings.Server!.Host == "baska-sunucu.ornek", "the other server");
+        Assert.Empty(stage.Workspaces.All);
+    });
+
+    /// <summary>The person was asked by a page because of the cross, and went to the settings without answering.</summary>
+    [Fact]
+    public Task While_a_page_asks_another_server_is_not_taken_and_that_is_said() => ProgramStage.RunAsync(async stage =>
+    {
+        MainWindowTests.Healthy(stage);
+        var window = Open(stage, out _);
+        var seen = Seen.In(window);
+        var tabs = (await stage.SignInAsync("ayse")).Tabs;
+        var page = Unsaved(stage.Workspaces.Front!);
+        var asking = tabs.Active;
+        window.Close();
+        await ProgramStage.UntilAsync(() => page.Questions == 1, "the question");
+        tabs.Activate(tabs.Home);
+        InSettings(stage, "baska-sunucu.ornek", "Değiştir");
+
+        MainWindowTests.ChooseSettings(seen);
+        await ProgramStage.UntilAsync(() => seen.Texts.Contains(ProgramTexts.AnswerFirst), "the word about it");
+
+        Assert.Equal((asking, FakeServer.Address, 1), (tabs.Active, stage.Core.Settings.Server, page.Questions));
+    });
+
     [Theory]
     [InlineData("Vazgeç")]
     [InlineData("Değiştir")]
@@ -278,6 +341,28 @@ public sealed class MainWindowLeavingTests
         window.Closed += (_, _) => closed = true;
         isClosed = () => closed;
         return window;
+    }
+
+    /// <summary>The cross is pressed, a page of the person asks, and they are gone before they answer.</summary>
+    private static async Task AskAndLockAsync(ProgramStage stage, MainWindow window, LockReason reason)
+    {
+        var workspace = await stage.SignInAsync("ayse");
+        var page = Unsaved(workspace);
+        window.Close();
+        await ProgramStage.UntilAsync(() => page.Questions == 1, "the question");
+        // The same question, as the window waits for it.
+        var leaving = stage.Workspaces.MayLeaveAsync();
+        if (reason == LockReason.Switched)
+        {
+            stage.Workspaces.SwitchUser();
+        }
+        else
+        {
+            await stage.EndSessionAsync(workspace);
+        }
+
+        await ProgramStage.UntilAsync(() => leaving.IsCompleted, "the end of the question");
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
     }
 
     private static FakePage Unsaved(Workspace workspace)

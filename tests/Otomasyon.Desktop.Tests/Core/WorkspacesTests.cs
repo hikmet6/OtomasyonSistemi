@@ -469,12 +469,38 @@ public sealed class WorkspacesTests : IDisposable
         var (leaving, mayLeave) = (Workspaces.SignOutAsync(), Workspaces.MayLeaveAsync());
         Server.End(1);
         await desk.AskAsync(page);
-        await desk.SignInAsync("mehmet");
-        page.Unsaved.SetResult(true);
 
+        // At once, though nobody can answer it now.
         Assert.False(await leaving);
         Assert.False(await mayLeave);
+        await desk.SignInAsync("mehmet");
+        page.Unsaved.SetResult(true);
+        await desk.IdleAsync();
         Assert.Equal(2, Workspaces.All.Count);
+    });
+
+    /// <summary>It stands in the page still. Whoever comes back and answers it is not asked by the other tabs: nobody wants to leave any more.</summary>
+    [Fact]
+    public Task Answered_after_the_lock_it_leads_to_no_further_question() => desk.RunAsync(async () =>
+    {
+        var ayse = await desk.SignInAsync("ayse");
+        var (first, second) = (Open(ayse, "/a"), Open(ayse, "/b"));
+        (first.Unsaved, second.Unsaved) = (new(), new());
+        var leaving = Workspaces.MayLeaveAsync();
+        Workspaces.SwitchUser();
+        Assert.False(await leaving);
+        await desk.SignInAsync("ayse");
+
+        // Wanted again, it is the same question.
+        leaving = Workspaces.MayLeaveAsync();
+        Assert.Equal((1, 0), (first.Questions, second.Questions));
+        Workspaces.SwitchUser();
+        Assert.False(await leaving);
+        await desk.SignInAsync("ayse");
+        first.Unsaved.SetResult(true);
+        await desk.IdleAsync();
+
+        Assert.Equal((1, 0, 3), (first.Questions, second.Questions, ayse.Tabs.All.Count));
     });
 
     [Fact]
