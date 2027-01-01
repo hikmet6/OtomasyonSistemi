@@ -4,8 +4,8 @@ namespace Otomasyon.ArchitectureTests;
 
 /// <summary>
 /// SignalR stays at the edges (issue 17, K13): the hub lives in the API host's Live folder, the client package only in
-/// Web.Http, which the browser and the coming desktop host share; the shared screens (Web.Ui), the contracts, the shared kernel and
-/// the modules know only <c>ILiveSignals</c> and <c>ILiveTransport</c>. The client package moves with the rest of ASP.NET Core.
+/// Web.Http, which the browser and the desktop app share; the shared screens (Web.Ui), the contracts, the shared kernel, the modules and
+/// the desktop app itself know only <c>ILiveSignals</c> and <c>ILiveTransport</c>. The client package moves with the rest of ASP.NET Core.
 /// </summary>
 public sealed class SignalrBoundaryTests
 {
@@ -45,11 +45,12 @@ public sealed class SignalrBoundaryTests
     }
 
     [Fact]
-    public void The_shared_screens_the_contracts_and_the_shared_kernel_cannot_reach_the_signalr_server()
+    public void The_shared_screens_the_contracts_the_shared_kernel_and_the_desktop_app_cannot_reach_the_signalr_server()
     {
         // The ASP.NET Core framework (a FrameworkReference, or the Web SDK that brings it) holds the SignalR server.
         var reaching = SolutionLayout.SourceProjects
-            .Where(project => project.Name == SolutionLayout.WebUi || project.Name == SolutionLayout.SharedKernel || SolutionLayout.IsContracts(project.Name))
+            .Where(project => project.Name == SolutionLayout.WebUi || project.Name == SolutionLayout.SharedKernel
+                || SolutionLayout.IsContracts(project.Name) || SolutionLayout.IsDesktop(project.Name))
             .Where(project =>
             {
                 var file = XDocument.Load(Path.Combine(SolutionLayout.RepoRoot, project.RelativePath));

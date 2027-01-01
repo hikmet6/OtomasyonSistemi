@@ -4,13 +4,17 @@ namespace Otomasyon.ArchitectureTests;
 
 /// <summary>
 /// Module boundaries (ADR 0001): modules reach each other only through their *.Contracts
-/// projects, the WebAssembly client never pulls in server-side code, and only the hosts of the
-/// shared screens use the HTTP clients in Web.Http.
+/// projects, the WebAssembly client and the desktop app never pull in server-side code, and only the
+/// hosts of the shared screens use the HTTP clients in Web.Http.
 /// </summary>
 public sealed partial class DependencyRuleTests
 {
-    /// <summary>The hosts of the shared screens, which alone may use Web.Http.</summary>
-    private static readonly string[] ScreenHosts = [SolutionLayout.DesktopCore, "Otomasyon.Web.Client"];
+    /// <summary>The hosts of the shared screens, which alone may use Web.Http: the browser's, and the desktop app, whose program has it through the core.</summary>
+    private static readonly string[] ScreenHosts = ["Otomasyon.Web.Client", SolutionLayout.DesktopCore, SolutionLayout.Desktop];
+
+    private static readonly string[] ServerOnlyPackages =
+        // QRCoder too: labels are drawn on the server, so the WebAssembly bundle stays small.
+        ["Microsoft.EntityFrameworkCore", "Microsoft.AspNetCore.Identity", "Microsoft.Data.SqlClient", "QRCoder"];
 
     [Fact]
     public void Shared_kernel_references_no_other_project() =>
@@ -47,6 +51,24 @@ public sealed partial class DependencyRuleTests
                 || reference == SolutionLayout.WebHttp
                 || SolutionLayout.IsContracts(reference)));
 
+    /// <summary>What the desktop app knows of the server is what the browser knows. Its core does not know the program around it.</summary>
+    [Fact]
+    public void Desktop_projects_reference_only_contracts_the_shared_kernel_web_ui_web_http_and_their_core() =>
+        Assert.Empty(Violations(
+            project => SolutionLayout.IsDesktop(project.Name),
+            isAllowed: reference => reference == SolutionLayout.SharedKernel
+                || reference == SolutionLayout.WebUi
+                || reference == SolutionLayout.WebHttp
+                || reference == SolutionLayout.DesktopCore
+                || SolutionLayout.IsContracts(reference)));
+
+    /// <summary>The API host above all, which would carry a Windows program to the server.</summary>
+    [Fact]
+    public void Nothing_else_references_the_desktop_projects() =>
+        Assert.Empty(Violations(
+            project => !SolutionLayout.IsDesktop(project.Name),
+            isAllowed: reference => !SolutionLayout.IsDesktop(reference)));
+
     /// <summary>The shared screens know only their own client interfaces; the hosts bring the HTTP side.</summary>
     [Fact]
     public void Web_ui_does_not_reference_web_http() =>
@@ -59,9 +81,11 @@ public sealed partial class DependencyRuleTests
     {
         var holders = SolutionLayout.SourceProjects
             .Where(project => project.ProjectReferences.Contains(SolutionLayout.WebHttp, StringComparer.Ordinal))
-            .Select(project => project.Name);
+            .Select(project => project.Name)
+            .ToList();
 
-        Assert.Equal(ScreenHosts.Order(StringComparer.Ordinal), holders);
+        Assert.NotEmpty(holders);
+        Assert.Empty(holders.Except(ScreenHosts, StringComparer.Ordinal));
     }
 
     /// <summary>
@@ -89,21 +113,15 @@ public sealed partial class DependencyRuleTests
     }
 
     [Fact]
-    public void Contracts_and_web_projects_use_no_server_side_data_packages()
-    {
-        string[] serverOnlyPrefixes =
-            // QRCoder too: labels are drawn on the server, so the WebAssembly bundle stays small.
-            ["Microsoft.EntityFrameworkCore", "Microsoft.AspNetCore.Identity", "Microsoft.Data.SqlClient", "QRCoder"];
+    public void Contracts_and_web_projects_use_no_server_side_data_packages() =>
+        Assert.Empty(PackagesOf(project => SolutionLayout.IsContracts(project.Name) || SolutionLayout.IsWeb(project.Name), ServerOnlyPackages));
 
-        var violations = SolutionLayout.SourceProjects
-            .Where(project => SolutionLayout.IsContracts(project.Name) || SolutionLayout.IsWeb(project.Name))
-            .SelectMany(project => project.PackageReferences
-                .Where(package => serverOnlyPrefixes.Any(prefix => package.StartsWith(prefix, StringComparison.Ordinal)))
-                .Select(package => $"{project.Name} -> {package}"))
-            .ToList();
-
-        Assert.Empty(violations);
-    }
+    /// <summary>Files for Excel and quotes as PDF are made on the server too, and the keys of its Data Protection never leave it.</summary>
+    [Fact]
+    public void Desktop_projects_use_no_server_side_packages() =>
+        Assert.Empty(PackagesOf(
+            project => SolutionLayout.IsDesktop(project.Name),
+            [.. ServerOnlyPackages, "ClosedXML", "PDFsharp", "MigraDoc", "Microsoft.AspNetCore.DataProtection"]));
 
     private static List<string> Violations(Func<ProjectFile, bool> appliesTo, Func<string, bool> isAllowed) =>
         SolutionLayout.SourceProjects
@@ -111,6 +129,15 @@ public sealed partial class DependencyRuleTests
             .SelectMany(project => project.ProjectReferences
                 .Where(reference => !isAllowed(reference))
                 .Select(reference => $"{project.Name} -> {reference}"))
+            .ToList();
+
+    /// <summary>The packages of these projects whose name begins with one of <paramref name="prefixes"/>, in any case, as NuGet takes them.</summary>
+    private static List<string> PackagesOf(Func<ProjectFile, bool> appliesTo, IReadOnlyList<string> prefixes) =>
+        SolutionLayout.SourceProjects
+            .Where(appliesTo)
+            .SelectMany(project => project.PackageReferences
+                .Where(package => prefixes.Any(prefix => package.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                .Select(package => $"{project.Name} -> {package}"))
             .ToList();
 
     private static string WithoutComments(string source) => StringOrComment().Replace(source, "${string}");
