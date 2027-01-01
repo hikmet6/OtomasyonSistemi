@@ -36,6 +36,8 @@ Blocked by: 05
   - Windows'un gerçek "Farklı kaydet" penceresi ve "Klasörü aç" testlerde yerlerine konan cevaplarla denendi; gerçek pencere yönetici oturumun denemesine kaldı.
 - İki parça birlikte (gerçek pencerede, deneme verisiyle; kâğıda basılmadı):
   - Dışa aktarılan raf listesi geri yüklenince 44 satırın hepsi "Aynı". İki teklif PDF'i "Kaydet"le sunucunun dosyasıyla bayt bayt aynı kaydedilir.
+  - PDF gelene kadar başka sekmeye geçilmişse yeni sekme arkada açılır ve durum çubuğu söyler; içeriği öne alınınca yüklenir. Sunucunun yanıtı PDF değilse sekme açılmaz, durum çubuğu söyler.
+  - Üzerine yazılan dosya eski izinlerini ve özniteliklerini korur. Silme izni olmayan klasörde geride kalan dosyanın adı iletide yazar.
   - Yazdırma penceresi açıkken sekme ve kullanıcı değiştirildi, oturum sunucuda bitirildi, sekme ve program kapatıldı: kilit ekranında tarayıcıdan hiçbir şey görünmez, geri dönen kişi PDF'ini ve penceresini bıraktığı gibi bulur.
   - Logo iki kişinin üst çubuğunda ve logolu beş kâğıtta. Sekiz kâğıtta yazı ve çizgiler web'dekiyle aynı; yalnız raflama listesi ile etiketlerin beyaz zemini farklı çizilir.
   - PDF'in yazdırma penceresinde üst ve alt bilgi seçeneği yoktur; ölçek "Yazdırılabilir alana sığdır" ile başlar. Kâğıtların "Gerçek boyut"u bundan etkilenmez: PDF'ten sonra açılan fiş yine gerçek boyuttadır.
