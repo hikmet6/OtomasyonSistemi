@@ -54,7 +54,7 @@ public sealed class PendingPanelTests
     }
 
     [Fact]
-    public async Task What_could_not_be_read_says_why_leads_nowhere_and_can_be_asked_for_again()
+    public async Task When_nothing_can_be_read_the_reason_stands_there_once()
     {
         var answers = new Queue<ApiResult<CountSummary>>([ApiResult<CountSummary>.Failed(["Sunucuya ulaşılamadı."]), ApiResult<CountSummary>.Success(new(Open: 2, PendingApproval: 0, Stale: 0))]);
         await using var screen = PageStage.At("/", add: services => services.AddSingleton(Fake.Of<ICountsClient>((_, _) => Task.FromResult<object>(answers.Dequeue()))));
@@ -62,11 +62,29 @@ public sealed class PendingPanelTests
         var panel = await ShowAsync(screen, [InventoryPermissions.CountsView, InventoryPermissions.BinsView, InventoryPermissions.StockView]);
         var html = await screen.HtmlAsync(panel);
 
-        Assert.Equal([$"Açık sayım Sunucuya ulaşılamadı. {PageTexts.TryAgain}", $"24 saati geçen açık sayım Sunucuya ulaşılamadı. {PageTexts.TryAgain}"], Rows(html));
-        Assert.DoesNotContain("<a ", html, StringComparison.Ordinal);
+        Assert.Equal($"Sunucuya ulaşılamadı. {PageTexts.TryAgain}", Body(html));
+
+        await screen.PressAsync(PageTexts.TryAgain);
+        Assert.Equal(["Açık sayım 2"], Rows(await screen.HtmlAsync(panel)));
+    }
+
+    [Fact]
+    public async Task What_could_not_be_read_among_the_rest_says_why_leads_nowhere_and_can_be_asked_for_again()
+    {
+        var counts = new Queue<ApiResult<CountSummary>>([ApiResult<CountSummary>.Failed(["Sunucuya ulaşılamadı."]), ApiResult<CountSummary>.Success(new(Open: 2, PendingApproval: 0, Stale: 0))]);
+        await using var screen = PageStage.At("/", add: services => services
+            .AddSingleton(Fake.Of<ICountsClient>((_, _) => Task.FromResult<object>(counts.Dequeue())))
+            .AddSingleton(Fake.Of<IEquivalenceClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<UndefinedAffix>>.Success([null!])))));
+
+        var panel = await ShowAsync(screen, [InventoryPermissions.CountsView, InventoryPermissions.BinsView, InventoryPermissions.StockView, CatalogPermissions.EquivalenceView]);
+        var html = await screen.HtmlAsync(panel);
+
+        var failed = Rows(html).Where(row => row.Contains("ulaşılamadı", StringComparison.Ordinal));
+        Assert.Equal([$"Açık sayım Sunucuya ulaşılamadı. {PageTexts.TryAgain}", $"24 saati geçen açık sayım Sunucuya ulaşılamadı. {PageTexts.TryAgain}"], failed);
+        Assert.Single(Regex.Matches(html, "<a "));
 
         await screen.PressAsync(PageTexts.TryAgain, nth: 1);
-        Assert.Equal(["Açık sayım 2"], Rows(await screen.HtmlAsync(panel)));
+        Assert.Contains("Açık sayım 2", Rows(await screen.HtmlAsync(panel)));
     }
 
     [Fact]

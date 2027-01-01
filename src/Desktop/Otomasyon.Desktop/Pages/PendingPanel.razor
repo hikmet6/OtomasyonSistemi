@@ -3,7 +3,7 @@
 @inject ShellLocation Shell
 
 @* Bekleyen İşler: the rows of the web's panel, one line each. *@
-<HomePanel Title="@PendingTexts.Title">
+<HomePanel @ref="panel" Title="@PendingTexts.Title">
     <Head>
         @if (Pending.Total > 0)
         {
@@ -22,6 +22,11 @@
         else if (Pending.Rows.Count == 0)
         {
             <p>@PendingTexts.Nothing</p>
+        }
+        else if (OneReason is { } reason)
+        {
+            @* A dozen times the same sentence would hide that it is one thing that is wrong. *@
+            <p class="desk-panel-error" role="alert">@reason <button type="button" class="desk-small" aria-busy="@(refreshing ? "true" : "false")" @onclick="TryAgainAsync">@PageTexts.TryAgain</button></p>
         }
         else
         {
@@ -55,7 +60,11 @@
 </HomePanel>
 
 @code {
+    private HomePanel panel = default!;
     private bool refreshing;
+
+    /// <summary>Why nothing at all could be read, when that is the same for every row.</summary>
+    private string? OneReason => Pending.Rows.Count > 1 && Pending.Rows.Select(row => row.Error).Distinct().ToList() is [{ } error] ? error : null;
 
     protected override void OnInitialized()
     {
@@ -70,6 +79,15 @@
         refreshing = true;
         await Pending.RefreshAsync();
         refreshing = false;
+    }
+
+    private async Task TryAgainAsync()
+    {
+        await RefreshAsync();
+        if (OneReason is null)
+        {
+            await panel.TakeFocusAsync();
+        }
     }
 
     /// <summary>The screen a row leads to, for its icon: the address without the state it opens in.</summary>
