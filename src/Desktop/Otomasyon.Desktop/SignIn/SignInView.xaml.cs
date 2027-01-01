@@ -123,6 +123,8 @@ internal sealed partial class SignInView : UserControl
                 WaitForApproval(attempt, notKept);
                 break;
             case SignInStatus.ServerNotReached or SignInStatus.NoAnswer:
+            // For a moment only: whoever has a button that tries again keeps it, and does not type the password anew.
+            case SignInStatus.ComputerNotRead when step is WaitingCard or NotReachedCard:
                 SayNotReached(attempt, result.Text!);
                 break;
             case SignInStatus.NoRoom:

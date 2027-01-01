@@ -311,6 +311,28 @@ public sealed class SignInViewTests
         await ProgramStage.UntilAsync(() => stage.Workspaces.Front is not null, "the workspace");
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task When_it_cannot_be_read_at_a_further_try_the_next_one_needs_no_password_either(bool isWaiting) => ProgramStage.RunAsync(async stage =>
+    {
+        stage.Server.Answer = (_, _) => isWaiting ? Device(DeviceStatus.Pending) : throw new HttpRequestException("bağlantı yok");
+        var again = isWaiting ? "Onaylandı, yeniden dene" : "Yeniden dene";
+        var seen = Open(stage);
+        Type(seen, "ayse");
+        seen.Press("Giriş yap");
+        await ProgramStage.UntilAsync(() => seen.Buttons.Contains(again), "the further try");
+
+        stage.Computer.CannotRead = true;
+        seen.Press(again);
+        await ProgramStage.UntilAsync(() => seen.Texts.Contains(DesktopTexts.ComputerNotRead), "the word about the computer");
+
+        stage.Computer.CannotRead = false;
+        stage.Server.Answer = null;
+        seen.Press(again);
+        await ProgramStage.UntilAsync(() => stage.Workspaces.Front is not null, "the workspace");
+    });
+
     [Fact]
     public Task For_a_fourth_person_it_says_why_there_is_no_room_where_one_can_be_closed() => ProgramStage.RunAsync(async stage =>
     {
