@@ -3,7 +3,7 @@
 @* The head of every paper that names the company (A4Page has its style): the name, the location when there is one, and the logo beside them. *@
 @if (Brand.LogoAddress is { } logo)
 {
-    <div class="slip-company slip-branded"><img src="@logo" alt="" /><div><b>@Name</b>@Place</div></div>
+    <div class="slip-company slip-branded"><img src="@logo" alt="" @onload="() => Drawn(logo, true)" @onerror="() => Drawn(logo, false)" /><div><b>@Name</b>@Place</div></div>
 }
 else
 {
@@ -20,5 +20,34 @@ else
 
     private RenderFragment? Place => BranchName is null ? null : @<div>@BranchName</div>;
 
-    protected override Task OnInitializedAsync() => Brand.RefreshAsync();
+    [CascadingParameter]
+    private A4Page? Sheet { get; set; }
+
+    /// <summary>Whether the brand could be read; null until the answer is there.</summary>
+    private bool? read;
+
+    /// <summary>The address the browser has drawn or given up.</summary>
+    private (string Address, bool Shown)? picture;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Tell();
+        read = await Brand.RefreshAsync();
+        Tell();
+    }
+
+    private void Drawn(string address, bool shown)
+    {
+        picture = (address, shown);
+        Tell();
+    }
+
+    /// <summary>The sheet is not printed before the logo is on it, and says when it cannot come.</summary>
+    private void Tell()
+    {
+        var logo = Brand.LogoAddress;
+        Sheet?.LogoIs(
+            pending: read is null || (logo is not null && picture?.Address != logo),
+            missing: logo is null ? read == false : picture is { Shown: false });
+    }
 }

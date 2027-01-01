@@ -54,7 +54,7 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
             logo.Property(l => l.CompanyId).ValueGeneratedNever();
             logo.Property(l => l.Content).IsRequired();
             logo.Property(l => l.ContentType).HasMaxLength(20).IsUnicode(false).IsRequired();
-            logo.Property(l => l.ContentHash).HasMaxLength(64).IsFixedLength().IsUnicode(false).IsRequired();
+            logo.Property(l => l.ContentHash).IsConcurrencyToken().HasMaxLength(64).IsFixedLength().IsUnicode(false).IsRequired();
             logo.HasOne<Company>().WithOne().HasForeignKey<CompanyLogoRow>(l => l.CompanyId).OnDelete(DeleteBehavior.Restrict);
         });
 

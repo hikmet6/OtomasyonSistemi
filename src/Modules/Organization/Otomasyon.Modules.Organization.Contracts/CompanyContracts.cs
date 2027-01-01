@@ -55,8 +55,11 @@ public sealed record SaveCompanyRequest(
     string? TaxNumber = null,
     byte[]? RowVersion = null);
 
-/// <summary>A picture for the logo; what it is, its bytes say: no name and no type is taken from the sender.</summary>
-public sealed record SaveCompanyLogoRequest(byte[]? Content);
+/// <summary>
+/// A picture for the logo; what it is, its bytes say: no name and no type is taken from the sender. It replaces the logo of
+/// <see cref="SeenHash"/> (null: there was none) and is refused with 409 when another one stands.
+/// </summary>
+public sealed record SaveCompanyLogoRequest(byte[]? Content, string? SeenHash = null);
 
 /// <summary>The logo for a document made on the server: PNG or JPEG, proven when it was saved.</summary>
 public sealed record CompanyLogo(byte[] Content, string ContentType, string Hash);

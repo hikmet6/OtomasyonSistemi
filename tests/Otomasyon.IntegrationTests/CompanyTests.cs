@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Identity.Contracts;
@@ -52,7 +54,7 @@ public sealed class CompanyTests
 
         using var refused = await other.PutAsJsonAsync(Url, new SaveCompanyRequest("Başka"), Ct);
         using var logo = await other.PutAsJsonAsync(LogoUrl, new SaveCompanyLogoRequest(Pictures.Png(10, 10)), Ct);
-        using var removal = await other.DeleteAsync(LogoUrl, Ct);
+        using var removal = await other.DeleteAsync($"{LogoUrl}/abc", Ct);
         Assert.Equal([HttpStatusCode.Forbidden, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden], [refused.StatusCode, logo.StatusCode, removal.StatusCode]);
 
         var shorter = await SaveAsync(admin, new("Örnek", " "));
@@ -91,12 +93,19 @@ public sealed class CompanyTests
             Assert.Equal(["nosniff"], answer.Headers.GetValues("X-Content-Type-Options"));
             Assert.Equal(["default-src 'none'; sandbox; frame-ancestors 'none'"], answer.Headers.GetValues("Content-Security-Policy"));
             Assert.Equal((true, TimeSpan.FromDays(365)), (answer.Headers.CacheControl!.Private, answer.Headers.CacheControl.MaxAge));
+            Assert.False(answer.Headers.Contains("Set-Cookie")); // what a browser may keep holds no session
+        }
+
+        using (var data = await admin.GetAsync(Url, Ct))
+        {
+            Assert.True(data.Headers.CacheControl!.NoStore);
+            Assert.Contains(data.Headers.GetValues("Set-Cookie"), c => c.StartsWith("otomasyon.oturum=", StringComparison.Ordinal));
         }
 
         Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(png)), first.Hash);
         Assert.Equal(before with { Logo = first }, await ReadAsync(admin));
 
-        var second = await PutLogoAsync(admin, jpeg);
+        var second = await PutLogoAsync(admin, jpeg, first.Hash);
         using var old = await admin.GetAsync($"{LogoUrl}/{first.Hash}", Ct);
         Assert.Equal((HttpStatusCode.NotFound, "image/jpeg"), (old.StatusCode, second.ContentType));
 
@@ -109,13 +118,44 @@ public sealed class CompanyTests
 
         for (var i = 0; i < 2; i++)
         {
-            using var removed = await admin.DeleteAsync(LogoUrl, Ct);
+            using var removed = await admin.DeleteAsync($"{LogoUrl}/{second.Hash}", Ct);
             Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
         }
 
         Assert.Equal(before, await ReadAsync(admin));
         using var gone = await admin.GetAsync($"{LogoUrl}/{second.Hash}", Ct);
         Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+    }
+
+    /// <summary>A window that is open since before another logo was saved neither replaces nor removes what it never showed.</summary>
+    [Fact]
+    public async Task Only_the_logo_that_was_seen_is_replaced_or_removed()
+    {
+        await using var factory = new OtomasyonApiFactory();
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (png, jpeg) = (Pictures.Png(10, 10), Pictures.Jpeg(30, 10));
+        var seen = await PutLogoAsync(admin, png);
+        var standing = await PutLogoAsync(admin, jpeg, seen.Hash);
+        Assert.Equal(standing, await PutLogoAsync(admin, jpeg, seen.Hash)); // sent again after a lost answer
+
+        using var fromNone = await admin.PutAsJsonAsync(LogoUrl, new SaveCompanyLogoRequest(png), Ct);
+        using var fromOld = await admin.PutAsJsonAsync(LogoUrl, new SaveCompanyLogoRequest(png, seen.Hash), Ct);
+        using var removal = await admin.DeleteAsync($"{LogoUrl}/{seen.Hash}", Ct);
+
+        Assert.Equal([HttpStatusCode.Conflict, HttpStatusCode.Conflict, HttpStatusCode.Conflict], [fromNone.StatusCode, fromOld.StatusCode, removal.StatusCode]);
+        Assert.Equal(standing, (await ReadAsync(admin)).Logo);
+    }
+
+    /// <summary>An answer a browser keeps outlives the session: only an address that names its bytes may have one.</summary>
+    [Fact]
+    public async Task Only_the_logo_may_be_kept_by_a_browser()
+    {
+        await using var factory = new OtomasyonApiFactory();
+
+        var kept = factory.Services.GetServices<EndpointDataSource>().SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
+            .Where(e => e.Metadata.GetMetadata<ResponseCacheAttribute>() is not null).Select(e => e.RoutePattern.RawText);
+
+        Assert.Equal(["/api/company/logo/{hash}"], kept.Distinct());
     }
 
     [Fact]
@@ -143,9 +183,9 @@ public sealed class CompanyTests
         return (await answer.Content.ReadFromJsonAsync<CompanyDetails>(Ct))!;
     }
 
-    private static async Task<CompanyLogoInfo> PutLogoAsync(HttpClient client, byte[] content)
+    private static async Task<CompanyLogoInfo> PutLogoAsync(HttpClient client, byte[] content, string? seen = null)
     {
-        using var answer = await client.PutAsJsonAsync(LogoUrl, new SaveCompanyLogoRequest(content), Ct);
+        using var answer = await client.PutAsJsonAsync(LogoUrl, new SaveCompanyLogoRequest(content, seen), Ct);
         Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
         return (await answer.Content.ReadFromJsonAsync<CompanyLogoInfo>(Ct))!;
     }

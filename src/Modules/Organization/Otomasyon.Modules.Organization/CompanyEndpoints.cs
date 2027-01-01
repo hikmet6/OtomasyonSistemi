@@ -41,7 +41,7 @@ internal sealed class CompanyProfileReader(OrganizationDbContext db) : ICompanyP
 internal static class CompanyEndpoints
 {
     private const string StaleMessage = "Firma bilgileri siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
-    private const string LogoRaceMessage = "Logo aynı anda başka biri tarafından değiştirildi; sayfayı yenileyin.";
+    private const string LogoRaceMessage = "Logo bu arada başka biri tarafından değiştirildi; sayfayı yenileyin.";
 
     /// <summary>Room for 1 MB as base64 and a picture that is somewhat too big, which then gets its own message.</summary>
     private const long LogoRequestLimit = 3 * 1024 * 1024;
@@ -57,7 +57,7 @@ internal static class CompanyEndpoints
         var manage = company.MapGroup("").RequireAuthorization(PermissionPolicy.For(OrganizationPermissions.CompanyManage));
         manage.MapPut("/", SaveAsync);
         manage.MapPut("/logo", SaveLogoAsync).WithMetadata(new RequestSizeLimitAttribute(LogoRequestLimit));
-        manage.MapDelete("/logo", RemoveLogoAsync);
+        manage.MapDelete("/logo/{hash}", RemoveLogoAsync);
     }
 
     /// <summary>
@@ -122,14 +122,20 @@ internal static class CompanyEndpoints
             return ApiProblems.Validation("logo", problem!);
         }
 
+        var hash = Convert.ToHexStringLower(SHA256.HashData(request.Content!));
         var logo = await db.CompanyLogos.SingleOrDefaultAsync(cancellationToken);
+        if (logo is not null && logo.ContentHash != request.SeenHash && logo.ContentHash != hash)
+        {
+            return ApiProblems.Conflict(LogoRaceMessage);
+        }
+
         if (logo is null)
         {
             logo = new CompanyLogoRow { CompanyId = await company.GetCompanyIdAsync(cancellationToken) };
             db.CompanyLogos.Add(logo);
         }
 
-        (logo.Content, logo.ContentType, logo.ContentHash) = (request.Content!, type, Convert.ToHexStringLower(SHA256.HashData(request.Content!)));
+        (logo.Content, logo.ContentType, logo.ContentHash) = (request.Content!, type, hash);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -142,11 +148,11 @@ internal static class CompanyEndpoints
         return Results.Ok(new CompanyLogoInfo(logo.ContentHash, logo.ContentType));
     }
 
-    private static async Task<IResult> RemoveLogoAsync(OrganizationDbContext db, CancellationToken cancellationToken)
-    {
-        await db.CompanyLogos.ExecuteDeleteAsync(cancellationToken);
-        return Results.NoContent();
-    }
+    /// <summary>Removes the logo of this hash. None at all is what was asked for; another one stays.</summary>
+    private static async Task<IResult> RemoveLogoAsync(string hash, OrganizationDbContext db, CancellationToken cancellationToken) =>
+        await db.CompanyLogos.Where(l => l.ContentHash == hash).ExecuteDeleteAsync(cancellationToken) == 0 && await db.CompanyLogos.AnyAsync(cancellationToken)
+            ? ApiProblems.Conflict(LogoRaceMessage)
+            : Results.NoContent();
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 }
