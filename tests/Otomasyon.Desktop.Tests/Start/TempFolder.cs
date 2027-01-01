@@ -24,12 +24,12 @@ internal sealed class TempFolder : IDisposable
     public void Dispose()
     {
         var clock = Stopwatch.StartNew();
-        while (true)
+        // Looked at again each time: while the scanner still has a file open that is deleted already, .NET leaves the empty folder there and says nothing.
+        while (Directory.Exists(Path))
         {
             try
             {
                 Directory.Delete(Path, recursive: true);
-                return;
             }
             catch (IOException) when (clock.Elapsed < TimeSpan.FromSeconds(5))
             {
