@@ -1,0 +1,19 @@
+<UserControl x:Class="Otomasyon.Desktop.Start.ProblemCard" x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:app="clr-namespace:Otomasyon.Desktop"
+             xmlns:look="clr-namespace:Otomasyon.Desktop.Look">
+
+    <look:Card x:Name="Card">
+        <look:Card.Buttons>
+            <look:ButtonRow>
+                <Button x:Name="CloseButton" Content="{x:Static app:ProgramTexts.Close}" Style="{DynamicResource QuietButton}" />
+                <Button x:Name="RuntimeButton" Content="{x:Static app:ProgramTexts.ToMicrosoft}" />
+                <Button x:Name="AgainButton" Content="{x:Static app:ProgramTexts.TryAgain}" IsDefault="True" Style="{DynamicResource MainButton}" />
+            </look:ButtonRow>
+        </look:Card.Buttons>
+
+        <look:Note x:Name="Note" />
+    </look:Card>
+
+</UserControl>
