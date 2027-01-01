@@ -5,6 +5,7 @@ using Otomasyon.Desktop.Core.Settings;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui.Auth;
+using Otomasyon.Web.Ui.Identity;
 
 namespace Otomasyon.Desktop.Core.Sessions;
 
@@ -34,6 +35,9 @@ public sealed class DesktopSignIn
         logger = logs.CreateLogger<DesktopSignIn>();
         sessionLogger = logs.CreateLogger<DesktopSession>();
     }
+
+    /// <summary>What this computer is called on the administrator's Cihazlar screen: there somebody has to find it who is to approve it.</summary>
+    public string ComputerName => DeviceNames.HintFrom(Channels.DesktopApp, pool.UserAgent);
 
     /// <summary>
     /// Drops what the server knows this computer by, so the next sign-in registers it as a new one. For a computer whose record was revoked because
