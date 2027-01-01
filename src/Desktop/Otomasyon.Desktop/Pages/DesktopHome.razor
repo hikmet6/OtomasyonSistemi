@@ -61,9 +61,7 @@
     protected override async Task OnInitializedAsync()
     {
         Favorites.Changed += Redraw;
-        user = (await AuthState).User;
-        groups = ScreenCatalog.Groups(user.HasPermission);
-        Resolve();
+        await MeetAsync();
         folded = await Preferences.ReadAsync(FoldKey) == Folded;
 
         // As on the web, opening the home view reads the counts again; the workspace starts the service for the person.
@@ -73,6 +71,16 @@
         }
 
         await LoadFavoritesAsync();
+    }
+
+    /// <summary>Also after another sign-in: the pages of a tab stay, this view all day, and the person may see other screens by then.</summary>
+    protected override Task OnParametersSetAsync() => MeetAsync();
+
+    private async Task MeetAsync()
+    {
+        user = (await AuthState).User;
+        groups = ScreenCatalog.Groups(user.HasPermission);
+        Resolve();
     }
 
     private async Task LoadFavoritesAsync()

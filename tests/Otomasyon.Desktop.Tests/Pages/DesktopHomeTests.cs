@@ -1,4 +1,7 @@
+using System.Security.Claims;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
@@ -7,6 +10,7 @@ using Otomasyon.IntegrationTests;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Auth;
 using Otomasyon.Web.Ui.Favorites;
 using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Navigation;
@@ -29,11 +33,25 @@ public sealed class DesktopHomeTests
         var html = await screen.HtmlAsync(await ShowAsync(screen));
 
         var visible = ScreenCatalog.Groups(permissions.Contains);
-        Assert.Equal(visible.SelectMany(group => group.Entries).Select(entry => entry.Route), Regex.Matches(html, """<li class="desk-screen">\s*<a href="([^"]+)">""").Select(match => match.Groups[1].Value));
+        Assert.Equal(RoutesFor(permissions), Routes(html));
         // A group without a screen for this person has no heading either.
         Assert.Equal(visible.Select(group => (group.Group.ToString(), ScreenCatalog.GroupTitle(group.Group))),
             Regex.Matches(html, """<section data-group="([^"]+)" aria-labelledby="(group-\w+)">\s*<h2 id="\2">([^<]+)</h2>""").Select(match => (match.Groups[1].Value, match.Groups[3].Value)));
         Assert.DoesNotContain("data-group=\"Esdegerlik\"", html, StringComparison.Ordinal);
+    }
+
+    /// <summary>In the browser another sign-in loads the page anew. Here the window signs the person in again, and this view stays open all day.</summary>
+    [Fact]
+    public async Task After_another_sign_in_the_screens_are_those_of_the_permissions_now()
+    {
+        var person = new StagePerson(CatalogPermissions.ProductsView);
+        await using var screen = Stage(new StageFavorites(), person: person);
+        var home = await screen.ShowAsync<CascadingAuthenticationState>(new() { [nameof(CascadingAuthenticationState.ChildContent)] = Home });
+        Assert.Equal(RoutesFor(CatalogPermissions.ProductsView), Routes(await screen.HtmlAsync(home)));
+
+        await screen.RunAsync(() => person.SignInAgainAsync(InventoryPermissions.StockView));
+
+        Assert.Equal(RoutesFor(InventoryPermissions.StockView), Routes(await screen.HtmlAsync(home)));
     }
 
     [Fact]
@@ -152,18 +170,50 @@ public sealed class DesktopHomeTests
         return hidden;
     }
 
-    private static ComponentRenderer Stage(StageFavorites favorites, StagePreferences? preferences = null, string[]? permissions = null) =>
+    private static IEnumerable<string> RoutesFor(params string[] permissions) => ScreenCatalog.Groups(permissions.Contains).SelectMany(group => group.Entries).Select(entry => entry.Route);
+
+    private static IEnumerable<string> Routes(string html) => Regex.Matches(html, """<li class="desk-screen">\s*<a href="([^"]+)">""").Select(match => match.Groups[1].Value);
+
+    private static ComponentRenderer Stage(StageFavorites favorites, StagePreferences? preferences = null, string[]? permissions = null, AuthenticationStateProvider? person = null) =>
         PageStage.At("/", permissions ?? [CatalogPermissions.ProductsView], services =>
         {
             services.AddSingleton<IFavoritesClient>(favorites);
             services.AddSingleton<IPreferenceStore>(preferences ?? new StagePreferences());
+            if (person is not null)
+            {
+                services.AddSingleton(person);
+            }
         }, Guid.NewGuid());
+
+    private static RenderFragment Home => page =>
+    {
+        page.OpenComponent<DesktopHome>(0);
+        page.CloseComponent();
+    };
 
     private static Task<HtmlRootComponent> ShowAsync(ComponentRenderer screen) => screen.ShowAsync<DesktopHome>([]);
 
     /// <summary>The words in the rows of a panel, or what stands there instead.</summary>
     private static async Task<string> PanelAsync(ComponentRenderer screen, HtmlRootComponent home, string title) =>
         PageStage.Words(Regex.Match(await screen.HtmlAsync(home), $"""(?s)<h2 id="panel-\w+">{title}</h2>.*?<div class="desk-panel-rows">(.*?)</section>""").Groups[1].Value);
+
+    /// <summary>Stays the same person, whose permissions another sign-in changes.</summary>
+    private sealed class StagePerson(string permission) : AuthenticationStateProvider
+    {
+        private Task<AuthenticationState> state = With(permission);
+
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() => state;
+
+        public Task SignInAgainAsync(string permissionNow)
+        {
+            state = With(permissionNow);
+            NotifyAuthenticationStateChanged(state);
+            return state;
+        }
+
+        private static Task<AuthenticationState> With(string permission) =>
+            Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity([new Claim(UserClaims.Permission, permission)], "test"))));
+    }
 
     private sealed class StagePreferences : IPreferenceStore
     {
