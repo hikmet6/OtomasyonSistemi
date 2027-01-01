@@ -35,7 +35,10 @@ public sealed record QuoteLineInfo(
 
     public IReadOnlyList<QuoteLineInfo> Alternatives { get => alternatives.Items; init => alternatives = new(value); }
 
-    /// <summary>What no order took of the line or its alternatives (Açık miktar), one that is pending counted as taken; null on an alternative.</summary>
+    /// <summary>
+    /// What no order took of the line or its alternatives (Açık miktar), one that is pending counted as taken. Null on an alternative, and
+    /// on every line of a draft or of a revision that a later one sent has ended: only the valid revision is ordered.
+    /// </summary>
     public decimal? OpenQuantity { get; init; }
 
     /// <summary>The internal code of <see cref="OrderProductId"/> today.</summary>

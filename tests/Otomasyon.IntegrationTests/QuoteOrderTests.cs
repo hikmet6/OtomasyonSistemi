@@ -11,6 +11,7 @@ using Otomasyon.Modules.Inventory.Operations;
 using Otomasyon.Modules.Inventory.Orders;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.SharedKernel.Live;
 using static Otomasyon.IntegrationTests.QuoteOrderTestData;
 using static Otomasyon.IntegrationTests.QuoteTestData;
 
@@ -61,7 +62,9 @@ public sealed class QuoteOrderTests(OtomasyonApiFactory factory) : IClassFixture
         Assert.Equal(
             (1, QuoteOrderState.Open, row.Id, row.Code, world.Branch.Id, true, quote.CreatedByName),
             (made.RevisionNo, made.State, made.OrderId, made.OrderCode, made.BranchId, made.Urgent, made.CreatedByName));
-        Assert.Equal([(3m, 87.65m, "EUR"), (4m, 6.5m, "USD")], made.Lines.Select(l => (l.Quantity, l.UnitPrice, l.Currency)));
+        Assert.Equal(
+            [(3m, 87.65m, "EUR", boxed.InternalCode, "Kutu", box.Name), (4m, 6.5m, "USD", other.InternalCode, "Muadil", world.Piece.Name)],
+            made.Lines.Select(l => (l.Quantity, l.UnitPrice, l.Currency, l.Code!, l.Description, l.UnitName)));
         var said = ordered.Events[^1];
         Assert.Equal((QuoteEventKind.Ordered, 1, row.Code, quote.CreatedByName), (said.Kind, said.RevisionNo, said.Note, said.ByName));
 
@@ -96,7 +99,14 @@ public sealed class QuoteOrderTests(OtomasyonApiFactory factory) : IClassFixture
             await ConflictAsync(blocked, QuoteOrdering.RevisionOpenMessage);
         }
 
+        // Of the draft nothing is open yet; the revision before it still is the valid one.
+        Assert.All(revised.Current.Lines, l => Assert.Null(l.OpenQuantity));
+        Assert.Equal([6m, 0m], (await world.Admin.GetFromJsonAsync<QuoteRevisionInfo>(Address(quote, "revisions/1"), Ct))!.Lines.Select(l => l.OpenQuantity));
+
         var second = await world.Admin.SentAsync(revised);
+        // What was open of R1 ended with R2.
+        Assert.All((await world.Admin.GetFromJsonAsync<QuoteRevisionInfo>(Address(quote, "revisions/1"), Ct))!.Lines, l => Assert.Null(l.OpenQuantity));
+        Assert.Equal([6m], second.Current.Lines.Select(l => l.OpenQuantity));
         // Orders of the first revision keep it "Kısmen", and its lines are no longer to be ordered.
         Assert.Equal(QuoteStatus.PartlyOrdered, second.Status);
         using (var old = await world.Admin.OrderAsync(second, OrderForm(world, second) with { Lines = [new(quote.Current.Lines[0].Id, 1)] }))
@@ -431,16 +441,21 @@ public sealed class QuoteOrderTests(OtomasyonApiFactory factory) : IClassFixture
     [Theory]
     [InlineData("revisions")]
     [InlineData("close")]
+    [InlineData("card")]
     public async Task Of_an_order_and_a_revising_or_closing_at_once_one_is_done(string action)
     {
         var world = await StockWorld.CreateAsync(factory);
         for (var round = 0; round < 8; round++)
         {
             var customer = await world.Admin.CreateCustomerAsync();
-            var quote = await world.SentQuoteAsync(customer, Line(world, await world.BearingAsync()));
+            // Tying is the one action that changes what an order takes: the line has a card already and gets another one.
+            var (before, after) = (await world.BearingAsync(), await world.BearingAsync());
+            var quote = await world.SentQuoteAsync(customer, action == "card" ? Text(world.Piece.Id, "Burç", 10, 9) : Line(world, before));
+            quote = action == "card" ? await ReadAsync(await world.Admin.TieAsync(quote, quote.Current.Lines[0].Id, before.Id)) : quote;
 
             var answers = await StartLine.RunAsync(2, i =>
                 i == 0 ? world.Admin.OrderAsync(quote, OrderForm(world, quote, 6))
+                : action == "card" ? world.Admin.TieAsync(quote, quote.Current.Lines[0].Id, after.Id)
                 : action == "close" ? world.Admin.CloseAsync(quote, new(QuoteCloseKind.Lost))
                 : world.Admin.ActAsync(quote, action, quote.RowVersion));
 
@@ -448,6 +463,13 @@ public sealed class QuoteOrderTests(OtomasyonApiFactory factory) : IClassFixture
             var ordered = answers[0].StatusCode == HttpStatusCode.OK;
             var stands = await world.Admin.QuoteAsync(quote.Id);
             Assert.Equal((ordered ? 1 : 0, ordered ? 1 : 0, null), ((await world.OrdersOfAsync(customer)).Count, stands.Orders.Count, stands.PendingOrder));
+            if (action == "card")
+            {
+                Assert.Equal(ordered ? before.Id : after.Id, stands.Current.Lines[0].OrderProductId);
+                Assert.All(stands.Orders, o => Assert.Equal(before.Id, Assert.Single(o.Lines).ProductId));
+                continue;
+            }
+
             Assert.Equal(ordered, stands.CloseKind is null && stands.DraftRevisionNo is null);
         }
     }
@@ -635,6 +657,60 @@ public sealed class QuoteOrderCutTests(CutOrderApiFactory factory) : IClassFixtu
         Assert.Equal((QuoteStatus.Ordered, null), (done.Status, done.PendingOrder));
         Assert.Equal(done.Orders[0].OrderId, Assert.Single(await world.OrdersOfAsync(candidate)).Id);
         Assert.True((await world.Admin.PartyAsync(candidate)).IsCustomer);
+    }
+
+    /// <summary>Somebody else completes the one that was cut and ties another card, between the two steps of a new order: that one would take a card nobody saw.</summary>
+    [Fact]
+    public async Task A_new_order_goes_on_only_when_it_completed_the_earlier_one_itself()
+    {
+        var world = await StockWorld.CreateAsync(factory);
+        var customer = await world.Admin.CreateCustomerAsync();
+        var (seen, unseen) = (await world.BearingAsync(), await world.BearingAsync());
+        var quote = await world.SentQuoteAsync(customer, Text(world.Piece.Id, "Burç", 10, 9));
+        quote = await ReadAsync(await world.Admin.TieAsync(quote, quote.Current.Lines[0].Id, seen.Id));
+        await CutAsync(OrderCut.AfterPending, () => world.Admin.OrderAsync(quote, OrderForm(world, quote, 6)));
+        var half = await world.Admin.QuoteAsync(quote.Id);
+        factory.Cuts.BeforeSecondStep = async () =>
+        {
+            var done = await ReadAsync(await world.Admin.CompleteAsync(half, half.PendingOrder!.Id));
+            await ReadAsync(await world.Admin.TieAsync(done, done.Current.Lines[0].Id, unseen.Id));
+        };
+
+        await StaleEditTests.AssertStaleAsync(await world.Admin.OrderAsync(half, OrderForm(world, half, 3)), "Teklif");
+
+        Assert.Null(factory.Cuts.BeforeSecondStep);
+        Assert.Equal(seen.Id, Assert.Single(Assert.Single((await world.Admin.QuoteAsync(quote.Id)).Orders).Lines).ProductId);
+        Assert.Single(await world.OrdersOfAsync(customer));
+    }
+
+    /// <summary>An open page that reads in between would show an order that was never cut.</summary>
+    [Fact]
+    public async Task The_other_screens_hear_of_an_order_when_it_is_made_or_cut_and_not_before()
+    {
+        var world = await StockWorld.CreateAsync(factory);
+        var customer = await world.Admin.CreateCustomerAsync();
+        var quote = await world.SentQuoteAsync(customer, Line(world, await world.BearingAsync()));
+        int Heard() => factory.Cuts.Signals.Count(s => s.Topic == LiveTopic.Quotes && s.DocumentId == quote.Id);
+        var (before, meanwhile) = (Heard(), -1);
+        factory.Cuts.Meanwhile = () =>
+        {
+            meanwhile = Heard();
+            return Task.CompletedTask;
+        };
+
+        var part = await world.Admin.OrderedAsync(quote, OrderForm(world, quote, 2));
+        Assert.Equal((before, before + 1), (meanwhile, Heard()));
+
+        await CutAsync(OrderCut.AfterPending, () => world.Admin.OrderAsync(part, OrderForm(world, part, 3)));
+        Assert.Equal(before + 2, Heard());
+        var half = await world.Admin.QuoteAsync(quote.Id);
+        await ReadAsync(await world.Admin.CompleteAsync(half, half.PendingOrder!.Id));
+        Assert.Equal(before + 3, Heard());
+
+        // A refusal takes the row away again, and its quantity was gone for a moment.
+        var left = await world.Admin.QuoteAsync(quote.Id);
+        using var refused = await world.Admin.OrderAsync(left, OrderForm(world, left, 1) with { DeliveryDate = Today.AddDays(-1) });
+        Assert.Equal((HttpStatusCode.BadRequest, before + 4), (refused.StatusCode, Heard()));
     }
 
     /// <summary>"Müşteri değil" was chosen on the card between the order and the conversion: the order stands, so the quote names it.</summary>
