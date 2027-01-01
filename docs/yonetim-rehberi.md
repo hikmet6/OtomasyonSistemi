@@ -382,7 +382,7 @@ sudo otomasyon-admin status
 Görmeniz gereken: `Yöneticiler:` (aktif, PASİF, kilitli, yalnız işyeri ağından) ve cihaz listeleri, her cihazın uzun numarasıyla.
 
 **Cihaz onay bekliyor** (oturum anahtarları kaybolduysa herkeste olur): yönetici adıyla bir kez girmeyi deneyin, `status` ile numarayı bulun.
-Telefon için `--kind phone`, bilgisayar için `--kind desktop`:
+Telefon için `--kind phone`, bilgisayar için `--kind desktop`, `status` cihazın yanında "masaüstü uygulaması" diyorsa `--kind app`:
 ```bash
 sudo otomasyon-admin approve-device CIHAZ_NO --kind desktop
 ```

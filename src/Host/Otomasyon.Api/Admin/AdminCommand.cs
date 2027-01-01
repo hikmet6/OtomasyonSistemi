@@ -27,6 +27,7 @@ internal static class AdminCommand
           status                                       yöneticiler ve cihazlar, ne durumda oldukları
           approve-device <cihaz no> --kind phone       bekleyen cihazı onaylar (telefon)
           approve-device <cihaz no> --kind desktop     bekleyen cihazı onaylar (bilgisayar)
+          approve-device <cihaz no> --kind app         bekleyen cihazı onaylar (masaüstü uygulaması)
           clear-work-network <kullanıcı>               "yalnızca işyeri ağından" kısıtını kaldırır
           activate <kullanıcı>                         kullanıcıyı aktif yapar, kilidini açar
           reset-password <kullanıcı>                   yeni şifre verir; şifre sorulur, komuta yazılmaz
@@ -110,7 +111,15 @@ internal static class AdminCommand
     {
         "phone" => Channels.Phone,
         "desktop" => Channels.Computer,
+        "app" => Channels.DesktopApp,
         _ => null,
+    };
+
+    private static string NameOf(Channels kind) => kind switch
+    {
+        Channels.Phone => "telefon",
+        Channels.DesktopApp => "masaüstü uygulaması",
+        _ => "bilgisayar",
     };
 
     /// <summary>No host: nothing here listens, runs a job or migrates.</summary>
@@ -198,9 +207,9 @@ internal static class AdminCommand
         }
 
         await DevicesAsync("Onay bekleyen cihazlar:", DeviceStatus.Pending, d =>
-            $"onay bekliyor, giriş yapan: {d.RequestedBy ?? "bilinmiyor"}");
+            $"onay bekliyor, {(d.Kind == Channels.DesktopApp ? $"{NameOf(d.Kind)}, " : null)}giriş yapan: {d.RequestedBy ?? "bilinmiyor"}");
         await DevicesAsync("Onaylı cihazlar:", DeviceStatus.Approved, d =>
-            $"{d.Name}, {(d.Kind == Channels.Phone ? "telefon" : "bilgisayar")}, {(d.UserNames.Count == 0 ? "herkese açık" : $"yalnız: {string.Join(", ", d.UserNames)}")}");
+            $"{d.Name}, {NameOf(d.Kind)}, {(d.UserNames.Count == 0 ? "herkese açık" : $"yalnız: {string.Join(", ", d.UserNames)}")}");
         return Done;
 
         async Task DevicesAsync(string title, DeviceStatus wanted, Func<RecoveryDevice, string> describe)
@@ -216,7 +225,7 @@ internal static class AdminCommand
             foreach (var device in devices)
             {
                 await output.WriteLineAsync($"  {device.Id}  {describe(device)}");
-                await output.WriteLineAsync($"      son giriş: {Time(device.LastSeenAt ?? device.CreatedAt)}; tarayıcı: {Plain(device.UserAgent)}");
+                await output.WriteLineAsync($"      son giriş: {Time(device.LastSeenAt ?? device.CreatedAt)}; {(device.Kind == Channels.DesktopApp ? "uygulama" : "tarayıcı")}: {Plain(device.UserAgent)}");
             }
         }
     }

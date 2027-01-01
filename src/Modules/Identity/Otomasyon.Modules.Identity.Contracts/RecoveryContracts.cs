@@ -12,7 +12,10 @@ public interface IAdministratorRecovery
 
     Task<RecoveryStatus> StatusAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Approves a waiting device that an administrator signed in from, as <paramref name="kind"/> and for that administrator alone.</summary>
+    /// <summary>
+    /// Approves a waiting device that an administrator signed in from, as <paramref name="kind"/> and for that administrator alone.
+    /// The desktop app's device is that kind and no other, and a browser's never is.
+    /// </summary>
     Task<RecoveryResult> ApproveDeviceAsync(Guid deviceId, Channels kind, CancellationToken cancellationToken = default);
 
     /// <summary>Lifts "Yalnızca işyeri ağından".</summary>
