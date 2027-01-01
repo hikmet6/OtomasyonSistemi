@@ -1,6 +1,4 @@
-using System.Security.Claims;
 using System.Text.RegularExpressions;
-using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,7 +8,6 @@ using Otomasyon.IntegrationTests;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
-using Otomasyon.Web.Ui.Auth;
 using Otomasyon.Web.Ui.Favorites;
 using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Navigation;
@@ -40,13 +37,13 @@ public sealed class DesktopHomeTests
         Assert.DoesNotContain("data-group=\"Esdegerlik\"", html, StringComparison.Ordinal);
     }
 
-    /// <summary>In the browser another sign-in loads the page anew. Here the window signs the person in again, and this view stays open all day.</summary>
+    /// <summary>This view stays open all day.</summary>
     [Fact]
     public async Task After_another_sign_in_the_screens_are_those_of_the_permissions_now()
     {
         var person = new StagePerson(CatalogPermissions.ProductsView);
-        await using var screen = Stage(new StageFavorites(), person: person);
-        var home = await screen.ShowAsync<CascadingAuthenticationState>(new() { [nameof(CascadingAuthenticationState.ChildContent)] = Home });
+        await using var screen = PageStage.At("/", add: services => services.AddSingleton<AuthenticationStateProvider>(person));
+        var home = await StagePerson.ShowAsync<DesktopHome>(screen, []);
         Assert.Equal(RoutesFor(CatalogPermissions.ProductsView), Routes(await screen.HtmlAsync(home)));
 
         await screen.RunAsync(() => person.SignInAgainAsync(InventoryPermissions.StockView));
@@ -174,46 +171,18 @@ public sealed class DesktopHomeTests
 
     private static IEnumerable<string> Routes(string html) => Regex.Matches(html, """<li class="desk-screen">\s*<a href="([^"]+)">""").Select(match => match.Groups[1].Value);
 
-    private static ComponentRenderer Stage(StageFavorites favorites, StagePreferences? preferences = null, string[]? permissions = null, AuthenticationStateProvider? person = null) =>
+    private static ComponentRenderer Stage(StageFavorites favorites, StagePreferences? preferences = null, string[]? permissions = null) =>
         PageStage.At("/", permissions ?? [CatalogPermissions.ProductsView], services =>
         {
             services.AddSingleton<IFavoritesClient>(favorites);
             services.AddSingleton<IPreferenceStore>(preferences ?? new StagePreferences());
-            if (person is not null)
-            {
-                services.AddSingleton(person);
-            }
         }, Guid.NewGuid());
-
-    private static RenderFragment Home => page =>
-    {
-        page.OpenComponent<DesktopHome>(0);
-        page.CloseComponent();
-    };
 
     private static Task<HtmlRootComponent> ShowAsync(ComponentRenderer screen) => screen.ShowAsync<DesktopHome>([]);
 
     /// <summary>The words in the rows of a panel, or what stands there instead.</summary>
     private static async Task<string> PanelAsync(ComponentRenderer screen, HtmlRootComponent home, string title) =>
         PageStage.Words(Regex.Match(await screen.HtmlAsync(home), $"""(?s)<h2 id="panel-\w+">{title}</h2>.*?<div class="desk-panel-rows">(.*?)</section>""").Groups[1].Value);
-
-    /// <summary>Stays the same person, whose permissions another sign-in changes.</summary>
-    private sealed class StagePerson(string permission) : AuthenticationStateProvider
-    {
-        private Task<AuthenticationState> state = With(permission);
-
-        public override Task<AuthenticationState> GetAuthenticationStateAsync() => state;
-
-        public Task SignInAgainAsync(string permissionNow)
-        {
-            state = With(permissionNow);
-            NotifyAuthenticationStateChanged(state);
-            return state;
-        }
-
-        private static Task<AuthenticationState> With(string permission) =>
-            Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity([new Claim(UserClaims.Permission, permission)], "test"))));
-    }
 
     private sealed class StagePreferences : IPreferenceStore
     {

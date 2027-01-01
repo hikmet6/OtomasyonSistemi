@@ -1,13 +1,16 @@
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Desktop.Pages;
 using Otomasyon.Desktop.Tests.Tabs;
 using Otomasyon.IntegrationTests;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Web.Ui.Catalog;
 using Otomasyon.Web.Ui.Navigation;
 using Otomasyon.Web.Ui.Pages;
+using Otomasyon.Web.Ui.Pages.Roles;
 using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.Desktop.Tests.Pages;
@@ -159,11 +162,31 @@ public sealed class TabRootTests
         Assert.False(await frame.Page.MayLeaveAsync());
     }
 
+    /// <summary>A session ends after hours, and the window signs the same person in again. What was typed on the page must still be there.</summary>
+    [Fact]
+    public async Task Another_sign_in_leaves_the_page_as_it_is_while_the_person_may_see_it()
+    {
+        var person = new StagePerson(IdentityPermissions.RolesManage);
+        await using var screen = PageStage.At("/roller", add: services => services.AddSingleton<AuthenticationStateProvider>(person));
+        var root = await StagePerson.ShowAsync<TabRoot>(screen, Parameters(new StageFrame()));
+        var page = Assert.Single(screen.Parts<RolesPage>());
+
+        await screen.RunAsync(() => person.SignInAgainAsync(IdentityPermissions.RolesManage, CatalogPermissions.ProductsView));
+
+        Assert.Same(page, Assert.Single(screen.Parts<RolesPage>()));
+
+        await screen.RunAsync(() => person.SignInAgainAsync(CatalogPermissions.ProductsView));
+        Assert.Empty(screen.Parts<RolesPage>());
+        Assert.Contains(PageTexts.NotAllowed, await screen.HtmlAsync(root), StringComparison.Ordinal);
+    }
+
     private static async Task<string> ShowAsync(ComponentRenderer screen, StageFrame frame, Action<Exception>? failed = null) =>
-        await screen.HtmlAsync(await screen.ShowAsync<TabRoot>(new()
-        {
-            [nameof(TabRoot.Frame)] = frame,
-            [nameof(TabRoot.Failed)] = failed ?? (exception => Assert.Fail(exception.ToString())),
-            [nameof(TabRoot.Drawn)] = () => { },
-        }));
+        await screen.HtmlAsync(await screen.ShowAsync<TabRoot>(Parameters(frame, failed)));
+
+    private static Dictionary<string, object?> Parameters(StageFrame frame, Action<Exception>? failed = null) => new()
+    {
+        [nameof(TabRoot.Frame)] = frame,
+        [nameof(TabRoot.Failed)] = failed ?? (exception => Assert.Fail(exception.ToString())),
+        [nameof(TabRoot.Drawn)] = () => { },
+    };
 }
