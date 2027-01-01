@@ -102,6 +102,25 @@ public sealed class TabsTests
         Assert.Equal(expected, seen);
     }
 
+    [Theory]
+    [InlineData(State.UnderMouse, false)]
+    [InlineData(State.Pressed, false)]
+    [InlineData(State.Usual, true)]
+    public async Task Its_icon_and_its_name_stay_where_they_are_when_it_is_pointed_at_or_chosen(State state, bool chosen)
+    {
+        var (before, after) = await LookThread.RunAsync(() => (Places(State.Usual, false), Places(state, chosen)));
+
+        Assert.Equal(before, after);
+
+        static (Point Icon, Point Name) Places(State state, bool chosen)
+        {
+            var tab = new TabHeader { Title = "Stok Kartları", Icon = Icons.Material.Filled.Inventory2, IsSelected = chosen };
+            Themed.Show(tab);
+            States.Put(tab, state);
+            return (Box(Themed.Part<MaterialIcon>(tab, "Picture"), tab).TopLeft, Box(Themed.Part<TextBlock>(tab), tab).TopLeft);
+        }
+    }
+
     [Fact]
     public async Task The_cross_is_a_button_of_its_own_that_closes_this_tab_and_chooses_nothing()
     {
@@ -297,6 +316,27 @@ public sealed class TabsTests
         Assert.DoesNotContain(12, before);
         Assert.Contains(12, after);
         Assert.Contains(0, after);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    [InlineData(2)]
+    public async Task The_line_of_the_tab_before_it_does_not_show_beside_the_chosen_one(double scale)
+    {
+        var (beforeChosen, beforeOther, line) = await LookThread.RunAsync(() =>
+        {
+            var stage = new ContentControl { Resources = Themed.Theme, Style = (Style)Themed.Theme["Ground"], Content = Strip(3, chosen: 1) };
+            var picture = Picture.Of(stage, new Size(628, 36), scale);
+            return (Around(picture, 200), Around(picture, 600), Themed.Colour("LineOnNavyBrush"));
+        });
+
+        Assert.DoesNotContain(line, beforeChosen);
+        Assert.Contains(line, beforeOther);
+
+        List<Color> Around(Picture picture, double edge) => [.. Enumerable.Range((int)(edge * scale) - 4, 8).Select(x => picture[x, (int)(20 * scale)])];
     }
 
     [Theory]

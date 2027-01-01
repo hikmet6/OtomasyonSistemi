@@ -66,15 +66,14 @@
                 <ControlTemplate TargetType="look:TabHeader">
                     <Grid Background="Transparent">
                         <!-- Joined to the bar of the page below it: round above, straight to the lower edge. -->
-                        <Border Margin="0,5,0,0" Background="{TemplateBinding Background}" CornerRadius="6,6,0,0">
-                            <DockPanel Margin="7,0,2,0">
-                                <look:MaterialIcon x:Name="Picture" DockPanel.Dock="Left" Width="18" Icon="{TemplateBinding Icon}" />
-                                <Button x:Name="Cross" DockPanel.Dock="Right" VerticalAlignment="Center" Command="{TemplateBinding CloseCommand}"
-                                        CommandParameter="{TemplateBinding CommandParameter}" Content="{x:Static icons:Icons+Material+Filled.Close}" Style="{StaticResource TabCrossOnNavy}"
-                                        ToolTip="{x:Static look:LookTexts.CloseTab}" Visibility="Collapsed" />
-                                <TextBlock x:Name="Name" Margin="4,0,6,0" VerticalAlignment="Center" Text="{TemplateBinding Title}" TextTrimming="CharacterEllipsis" />
-                            </DockPanel>
-                        </Border>
+                        <Border x:Name="Ground" Margin="0,5,0,0" Background="{TemplateBinding Background}" CornerRadius="6,6,0,0" />
+                        <DockPanel Margin="7,5,2,0">
+                            <look:MaterialIcon x:Name="Picture" DockPanel.Dock="Left" Width="18" Icon="{TemplateBinding Icon}" />
+                            <Button x:Name="Cross" DockPanel.Dock="Right" VerticalAlignment="Center" Command="{TemplateBinding CloseCommand}"
+                                    CommandParameter="{TemplateBinding CommandParameter}" Content="{x:Static icons:Icons+Material+Filled.Close}" Style="{StaticResource TabCrossOnNavy}"
+                                    ToolTip="{x:Static look:LookTexts.CloseTab}" Visibility="Collapsed" />
+                            <TextBlock x:Name="Name" Margin="4,0,6,0" VerticalAlignment="Center" Text="{TemplateBinding Title}" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
                         <Border x:Name="Divider" Width="1" Height="17" Margin="0,5,0,0" HorizontalAlignment="Right" VerticalAlignment="Center" Background="{StaticResource LineOnNavyBrush}" />
                     </Grid>
                     <ControlTemplate.Triggers>
@@ -89,10 +88,11 @@
                         <Trigger SourceName="Cross" Property="Visibility" Value="Visible">
                             <Setter TargetName="Name" Property="Margin" Value="4,0,-1,0" />
                         </Trigger>
-                        <!-- A tab with a ground of its own ends with it. -->
+                        <!-- A tab with a ground of its own ends with it, and covers the line of the tab before it. -->
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Cross" Property="Visibility" Value="Visible" />
                             <Setter TargetName="Divider" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="Ground" Property="Margin" Value="-1,5,0,0" />
                         </Trigger>
                         <!-- Who comes with the keyboard has no mouse to bring it out. -->
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
@@ -102,6 +102,7 @@
                             <Setter TargetName="Cross" Property="Visibility" Value="Visible" />
                             <Setter TargetName="Cross" Property="Style" Value="{StaticResource TabCross}" />
                             <Setter TargetName="Divider" Property="Visibility" Value="Collapsed" />
+                            <Setter TargetName="Ground" Property="Margin" Value="-1,5,0,0" />
                         </Trigger>
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
