@@ -29,6 +29,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="$(UpdateKeyFile)" LogicalName="masaustu-imza.pub.pem" Condition="Exists('$(UpdateKeyFile)')" />
+    <!-- Set by deploy/masaustu-paket.sh when the package is made for one server. -->
+    <AssemblyMetadata Include="ServerAddress" Value="$(ServerAddress)" Condition="'$(ServerAddress)' != ''" />
     <!-- The licences of what goes out with the program ask that their text goes along. -->
     <None Include="..\..\..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="Otomasyon.Desktop.Tests" />
