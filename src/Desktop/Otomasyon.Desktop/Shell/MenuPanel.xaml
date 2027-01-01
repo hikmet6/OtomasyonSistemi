@@ -16,7 +16,8 @@
                      PreviewKeyDown="OnSearchKey" TextChanged="OnSearch" />
             <TextBlock x:Name="Nothing" DockPanel.Dock="Top" Margin="16,4" AutomationProperties.LiveSetting="Polite" Style="{DynamicResource QuietText}"
                        Text="{x:Static shell:FrameTexts.NoSuchScreen}" Visibility="Collapsed" />
-            <TreeView x:Name="Tree" Margin="4,0,4,4" AutomationProperties.Name="{x:Static shell:FrameTexts.Menu}" KeyDown="OnTreeKey" MouseUp="OnRelease" PreviewMouseDown="OnPress" />
+            <TreeView x:Name="Tree" Margin="4,0,4,4" AutomationProperties.Name="{x:Static shell:FrameTexts.Menu}" GotKeyboardFocus="OnTreeFocus" KeyDown="OnTreeKey"
+                      MouseUp="OnRelease" PreviewMouseDown="OnPress" />
         </DockPanel>
     </look:SharpBorder>
 

@@ -96,7 +96,7 @@ public sealed class PagesTests
         // The keyboard is where there is something to do.
         var before = page.Focused;
         stage.Settle();
-        Assert.Same(place.Reopen, FocusManager.GetFocusedElement(FocusManager.GetFocusScope(place.Reopen)));
+        Assert.Same(place.Reopen, stage.Asked());
         Assert.Equal(before, page.Focused);
         Hand.Click(place.Reopen);
         Assert.Equal((1, true, false, TabMark.Starting), (page.Reloads, page.IsVisible, place.Problem.IsVisible, MarkOf(view, tab)));
@@ -119,14 +119,14 @@ public sealed class PagesTests
         var front = tabs.OpenNew("/hareketler")!;
         stage.PageOf(front).Arrive();
         stage.Settle();
-        ShellStage.Asked(view);
+        stage.Asked();
 
         stage.PageOf(tabs.Home).Stand(TabProblem.ProcessEnded);
         stage.Settle();
-        Assert.Null(ShellStage.Asked(view));
+        Assert.Null(stage.Asked());
         stage.PageOf(front).Stand(TabProblem.ProcessEnded);
         stage.Settle();
-        Assert.Same(PlaceOf(stage.PageOf(front)).Reopen, ShellStage.Asked(view));
+        Assert.Same(PlaceOf(stage.PageOf(front)).Reopen, stage.Asked());
     });
 
     [Fact]

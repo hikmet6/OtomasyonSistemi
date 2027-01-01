@@ -65,6 +65,10 @@ internal static class Hand
         LookThread.DoEvents();
     }
 
+    /// <summary>Tells an element what WPF tells it when the keyboard comes to it.</summary>
+    public static void Give(UIElement element) =>
+        element.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, oldFocus: null, newFocus: element) { RoutedEvent = Keyboard.GotKeyboardFocusEvent });
+
     /// <summary>Presses a key on an element that has the keyboard.</summary>
     public static void Press(Key key, UIElement element) => Do(element, () =>
     {

@@ -28,6 +28,7 @@ internal sealed class ShellStage : IDisposable
     private readonly TestLogs logs = new();
     private readonly Dictionary<WorkspaceTab, StandInPage> pages = [];
     private readonly List<UIElement> shown = [];
+    private IInputElement? asked;
 
     private ShellStage()
     {
@@ -89,6 +90,7 @@ internal sealed class ShellStage : IDisposable
     {
         var view = new WorkspaceView(Core, workspace, Version, tab => pages[tab] = new StandInPage(tab, workspace.TabServices));
         var ground = new ContentControl { Resources = Themed.Theme, Style = (Style)Themed.Theme["Ground"], Content = view };
+        ground.AddHandler(Keyboard.PreviewGotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) => asked = e.NewFocus));
         _ = new NoWindow { RootVisual = ground };
         Themed.Lay(ground, new Size(width, height));
         shown.Add(ground);
@@ -97,15 +99,12 @@ internal sealed class ShellStage : IDisposable
 
     public StandInPage PageOf(WorkspaceTab tab) => pages[tab];
 
-    /// <summary>
-    /// Who wanted the keyboard first since this was asked the last time. Without a window nobody gets it; WPF only notes the first who asks for it.
-    /// </summary>
-    public static IInputElement? Asked(WorkspaceView view)
+    /// <summary>Who wanted the keyboard last, and nobody any more once this was asked. Without a window WPF gives it to none, but it says each time who is to have it.</summary>
+    public IInputElement? Asked()
     {
-        var scope = FocusManager.GetFocusScope(view);
-        var asked = FocusManager.GetFocusedElement(scope);
-        FocusManager.SetFocusedElement(scope, null);
-        return asked;
+        var last = asked;
+        asked = null;
+        return last;
     }
 
     /// <summary>What was begun comes to its end: what is being read, and then what waits for the thread.</summary>

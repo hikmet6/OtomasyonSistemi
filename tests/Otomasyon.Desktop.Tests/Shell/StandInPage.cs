@@ -6,8 +6,19 @@ using Otomasyon.Desktop.Tests.Core;
 namespace Otomasyon.Desktop.Tests.Shell;
 
 /// <summary>The inside of a tab without a browser. It does what the test says, as <see cref="TabView"/> does it, and writes down what the frame asks of it.</summary>
-internal sealed class StandInPage(WorkspaceTab tab, IServiceProvider services) : FrameworkElement, ITabView
+internal sealed class StandInPage : FrameworkElement, ITabView
 {
+    private readonly WorkspaceTab tab;
+    private readonly IServiceProvider services;
+
+    public StandInPage(WorkspaceTab tab, IServiceProvider services)
+    {
+        this.tab = tab;
+        this.services = services;
+        // As a web view is.
+        Focusable = true;
+    }
+
     public event Action<string>? TitleChanged;
 
     public event Action<TabLink>? OpenRequested;

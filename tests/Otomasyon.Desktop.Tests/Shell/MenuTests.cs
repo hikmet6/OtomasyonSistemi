@@ -59,12 +59,12 @@ public sealed class MenuTests
         var view = await stage.OpenAsync();
         var page = stage.PageOf(stage.Core.Workspaces.Front!.Tabs.Home);
         Assert.Equal((false, 64, 1302), (view.Menu.IsVisible, LeftOf(page), page.ActualWidth));
-        ShellStage.Asked(view);
+        stage.Asked();
 
         Hand.Click(view.Rail.Menu);
         Assert.Equal((true, 64, 280, 344, 1022), (view.Menu.IsVisible, LeftOf(view.Menu), view.Menu.ActualWidth, LeftOf(page), page.ActualWidth));
         Assert.True(view.Rail.Menu.PanelOpen);
-        Assert.Same(view.Menu.Search, ShellStage.Asked(view));
+        Assert.Same(view.Menu.Search, stage.Asked());
 
         Hand.Click(view.Rail.Menu);
         Assert.Equal((false, 64, false), (view.Menu.IsVisible, LeftOf(page), view.Rail.Menu.PanelOpen));
@@ -196,6 +196,22 @@ public sealed class MenuTests
         Assert.Equal(behind, MenuPanel.OpensBehind(button, held));
 
     [Fact]
+    public Task From_the_search_the_keyboard_comes_to_a_row_of_the_tree_and_not_to_the_tree_as_a_whole() => ShellStage.RunAsync(async stage =>
+    {
+        var view = await OpenAllAsync(stage);
+        stage.Asked();
+
+        Hand.Give(view.Menu.Tree);
+        Assert.Same(Groups(view)[0], stage.Asked());
+        view.Menu.Search.Text = "müşteri";
+        Hand.Give(view.Menu.Tree);
+        Assert.Same(Groups(view).First(group => group.IsVisible), stage.Asked());
+        Hand.Press(Key.Down, view.Menu.Search);
+        Hand.Give(view.Menu.Tree);
+        Assert.Same(view.Menu.Tree.SelectedItem, stage.Asked());
+    });
+
+    [Fact]
     public Task The_keys_do_in_the_tree_what_the_mouse_does() => ShellStage.RunAsync(async stage =>
     {
         var view = await OpenAllAsync(stage);
@@ -224,10 +240,10 @@ public sealed class MenuTests
         view.ToggleMenu(fromKeyboard: true);
         stage.Settle();
         var before = page.Focused;
-        ShellStage.Asked(view);
+        stage.Asked();
         Hand.Press(Key.Escape, view.Menu.Search);
         Assert.Equal((false, before), (view.Menu.IsVisible, page.Focused));
-        Assert.Same(view.Rail.Menu, ShellStage.Asked(view));
+        Assert.Same(view.Rail.Menu, stage.Asked());
 
         // With the mouse it was in the page.
         Hand.Click(view.Rail.Menu);

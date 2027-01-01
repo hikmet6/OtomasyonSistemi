@@ -157,6 +157,15 @@ internal sealed partial class MenuPanel : UserControl
         }
     }
 
+    /// <summary>While no row is marked WPF gives the keyboard to the tree as a whole, and nobody would see where they are.</summary>
+    private void OnTreeFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (e.NewFocus == Tree)
+        {
+            (Tree.SelectedItem as TreeViewItem ?? branches.Find(branch => branch.Row.Visibility == Visibility.Visible)?.Row)?.Focus();
+        }
+    }
+
     private void OnTreeKey(object sender, KeyEventArgs e)
     {
         if (e.Key is not (Key.Enter or Key.Space) || e.OriginalSource is not TreeViewItem row)
