@@ -6,6 +6,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\Otomasyon.IntegrationTests\ManualTimeProvider.cs" Link="Core\ManualTimeProvider.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Desktop\Otomasyon.Desktop\Otomasyon.Desktop.csproj" />
     <ProjectReference Include="..\..\src\Desktop\Otomasyon.Desktop.Core\Otomasyon.Desktop.Core.csproj" />
   </ItemGroup>

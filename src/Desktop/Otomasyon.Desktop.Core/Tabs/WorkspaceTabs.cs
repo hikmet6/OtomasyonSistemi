@@ -1,0 +1,196 @@
+using System.Collections.ObjectModel;
+using Microsoft.Extensions.Logging;
+using Otomasyon.Web.Ui.Navigation;
+
+namespace Otomasyon.Desktop.Core.Tabs;
+
+/// <summary>
+/// The tabs of a workspace in their order, "Ana Sayfa" first, and the one in front (ADR 0036). Used on the UI thread only, like everything in the
+/// core.
+/// </summary>
+public sealed class WorkspaceTabs : Observable
+{
+    /// <summary>"Ana Sayfa" among them.</summary>
+    public const int Most = 12;
+
+    private readonly ObservableCollection<WorkspaceTab> all;
+    private readonly IUiThread ui;
+    private readonly ILogger logger;
+    private bool shown;
+
+    internal WorkspaceTabs(IUiThread ui, ILogger<WorkspaceTabs> logger)
+    {
+        this.ui = ui;
+        this.logger = logger;
+        Home = new WorkspaceTab(this, TabAddress.Home, isPinned: true);
+        all = [Home];
+        All = new(all);
+        Active = Home;
+    }
+
+    /// <summary>One tab more than there can be was asked for, by the window or by a page; with the sentence for the person.</summary>
+    public event Action<string>? Refused;
+
+    /// <summary>A page has gone to another address, or another tab has come to the front.</summary>
+    internal event Action? Moved;
+
+    public ReadOnlyObservableCollection<WorkspaceTab> All { get; }
+
+    public WorkspaceTab Home { get; }
+
+    /// <summary>The one in front. It stays that while the workspace is locked, and is the one in front again afterwards.</summary>
+    public WorkspaceTab Active { get; private set => Set(ref field, value); }
+
+    public void Activate(WorkspaceTab tab)
+    {
+        ui.Verify();
+        if (tab == Active || !all.Contains(tab))
+        {
+            return;
+        }
+
+        // In this order: no two tabs are shown at a time.
+        Active.Show(false);
+        Active = tab;
+        tab.Show(shown);
+        Moved?.Invoke();
+    }
+
+    /// <summary>The screen of an entry of the menu.</summary>
+    public WorkspaceTab? ShowScreen(ScreenEntry screen) => ShowScreen(screen.Route);
+
+    /// <summary>
+    /// Brings the tab to the front that shows the screen, whatever it is filtered by, or opens one. A tab that has gone on to a page under the screen
+    /// does not count: whoever asks for a screen wants the screen.
+    /// </summary>
+    /// <returns>Null when there is none and no room for one; <see cref="Refused"/> has said so.</returns>
+    public WorkspaceTab? ShowScreen(string route)
+    {
+        if (TabAt(route) is not { } there)
+        {
+            return OpenNew(route);
+        }
+
+        Activate(there);
+        return there;
+    }
+
+    /// <summary>Another tab, whatever is open already.</summary>
+    /// <param name="address">A path of the app with its query; anything else opens nothing.</param>
+    /// <param name="behind">The tab in front stays in front.</param>
+    public WorkspaceTab? OpenNew(string address, bool behind = false)
+    {
+        ui.Verify();
+        if (!TabAddress.IsInApp(address))
+        {
+            return null;
+        }
+
+        if (all.Count == Most)
+        {
+            Refused?.Invoke(DesktopTexts.TooManyTabs);
+            return null;
+        }
+
+        var tab = new WorkspaceTab(this, address, isPinned: false);
+        all.Add(tab);
+        if (!behind)
+        {
+            Activate(tab);
+        }
+
+        return tab;
+    }
+
+    /// <summary>The "+": the home view in a tab like any other, where what is chosen opens in its place.</summary>
+    public WorkspaceTab? OpenEmpty() => OpenNew(TabAddress.Home);
+
+    /// <summary>Closes the tab, unless its page has changes nobody saved and the person stays with them.</summary>
+    /// <returns>Whether it is closed now.</returns>
+    public async Task<bool> CloseAsync(WorkspaceTab tab)
+    {
+        ui.Verify();
+        if (tab.IsPinned || !await tab.MayLeaveAsync())
+        {
+            return false;
+        }
+
+        var place = all.IndexOf(tab);
+        if (place >= 0)
+        {
+            if (tab == Active)
+            {
+                Activate(all[place + 1 < all.Count ? place + 1 : place - 1]);
+            }
+
+            Remove(tab);
+        }
+
+        return true;
+    }
+
+    /// <summary>The questions of all tabs, one after the other. The first "stay" ends it.</summary>
+    internal async Task<bool> MayLeaveAsync()
+    {
+        foreach (var tab in all.ToArray())
+        {
+            if (!await tab.MayLeaveAsync())
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether the workspace is the one in front and open, so that its tab in front is seen.</summary>
+    internal void Show(bool show)
+    {
+        shown = show;
+        Active.Show(show);
+    }
+
+    /// <summary>The workspace closes, and nobody is asked any more.</summary>
+    internal void CloseAll()
+    {
+        Show(false);
+        // One by one: whoever shows them hears of each, and not only that the list was emptied.
+        while (all.Count > 0)
+        {
+            Remove(all[^1]);
+        }
+    }
+
+    /// <summary>
+    /// What is chosen on the pinned home view opens beside it. A link with a query means the screen in that state, so the tab that shows the screen is
+    /// sent there.
+    /// </summary>
+    internal void FollowFromHome(string address)
+    {
+        if (TabAt(address) is { } there && (!TabAddress.HasQuery(address) || there.Address == address || there.GoTo(address)))
+        {
+            Activate(there);
+        }
+        else
+        {
+            OpenNew(address);
+        }
+    }
+
+    internal void PageHasGone() => Moved?.Invoke();
+
+    internal void CannotAsk(Exception exception) => logger.LogError(exception, "A page that was to be closed failed to ask about its unsaved changes.");
+
+    /// <summary>By the path alone, and the one in front before the others.</summary>
+    private WorkspaceTab? TabAt(string address)
+    {
+        var path = TabAddress.PathOf(address);
+        return all.OrderByDescending(tab => tab == Active).FirstOrDefault(tab => TabAddress.PathOf(tab.Address) == path);
+    }
+
+    private void Remove(WorkspaceTab tab)
+    {
+        all.Remove(tab);
+        tab.Close();
+    }
+}

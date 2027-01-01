@@ -1,0 +1,156 @@
+using Microsoft.Extensions.Logging;
+using Otomasyon.Desktop.Core.Live;
+using Otomasyon.Desktop.Core.Sessions;
+using Otomasyon.Desktop.Core.Settings;
+using Otomasyon.Desktop.Core.Tabs;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Web.Ui.Layout;
+using Otomasyon.Web.Ui.Live;
+using Otomasyon.Web.Ui.Notifications;
+using Otomasyon.Web.Ui.Organization;
+using Otomasyon.Web.Ui.Pending;
+
+namespace Otomasyon.Desktop.Core.People;
+
+/// <summary>Why a workspace is locked.</summary>
+public enum LockReason
+{
+    /// <summary>Somebody wanted the computer for another person. The session goes on, so what was running in the workspace ends as it should.</summary>
+    Switched,
+
+    /// <summary>The server no longer takes the session: it ran out, or an administrator ended it.</summary>
+    SessionEnded,
+}
+
+/// <summary>
+/// What one person has open: the session of their last sign-in, one live connection, the tabs and the services all of them share (ADR 0036). Locked,
+/// it stands as it was left, and only that person's password opens it again (<see cref="Workspaces.SignInAsync"/>).
+/// </summary>
+public sealed class Workspace : Observable
+{
+    private static readonly TimeSpan Old = TimeSpan.FromMinutes(1);
+
+    private readonly TimeProvider clock;
+    private readonly WorkspacePerson person;
+    private readonly WorkspaceServices services;
+
+    // Read by every call of a screen, on whatever thread that is made.
+    private volatile DesktopSession session;
+
+    internal Workspace(DesktopHost host, DesktopSettings settings, Func<DesktopSession, ILiveTransport> connect, DesktopSession session, Func<Task> signOut)
+    {
+        this.session = session;
+        clock = host.Clock;
+        person = new WorkspacePerson(session.User);
+        services = new WorkspaceServices(
+            host,
+            person,
+            new WorkspaceAuthClient(signOut),
+            new PersonPreferences(settings, session.User.UserName),
+            new WorkspaceLive(() => connect(this.session), host.Ui),
+            () => new HttpClient(new CurrentSessionHandler(() => this.session)) { BaseAddress = session.Server });
+        Live = services.Get<LiveUpdates>();
+        Pending = services.Get<PendingWork>();
+        Notifications = services.Get<NotificationFeed>();
+        Shell = services.Get<ShellLocation>();
+        Brand = services.Get<CompanyBrand>();
+        Tabs = new WorkspaceTabs(host.Ui, host.Logs.CreateLogger<WorkspaceTabs>());
+        Tabs.Moved += ReadWhatIsOld;
+        Open();
+    }
+
+    /// <summary>As the last sign-in answered.</summary>
+    public CurrentUserResponse User => session.User;
+
+    public WorkspaceTabs Tabs { get; }
+
+    /// <summary>Null while the person is at work in it.</summary>
+    public LockReason? Locked { get; private set => Set(ref field, value); }
+
+    /// <summary>For the web views, which make a scope of it for every page they load.</summary>
+    public IServiceProvider TabServices => services.Tabs;
+
+    /// <summary>The connection as the whole workspace has it; each tab has <see cref="LiveUpdates"/> of its own, which is silent while the tab is hidden.</summary>
+    public LiveUpdates Live { get; }
+
+    public PendingWork Pending { get; }
+
+    public NotificationFeed Notifications { get; }
+
+    public ShellLocation Shell { get; }
+
+    public CompanyBrand Brand { get; }
+
+    /// <summary>Whether the session is this person's, at the server this workspace works with.</summary>
+    internal bool IsOf(DesktopSession other) => (other.Server, other.User.Id) == (session.Server, User.Id);
+
+    /// <summary>Hides what is in it. The pages are not touched, whatever the reason.</summary>
+    internal void Lock(LockReason reason)
+    {
+        if (Locked is null)
+        {
+            Silence();
+            Locked = reason;
+        }
+    }
+
+    /// <summary>
+    /// Opens it with a new session of the same person: the same tabs, the permissions as they are now, and each tab reads once what it missed.
+    /// </summary>
+    /// <returns>The end of the session before, which the server may still know.</returns>
+    internal Task ResumeAsync(DesktopSession next)
+    {
+        Lock(LockReason.Switched);
+        var last = session;
+        session = next;
+        Changed(nameof(User));
+        person.Become(next.User);
+        // Forgotten first, or it would take the same name for the same start and keep the counts of the old permissions.
+        Shell.Stop();
+        Open();
+        return last.CloseAsync();
+    }
+
+    /// <summary>Closes it for good, here in any case and on the server if that answers.</summary>
+    internal async Task CloseAsync()
+    {
+        Silence();
+        Shell.Stop();
+        Tabs.CloseAll();
+        await session.CloseAsync();
+        await services.DisposeAsync();
+    }
+
+    private void Open()
+    {
+        session.Ended += () => Lock(LockReason.SessionEnded);
+        _ = Live.StartAsync(User.UserName);
+        _ = Shell.StartAsync(person.Principal);
+        Locked = null;
+        Tabs.Show(true);
+    }
+
+    private void Silence()
+    {
+        // The tabs first: they are not to hear the connection end, which no person at a screen of theirs would have to be told.
+        Tabs.Show(false);
+        Live.Stop();
+    }
+
+    /// <summary>
+    /// The safety net under the live signals, at the moments the web has it (MainLayout): a page has gone somewhere, or another tab is in front.
+    /// </summary>
+    private void ReadWhatIsOld()
+    {
+        if (Locked is not null)
+        {
+            return;
+        }
+
+        var now = clock.GetUtcNow();
+        // Changes nothing unless the locations could not be read.
+        _ = Shell.StartAsync(person.Principal);
+        _ = Pending.RefreshIfOlderAsync(Old, now);
+        _ = Notifications.RefreshIfOlderAsync(Old, now);
+    }
+}
