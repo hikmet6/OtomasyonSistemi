@@ -110,6 +110,35 @@ public sealed class QuoteLineDiscountTests
         Assert.Equal((200m, 5m, 190m, DiscountSource.Brand, "Marka: SKF"), Said(line));
     }
 
+    /// <summary>"uygula" while the list price is missing or wrong: the price that is typed then gets the customer of now, not the one before.</summary>
+    [Fact]
+    public void Applying_without_a_list_price_waits_for_it()
+    {
+        foreach (var wrong in new decimal?[] { null, 1.23456m })
+        {
+            var line = QuoteLineModel.Of(Card, "TRY", 20m, Skf);
+            line.SetListPrice(wrong);
+            line.Apply(General);
+            line.SetListPrice(200m);
+            Assert.Equal((200m, 10m, 180m, DiscountSource.General, "Genel iskonto"), Said(line));
+
+            line.SetListPrice(wrong);
+            line.Apply(null);
+            line.SetListPrice(100m);
+            Assert.Equal((100m, null, 100m, DiscountSource.None, null), Said(line));
+        }
+    }
+
+    /// <summary>A net price that was written without a list price is the user's: the discount leaves it alone.</summary>
+    [Fact]
+    public void Applying_does_not_wait_over_a_stored_net_price()
+    {
+        var line = new QuoteLineModel(new QuoteLineInfo(Guid.NewGuid(), Card.Id, Card.Code, "6204", "SKF", 1m, Piece.Id, "Adet", null, null, 75m, "TRY", 20m, null, null, false, []));
+        Assert.False(line.Apply(General));
+        line.SetListPrice(100m);
+        Assert.Equal((100m, 25m, 75m, DiscountSource.Manual, null), Said(line));
+    }
+
     /// <summary>An alternative under free text has no unit before its line has one: the price comes with it, and so does the discount.</summary>
     [Theory]
     [InlineData(false)]
@@ -134,10 +163,13 @@ public sealed class QuoteLineDiscountTests
         var ruled = new QuoteLineModel(stored with { DiscountSource = DiscountSource.Brand, DiscountSourceText = "Marka: SKF" });
         var old = new QuoteLineModel(stored);
         var bare = new QuoteLineModel(stored with { DiscountPercent = 0m, NetPrice = 100m });
+        var nearly = new QuoteLineModel(stored with { ListPrice = 1000m, DiscountPercent = 0m, NetPrice = 999.99m }); // too little for a percent, and still typed
 
         Assert.True(ruled.Apply(General));
         Assert.False(old.Apply(General));
         Assert.True(bare.Apply(General));
+        Assert.False(nearly.Apply(General));
+        Assert.Equal(999.99m, nearly.NetPrice);
         Assert.Equal((95m, DiscountSource.Manual), (old.NetPrice, old.DiscountSource));
     }
 

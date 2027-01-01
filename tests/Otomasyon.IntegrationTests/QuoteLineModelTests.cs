@@ -211,6 +211,62 @@ public sealed class QuoteLineModelTests
         Assert.Equal((50m, 60m), (line.DiscountPercent, line.NetPrice));
     }
 
+    /// <summary>3,00 and 1,00 are 66,67 %, which would give 0,9999: the list price written again changes nothing that was typed.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_same_list_price_typed_again_leaves_a_typed_net_price(bool typed)
+    {
+        var line = typed ? QuoteLineModel.Of(Card with { ListPrice = 3m }, "TRY", 20m) : new QuoteLineModel(Stored(list: 3m, percent: 66.67m, net: 1m));
+        line.Know(Card);
+        line.SetNetPrice(1m);
+        line.SetListPrice(null);
+        line.SetListPrice(3m);
+        Assert.Equal((3m, 66.67m, 1m), (line.ListPrice, line.DiscountPercent, line.NetPrice));
+        line.SetUnit(Box); // it still leads
+        Assert.Equal((30m, 66.67m, 10m), (line.ListPrice, line.DiscountPercent, line.NetPrice));
+
+        line.SetListPrice(null);
+        line.SetListPrice(40m); // another one keeps the percent
+        Assert.Equal((66.67m, 13.332m), (line.DiscountPercent, line.NetPrice));
+        line.SetNetPrice(13.333m);
+        line.SetListPrice(null);
+        line.SetNetPrice(null); // taken out by the user: it does not come back
+        line.SetListPrice(40m);
+        Assert.Equal((66.67m, 13.332m), (line.DiscountPercent, line.NetPrice));
+    }
+
+    /// <summary>A mistyped list price leaves the net price of before standing; that one was worked out, not typed, and does not lead.</summary>
+    [Fact]
+    public void A_net_price_nobody_typed_does_not_lead_after_a_wrong_list_price()
+    {
+        var line = QuoteLineModel.Of(Card, "TRY", 20m);
+        line.SetListPrice(1.23456m);
+        line.SetListPrice(300m);
+        Assert.Equal((null, 300m), (line.DiscountPercent, line.NetPrice));
+        line.SetDiscount(10m);
+        line.SetListPrice(1.23456m);
+        line.SetListPrice(null);
+        line.SetListPrice(200m);
+        Assert.Equal((10m, 180m), (line.DiscountPercent, line.NetPrice));
+    }
+
+    /// <summary>A percent nobody can use stops the net price from following, not from going along to the new unit.</summary>
+    [Fact]
+    public void A_net_price_goes_to_the_new_unit_while_the_percent_is_wrong()
+    {
+        var line = QuoteLineModel.Of(Card, "TRY", 20m);
+        line.SetDiscount(10m);
+        line.SetDiscount(150m);
+        line.SetUnit(Box);
+        Assert.Equal((1000m, 150m, 900m), (line.ListPrice, line.DiscountPercent, line.NetPrice));
+        line.SetUnit(Piece);
+        Assert.Equal((100m, 90m), (line.ListPrice, line.NetPrice));
+        line.SetUnit(Box);
+        line.SetDiscount(20m);
+        Assert.Equal(800m, line.NetPrice);
+    }
+
     [Fact]
     public void A_card_under_a_line_without_a_unit_brings_its_price_with_the_first_one()
     {

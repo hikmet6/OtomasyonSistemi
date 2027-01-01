@@ -25,8 +25,11 @@ public class QuoteOfferModel
     /// <summary>Of the two the user types, the net price leads and the percent follows; otherwise the other way round.</summary>
     private bool netLeads;
 
-    /// <summary>The discount of a list price that was taken out: it comes back with the next one unless another number was typed since.</summary>
-    private (decimal? Percent, bool Kept) discountBefore;
+    /// <summary>
+    /// The discount of a list price that was taken out: it comes back with the next one unless another number was typed since. With the
+    /// same list price a net price that led comes back too, for its rounded percent would give another one.
+    /// </summary>
+    private (decimal? Percent, bool Kept, PriceIn? List, PriceIn? Net) discountBefore;
 
     /// <summary>The card was put on a line that had no unit yet: its price comes with the first one.</summary>
     private bool awaitsUnit;
@@ -53,7 +56,7 @@ public class QuoteOfferModel
         (listGiven, netGiven) = (Given(ListPrice), Given(NetPrice));
         netLeads = ListPrice is { } list && NetPrice is { } net && net != QuoteMath.Net(list, DiscountPercent ?? 0m);
         // A discount nobody says the source of was written before there were any: it is as good as typed.
-        origin = line.DiscountSource == DiscountSource.None && DiscountPercent is > 0m ? (DiscountSource.Manual, null) : (line.DiscountSource, line.DiscountSourceText);
+        origin = line.DiscountSource == DiscountSource.None && (DiscountPercent is > 0m || netLeads) ? (DiscountSource.Manual, null) : (line.DiscountSource, line.DiscountSourceText);
     }
 
     private readonly record struct PriceIn(decimal Price, Guid? Unit);
@@ -98,6 +101,9 @@ public class QuoteOfferModel
     /// <summary>"Marka: SKF"; null without a rule.</summary>
     public string? DiscountSourceText => ListPrice is null ? null : origin.Text;
 
+    /// <summary>The discount of the customer stands ready and comes with the list price, which is missing.</summary>
+    public bool DiscountWaits => ListPrice is null && origin.Source is not (DiscountSource.None or DiscountSource.Manual);
+
     /// <summary>What is wrong with the three prices as they stand.</summary>
     public QuotePriceProblem? PriceProblem => QuoteMath.CheckPrice(ListPrice, DiscountPercent, NetPrice);
 
@@ -134,17 +140,21 @@ public class QuoteOfferModel
         awaitsUnit &= price is null;
         if (price is null)
         {
-            discountBefore = (DiscountPercent, Kept: NetPrice is not { } stood || stood <= before);
+            discountBefore = (DiscountPercent, Kept: !netLeads || NetPrice is not { } stood || stood <= before, Given(before), netLeads ? netGiven : null);
             DiscountPercent = null;
         }
         else if (discountBefore.Kept)
         {
-            (DiscountPercent, discountBefore, netLeads) = (discountBefore.Percent, default, false);
-            FollowDiscount();
+            netLeads = discountBefore.Net is not null && discountBefore.List == listGiven;
+            (DiscountPercent, discountBefore) = (discountBefore.Percent, default);
+            if (!netLeads)
+            {
+                FollowDiscount();
+            }
         }
         else
         {
-            netLeads = DiscountPercent is null && NetPrice is { } net && (before is null || net > before);
+            netLeads = DiscountPercent is null && NetPrice is { } net && (before is null || (netLeads && net > before));
             origin = netLeads ? (DiscountSource.Manual, null) : origin;
             Follow();
         }
@@ -180,6 +190,10 @@ public class QuoteOfferModel
         {
             (awaitsUnit, discountBefore) = (false, default);
             FollowNetPrice();
+        }
+        else
+        {
+            discountBefore.Net = null;
         }
 
         PricesChanged();
@@ -229,7 +243,7 @@ public class QuoteOfferModel
 
     /// <summary>
     /// Gives the line of a card the discount of the customer in the place of the one it has; null takes that away. One written by
-    /// hand stays, and so does a line without a list price or with a wrong one. True when a number of the line changed.
+    /// hand stays. Without a list price, or with a wrong one, it comes with the price typed next. True when a number of the line changed.
     /// </summary>
     public bool Apply(QuoteCardDiscount? discount)
     {
@@ -239,8 +253,15 @@ public class QuoteOfferModel
         }
 
         waiting = discount;
-        if (ListPrice is not { } list || PriceProblem is not null)
+        if (ListPrice is not { } list)
         {
+            // A net price that was written without a list price is no result of a discount: it stands.
+            if (discountBefore.Kept || NetPrice is null)
+            {
+                discountBefore = (OperationTexts.Plain(discount?.Percent), true, null, null);
+                origin = (discount?.Source ?? DiscountSource.None, discount?.SourceText);
+            }
+
             return false;
         }
 
@@ -283,17 +304,22 @@ public class QuoteOfferModel
         (listGiven, netGiven) = (Here(listGiven), Here(netGiven));
         var netStands = netLeads || ListPrice is null;
         var (list, net) = (PriceNow(listGiven, main, isList: true), PriceNow(netGiven, main, isList: false));
-        if ((listGiven is not null && list is null) || (netStands && netGiven is not null && net is null))
+        // A percent or a list price nobody can use gives no net price: then the one that stands goes along.
+        var follows = !netStands && QuoteMath.CheckPrice(list, DiscountPercent, null) is null;
+        if ((listGiven is not null && list is null) || (!follows && netGiven is not null && net is null))
         {
             unitUnknown = true;
             return;
         }
 
         ListPrice = list;
-        if (netStands)
+        if (!follows)
         {
             NetPrice = net;
-            FollowNetPrice();
+            if (netStands)
+            {
+                FollowNetPrice();
+            }
         }
         else if (NetPrice is not null)
         {
