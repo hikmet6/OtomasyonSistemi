@@ -24,7 +24,9 @@ public sealed class Workspaces : Observable
 
     // Sessions that are being signed out while the person goes on already; the end of the program waits for them too.
     private readonly List<Task> closing = [];
-    private bool signingIn;
+
+    // The sign-in that waits for its answer, or the last one that did.
+    private Task signingIn = Task.CompletedTask;
 
     // Moves on when everything is closed: a sign-in that waited for its answer then belongs to what was closed.
     private int turn;
@@ -53,12 +55,12 @@ public sealed class Workspaces : Observable
     /// Signs in at the server and brings the person's workspace to the front: the one they have here with all its tabs, or a new one. Whoever was in
     /// front is locked.
     /// </summary>
-    public async Task<SignInResult> SignInAsync(string userName, string password)
+    public Task<SignInResult> SignInAsync(string userName, string password)
     {
         host.Ui.Verify();
-        if (signingIn)
+        if (!signingIn.IsCompleted)
         {
-            return SignInResult.Busy();
+            return Task.FromResult(SignInResult.Busy());
         }
 
         // The server takes a name with a blank behind it for the same one, so it has to be the same here too.
@@ -66,26 +68,12 @@ public sealed class Workspaces : Observable
         // Before the server is asked: it would open a session there that finds no place here.
         if (all.Count == Most && !all.Any(workspace => DesktopSettings.SameName.Equals(workspace.User.UserName, userName)))
         {
-            return SignInResult.NoRoom(computerNotKept: false);
+            return Task.FromResult(SignInResult.NoRoom(computerNotKept: false));
         }
 
-        signingIn = true;
-        var begun = turn;
-        try
-        {
-            var result = await signIn.SignInAsync(userName, password);
-            if (result.Session is not { } session || begun == turn && TryOpen(session))
-            {
-                return result;
-            }
-
-            _ = Track(session.CloseAsync());
-            return begun == turn ? SignInResult.NoRoom(result.ComputerNotKept) : SignInResult.NoAnswer();
-        }
-        finally
-        {
-            signingIn = false;
-        }
+        var asking = AskAsync(userName, password);
+        signingIn = asking;
+        return asking;
     }
 
     /// <summary>"Kullanıcı değiştir": locks the workspace in front, and nobody is in front.</summary>
@@ -137,13 +125,19 @@ public sealed class Workspaces : Observable
     }
 
     /// <summary>
-    /// Closes everything and asks nobody: the program ends, or works with another server from now on. All sessions are signed out together; after
-    /// <see cref="LeaveLimit"/> the rest is left to run out.
+    /// Closes everything and asks nobody: the program ends, or works with another server from now on. All sessions are signed out together, and with them
+    /// the one a sign-in on its way may bring; after <see cref="LeaveLimit"/> the rest is left to run out. The next sign-in waits for none of that.
     /// </summary>
     public async Task CloseAllAsync()
     {
         host.Ui.Verify();
         turn++;
+        if (!signingIn.IsCompleted)
+        {
+            _ = Track(signingIn);
+            signingIn = Task.CompletedTask;
+        }
+
         foreach (var workspace in all.ToArray())
         {
             _ = EndAsync(workspace);
@@ -157,6 +151,26 @@ public sealed class Workspaces : Observable
         {
             // Each of them is logged by its session if it comes to nothing.
         }
+    }
+
+    private async Task<SignInResult> AskAsync(string userName, string password)
+    {
+        var begun = turn;
+        var result = await signIn.SignInAsync(userName, password);
+        if (result.Session is not { } session || begun == turn && TryOpen(session))
+        {
+            return result;
+        }
+
+        var signingOut = Track(session.CloseAsync());
+        if (begun == turn)
+        {
+            return SignInResult.NoRoom(result.ComputerNotKept);
+        }
+
+        // Everything was closed meanwhile, and whoever did that waits for this one too.
+        await signingOut;
+        return SignInResult.NoAnswer();
     }
 
     /// <returns>False when there is no room for one more person.</returns>

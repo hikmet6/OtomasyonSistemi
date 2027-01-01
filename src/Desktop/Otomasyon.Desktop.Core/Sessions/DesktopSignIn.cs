@@ -90,8 +90,10 @@ public sealed class DesktopSignIn
     private async Task<SignInResult> ReadAsync(HttpResponseMessage answer, Uri server, int before)
     {
         var body = await ReadBodyAsync(answer);
-        // Whatever the server says of the person, it says too what it knows this computer by.
-        var kept = forgotten != before || body?.DeviceToken is not { Length: > 0 } token || WriteComputer(token);
+        // Whatever the server says of the person, it says too what it knows this computer by. That is not for now any more when the computer was forgotten
+        // meanwhile, or works with another server, whose token would be lost.
+        var isLate = forgotten != before || server != settings.Server;
+        var kept = isLate || body?.DeviceToken is not { Length: > 0 } token || WriteComputer(token);
         var outcome = await LoginAnswer.OutcomeAsync(answer);
         if (outcome != LoginOutcome.Succeeded)
         {

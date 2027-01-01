@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Core.Sessions;
 using Otomasyon.Desktop.Core.Tabs;
+using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Auth;
@@ -409,23 +410,44 @@ public sealed class WorkspacesTests : IDisposable
     });
 
     [Fact]
-    public Task A_sign_in_that_was_waiting_when_everything_was_closed_opens_nothing() => desk.RunAsync(async () =>
+    public Task A_sign_in_that_was_waiting_when_everything_was_closed_opens_nothing_and_is_signed_out_too() => desk.RunAsync(async () =>
     {
         await desk.SignInAsync("ayse");
         var answer = new TaskCompletionSource<HttpResponseMessage?>();
         Server.Answer = (asked, _) => asked.Path == FakeServer.LoginPath ? answer.Task : Task.FromResult<HttpResponseMessage?>(null);
         var late = Workspaces.SignInAsync("mehmet", Desk.Password);
 
-        await Workspaces.CloseAllAsync();
+        var leaving = Workspaces.CloseAllAsync();
+        await desk.IdleAsync();
+        Assert.False(leaving.IsCompleted);
         answer.SetResult(null);
+        await leaving;
+
+        Assert.Empty(Server.Sessions);
+        Assert.Empty(Workspaces.All);
+        Assert.Equal(SignInStatus.NoAnswer, (await late).Status);
+    });
+
+    [Fact]
+    public Task Nobody_waits_for_a_sign_in_at_the_server_before_and_its_late_answer_changes_nothing() => desk.RunAsync(async () =>
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage?>();
+        Server.Answer = (_, _) => answer.Task;
+        var late = Workspaces.SignInAsync("ayse", Desk.Password);
+
+        var closing = Workspaces.CloseAllAsync();
+        desk.Core.Settings.Server = new Uri("https://baska-sunucu.ornek/");
+        Server.Answer = null;
+        var mehmet = await desk.SignInAsync("mehmet");
+        answer.SetResult(FakeServer.Json(new DesktopLoginResponse("GIZLI-SON", "GIZLI-BASKA", FakeServer.Person("ayse"))));
+        await closing;
 
         Assert.Equal(SignInStatus.NoAnswer, (await late).Status);
-        await desk.IdleAsync();
-        Assert.Empty(Workspaces.All);
-        Assert.Empty(Server.Sessions);
-
-        // The program goes on when it was closed for another server.
-        Assert.Equal("mehmet", (await desk.SignInAsync("mehmet")).User.UserName);
+        Assert.Equal((mehmet, null), (Workspaces.Front, mehmet.Locked));
+        Assert.Equal([mehmet], Workspaces.All);
+        Assert.Equal("Bearer GIZLI-SON", Assert.Single(Server.To(FakeServer.LogoutPath)).Authorization);
+        // The one of the server that is worked with now.
+        Assert.Equal("GIZLI-CIHAZ", desk.Computer.Token);
     });
 
     [Fact]
