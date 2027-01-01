@@ -100,12 +100,7 @@ public sealed class StatesTests
             (element.HorizontalAlignment, element.VerticalAlignment) = (HorizontalAlignment.Left, VerticalAlignment.Top);
             var stage = new ContentControl { Resources = Themed.Theme, Style = (Style)Themed.Theme["Ground"], Content = element };
             Themed.Lay(stage, new Size(300, 60), scale);
-
-            // What scrolls cuts off what does not fit, as it should.
-            return Themed.Parts<FrameworkElement>(element)
-                .Where(part => part is not ScrollContentPresenter && LayoutInformation.GetLayoutClip(part) is not null)
-                .Select(part => $"{part.GetType().Name} {part.Name}")
-                .ToList();
+            return Themed.CutOff(element);
         });
 
         Assert.Empty(cut);

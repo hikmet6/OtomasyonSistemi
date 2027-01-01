@@ -45,7 +45,7 @@ public sealed class RailTests
             var button = new RailButton { Content = word, Icon = Icons.Material.Filled.Notifications, Count = 100 };
             var stage = new ContentControl { Resources = Themed.Theme, Style = (Style)Themed.Theme["Ground"], Content = button };
             Themed.Lay(stage, new Size(64, 56), scale);
-            return Themed.Parts<FrameworkElement>(button).Where(part => LayoutInformation.GetLayoutClip(part) is not null).Select(part => part.GetType().Name).ToList();
+            return Themed.CutOff(button);
         });
 
         Assert.Empty(cut);
