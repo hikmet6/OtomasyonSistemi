@@ -63,6 +63,36 @@ public sealed class UpdateWatchTests
         never.SetResult(true);
     });
 
+    /// <summary>On the computer both have one folder, and Velopack clears it after a download. What is still at work there is waited for.</summary>
+    [Fact]
+    public Task The_next_server_is_asked_only_when_the_check_of_the_one_before_has_ended() => ProgramStage.RunAsync(async stage =>
+    {
+        using var first = new UpdateTrial();
+        using var second = new UpdateTrial();
+        first.Offer(UpdateTrial.Newer);
+        second.Offer(UpdateTrial.Older);
+        using var goesOn = new ManualResetEventSlim();
+        stage.Trial = first;
+        stage.Updates.Begin();
+        // The check is held in its own thread, where it says that the download begins.
+        var isHeld = false;
+        Assert.Single(first.Programs).Changed += () =>
+        {
+            isHeld = true;
+            goesOn.Wait(TimeSpan.FromSeconds(20));
+        };
+        await ProgramStage.UntilAsync(() => isHeld, "the download");
+
+        stage.Trial = second;
+        stage.Core.Settings.Server = Other;
+        stage.Updates.Check();
+        await Task.Delay(200);
+        Assert.Empty(second.Server.Requests);
+
+        goesOn.Set();
+        await ProgramStage.UntilAsync(() => stage.Updates.ReadyVersion == UpdateTrial.Older, "the other version");
+    });
+
     [Fact]
     public Task What_the_server_before_had_ready_counts_for_nothing() => ProgramStage.RunAsync(async stage =>
     {

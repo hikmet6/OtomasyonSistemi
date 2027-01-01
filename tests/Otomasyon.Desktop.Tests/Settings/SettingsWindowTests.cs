@@ -1,5 +1,7 @@
 using System.Windows.Controls;
+using Otomasyon.Desktop.Look;
 using Otomasyon.Desktop.Settings;
+using Otomasyon.Desktop.Tests.Look;
 using Otomasyon.Desktop.Tests.Update;
 using Otomasyon.Desktop.Update;
 
@@ -149,7 +151,7 @@ public sealed class SettingsWindowTests
         using var trial = new UpdateTrial();
         stage.Trial = trial;
         var package = trial.Offer(UpdateTrial.Newer);
-        var rest = new TaskCompletionSource();
+        var (more, rest) = (new TaskCompletionSource(), new TaskCompletionSource());
         trial.Server.Before = async (name, answer) =>
         {
             if (name != UpdateTrial.NameOf(UpdateTrial.Newer))
@@ -159,8 +161,11 @@ public sealed class SettingsWindowTests
 
             await FeedServer.WriteHeadAsync(answer, "200 OK", $"Content-Length: {package.Length}");
             await answer.WriteAsync(package.AsMemory(0, 600 * 1024));
+            // Not over the thread of the window, which stands still below.
+            await more.Task.ConfigureAwait(false);
+            await answer.WriteAsync(package.AsMemory(600 * 1024, 500 * 1024));
             await rest.Task;
-            await answer.WriteAsync(package.AsMemory(600 * 1024));
+            await answer.WriteAsync(package.AsMemory(1100 * 1024));
             return true;
         };
         stage.Updates.Begin();
@@ -168,6 +173,14 @@ public sealed class SettingsWindowTests
 
         var seen = Open(stage, "Program");
         Assert.Contains("Yeni sürüm indiriliyor… %40", seen.Texts);
+
+        // The next step is seen, and no screen reader says each of a hundred.
+        var note = seen.All<Note>().Single(note => note.Text.Length > 0);
+        more.SetResult();
+        Assert.True(SpinWait.SpinUntil(() => stage.Updates.Status.Percent > 40, TimeSpan.FromSeconds(20)));
+        ScreenReader.Listens(stage.Updates.PutOff);
+        Assert.Contains("Yeni sürüm indiriliyor… %80", seen.Texts);
+        Assert.False(ScreenReader.Heard(note));
         rest.SetResult();
 
         await ProgramStage.UntilAsync(() => seen.Texts.Contains("Yeni sürüm hazır: 2027.101.903. Program yeniden başlatılınca kurulur."), "the version");

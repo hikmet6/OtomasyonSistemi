@@ -1,7 +1,11 @@
+using System.Reflection;
+using System.Windows;
 using System.Windows.Controls;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Shell;
 using Otomasyon.Desktop.SignIn;
+using Otomasyon.Desktop.Start;
+using Otomasyon.Desktop.Tabs;
 using Otomasyon.Desktop.Tests.Core;
 using Otomasyon.Desktop.Tests.SignIn;
 using Otomasyon.Desktop.Tests.Update;
@@ -60,6 +64,36 @@ public sealed class MainWindowUpdatesTests
         Assert.Empty(run.Stage.Asked);
         Assert.Equal(1, run.Stage.PlacesKept);
         Assert.Equal([UpdateTexts.Restarting, UpdateTexts.RestartingText], run.Seen.Texts);
+    });
+
+    /// <summary>Somebody sits before the sign-in and has typed nothing yet.</summary>
+    [Fact]
+    public Task Who_is_in_the_window_has_it_before_them_again_after_the_restart() => RunAsync(async run =>
+    {
+        // WPF says so only of a window that is open, and keeps the key to it to itself.
+        var key = (DependencyPropertyKey)typeof(Window).GetField("IsActivePropertyKey", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        run.Window.SetValue(key, true);
+        run.Trial.Offer(UpdateTrial.Newer);
+        run.Open();
+
+        await ProgramStage.UntilAsync(() => run.IsClosed, "the end");
+
+        Assert.DoesNotContain("--arkada", Assert.Single(run.Trial.Started));
+    });
+
+    /// <summary>Nobody can work there, and the other version may be the one that can.</summary>
+    [Fact]
+    public Task It_restarts_by_itself_also_where_the_browser_is_missing() => RunAsync(async run =>
+    {
+        run.Stage.Browser = () => Task.FromException(new WebStartException(TabProblem.RuntimeMissing));
+        run.Window.MakeBrowserReady();
+        Assert.Single(run.Seen.All<ProblemCard>());
+        run.Trial.Offer(UpdateTrial.Newer);
+        run.Open();
+
+        await ProgramStage.UntilAsync(() => run.IsClosed, "the end");
+
+        Assert.Single(run.Trial.Started);
     });
 
     /// <summary>Each of them is somebody in the middle of something. When it is over, and not before, the program restarts.</summary>
