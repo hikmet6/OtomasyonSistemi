@@ -10,6 +10,8 @@
     <!-- Above the tabs the strip is free for 5 units. A button beside them, the "+" or the name of a person, is level with their names with a margin of 6 above it. -->
     <Style TargetType="look:TabStripPanel">
         <Setter Property="Background" Value="{StaticResource NavyBrush}" />
+        <!-- The chosen tab covers the line of the one before it. The first has none before it and would cover what stands beside the strip. -->
+        <Setter Property="ClipToBounds" Value="True" />
     </Style>
 
     <Style x:Key="TabCross" TargetType="Button" BasedOn="{StaticResource IconButton}">

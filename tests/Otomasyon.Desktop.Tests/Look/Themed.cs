@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using Otomasyon.Desktop.Look;
 
 namespace Otomasyon.Desktop.Tests.Look;
 
@@ -48,11 +49,11 @@ internal static class Themed
         }
     }
 
-    /// <summary>The parts of an element that stand in less room than they want. What scrolls cuts off what does not fit, as it should.</summary>
+    /// <summary>The parts of an element that stand in less room than they want. What scrolls, a list or the strip of tabs, cuts off what does not fit, as it should.</summary>
     public static List<string> CutOff(FrameworkElement element) =>
     [
         .. Parts<FrameworkElement>(element)
-            .Where(part => part is not ScrollContentPresenter && LayoutInformation.GetLayoutClip(part) is not null)
+            .Where(part => part is not (ScrollContentPresenter or TabStripPanel) && LayoutInformation.GetLayoutClip(part) is not null)
             .Select(part => $"{part.GetType().Name} {part.Name}"),
     ];
 
