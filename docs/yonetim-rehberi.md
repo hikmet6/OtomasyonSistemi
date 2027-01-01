@@ -1,12 +1,13 @@
 # Sunucu kurulum ve yönetim kılavuzu
 
-> **KAYBEDİLMEMESİ GEREKEN ÜÇ ŞEY**
+> **KAYBEDİLMEMESİ GEREKEN DÖRT ŞEY**
 >
 > | Ne | Ne işe yarar | Nerede saklanır |
 > |---|---|---|
 > | Yedeğin **özel anahtarı** (`AGE-SECRET-KEY-1...`) | Yedekleri açar. Kaybolursa **hiçbir yedek açılamaz**. | Parola yöneticisi **ve** dükkan dışında bir kağıt. Sunucuda durmaz. |
 > | **SSH anahtarı** (bilgisayardaki `id_ed25519` dosyası) ve parolası | Sunucuya girmenizi ve yayın yapmanızı sağlar. | Bilgisayarda. Bir kopyası şifreli bir USB bellekte. |
 > | **Sağlayıcı konsolu**: panel girişi, sunucunun kullanıcı adı ve parolası | SSH kapanırsa sunucuya girmenin tek yolu. | Parola yöneticisi. |
+> | **Masaüstü imza anahtarı** (bilgisayardaki `masaustu-imza.pem` dosyası, 8. bölüm) | Bilgisayarlardaki masaüstü programı yalnız bu anahtarın imzaladığı sürümü alır. Kaybolursa program her bilgisayara elle yeniden kurulur. Başkasının eline geçmemeli: sunucuya da girerse bilgisayarlara program koyabilir. | Yayın yaptığınız bilgisayarda. Bir kopyası USB bellekte, kilitli bir yerde. Git'e ve sunucuya konmaz. |
 >
 > Yedek hedefinin (Google hesabı, client ID ve client secret) bilgilerini de parola yöneticisine yazın. Bunlar hiçbir yedeğin içinde yoktur.
 
@@ -144,6 +145,7 @@ Görmeniz gereken: `Derleniyor`, `Paketleniyor`, `Sunucuya gönderiliyor`, ... `
 `Uygulama durduruluyor` yazısından sonra Ctrl-C'ye basmayın.
 
 Adresi her seferinde yazmamak için `deploy/publish.env` dosyasına `OTOMASYON_SSH="root@SUNUCU_IP"` satırını koyabilirsiniz.
+`MASAÜSTÜ PAKETİ YOK` satırı yayını durdurmaz; masaüstü programını istediğinizde 8. bölümdeki adımları yapın.
 
 İlk yöneticinin parolasını okuyun (sunucuda):
 ```bash
@@ -317,6 +319,26 @@ Görmeniz gereken: `YAYIN BAŞARILI`. Açık ekranlarda **Yeni sürüm hazır ·
 - `Sürümün zamanı ... tutmuyor`: bilgisayarın saatini ve saat dilimini düzeltin.
 - Çok uzun süren bir güncellemede sonuna `--wait 1200` (saniye) ekleyin.
 - Yayın, sunucudaki kurulum ve yedek betiklerini güncellemez. Onlar değişirse `scp` ve `server-setup.sh` yinelenir.
+### Masaüstü programını yayınlamak
+Ayrı bir komutu yoktur: `deploy/publish.sh` programın paketini de hazırlar ve sürüme koyar. Kurulu programlar yeni sürümü kendileri alır.
+Yalnız **bir kez**, yayın yaptığınız bilgisayarda, paketi imzalayan anahtarı oluşturun:
+```bash
+deploy/masaustu-paket.sh --anahtar-olustur
+```
+Görmeniz gereken: `İMZA ANAHTARI OLUŞTURULDU.` ve iki iş. İkisini de yapın: açık yarısını GitHub'a gönderin, özel yarısını USB belleğe kopyalayın.
+`Anahtar zaten var` derse yapılacak bir şey yoktur.
+
+`deploy/publish.env` dosyasına sitenin adresini de yazın; yazmazsanız program her bilgisayarda ilk açılışta adresi sorar:
+```
+OTOMASYON_ADRES="https://stok.firma.com.tr"
+```
+Sonra her zamanki gibi yayınlayın.
+Görmeniz gereken: `Masaüstü paketi hazır: sürüm ...`, sonunda `YAYIN BAŞARILI`. Kurulum dosyası `https://stok.firma.com.tr/masaustu/` adresinden iner.
+
+- Gönderilen dosya yaklaşık 60 MB'tan 215 MB'a çıkar. Yükleme hızınız 5 Mbit/s ise 6 dakika, 20 Mbit/s ise 1,5 dakika sürer. İlk seferinde bilgisayarınız ayrıca 250 MB indirir.
+- `No signing parameters provided` uyarısı beklenir: programın satın alınmış bir Windows sertifikası yoktur.
+- Sonuna `--web-only` eklerseniz paket hazırlanmaz, kurulu programlar eski sürümde kalır. Yalnız paket hazırlanamıyorsa ve web'in yayını bekleyemiyorsa kullanın.
+- Sunucu, masaüstü programından önce kurulduysa `scp` ve `server-setup.sh` bir kez yinelenir (3. bölüm). Yoksa `--web-only` ile yapılan yayında paket sunucudan kalkar.
 ### Dün geceki yedek iyi mi?
 ```bash
 sudo otomasyon-backup --status
@@ -415,6 +437,8 @@ Yabancı denemeler onaylı cihazlarınızı kilitlemez; yalnız yeni bir tarayı
 ## 11. Yayın başarısız oldu
 Ekrandaki son satırları okuyun; ne yapılacağını söyler.
 
+- `Masaüstü paketi hazırlanamadı`: sunucuya hiçbir şey gönderilmedi; nedeni üstündeki satırlardadır.
+- `özel yarısı bu bilgisayarda yok`: USB bellekteki `masaustu-imza.pem` dosyasını ekranda yazan yere kopyalayın ve yeniden yayınlayın.
 - `ESKİ SÜRÜM ÇALIŞIYOR`: işiniz sürer. Geliştiriciye günlüğü gönderin.
 - `Bağlantı koptu`: birkaç dakika sonra siteyi açın; açılmıyorsa yeniden yayınlayın.
 - `Uygulama DURDURULMUŞ bırakıldı`: önce düzeltilmiş sürümü yayınlatın. Olmuyorsa ekrandaki `sudo otomasyon-restore --real --release ...` komutunu **aynen** çalıştırın. O yedekten sonra girilenler silinir.

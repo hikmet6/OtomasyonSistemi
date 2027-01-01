@@ -7,7 +7,7 @@ namespace Otomasyon.IntegrationTests;
 /// <summary>
 /// The installable app (issue 16b, K12): the manifest's fields and real icons whose PNG size matches what the manifest
 /// says, a maskable icon, index.html's links to files that exist and a guarded service-worker registration, a published
-/// service worker that never caches nor rewrites <c>/api/</c>, and the API host without <c>UseBlazorFrameworkFiles</c>
+/// service worker that never caches nor rewrites <c>/api/</c> and leaves <c>/masaustu/</c> alone, and the API host without <c>UseBlazorFrameworkFiles</c>
 /// (CLAUDE.md). Reads the files of the repository as text, so the script checks pin their shape, not their behaviour;
 /// <see cref="PwaServingTests"/> asks the real host (fix round N-3).
 /// </summary>
@@ -149,6 +149,16 @@ public sealed partial class PwaManifestTests
         Assert.Contains("integrity: asset.hash", worker, StringComparison.Ordinal);
     }
 
+    /// <summary>Tried in Edge with the published files: the address starts the download, or shows the server's sentence when it has no package.</summary>
+    [Fact]
+    public void The_published_service_worker_leaves_the_desktop_apps_package_to_the_browser()
+    {
+        var worker = File.ReadAllText(Path.Combine(WebRoot, "service-worker.published.js"));
+
+        Assert.Single(Regex.Matches(worker, @"respondWith\("));
+        Assert.Matches(AnswersAllButTheDesktopAppsPackage(), worker);
+    }
+
     [Fact]
     public void The_development_service_worker_caches_nothing_but_lets_a_waiting_version_take_over()
     {
@@ -186,6 +196,9 @@ public sealed partial class PwaManifestTests
 
     [GeneratedRegex(@"if \(address\.origin === self\.origin && \(path === '/api' \|\| path\.startsWith\('/api/'\)\)\) \{\s*return fetch\(event\.request\);\s*\}")]
     private static partial Regex ApiToTheNetwork();
+
+    [GeneratedRegex(@"if \(address\.origin !== self\.origin \|\| !/\^\\/masaustu\(\\/\|\$\)/i\.test\(address\.pathname\)\) \{\s*event\.respondWith\(onFetch\(event\)\);\s*\}")]
+    private static partial Regex AnswersAllButTheDesktopAppsPackage();
 
     [GeneratedRegex(@"self\.addEventListener\('message', event => \{\s*if \(event\.data === 'skipWaiting'\) \{\s*self\.skipWaiting\(\);\s*\}\s*\}\);")]
     private static partial Regex SkipWaitingOnlyOnTheMessage();

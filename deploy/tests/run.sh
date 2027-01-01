@@ -1106,6 +1106,31 @@ release_keeps_five() {
     "20270101-100000 20270104-100000 20270105-100000 20270106-100000 20270107-100000 20270108-100000 "
 }
 
+release_keeps_desktop_package() {
+  local releases
+  setup_server
+  releases="$ROOT/opt/otomasyon/releases"
+  add_release 20270101-100000
+  upload_release
+  release 20270102-100000 # neither has one
+  expect_code 0
+  expect_no_file "$releases/20270102-100000/masaustu"
+  mkdir "$releases/20270102-100000/masaustu"
+  echo first > "$releases/20270102-100000/masaustu/releases.win.json"
+  upload_release
+  release 20270103-100000
+  expect_code 0
+  [[ "$releases/20270103-100000/masaustu/releases.win.json" -ef "$releases/20270102-100000/masaustu/releases.win.json" ]] \
+    || problem "the package was not taken over as a link"
+  mkdir "$FAKE/build/masaustu"
+  echo second > "$FAKE/build/masaustu/releases.win.json"
+  upload_release
+  release 20270104-100000 # brings its own
+  expect_code 0
+  expect_equal "$(cat "$releases"/2027010[34]-100000/masaustu/releases.win.json | tr '\n' ' ')" "first second "
+  expect_equal "$(ls "$releases/20270104-100000/masaustu")" releases.win.json
+}
+
 admin_command() {
   setup_server
   add_release 20270101-100000
@@ -1131,14 +1156,110 @@ not_root() {
 # ---- Publish ----
 
 new_repository() {
+  local notices
   new_server
   REPO="$FAKE/repo"
-  mkdir -p "$REPO/deploy"
-  cp "$DEPLOY/publish.sh" "$REPO/deploy/"
+  mkdir -p "$REPO/deploy/lib" "$REPO/src/Desktop/Otomasyon.Desktop/Update"
+  cp "$DEPLOY/publish.sh" "$DEPLOY/masaustu-paket.sh" "$REPO/deploy/"
+  cp "$DEPLOY/lib/masaustu-imza.sh" "$REPO/deploy/lib/"
+  echo '<PackageVersion Include="Microsoft.AspNetCore.Components.WebView" Version="10.0.99" />' > "$REPO/Directory.Packages.props"
+  for notices in microsoft.{netcore.app.runtime.win-x64,aspnetcore.signalr.client,aspnetcore.components.webview}; do
+    mkdir -p "$FAKE/nuget/$notices/10.0.99"
+    echo "notices of $notices" > "$FAKE/nuget/$notices/10.0.99/THIRD-PARTY-NOTICES.txt"
+  done
+  # Never the key of whoever runs this.
+  unset MASAUSTU_OZEL_ANAHTAR MASAUSTU_ACIK_ANAHTAR MASAUSTU_KIMLIK
+  export USERPROFILE="$FAKE/home"
+  PRIVATE_KEY="$FAKE/home/.otomasyon/masaustu-imza.pem"
+  PUBLIC_KEY="$REPO/src/Desktop/Otomasyon.Desktop/Update/masaustu-imza.pub.pem"
   git init -q --bare "$FAKE/origin.git"
   (cd "$REPO" && git init -q -b main && git config user.name test && git config user.email test@example.com \
     && git config core.autocrlf false && git add . && git commit -qm first && git remote add origin "$FAKE/origin.git" \
     && git push -qu origin main)
+}
+
+add_desktop_key() { # made, committed and pushed
+  "$REPO/deploy/masaustu-paket.sh" --anahtar-olustur > /dev/null || problem "no key was made"
+  (cd "$REPO" && git add "$PUBLIC_KEY" && git commit -qm key && git push -q)
+}
+
+desktop_key() {
+  local before secret
+  new_repository
+  run "$REPO/deploy/masaustu-paket.sh" --anahtar-olustur
+  expect_code 0
+  expect_output "git add src/Desktop/Otomasyon.Desktop/Update/masaustu-imza.pub.pem"
+  secret="$(sed -n 2p "$PRIVATE_KEY")"
+  [[ ${#secret} == 64 ]] || problem "no private key"
+  expect_no_output "$secret"
+  ! grep -rqF "$secret" "$REPO" || problem "the private key is in the repository"
+  before="$(cat "$PRIVATE_KEY" "$PUBLIC_KEY")"
+  run "$REPO/deploy/masaustu-paket.sh" --anahtar-olustur
+  expect_failure
+  expect_output "Anahtar zaten var"
+  rm "$PUBLIC_KEY" # as in another checkout
+  run "$REPO/deploy/masaustu-paket.sh" --anahtar-olustur
+  expect_code 0
+  expect_equal "$(cat "$PRIVATE_KEY" "$PUBLIC_KEY")" "$before"
+  rm "$PRIVATE_KEY" # as on another computer
+  run "$REPO/deploy/masaustu-paket.sh" --anahtar-olustur
+  expect_failure
+  expect_output "Yedeğini (USB bellek)"
+  expect_no_file "$PRIVATE_KEY"
+}
+
+desktop_package() {
+  new_repository
+  add_desktop_key
+  run "$REPO/deploy/masaustu-paket.sh" --adres https://stok.example.com.tr 20270101-090305 "$FAKE/package"
+  expect_code 0
+  expect_equal "$(ls "$FAKE/package" | tr '\n' ' ')" \
+    "Otomasyon-Kurulum.exe OtomasyonMasaustu-2027.101.903-full.nupkg releases.win.json releases.win.json.sig "
+  openssl dgst -sha256 -verify "$PUBLIC_KEY" -signature "$FAKE/package/releases.win.json.sig" "$FAKE/package/releases.win.json" > /dev/null \
+    || problem "the signature is wrong"
+  expect_call "-p:Version=2027.101.903 -p:RuntimeFrameworkVersion=10.0.99"
+  expect_call "-p:ServerAddress=https://stok.example.com.tr"
+  expect_call "--packVersion 2027.101.903"
+  expect_call "--shortcuts Desktop,StartMenuRoot"
+  expect_equal "$(grep -cE '^(our notices|notices of microsoft\.)' "$FAKE/packed-notices")" 4
+}
+
+desktop_package_address() {
+  new_repository
+  add_desktop_key
+  run "$REPO/deploy/masaustu-paket.sh" 20270101-090305 "$FAKE/without"
+  expect_code 0
+  expect_output "program ilk açılışta sorar"
+  expect_no_call "-p:ServerAddress"
+  echo 'OTOMASYON_ADRES="https://stok.example.com.tr"' > "$REPO/deploy/publish.env"
+  run "$REPO/deploy/masaustu-paket.sh" 20270101-090305 "$FAKE/with"
+  expect_code 0
+  expect_call "-p:ServerAddress=https://stok.example.com.tr"
+  : > "$FAKE/calls"
+  for address in http://stok.example.com.tr stok.example.com.tr https://stok.example.com.tr/giris; do
+    run "$REPO/deploy/masaustu-paket.sh" --adres "$address" 20270101-090305 "$FAKE/refused"
+    expect_failure
+    expect_output "https ile başlar"
+  done
+  expect_no_call "dotnet publish"
+}
+
+desktop_package_wrong_key() {
+  new_repository
+  run "$REPO/deploy/masaustu-paket.sh" 20270101-090305 "$FAKE/package"
+  expect_failure
+  expect_output "deploy/masaustu-paket.sh --anahtar-olustur"
+  add_desktop_key
+  mv "$PRIVATE_KEY" "$FAKE/usb"
+  run "$REPO/deploy/masaustu-paket.sh" 20270101-090305 "$FAKE/package"
+  expect_failure
+  expect_output "özel yarısı bu bilgisayarda yok"
+  openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$PRIVATE_KEY"
+  run "$REPO/deploy/masaustu-paket.sh" 20270101-090305 "$FAKE/package"
+  expect_failure
+  expect_output "iki yarısı birbirine ait değil"
+  expect_no_call "dotnet publish"
+  expect_no_file "$FAKE/package"
 }
 
 publish_clean() {
@@ -1151,6 +1272,35 @@ publish_clean() {
   [[ "$content" == *Otomasyon.Api.dll* && "$content" == *release.txt* ]] || problem "archive incomplete"
   [[ "$content" != *Development* ]] || problem "development settings were sent"
   grep -qF "$(sha256sum "$FAKE/uploaded.tar.gz" | cut -d ' ' -f 1 | tr -d '\\')" "$FAKE/calls" || problem "wrong digest"
+}
+
+publish_desktop() {
+  local content
+  new_repository
+  run "$REPO/deploy/publish.sh" owner@server.example
+  expect_code 0 # the web does not wait for the key
+  expect_output "MASAÜSTÜ PAKETİ YOK"
+  expect_output "deploy/masaustu-paket.sh --anahtar-olustur"
+  add_desktop_key
+  run "$REPO/deploy/publish.sh" owner@server.example
+  expect_code 0
+  content="$(tar -tzf "$FAKE/uploaded.tar.gz")"
+  [[ "$content" == *./masaustu/Otomasyon-Kurulum.exe* && "$content" == *./masaustu/releases.win.json.sig* ]] || problem "no package in the archive"
+  run "$REPO/deploy/publish.sh" --web-only owner@server.example
+  expect_code 0
+  content="$(tar -tzf "$FAKE/uploaded.tar.gz")"
+  [[ "$content" == *Otomasyon.Api.dll* && "$content" != *masaustu* ]] || problem "--web-only sent the package"
+}
+
+publish_desktop_fails() {
+  new_repository
+  add_desktop_key
+  touch "$FAKE/fail-package"
+  run "$REPO/deploy/publish.sh" owner@server.example
+  expect_failure
+  expect_output "--web-only"
+  expect_no_call "scp"
+  expect_no_call "ssh"
 }
 
 publish_dirty() {
@@ -1259,9 +1409,16 @@ check "release: archive cannot be unpacked" release_damaged_archive
 check "release: wrong clock" release_wrong_clock
 check "release: damaged upload" release_damaged_upload
 check "release: keeps five" release_keeps_five
+check "release: keeps the package of the desktop app" release_keeps_desktop_package
 check "admin: settings and user" admin_command
 check "every script asks for root" not_root
+check "desktop: key is made once" desktop_key
+check "desktop: package" desktop_package
+check "desktop: package, address of the server" desktop_package_address
+check "desktop: package, no key or a wrong one" desktop_package_wrong_key
 check "publish: clean tree" publish_clean
+check "publish: package of the desktop app" publish_desktop
+check "publish: package of the desktop app fails" publish_desktop_fails
 check "publish: dirty tree" publish_dirty
 check "publish: unpushed commit" publish_unpushed
 check "publish: failure is reported" publish_reports_failure

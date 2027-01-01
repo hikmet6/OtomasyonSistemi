@@ -194,8 +194,23 @@ case "$name" in
       publish)
         output="$(option -o "$@")"
         mkdir -p "$output/wwwroot"
-        touch "$output/Otomasyon.Api.dll" "$output/Otomasyon.Api.runtimeconfig.json" "$output/wwwroot/index.html"
-        echo '{"Password":"Gelistirme-123"}' > "$output/appsettings.Development.json"
+        if [[ "$2" == */Otomasyon.Desktop.csproj ]]; then
+          echo "our notices" > "$output/THIRD-PARTY-NOTICES.txt"
+        else
+          touch "$output/Otomasyon.Api.dll" "$output/Otomasyon.Api.runtimeconfig.json" "$output/wwwroot/index.html"
+          echo '{"Password":"Gelistirme-123"}' > "$output/appsettings.Development.json"
+        fi
+        ;;
+      nuget) printf 'global-packages: %s/\r\n' "$FAKE/nuget" ;;
+      vpk)
+        if flag fail-package; then echo "vpk failed" >&2; exit 1; fi
+        cp "$(option --packDir "$@")/THIRD-PARTY-NOTICES.txt" "$FAKE/packed-notices"
+        output="$(option --outputDir "$@")"
+        package="$(option --packId "$@")"
+        mkdir -p "$output"
+        printf '{"Assets":[{"PackageId":"%s"}]}' "$package" > "$output/releases.win.json"
+        touch "$output/RELEASES" "$output/assets.win.json" "$output/$package-win-Setup.exe" \
+          "$output/$package-$(option --packVersion "$@")-full.nupkg"
         ;;
     esac
     ;;

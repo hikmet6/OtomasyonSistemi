@@ -7,16 +7,23 @@
     <!-- Lets the whole solution build on a computer without Windows too. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <UseWPF>true</UseWPF>
+    <!-- App.xaml gets no Main of its own: the program starts in Program.cs, where Velopack comes first. -->
+    <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Made of icon-512.png of the web application, 16 to 256 pixels. The package has the same one. -->
+    <ApplicationIcon>otomasyon.ico</ApplicationIcon>
     <SatelliteResourceLanguages>tr;en</SatelliteResourceLanguages>
     <!-- The page's files are inside the program (below), not beside it. -->
     <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
+    <!-- The public half of the key that signs updates, made by deploy/masaustu-paket.sh (ADR 0035). Without it the program runs, but does not update itself. -->
+    <UpdateKeyFile Condition="'$(UpdateKeyFile)' == ''">$(MSBuildProjectDirectory)\Update\masaustu-imza.pub.pem</UpdateKeyFile>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.WebView" GeneratePathProperty="true" />
     <PackageReference Include="Microsoft.Web.WebView2" />
     <PackageReference Include="MudBlazor" GeneratePathProperty="true" />
+    <PackageReference Include="Velopack" />
   </ItemGroup>
 
   <ItemGroup>
@@ -24,6 +31,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="$(UpdateKeyFile)" LogicalName="masaustu-imza.pub.pem" Condition="Exists('$(UpdateKeyFile)')" />
+    <!-- Set by deploy/masaustu-paket.sh when the package is made for one server. -->
+    <AssemblyMetadata Include="ServerAddress" Value="$(ServerAddress)" Condition="'$(ServerAddress)' != ''" />
+    <!-- The licences of what goes out with the program ask that their text goes along. -->
+    <None Include="..\..\..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToPublishDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="Otomasyon.Desktop.Tests" />
   </ItemGroup>
 

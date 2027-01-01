@@ -135,6 +135,11 @@ tar -xzf "$UPLOAD" --no-same-owner -C "$PARTIAL" \
   || die "Arşivin içeriği eksik; yayın yapılmadı."
 chown -R root:root "$PARTIAL"
 chmod -R u=rwX,go=rX "$PARTIAL"
+# A release without a package of the desktop app keeps the one the computers find here now. Links, not copies: it is large.
+if [[ ! -d "$PARTIAL/masaustu" && -n "$PREVIOUS" && -d "$RELEASES_DIR/$PREVIOUS/masaustu" ]]; then
+  cp -al "$RELEASES_DIR/$PREVIOUS/masaustu" "$PARTIAL/masaustu" \
+    || die "Masaüstü paketi önceki sürümden alınamadı; hiçbir şey değişmedi."
+fi
 
 wait_for_sql || die "Veritabanına ulaşılamadı; hiçbir şey değişmedi."
 # Whatever earlier runs left behind, a release that answers now is a good one.
