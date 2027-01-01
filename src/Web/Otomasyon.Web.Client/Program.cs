@@ -18,7 +18,7 @@ builder.Services.AddAuthorizationCore();
 // Before AddOtomasyonUi, which falls back to no live connection (the desktop app until its adapter comes).
 builder.Services.AddScoped<Otomasyon.Web.Ui.Live.ILiveTransport, BrowserLiveTransport>();
 builder.Services.AddOtomasyonUi();
-builder.Services.AddOtomasyonApiClients(sp => new HttpClient(new SessionExpiryHandler(sp) { InnerHandler = new HttpClientHandler() })
+builder.Services.AddOtomasyonApiClients(sp => new HttpClient(new SessionExpiryHandler(sp.GetRequiredService<ISessionEndListener>) { InnerHandler = new HttpClientHandler() })
 {
     BaseAddress = new Uri(builder.HostEnvironment.BaseAddress),
 });

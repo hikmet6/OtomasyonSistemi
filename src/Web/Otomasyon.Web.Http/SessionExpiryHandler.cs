@@ -1,5 +1,4 @@
 using System.Net;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Otomasyon.Web.Http;
 
@@ -10,7 +9,7 @@ namespace Otomasyon.Web.Http;
 /// taken away); the profile endpoint tells them apart, and a passing fault of that check signs nobody out.
 /// The sign-in endpoints themselves are left alone.
 /// </summary>
-public sealed class SessionExpiryHandler(IServiceProvider services) : DelegatingHandler
+public sealed class SessionExpiryHandler(Func<ISessionEndListener> listener) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -46,8 +45,8 @@ public sealed class SessionExpiryHandler(IServiceProvider services) : Delegating
         }
     }
 
-    // Resolved on demand: the listener itself uses an HttpClient that goes through this handler.
-    private void MarkSignedOut() => services.GetRequiredService<ISessionEndListener>().MarkSignedOut();
+    // Asked for on demand: the listener itself uses an HttpClient that goes through this handler.
+    private void MarkSignedOut() => listener().MarkSignedOut();
 
     private static bool IsAuthCall(Uri? uri) =>
         uri is not null && uri.AbsolutePath.StartsWith("/api/auth/", StringComparison.OrdinalIgnoreCase);
