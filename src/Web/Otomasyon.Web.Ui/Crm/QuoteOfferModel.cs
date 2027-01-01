@@ -55,7 +55,7 @@ public class QuoteOfferModel
     /// <summary>The percent that was meant, and where it came from, when a net price was typed without a list price; of use while that one stands alone.</summary>
     private (decimal? Percent, (DiscountSource Source, string? Text) Origin) covered;
 
-    /// <summary>The discount that comes with the price of the card once there is a unit.</summary>
+    /// <summary>The discount that comes with the price of the card, also when that waits for the first unit.</summary>
     private QuoteCardDiscount? waiting;
 
     public QuoteOfferModel(string currency, decimal? vatRate, Guid? unitId = null) => (Currency, VatRate, UnitId) = (currency, vatRate, unitId);
@@ -263,7 +263,8 @@ public class QuoteOfferModel
         (awaitsUnit, waiting, percentBox, covered) = (UnitId is null && card.ListPrice is not null, discount, null, default);
         if (!TakeCardPrice() && !netLeads)
         {
-            origin = default;
+            // Before the first unit the discount stands ready already: the user may type a list price first.
+            (percent, origin) = awaitsUnit ? Filled(discount) : (percent, default);
         }
     }
 

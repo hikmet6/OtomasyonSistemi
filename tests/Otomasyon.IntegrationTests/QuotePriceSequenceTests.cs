@@ -108,15 +108,14 @@ public sealed class QuotePriceSequenceTests
         /// <summary>The last list price that was one; null when a net price was typed without it.</summary>
         private (decimal Price, Guid? Unit)? list;
 
-        /// <summary>The price of the card comes with the first unit, and its discount with that price unless "uygula" gave one before.</summary>
+        /// <summary>The price of the card comes with the first unit; its discount comes with the first price, whichever that is.</summary>
         private bool awaits;
-        private bool ruleComesWithUnit;
 
         public Run(string start)
         {
             (main, twin) = (Begin(start), Begin(start));
             trace.Add(start);
-            awaits = ruleComesWithUnit = start == "first unit";
+            awaits = start == "first unit";
             rule = start is "card" or "alternative" or "first unit" or "stored rule" ? 7.31m : null;
             net = start switch { "stored net" => (1m, Units[0].Id), "stored alone" => (75m, Units[0].Id), _ => null };
             percent = start is "stored percent" or "stored draft" ? 10m : null;
@@ -317,7 +316,7 @@ public sealed class QuotePriceSequenceTests
             list = list is { Unit: null } other ? (other.Price, unit.Id) : list;
             if (awaits)
             {
-                (awaits, ruleComesWithUnit, list) = (false, false, (Card.PriceFor(unit.Id)!.Value, unit.Id));
+                (awaits, list) = (false, (Card.PriceFor(unit.Id)!.Value, unit.Id));
                 TakePercentToCome();
             }
         }
@@ -338,7 +337,7 @@ public sealed class QuotePriceSequenceTests
             }
 
             Replace();
-            (percent, ruleStands, ruleComesWithUnit) = (null, true, false);
+            (percent, ruleStands) = (null, true);
             if (IsPrice(Offer.ListPrice))
             {
                 That((Offer.DiscountPercent, Offer.DiscountSourceText) == (given, given is { } now ? Rule(now).SourceText : null), "the discount of the customer now stands there");
@@ -355,8 +354,8 @@ public sealed class QuotePriceSequenceTests
             }
         }
 
-        /// <summary>A price was typed before the first unit: that of the card does not come any more, nor does the discount with it.</summary>
-        private void StopsWaiting() => (rule, awaits, ruleComesWithUnit) = (ruleComesWithUnit ? null : rule, false, false);
+        /// <summary>A price was typed before the first unit: that of the card does not come any more; the discount stays.</summary>
+        private void StopsWaiting() => awaits = false;
 
         private void TakePercentToCome()
         {

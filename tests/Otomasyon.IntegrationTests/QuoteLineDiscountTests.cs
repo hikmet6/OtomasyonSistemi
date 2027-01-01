@@ -262,6 +262,51 @@ public sealed class QuoteLineDiscountTests
         Assert.Equal(typed ? (1000m, 8m, 920m, DiscountSource.Manual, null) : (1000m, 5m, 950m, DiscountSource.Brand, "Marka: SKF"), Said(other));
     }
 
+    /// <summary>A list price typed before the line has its first unit gets the discount at once, as on any other card, and keeps it in every unit.</summary>
+    [Fact]
+    public void A_list_price_typed_before_the_first_unit_gets_the_discount_of_the_customer()
+    {
+        var (line, other) = Alternative();
+        other.SetListPrice(200m);
+        Assert.Equal((200m, 5m, 190m, DiscountSource.Brand, "Marka: SKF"), Said(other));
+        line.SetUnit(Box); // a price typed before there was a unit is a price per the first one
+        line.SetUnit(Piece);
+        Assert.Equal((20m, 5m, 19m, DiscountSource.Brand, "Marka: SKF"), Said(other));
+
+        // A net price that was typed and taken back was none.
+        (_, other) = Alternative();
+        other.SetNetPrice(75m);
+        other.SetNetPrice(null);
+        other.SetListPrice(200m);
+        Assert.Equal((200m, 5m, 190m, DiscountSource.Brand, "Marka: SKF"), Said(other));
+    }
+
+    /// <summary>What is written by hand stands in every order of typing, before the first unit and after it.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void What_is_typed_by_hand_before_the_first_unit_stands(bool percent, bool listFirst)
+    {
+        var (line, other) = Alternative();
+        Action[] typing = [() => other.SetListPrice(200m), percent ? () => other.SetDiscount(20m) : () => other.SetNetPrice(160m)];
+        foreach (var type in listFirst ? typing : typing.Reverse())
+        {
+            type();
+        }
+
+        Assert.Equal((200m, 20m, 160m, DiscountSource.Manual, null), Said(other));
+        line.SetUnit(Box);
+        Assert.Equal((200m, 20m, 160m, DiscountSource.Manual, null), Said(other));
+    }
+
+    private static (QuoteLineModel Line, QuoteOfferModel Other) Alternative()
+    {
+        var line = new QuoteLineModel("TRY", 20m) { Description = "Takım" };
+        return (line, line.AddAlternative(Card, Skf));
+    }
+
     [Fact]
     public void A_stored_line_goes_back_with_its_source_and_an_old_one_counts_as_typed()
     {
