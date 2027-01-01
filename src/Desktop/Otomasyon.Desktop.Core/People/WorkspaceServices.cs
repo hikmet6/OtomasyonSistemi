@@ -67,7 +67,7 @@ internal sealed class WorkspaceServices : IAsyncDisposable
     public static IReadOnlyList<Type> OnePerWorkspace { get; } =
     [
         typeof(PendingWork), typeof(PendingLive), typeof(NotificationFeed), typeof(ShellLocation), typeof(LocationPreference), typeof(FavoritesState),
-        typeof(CompanyBrand),
+        typeof(CompanyBrand), typeof(CompanyLogo),
     ];
 
     /// <summary>What the web views make a scope of for every page.</summary>

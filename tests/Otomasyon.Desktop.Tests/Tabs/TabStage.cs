@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
+using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Tabs;
 using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui;
@@ -245,6 +246,7 @@ internal sealed class TabStage
         services.AddAuthorizationCore();
         services.AddOtomasyonUi();
         services.AddOtomasyonApiClients(_ => new HttpClient(new Answers(() => Server())) { BaseAddress = new Uri("https://localhost") });
+        services.AddScoped<CompanyLogo>();
         services.AddCascadingAuthenticationState();
         services.AddSingleton<AuthenticationStateProvider, Somebody>();
         services.AddScoped<Trace>();

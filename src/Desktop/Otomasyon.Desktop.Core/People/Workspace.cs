@@ -57,6 +57,7 @@ public sealed class Workspace : Observable
         Notifications = services.Get<NotificationFeed>();
         Shell = services.Get<ShellLocation>();
         Brand = services.Get<CompanyBrand>();
+        Logo = services.Get<CompanyLogo>();
         Tabs = new WorkspaceTabs(host.Ui, host.Logs.CreateLogger<WorkspaceTabs>());
         Tabs.Moved += ReadWhatIsOld;
         Open();
@@ -83,6 +84,8 @@ public sealed class Workspace : Observable
     public ShellLocation Shell { get; }
 
     public CompanyBrand Brand { get; }
+
+    public CompanyLogo Logo { get; }
 
     /// <summary>Whether it works with this very session.</summary>
     internal bool Has(DesktopSession other) => session == other;
