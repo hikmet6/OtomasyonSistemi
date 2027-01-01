@@ -95,7 +95,7 @@ public sealed class UnhandledErrorsTests : IDisposable
     {
         ui.Run(() =>
         {
-            var window = new Window();
+            var window = new Window { ShowActivated = false };
             window.Show();
             window.Content = new Broken();
         });

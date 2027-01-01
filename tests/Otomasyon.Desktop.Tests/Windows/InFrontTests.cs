@@ -4,12 +4,8 @@ using Otomasyon.Desktop.Windows;
 
 namespace Otomasyon.Desktop.Tests.Windows;
 
-public sealed class InFrontTests : IDisposable
+public sealed class InFrontTests(UiThread ui) : IClassFixture<UiThread>
 {
-    private readonly UiThread ui = new();
-
-    public void Dispose() => ui.Dispose();
-
     [Theory]
     [InlineData(WindowState.Normal)]
     [InlineData(WindowState.Maximized)]
@@ -28,6 +24,7 @@ public sealed class InFrontTests : IDisposable
         ui.Settle();
 
         Assert.Equal((before, true), ui.Run(() => (window.WindowState, window.IsActive)));
+        ui.Run(window.Close);
     }
 
     [Fact]
@@ -48,6 +45,8 @@ public sealed class InFrontTests : IDisposable
         ui.Settle();
 
         Assert.Equal((true, false), ui.Run(() => (window.IsActive, other.IsActive)));
+        ui.Run(other.Close);
+        ui.Run(window.Close);
     }
 
     /// <summary>The window itself takes no keys while the question waits: brought forward alone, the program would look frozen.</summary>
@@ -69,6 +68,8 @@ public sealed class InFrontTests : IDisposable
                 question.Close();
             });
             question.ShowDialog();
+            other.Close();
+            main.Close();
             return active;
         });
 

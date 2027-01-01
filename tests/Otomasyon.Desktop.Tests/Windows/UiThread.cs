@@ -7,9 +7,9 @@ namespace Otomasyon.Desktop.Tests.Windows;
 /// <summary>
 /// A thread as the window has it in the program: an apartment of its own and a dispatcher that runs until the end of the test. It stands on a desktop of
 /// Windows that is never switched to: what a test shows there is as real as anywhere, but nobody sees it, and it takes the keys from nobody who works at this
-/// computer meanwhile.
+/// computer meanwhile. Tests that give a window the focus share one: from the third such thread of a program on, Windows takes two seconds for it there.
 /// </summary>
-internal sealed class UiThread : IDisposable
+public sealed class UiThread : IDisposable
 {
     private const uint AllRights = 0x10000000;
     private const uint ForEver = uint.MaxValue;
