@@ -1,0 +1,217 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text;
+using Microsoft.Extensions.Logging;
+
+namespace Otomasyon.Desktop.Logging;
+
+internal sealed record LogEntry(DateTimeOffset Time, LogLevel Level, string Category, string Message, Exception? Exception);
+
+/// <summary>
+/// Writes what is said on all threads on one of its own, so nobody who says something waits for the disk, the window least of all. While the disk does not take
+/// it, it keeps what comes, up to a bound that the memory can bear, and counts the rest. What comes again and again is counted too, not written.
+/// </summary>
+internal sealed class LogWriter : IDisposable
+{
+    private const int MostWaiting = 10_000;
+    private const int MostAtOnce = 64 * 1024;
+    private const int MostOfOne = 200_000;
+    private static readonly TimeSpan CountSaidAfter = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan NextTry = TimeSpan.FromSeconds(1);
+
+    /// <summary>Somebody who waits for the log is about to end, and is not held up for longer by a disk that does not answer.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(2);
+
+    /// <summary>Entries, and between them marks of those who want everything before them written.</summary>
+    private readonly BlockingCollection<object> waiting = new(MostWaiting);
+
+    private readonly LogFolder files;
+    private readonly TimeProvider clock;
+    private readonly ITimer countIsDue;
+    private readonly Thread thread;
+    private int missing;
+
+    // From here on the writer's thread alone.
+    private readonly StringBuilder text = new();
+    private DateOnly day;
+    private string? last;
+    private DateTimeOffset repeatedAt;
+    private int repeats;
+
+    public LogWriter(string folder, TimeProvider clock)
+    {
+        files = new LogFolder(folder);
+        this.clock = clock;
+        countIsDue = clock.CreateTimer(_ => Offer(new TaskCompletionSource(), TimeSpan.Zero), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        thread = new Thread(Run) { IsBackground = true, Name = "Log" };
+        thread.Start();
+    }
+
+    public void Add(LogEntry entry)
+    {
+        if (!Offer(entry, TimeSpan.Zero))
+        {
+            Interlocked.Increment(ref missing);
+        }
+    }
+
+    /// <summary>Waits until everything said so far is written, a short while at most.</summary>
+    public void WriteOut()
+    {
+        var written = new TaskCompletionSource();
+        if (Offer(written, Patience))
+        {
+            written.Task.Wait(Patience);
+        }
+    }
+
+    public void Dispose()
+    {
+        waiting.CompleteAdding();
+        thread.Join(Patience);
+        countIsDue.Dispose();
+    }
+
+    private bool Offer(object next, TimeSpan patience)
+    {
+        try
+        {
+            return waiting.TryAdd(next, patience);
+        }
+        catch (InvalidOperationException)
+        {
+            return false; // The log has ended; whoever still says something must not notice.
+        }
+    }
+
+    private void Run()
+    {
+        foreach (var next in waiting.GetConsumingEnumerable())
+        {
+            if (next is LogEntry entry)
+            {
+                Take(entry);
+            }
+            else
+            {
+                SayRepeats();
+                Save();
+                ((TaskCompletionSource)next).SetResult();
+            }
+
+            if (waiting.Count == 0 || text.Length >= MostAtOnce)
+            {
+                Save();
+            }
+        }
+
+        SayRepeats();
+        Save();
+        files.Close();
+    }
+
+    private void Take(LogEntry entry)
+    {
+        var today = DateOnly.FromDateTime(entry.Time.DateTime);
+        if (today != day)
+        {
+            SayRepeats();
+            Save();
+
+            // Each file can be read alone: what goes on over midnight stands in the new one in full once more.
+            (day, last) = (today, null);
+        }
+
+        var words = Secrets.TakeOut($"{entry.Level} {entry.Category}: {entry.Message.ReplaceLineEndings(" ")}{Below(entry.Exception)}");
+        if (words.Length > MostOfOne)
+        {
+            words = $"{words[..MostOfOne]} (cut: it had {words.Length} characters)"; // One alone must not fill what the whole log may have.
+        }
+
+        if (words == last)
+        {
+            repeatedAt = entry.Time;
+            if (repeats++ == 0)
+            {
+                countIsDue.Change(CountSaidAfter, Timeout.InfiniteTimeSpan);
+            }
+
+            return;
+        }
+
+        SayRepeats();
+        last = words;
+        Line(entry.Time, words);
+    }
+
+    private void SayRepeats()
+    {
+        if (repeats > 0)
+        {
+            Line(repeatedAt, $"(the entry above came {repeats} times more)");
+            repeats = 0;
+        }
+    }
+
+    private void Save()
+    {
+        if (Interlocked.Exchange(ref missing, 0) is > 0 and var count)
+        {
+            SayRepeats();
+            Line(clock.GetLocalNow(), $"({count} entries are missing here: they came faster than they could be written)");
+            last = null; // "The entry above" is this line now.
+        }
+
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        var bytes = Encoding.UTF8.GetBytes(text.ToString());
+        text.Clear();
+        while (!TryAppend(bytes) && !waiting.IsAddingCompleted)
+        {
+            Thread.Sleep(NextTry);
+        }
+    }
+
+    private bool TryAppend(byte[] bytes)
+    {
+        try
+        {
+            files.Append(day, bytes);
+            return true;
+        }
+        catch (Exception)
+        {
+            // Full, gone, held by another program: there is no place left to say it. The file is opened anew for the next try.
+            files.Close();
+            return false;
+        }
+    }
+
+    private void Line(DateTimeOffset time, string words) =>
+        text.Append(time.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture)).Append(' ').AppendLine(words);
+
+    /// <summary>Set in, so that a line that begins with a time is always an entry.</summary>
+    private static string Below(Exception? exception)
+    {
+        if (exception is null)
+        {
+            return "";
+        }
+
+        string words;
+        try
+        {
+            words = exception.ToString();
+        }
+        catch (Exception failure)
+        {
+            words = $"{exception.GetType()} ({failure.GetType()} while it was put into words)";
+        }
+
+        var newLine = Environment.NewLine + "    ";
+        return newLine + words.ReplaceLineEndings(newLine);
+    }
+}

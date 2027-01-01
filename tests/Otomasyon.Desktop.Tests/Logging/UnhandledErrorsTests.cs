@@ -1,0 +1,189 @@
+using System.Runtime.CompilerServices;
+using System.Windows;
+using System.Windows.Threading;
+using Microsoft.Extensions.Logging;
+using Otomasyon.Desktop.Logging;
+using Otomasyon.Desktop.Tests.Start;
+using Otomasyon.Desktop.Tests.Windows;
+
+namespace Otomasyon.Desktop.Tests.Logging;
+
+public sealed class UnhandledErrorsTests : IDisposable
+{
+    private readonly UiThread ui = new();
+    private readonly RecordingLogger<UnhandledErrors> logger = new();
+    private readonly ManualClock clock = new();
+    private readonly UnhandledErrors errors;
+    private int raised;
+
+    public UnhandledErrorsTests()
+    {
+        errors = new UnhandledErrors(ui.Dispatcher, logger, () => { }, clock);
+        errors.Raised += () =>
+        {
+            Assert.Equal(ui.Dispatcher.Thread, Thread.CurrentThread);
+            raised++;
+        };
+    }
+
+    public void Dispose()
+    {
+        ui.Dispose();
+        errors.Dispose();
+    }
+
+    [Theory]
+    [InlineData("posted")]
+    [InlineData("async")]
+    public void After_an_error_on_the_thread_of_the_window_the_program_goes_on_and_one_event_is_raised(string how)
+    {
+        ui.Dispatcher.BeginInvoke(how == "posted" ? () => throw new InvalidOperationException("deneme") : Later);
+        ui.Settle();
+
+        Assert.Equal(1, raised);
+        var (level, _, exception) = Assert.Single(logger.Entries);
+        Assert.Equal((LogLevel.Error, "deneme"), (level, exception!.Message));
+        Assert.Equal(5, ui.Run(() => 2 + 3));
+
+        static async void Later()
+        {
+            await Task.Yield();
+            throw new InvalidOperationException("deneme");
+        }
+    }
+
+    /// <summary>What the listener shows is what fails, now or when the window draws it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_error_raised_while_an_error_is_shown_does_not_go_round_in_a_circle(bool atOnce)
+    {
+        errors.Raised += () =>
+        {
+            if (raised > 10)
+            {
+                return; // A circle it is then, and the test has to end.
+            }
+
+            if (atOnce)
+            {
+                throw new InvalidOperationException("gösterilemedi");
+            }
+
+            ui.Dispatcher.BeginInvoke(() => throw new InvalidOperationException("gösterilemedi"));
+        };
+
+        ui.Dispatcher.BeginInvoke(() => throw new InvalidOperationException("ilk"));
+        ui.Settle();
+
+        Assert.Equal(1, raised);
+        Assert.Equal(["ilk", "gösterilemedi"], logger.Entries.Select(entry => entry.Exception!.Message));
+    }
+
+    [Fact]
+    public void A_later_error_is_shown_again_and_one_that_comes_at_once_is_only_logged()
+    {
+        foreach (var after in new[] { 0, 1999, 1, 1999, 2000 })
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(after));
+            ui.Dispatcher.BeginInvoke(() => throw new InvalidOperationException("deneme"));
+            ui.Settle();
+        }
+
+        // At 0, 2000 and 5999 milliseconds.
+        Assert.Equal((3, 5), (raised, logger.Entries.Count));
+    }
+
+    /// <summary>WPF tries a layout that failed again and again, as soon as there is nothing else to do.</summary>
+    [Fact]
+    public void A_window_that_cannot_be_drawn_does_not_end_the_program()
+    {
+        ui.Run(() =>
+        {
+            var window = new Window { ShowActivated = false };
+            window.Show();
+            window.Content = new Broken();
+        });
+        ui.Settle();
+
+        Assert.Equal(1, raised);
+        Assert.NotEmpty(logger.Entries);
+        Assert.Equal(5, ui.Run(() => 2 + 3));
+    }
+
+    [Fact]
+    public void A_log_that_fails_does_not_end_the_program_either()
+    {
+        var other = 0;
+        using var ofItsOwn = new UnhandledErrors(ui.Dispatcher, new FailingLogger(), () => { }, clock);
+        ofItsOwn.Raised += () => other++;
+
+        ui.Dispatcher.BeginInvoke(() => throw new InvalidOperationException("deneme"));
+        ui.Settle();
+
+        Assert.Equal((1, 1), (raised, other));
+    }
+
+    [Fact]
+    public async Task The_error_of_a_task_nobody_waited_for_is_logged()
+    {
+        var words = $"kayıp {Guid.NewGuid()}";
+        Lose(words);
+
+        using var late = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        while (!logger.Entries.Any(entry => entry.Exception!.InnerException?.Message == words))
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            await Task.Delay(20, late.Token);
+        }
+
+        Assert.Equal(0, raised);
+
+        // In a method of its own, so that nothing here still holds the task.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void Lose(string words) => new Task(() => throw new InvalidOperationException(words)).RunSynchronously();
+    }
+
+    [Fact]
+    public async Task An_error_on_another_thread_ends_the_program_and_stands_in_the_log_with_all_before_it()
+    {
+        using var temp = new TempFolder();
+        using var program = new ChildProgram(LogProgram.Dies_of_an_error_nobody_caught, temp.Path);
+        await program.EndAsync();
+
+        var lines = LogReader.Lines(Directory.GetFiles(temp.Path, "*.log").Single());
+        var last = Array.FindIndex(lines, line => line.Contains(" Critical ", StringComparison.Ordinal));
+        Assert.Equal(5000, last);
+        Assert.Equal("    System.InvalidOperationException: ölümcül", lines[last + 1]);
+    }
+
+    [Fact]
+    public void After_its_end_it_hears_nothing()
+    {
+        errors.Dispose();
+        bool? handled = null;
+        ui.Dispatcher.UnhandledException += (_, e) => (handled, e.Handled) = (e.Handled, true);
+
+        ui.Dispatcher.BeginInvoke(() => throw new InvalidOperationException("deneme"));
+        ui.Settle();
+
+        Assert.Equal((false, 0), (handled, logger.Entries.Count));
+    }
+
+    private sealed class Broken : FrameworkElement
+    {
+        protected override Size MeasureOverride(Size availableSize) => throw new InvalidOperationException("çizilemez");
+    }
+
+    private sealed class FailingLogger : ILogger<UnhandledErrors>
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            throw new NotSupportedException();
+    }
+}

@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <!-- LibraryImport, the calls into Windows, writes unsafe code of its own. --> <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- No version of the Windows SDK in the target: nothing of WinRT is used, and the SDK's projection alone would add 24 MB to the package. -->
     <TargetFramework>net10.0-windows</TargetFramework>
     <!-- Lets the whole solution build on a computer without Windows too. -->
