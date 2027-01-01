@@ -36,6 +36,16 @@ public sealed class PendingPanelTests
     }
 
     [Fact]
+    public async Task The_sum_is_written_as_the_counts_below_it()
+    {
+        await using var screen = Stage(new CountSummary(Open: 1234, PendingApproval: 0, Stale: 0));
+
+        var html = await screen.HtmlAsync(await ShowAsync(screen, Counting));
+
+        Assert.Equal(["1.234", "1.234"], Regex.Matches(html, "<span class=\"desk-count\">([^<]*)</span>").Select(count => count.Groups[1].Value));
+    }
+
+    [Fact]
     public async Task Work_of_every_location_says_so()
     {
         await using var screen = Stage(affixes: 2);

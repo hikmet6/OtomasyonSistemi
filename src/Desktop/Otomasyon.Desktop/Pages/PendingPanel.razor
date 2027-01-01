@@ -7,7 +7,7 @@
     <Head>
         @if (Pending.Total > 0)
         {
-            <span class="desk-count">@Pending.Total</span>
+            <span class="desk-count">@PendingTexts.CountText(new PendingCount(Pending.Total))</span>
         }
         <span class="desk-panel-place">@Shell.Title</span>
         <button type="button" aria-label="@PageTexts.Refresh" title="@PageTexts.Refresh" aria-busy="@(refreshing ? "true" : "false")" @onclick="RefreshAsync">
