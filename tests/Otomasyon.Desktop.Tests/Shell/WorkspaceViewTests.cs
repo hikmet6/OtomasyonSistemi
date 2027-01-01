@@ -29,6 +29,19 @@ public sealed class WorkspaceViewTests
         Assert.True(stage.PageOf(workspace.Tabs.Active).IsVisible);
     });
 
+    /// <summary>Open, each of them is a window of its own and would stay over the sign-in. No test opens one: what is asked is whether it was told to close.</summary>
+    [Fact]
+    public Task Locked_its_menus_close() => ShellStage.RunAsync(async stage =>
+    {
+        var view = await stage.OpenAsync();
+        ContextMenu[] menus = [view.Person.Menu, view.Strip.Menu];
+        Assert.All(menus, menu => menu.ClearValue(ContextMenu.IsOpenProperty));
+
+        stage.Core.Workspaces.SwitchUser();
+        stage.Settle();
+        Assert.All(menus, menu => Assert.Equal(false, menu.ReadLocalValue(ContextMenu.IsOpenProperty)));
+    });
+
     [Fact]
     public Task The_end_of_the_session_hides_it_as_well() => ShellStage.RunAsync(async stage =>
     {
