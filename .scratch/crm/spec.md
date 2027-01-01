@@ -6,17 +6,24 @@ Firmanın ilgili kişileri ve görüşmeleri kayıtlı olsun; dövizli teklif ha
 
 2027-01-01 sahip kararı: "CRM modülü ve masaüstü uygulaması dışındaki yapılacak modülleri şimdilik iptal ediyoruz."
 
-Kaynaklar: onaylı plan `docs/plan/envanter-mvp-plani.md`, terimler `GLOSSARY.md`, kararlar `docs/adr/0029`, `0030`, `0031`. Sahip soruları: `sorular.md`.
+Kaynaklar: onaylı plan `docs/plan/envanter-mvp-plani.md`, terimler `GLOSSARY.md`, kararlar `docs/adr/0029` - `0033`. Sahip soruları: `sorular.md`.
+
+## Durum
+
+01-11 ve 13 yapıldı. Açık kalanlar: PDF'in Linux'ta denenmesi (issue 06, canlıya geçişte), 375 px telefon denemesi (issue 04) ve son denetim (issue 12).
 
 ## Kapsam
 
 - Firma Kartı: İlgili Kişiler, Aktiviteler, Teklifler.
 - Aday müşteri.
-- Teklif: satır başına döviz, liste fiyatı, iskonto, net fiyat, KDV, alternatif kalem, serbest metin satırı.
+- Teklif: satır başına döviz, liste fiyatı, iskonto, net fiyat, KDV, alternatif kalem, serbest metin satırı; bilgi kuru.
+- Müşteriye özel iskonto (genel yüzde, marka ve kategori istisnası).
 - Gönderme, revizyon, kapatma, geçmiş.
 - Sunucuda üretilen PDF ve Teklif Ayarları.
 - Siparişe çevirme; teklif listesi, Excel ve ana sayfa.
-- Teslim edilen satışa kuru sonradan elle girme.
+- Teslim edilen satışa kuru sonradan elle girme (Kur gir, "Kur yok").
+- Yöneticinin girdiği Genel Kur ve kur yazılan yerlerde önerisi.
+- Firma Bilgileri ve logo.
 
 ## Kapsam dışı
 
@@ -41,6 +48,11 @@ Ayrıntı: `sorular.md`.
 - S45: seçilen satır ve miktarlar sipariş olur, kalan açık kalır.
 - S46: teklif stok ayırmaz.
 - S47: kayıp nedeni isteğe bağlı.
+- S72: müşteriye özel iskonto; genel yüzde, marka ya da kategori istisnası, en özeli geçerli.
+- Genel kuru yönetici girer; önerilir, elle değiştirilebilir.
+- S75: teklif PDF'inde müşterinin adresi yazar.
+- S76: firma adı ayarlardan değişir, her yerde aynı görünür.
+- S78: logo sonradan değiştirilebilir.
 
 ## İş maddeleri
 
