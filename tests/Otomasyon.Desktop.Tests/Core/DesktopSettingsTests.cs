@@ -177,6 +177,21 @@ public sealed class DesktopSettingsTests : IDisposable
         Assert.Equal(["ayse"], settings.Names);
     }
 
+    [Theory]
+    [InlineData("http://sunucu.ornek.com")]
+    [InlineData("https://ayse:GIZLI-SIFRE@sunucu.ornek.com")]
+    public void An_address_that_is_not_as_safe_cannot_be_set_and_the_one_before_it_stays(string address)
+    {
+        var settings = Start();
+        settings.Server = new Uri("https://sunucu.ornek.com:8443/");
+
+        var refused = Assert.Throws<ArgumentException>(() => settings.Server = new Uri(address));
+
+        Assert.DoesNotContain("GIZLI", refused.ToString(), StringComparison.Ordinal);
+        Assert.Equal(new Uri("https://sunucu.ornek.com:8443/"), settings.Server);
+        Assert.Equal(settings.Server, Start().Server);
+    }
+
     [Fact]
     public void A_disk_that_takes_nothing_stops_nobody()
     {

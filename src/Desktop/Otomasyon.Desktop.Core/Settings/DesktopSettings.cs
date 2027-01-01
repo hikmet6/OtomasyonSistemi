@@ -43,11 +43,17 @@ public sealed class DesktopSettings
     }
 
     /// <summary>Null until somebody gave one.</summary>
+    /// <exception cref="ArgumentException">It is none that <see cref="ServerAddress"/> reads: the passwords could go out where anybody can read them.</exception>
     public Uri? Server
     {
         get => server;
         set
         {
+            if (value is not null && !ServerAddress.TryRead(value.OriginalString, out value, out var problem))
+            {
+                throw new ArgumentException(problem, nameof(value));
+            }
+
             server = value;
             Write();
         }
