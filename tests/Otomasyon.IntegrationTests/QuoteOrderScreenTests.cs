@@ -27,6 +27,8 @@ public sealed class QuoteOrderScreenTests
     private const string Open = "Siparişe çevir";
     private const string Send = "Siparişi aç";
     private const string Stale = "Teklif bu arada değişti; son haline bakıp yeniden deneyin.";
+    private const string InDoubt = "Son sipariş denemenizin yanıtı gelmedi; sipariş açılmış olabilir.";
+    private const string NewsOfPage = "denemenizden sonra bu tekliften MS-000001 siparişi açıldı (Ayşe Kaya): 4 Adet RLM-1 6204 2RS.";
     private static readonly Guid Id = Guid.NewGuid();
     private static readonly Guid Party = Guid.NewGuid();
     private static readonly Guid Piece = Guid.NewGuid();
@@ -273,6 +275,178 @@ public sealed class QuoteOrderScreenTests
         await desk.ClosedAsync();
         Assert.Equal([new(Bearing.Id, 4)], desk.Sent[2].Lines!);
         Assert.Equal(3, desk.Sent.Select(s => s.IdempotencyKey).Distinct().Count());
+    }
+
+    /// <summary>
+    /// The window is left while nobody knows, and the page cannot read either. Opened again it knows nothing of the first try: the order
+    /// is told all the same, and who follows the window orders nothing twice.
+    /// </summary>
+    [Theory]
+    [InlineData("4")]
+    [InlineData("3")]
+    public async Task After_the_window_was_left_in_doubt_a_new_one_tells_the_order_too(string again)
+    {
+        await using var desk = new Desk(Rights);
+        desk.LoseAfterMaking();
+        await desk.OpenAsync();
+        await desk.Screen.TypeAsync("Miktar (Adet)", "4");
+        await desk.Screen.ClickAsync(Send);
+        await desk.LeaveAsync();
+        Assert.Contains(InDoubt, await desk.HtmlAsync(), StringComparison.Ordinal);
+
+        await desk.ReopenAsync();
+        await desk.Screen.TypeAsync("Miktar (Adet)", again);
+        desk.Unreadable = false;
+        desk.Answers.Enqueue(() => ApiResult<QuoteDetail>.Failed([Stale]));
+        await desk.Screen.ClickAsync(Send);
+        var window = await desk.WindowAsync();
+        Assert.All(["MS-000001 siparişi açıldı (Ayşe Kaya): 4 Adet RLM-1 6204 2RS.", "Seçimleriniz kaldırıldı"], text => Assert.Contains(text, window, StringComparison.Ordinal));
+        Assert.All(["yeniden basın", "devam edin", "duruyor"], text => Assert.DoesNotContain(text, window, StringComparison.Ordinal));
+
+        await desk.Screen.ClickAsync(Send);
+        Assert.Contains("En az bir kalem seçin.", await desk.WindowAsync(), StringComparison.Ordinal);
+        Assert.Equal(2, desk.Sent.Count);
+        await desk.TakeAsync(0, true);
+        Assert.Contains("30,00 TL", await desk.WindowAsync(), StringComparison.Ordinal); // what is left, not what was typed
+        await desk.LeaveAsync();
+        Assert.Contains(NewsOfPage, await desk.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>No button of the page works before it has read what became of the try, and then it names the order above everything.</summary>
+    [Fact]
+    public async Task The_page_is_busy_until_it_has_read_what_became_of_the_order()
+    {
+        await using var desk = new Desk(Rights);
+        desk.LoseAfterMaking();
+        await desk.OpenAsync();
+        await desk.Screen.TypeAsync("Miktar (Adet)", "4");
+        await desk.Screen.ClickAsync(Send);
+        desk.Unreadable = false;
+        desk.Reading = new();
+        await desk.Screen.ClickAsync("Vazgeç");
+        await desk.ClosedAsync();
+        Assert.Contains(InDoubt, await desk.HtmlAsync(), StringComparison.Ordinal);
+        Assert.All([Open, "Revize et", "Kapat"], text => Assert.True(desk.Screen.Button(text).Disabled));
+
+        desk.Reading.SetResult();
+        await desk.FreeAsync();
+        var html = await desk.HtmlAsync();
+        Assert.Contains(NewsOfPage, html, StringComparison.Ordinal);
+        Assert.DoesNotContain(InDoubt, html, StringComparison.Ordinal);
+    }
+
+    /// <summary>The try may still be on its way when the page reads: an order that comes later is named as well, also when it was cut before.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_order_that_comes_after_the_page_was_read_is_named(bool cut)
+    {
+        await using var desk = new Desk(Rights);
+        desk.Answers.Enqueue(Lost);
+        await desk.OpenAsync();
+        await desk.Screen.TypeAsync("Miktar (Adet)", "4");
+        await desk.Screen.ClickAsync(Send);
+        await desk.LeaveAsync();
+        Assert.DoesNotContain(InDoubt, await desk.HtmlAsync(), StringComparison.Ordinal); // it could be read
+
+        desk.Make(desk.Sent[0], pending: cut);
+        if (cut)
+        {
+            await desk.SignalAsync(html => html.Contains("Yarım kalan bir sipariş var", StringComparison.Ordinal));
+            desk.Answers.Enqueue(desk.Finish);
+            await desk.Screen.ClickAsync("Tamamla");
+        }
+
+        await desk.SignalAsync(html => html.Contains(NewsOfPage, StringComparison.Ordinal));
+    }
+
+    /// <summary>The page reads behind the window, and the quote changes once more: what the user could not see is still said when the window is left.</summary>
+    [Fact]
+    public async Task What_the_page_read_behind_the_window_is_said_when_it_is_left()
+    {
+        await using var desk = new Desk(Rights);
+        desk.LoseAfterMaking();
+        await desk.OpenAsync();
+        await desk.Screen.TypeAsync("Miktar (Adet)", "4");
+        await desk.Screen.ClickAsync(Send);
+        desk.Unreadable = false;
+        await desk.SignalAsync(html => html.Contains("data-label=\"Açık\">6<", StringComparison.Ordinal));
+        desk.Stored = desk.Stored with { RowVersion = [9], PartyTitle = "Çelik Rulman A.Ş." };
+        await desk.SignalAsync(html => html.Contains("A.Ş.", StringComparison.Ordinal));
+        desk.Unreadable = true;
+        await desk.LeaveAsync();
+        Assert.Contains(NewsOfPage, await desk.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The first try never arrived; the second did, and its answer ends the doubt.</summary>
+    [Fact]
+    public async Task An_order_that_was_answered_ends_the_doubt()
+    {
+        await using var desk = new Desk(Rights);
+        desk.Answers.Enqueue(() =>
+        {
+            desk.Unreadable = true;
+            return Lost();
+        });
+        await desk.OpenAsync();
+        await desk.Screen.ClickAsync(Send);
+        await desk.LeaveAsync();
+        Assert.Contains(InDoubt, await desk.HtmlAsync(), StringComparison.Ordinal);
+        await desk.ReopenAsync();
+        desk.Unreadable = false;
+        await desk.Screen.ClickAsync(Send);
+        await desk.ClosedAsync();
+        await desk.FreeAsync();
+        var html = await desk.HtmlAsync();
+        Assert.All([InDoubt, "denemenizden sonra"], text => Assert.DoesNotContain(text, html, StringComparison.Ordinal));
+        Assert.Equal(["MS-000001 siparişi açıldı."], desk.Toasts);
+    }
+
+    /// <summary>Somebody else orders while the window is open: their order is named, by sending and by tying a card, and nothing stays chosen.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_order_of_somebody_else_is_named_and_nothing_stays_chosen(bool tying)
+    {
+        await using var desk = new Desk(Rights) { Stored = Quote(Bearing, Bush) };
+        await desk.OpenAsync();
+        await desk.Screen.TypeAsync("Miktar (Adet)", "4");
+        desk.Make(new(null, null, Branch, [new(Bearing.Id, 6)]));
+        if (tying)
+        {
+            desk.Ties.Enqueue(() => ApiResult<QuoteDetail>.Failed([Stale]));
+            await desk.PickAsync(Card);
+        }
+        else
+        {
+            await desk.TakeAsync(1, false);
+            desk.Answers.Enqueue(() => ApiResult<QuoteDetail>.Failed([Stale]));
+            await desk.Screen.ClickAsync(Send);
+        }
+
+        Assert.Contains("Bu arada bu tekliften MS-000001 siparişi açıldı (Ayşe Kaya): 6 Adet", await desk.WindowAsync(), StringComparison.Ordinal);
+        var sent = desk.Sent.Count;
+        await desk.Screen.ClickAsync(Send);
+        Assert.Contains("En az bir kalem seçin.", await desk.WindowAsync(), StringComparison.Ordinal);
+        Assert.Equal(sent, desk.Sent.Count);
+    }
+
+    /// <summary>The lines of a new revision come chosen: not when an order was made before it.</summary>
+    [Fact]
+    public async Task A_revision_after_an_order_lists_its_lines_without_a_choice()
+    {
+        await using var desk = new Desk(Rights);
+        await desk.OpenAsync();
+        desk.Make(new(null, null, Branch, [new(Bearing.Id, 6)]));
+        desk.Stored = desk.Stored with { Current = desk.Stored.Current with { No = 2, Lines = [Line("RLM-1", "6204 2RS", 4, 5, "TRY")] } };
+        desk.Answers.Enqueue(() => ApiResult<QuoteDetail>.Failed([Stale]));
+        await desk.Screen.ClickAsync(Send);
+        var window = await desk.WindowAsync();
+        Assert.All(["MS-000001 siparişi açıldı", "Bu arada R2 açıldı; kalemler yeniden listelendi."], text => Assert.Contains(text, window, StringComparison.Ordinal));
+        await desk.Screen.ClickAsync(Send);
+        Assert.Single(desk.Sent);
+        await desk.TakeAsync(0, true);
+        Assert.Contains("Açık: 4 Adet", await desk.WindowAsync(), StringComparison.Ordinal);
     }
 
     /// <summary>The quote is read again by tying a card too: that read must not pass over the order.</summary>
@@ -689,6 +863,9 @@ public sealed class QuoteOrderScreenTests
         /// <summary>The quote cannot be read.</summary>
         public bool Unreadable { get; set; }
 
+        /// <summary>The quote is read once this is done.</summary>
+        public TaskCompletionSource? Reading { get; set; }
+
         /// <summary>What the next orders and completions are answered with; then an order is made.</summary>
         public Queue<Func<ApiResult<QuoteDetail>>> Answers { get; } = [];
 
@@ -713,7 +890,7 @@ public sealed class QuoteOrderScreenTests
         {
             var all = Stored.Current.Lines.SelectMany(l => l.Alternatives.Prepend(l)).ToDictionary(l => l.Id);
             var order = new QuoteOrderInfo(
-                Guid.NewGuid(), 1, pending ? QuoteOrderState.Pending : QuoteOrderState.Open, pending ? null : Guid.NewGuid(), pending ? null : "MS-000001", request.BranchId, request.DeliveryDate,
+                Guid.NewGuid(), 1, pending ? QuoteOrderState.Pending : QuoteOrderState.Open, pending ? null : Guid.NewGuid(), pending ? null : $"MS-{Stored.Orders.Count + 1:000000}", request.BranchId, request.DeliveryDate,
                 request.Urgent, "Teklif TK-000001 / R1" + (request.Note is null ? null : $" – {request.Note}"), Now, "Ayşe Kaya",
                 [.. request.Lines!.Select(l => new QuoteOrderLineInfo(l.LineId, all[l.LineId].ProductId ?? Card, l.Quantity, all[l.LineId].NetPrice!.Value, all[l.LineId].Currency)
                 {
@@ -763,6 +940,7 @@ public sealed class QuoteOrderScreenTests
             switch (name)
             {
                 case nameof(ICrmClient.GetQuoteAsync):
+                    await (Reading?.Task ?? Task.CompletedTask);
                     return Unreadable ? Lost() : ApiResult<QuoteDetail>.Success(Stored);
                 case nameof(ICrmClient.GetQuoteRevisionAsync):
                     return ApiResult<QuoteRevisionInfo>.Success(Old!);
@@ -807,9 +985,25 @@ public sealed class QuoteOrderScreenTests
         public async Task OpenAsync()
         {
             await ShowAsync();
+            await ReopenAsync();
+        }
+
+        public async Task ReopenAsync()
+        {
             _ = Screen.RunAsync(() => Screen.Button(Open).OnClick.InvokeAsync(new()));
             await UntilAsync(() => Task.FromResult(Screen.Buttons(Send) is [{ Disabled: false }]));
         }
+
+        /// <summary>"Vazgeç", and the page has read what it could.</summary>
+        public async Task LeaveAsync()
+        {
+            await Screen.ClickAsync("Vazgeç");
+            await ClosedAsync();
+            await FreeAsync();
+        }
+
+        /// <summary>The page is not busy any more.</summary>
+        public Task FreeAsync() => UntilAsync(() => Task.FromResult(Screen.Buttons("Kapat") is [{ Disabled: false }]));
 
         public Task ClosedAsync() => UntilAsync(() => Task.FromResult(Screen.Parts<MudDialogContainer>().Count == 0));
 

@@ -867,9 +867,11 @@ public sealed partial class QuoteScreenTests
         Assert.Single(place.Screen.Buttons("Yeniden aç"));
     }
 
-    /// <summary>A refusal that is not about the version is said alone: pressed again as it is, it would come again.</summary>
-    [Fact]
-    public async Task Only_an_old_version_is_offered_to_be_closed_all_the_same()
+    /// <summary>A refusal that is not about the version offers no second press; that the quote changed too is said, for the next press goes with what was read.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Only_an_old_version_is_offered_to_be_closed_all_the_same(bool moved)
     {
         await using var place = new Place(Everything);
         place.Answers.Enqueue(Refused("note", "Not uzun."));
@@ -877,10 +879,11 @@ public sealed partial class QuoteScreenTests
         await place.ShowAsync();
         var closing = place.Screen.ClickAsync("Kapat");
         await place.WindowAsync();
-        place.Stored = place.Stored with { RowVersion = Newer };
+        place.Stored = place.Stored with { RowVersion = moved ? Newer : place.Stored.RowVersion };
         await place.Screen.ClickAsync("Teklifi kapat");
         var window = await place.WindowsAsync();
         Assert.Contains("Not uzun.", window, StringComparison.Ordinal);
+        Assert.Equal(moved, window.Contains("Teklif bu arada değişti; son hali okundu.", StringComparison.Ordinal));
         Assert.DoesNotContain("Yine de kapatmak", window, StringComparison.Ordinal);
         await place.Screen.ClickAsync("Vazgeç");
         await closing;

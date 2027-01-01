@@ -106,6 +106,9 @@ public sealed class QuoteOrderRow
 /// </summary>
 public sealed class QuoteOrderForm
 {
+    /// <summary>An order is told with this many of its lines.</summary>
+    private const int NamedLines = 5;
+
     private List<QuoteOrderRow> rows = [];
     private IReadOnlyList<QuoteOrderRow> sent = [];
 
@@ -225,6 +228,19 @@ public sealed class QuoteOrderForm
         && (o.BranchId, o.DeliveryDate, o.Urgent) == (request.BranchId, request.DeliveryDate, request.Urgent)
         && (request.Note is null || o.Note?.EndsWith(request.Note, StringComparison.Ordinal) == true)
         && o.Lines.Select(l => new OrderQuoteLine(l.LineId, l.Quantity)).SequenceEqual(request.Lines!));
+
+    /// <summary>The orders that came to the quote since it was read before, whoever made them; one that was cut counts when it is completed.</summary>
+    public static IReadOnlyList<QuoteOrderInfo> NewOrders(QuoteDetail before, QuoteDetail now) =>
+        [.. now.Orders.Where(o => o.OrderCode is not null && !before.Orders.Any(b => b.Id == o.Id && b.OrderCode is not null))];
+
+    /// <summary>"bu tekliften MS-000001 siparişi açıldı (Ayşe Kaya): 4 Adet RLM-1 6204 2RS".</summary>
+    public static string Opened(IEnumerable<QuoteOrderInfo> orders) => "bu tekliften "
+        + string.Join("; ", orders.Select(o => $"{o.OrderCode} siparişi açıldı{(o.CreatedByName is { } maker ? $" ({maker})" : null)}: {WhatOf(o)}"));
+
+    /// <summary>"4 Adet RLM-1 6204 2RS, 2 Adet Özel burç".</summary>
+    public static string WhatOf(QuoteOrderInfo order) =>
+        string.Join(", ", order.Lines.Take(NamedLines).Select(l => $"{SearchNames.Number(l.Quantity)} {l.UnitName} {(l.Code is { } code ? $"{code} " : null)}{l.Description}"))
+            + (order.Lines.Count > NamedLines ? $" ve {order.Lines.Count - NamedLines} kalem daha" : null);
 
     private static List<QuoteOrderRow> RowsOf(QuoteDetail quote) => [.. quote.Current.Lines.Select((l, i) => new QuoteOrderRow(l, i + 1))];
 }
