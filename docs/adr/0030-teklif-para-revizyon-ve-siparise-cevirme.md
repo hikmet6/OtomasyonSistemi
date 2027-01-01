@@ -34,7 +34,11 @@ Dövizli, revizyonlu, alternatif kalemli ve tek tıkla siparişe dönen teklif (
 
 - Crm, Inventory'nin `ICustomerOrders` sözleşmesini çağırır.
 - Önce teklif kilitliyken "bekliyor" kaydı yazılır ve miktarı alınmış sayılır. Sonra o kaydın kimliğinden türeyen anahtarla, yalnız saklanan satırlardan kurulan istek gönderilir. Ret kaydı siler; başarı adayı müşteri yapar ve kaydı tamamlar.
-- Arada kesilirse kayıt bekler ve "Tamamla" ile bitirilir; her adım yinelenebilir.
+- Arada kesilirse kayıt bekler ve "Tamamla" ile bitirilir; her adım yinelenebilir. Bir teklifte en çok bir bekleyen kayıt vardır; o bitmeden teklif revize edilmez, kapatılmaz. Yeni bir çevirme önce onu bitirir.
+- Tamamlarken gelen ret, kaydı yalnız sipariş yoksa ve ret isteğin kendisindeyse (400) siler; yetkisi olmayan biri başkasının kaydını silemez.
+- İkinci adım teklif satırını sipariş yazılırken de kilitli tutar: bir teklifte aynı anda tek çevirme yürür. Inventory teklife hiç dokunmadığı için iki modül birbirini bekletmez.
+- Siparişin anahtarı `quote-order:` + kaydın kimliğidir; bu biçim ve istek özeti değişmez.
+- `Crm.Quotes.Manage`, `Reservations.Create` ve `Price.View` birlikte gerekir. Fiyat görme izni yoksa fiyatlar sessizce düşmez, istek reddedilir.
 - Siparişe net fiyat gider, kur boştur.
 
 ## Considered Options
