@@ -7,7 +7,9 @@
         <ResourceDictionary Source="Ground.xaml" />
     </ResourceDictionary.MergedDictionaries>
 
-    <!-- Rows of 26 units. The bar at the left edge marks the chosen row for eyes that do not tell its ground from the one under the mouse. -->
+    <!-- Rows of 26 units. The bar at the left edge marks the chosen row for eyes that do not tell its ground from the one under the mouse.
+         A row that shows more than a text, an icon before the word, needs an AutomationProperties.Name: WPF would have a screen reader say the name of
+         its class. -->
 
     <Style TargetType="ListBoxItem">
         <Setter Property="FocusVisualStyle" Value="{StaticResource FocusWithin}" />
