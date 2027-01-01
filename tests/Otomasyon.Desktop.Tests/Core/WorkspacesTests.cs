@@ -212,6 +212,21 @@ public sealed class WorkspacesTests : IDisposable
     });
 
     [Fact]
+    public Task Nobody_else_signs_a_person_out_whose_session_has_ended() => desk.RunAsync(async () =>
+    {
+        var ayse = await desk.SignInAsync("ayse");
+        var page = Open(ayse, "/a");
+        page.Unsaved = new();
+        Server.End(1);
+        await desk.AskAsync(page);
+
+        Assert.False(await Workspaces.SignOutAsync());
+
+        Assert.Equal([ayse], Workspaces.All);
+        Assert.Equal((2, 0), (ayse.Tabs.All.Count, page.Questions));
+    });
+
+    [Fact]
     public Task The_same_person_finds_everything_as_it_was_and_each_tab_reads_once() => desk.RunAsync(async () =>
     {
         var ayse = await desk.SignInAsync("ayse");
