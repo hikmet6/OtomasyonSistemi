@@ -7,17 +7,31 @@ namespace Otomasyon.Modules.Crm.Quotes.Pdf;
 /// <summary>Whether a logo can be drawn. Saving it proved only its first bytes (ADR 0033).</summary>
 internal static class QuotePdfLogo
 {
-    private static ReadOnlySpan<byte> PngSignature => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    /// <summary>
+    /// What is handed to the library: a large PNG made small, a JPEG as it is, since the library reads only its header and puts its
+    /// bytes, at most 1 MB, into the PDF. Null for a PNG that is broken. Slow for a large one, so its caller keeps the answer.
+    /// </summary>
+    public static byte[]? Ready(byte[] content)
+    {
+        try
+        {
+            return QuotePdfPng.IsPng(content) ? QuotePdfPng.Shrunk(content) : content;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException) // Of a lack of memory the logo is not guilty: that one stops the quote.
+        {
+            return null;
+        }
+    }
 
     /// <summary>
-    /// The size in pixels of a picture that can be drawn; null for one that is broken or of a kind the library does not draw (a PNG
-    /// of 16 bits, a JPEG in CMYK).
+    /// The size in pixels of a picture that can be drawn; null for one that is broken or of a kind the library does not draw (a
+    /// JPEG in CMYK).
     /// </summary>
     public static (double Width, double Height)? Size(byte[] content)
     {
         try
         {
-            if (!(content.AsSpan().StartsWith(PngSignature) ? PngUnpacksAsItSays(content) : IsWholeJpeg(content)))
+            if (!(QuotePdfPng.IsPng(content) ? PngUnpacksAsItSays(content) : IsWholeJpeg(content)))
             {
                 return null;
             }
@@ -40,7 +54,7 @@ internal static class QuotePdfLogo
     {
         long width = BinaryPrimitives.ReadUInt32BigEndian(content.AsSpan(16)), height = BinaryPrimitives.ReadUInt32BigEndian(content.AsSpan(20));
         using var packed = new MemoryStream();
-        for (var at = PngSignature.Length; at + 12 <= content.Length;)
+        for (var at = 8; at + 12 <= content.Length;)
         {
             var length = BinaryPrimitives.ReadInt32BigEndian(content.AsSpan(at));
             if (content.AsSpan(at + 4, 4).SequenceEqual("IDAT"u8))

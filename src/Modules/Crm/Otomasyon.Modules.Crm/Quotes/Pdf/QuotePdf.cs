@@ -26,8 +26,17 @@ internal sealed class QuotePdf : IQuotePdf
     private const double LogoWidth = 5.5;
     private const double LogoHeight = 1.9;
 
+    /// <summary>In points: a word this close to the edge of its place is cut, the library measures a little differently.</summary>
+    private const double CutMargin = 1;
+
     /// <summary>Above this a line and its first alternative might not fit on one page together.</summary>
     private const int KeptDescription = 200;
+
+    /// <summary>More rows of totals than this may go on over the end of the page; held together they could run off it.</summary>
+    private const int KeptTotals = 20;
+
+    /// <summary>An address is printed in a block that no page end can part, so it has no more lines of its own than this.</summary>
+    private const int AddressLines = 8;
 
     private static readonly Color Ink = new(33, 37, 41);
     private static readonly Color Quiet = new(95, 102, 110);
@@ -39,14 +48,44 @@ internal sealed class QuotePdf : IQuotePdf
     private static readonly NumberFormatInfo Numbers = new() { NumberDecimalSeparator = ",", NumberGroupSeparator = ".", NegativeSign = "−" };
 
     /// <summary>The library keeps its fonts and measures in common tables; one quote at a time is fast enough.</summary>
-    private static readonly Lock OneAtATime = new();
+    private static readonly SemaphoreSlim OneAtATime = new(1, 1);
 
-    public byte[] Render(QuotePdfModel quote)
+    private readonly Lock logoGate = new();
+
+    /// <summary>The logo of the company, ready to be drawn, by the hash of its bytes: there is one, so the last is enough.</summary>
+    private (string? Hash, byte[]? Content) ready;
+
+    public async Task<byte[]> RenderAsync(QuotePdfModel quote, CancellationToken cancellationToken)
     {
-        lock (OneAtATime)
+        // Before the turn is taken: a large logo is worked on once, and the quotes of others need not wait for it.
+        var logo = ReadyLogo(quote.Company.Logo);
+        await OneAtATime.WaitAsync(cancellationToken);
+        try
         {
             QuotePdfFonts.Install();
-            return new Sheet(quote).Make();
+            return new Sheet(quote, logo).Make();
+        }
+        finally
+        {
+            OneAtATime.Release();
+        }
+    }
+
+    private byte[]? ReadyLogo(CompanyLogo? logo)
+    {
+        if (logo is null)
+        {
+            return null;
+        }
+
+        lock (logoGate)
+        {
+            if (ready.Hash != logo.Hash)
+            {
+                ready = (logo.Hash, QuotePdfLogo.Ready(logo.Content));
+            }
+
+            return ready.Content;
         }
     }
 
@@ -65,7 +104,7 @@ internal sealed class QuotePdf : IQuotePdf
     /// <summary>A column of the lines: its title, its width in cm and what it says of a line.</summary>
     private sealed record Column(string Title, double Width, ParagraphAlignment Alignment, Func<QuotePdfLine, string?> Text);
 
-    private sealed class Sheet(QuotePdfModel quote)
+    private sealed class Sheet(QuotePdfModel quote, byte[]? logoContent)
     {
         private readonly XGraphics measure = XGraphics.CreateMeasureContext(new XSize(1000, 1000), XGraphicsUnit.Point, XPageDirection.Downwards);
 
@@ -183,7 +222,7 @@ internal sealed class QuotePdf : IQuotePdf
             name.Format.SpaceBefore = Unit.FromMillimeter(1);
             Write(name, quote.Company.Name, width, 12, bold: true);
             CompanyProfile of = quote.Company;
-            Small(company, of.Address, width);
+            Small(company, FewLines(of.Address), width);
             Small(company, Joined("  ·  ", of.Phone is { } phone ? $"Tel: {phone}" : null, of.Email, of.Website), width);
             Small(company, of.TaxOffice is null && of.TaxNumber is null ? null : $"Vergi dairesi / no: {Joined(" / ", of.TaxOffice, of.TaxNumber)}", width);
 
@@ -212,7 +251,7 @@ internal sealed class QuotePdf : IQuotePdf
             var name = cell.AddParagraph();
             (name.Format.Font.Bold, name.Format.Font.Size) = (true, 11);
             Write(name, quote.CustomerTitle, width, 11, bold: true);
-            Small(cell, quote.CustomerAddress, width);
+            Small(cell, FewLines(quote.CustomerAddress), width);
             Fact("İlgili kişi", quote.ContactName);
             Fact("Konu", quote.Subject);
 
@@ -307,9 +346,9 @@ internal sealed class QuotePdf : IQuotePdf
                 new("Sıra", 0.75, ParagraphAlignment.Center, _ => null),
                 new("Kod", discount ? 2 : 2.4, ParagraphAlignment.Left, l => l.Code),
                 new("Açıklama", 0, ParagraphAlignment.Left, l => l.Description),
-                new("Marka", 1.4, ParagraphAlignment.Left, l => l.BrandName),
+                new("Marka", WidestWord(l => l.BrandName, 1.4, 1.9), ParagraphAlignment.Left, l => l.BrandName),
                 new("Miktar", 1.25, ParagraphAlignment.Right, l => Quantity(l.Quantity)),
-                new("Birim", 1.1, ParagraphAlignment.Left, l => l.UnitName),
+                new("Birim", WidestWord(l => l.UnitName, 1.1, 1.5), ParagraphAlignment.Left, l => l.UnitName),
                 new("Birim fiyat", 1.95, ParagraphAlignment.Right, l => (l.ListPrice ?? l.NetPrice) is { } price ? Price(price, l.Currency) : "—"),
             ];
             if (discount)
@@ -323,6 +362,14 @@ internal sealed class QuotePdf : IQuotePdf
             columns.Add(new("Teslim", 1.4, ParagraphAlignment.Left, l => l.DeliveryNote));
             columns[DescriptionAt] = columns[DescriptionAt] with { Width = PageWidth - columns.Sum(c => c.Width) };
             return columns;
+        }
+
+        /// <summary>A column as wide as its longest word, within limits: a brand or a unit cut in the middle reads like a mistake.</summary>
+        private double WidestWord(Func<QuotePdfLine, string?> text, double least, double most)
+        {
+            var font = new XFont(QuotePdfFonts.Family, TableSize, XFontStyleEx.Regular);
+            var widest = quote.Lines.SelectMany(l => Words(text(l))).Distinct(StringComparer.Ordinal).Select(word => measure.MeasureString(word, font).Width).DefaultIfEmpty().Max();
+            return Math.Clamp(Unit.FromPoint(widest + CutMargin + 0.1).Centimeter + (2 * CellPadding), least, most);
         }
 
         private void Totals(Section section)
@@ -349,7 +396,10 @@ internal sealed class QuotePdf : IQuotePdf
                 var grand = Row("Genel toplam", total.Grand);
                 (grand.Format.Font.Bold, grand.Format.Font.Size, grand.Shading.Color) = (true, 10, Shade);
                 grand.Borders.Top = new Border { Width = 0.75, Color = Quiet };
-                table.Rows[0].KeepWith = table.Rows.Count - 1;
+                if (table.Rows.Count <= KeptTotals)
+                {
+                    table.Rows[0].KeepWith = table.Rows.Count - 1;
+                }
 
                 Row Row(string name, decimal value)
                 {
@@ -426,12 +476,12 @@ internal sealed class QuotePdf : IQuotePdf
         /// </summary>
         private (string Source, bool Wide)? Logo()
         {
-            if (quote.Company.Logo is not { } logo || QuotePdfLogo.Size(logo.Content) is not { } size)
+            if (logoContent is null || QuotePdfLogo.Size(logoContent) is not { } size)
             {
                 return null;
             }
 
-            return ("base64:" + Convert.ToBase64String(logo.Content), size.Width / size.Height > LogoWidth / LogoHeight);
+            return ("base64:" + Convert.ToBase64String(logoContent), size.Width / size.Height > LogoWidth / LogoHeight);
         }
 
         private static Table Frame(Section section, params double[] widths)
@@ -483,7 +533,7 @@ internal sealed class QuotePdf : IQuotePdf
         private void Write(Paragraph into, string? text, double centimetres, double size, bool bold = false)
         {
             var font = new XFont(QuotePdfFonts.Family, size, bold ? XFontStyleEx.Bold : XFontStyleEx.Regular);
-            var width = Cm(centimetres).Point - 1;
+            var width = Cm(centimetres).Point - CutMargin;
             var lines = (text ?? string.Empty).ReplaceLineEndings("\n").Split('\n');
             for (var i = 0; i < lines.Length; i++)
             {
@@ -492,12 +542,12 @@ internal sealed class QuotePdf : IQuotePdf
                     into.AddLineBreak();
                 }
 
-                var words = new string([.. lines[i].Where(c => c == '\t' || !char.IsControl(c))]).Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+                var words = Words(lines[i]);
                 for (var w = 0; w < words.Length; w++)
                 {
                     if (w > 0)
                     {
-                        into.AddSpace(1);
+                        into.AddText(" "); // AddSpace would be laid out as a word and could begin the next line.
                     }
 
                     var rest = words[w];
@@ -512,6 +562,9 @@ internal sealed class QuotePdf : IQuotePdf
                 }
             }
         }
+
+        private static string[] Words(string? text) =>
+            new string([.. (text ?? string.Empty).Where(c => char.IsWhiteSpace(c) || !char.IsControl(c))]).Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
 
         /// <summary>How many of the letters fit, at least one; a pair that is one sign stays together.</summary>
         private int Fitting(string word, XFont font, double width)
@@ -532,6 +585,11 @@ internal sealed class QuotePdf : IQuotePdf
                 : fits > 0 && !char.IsHighSurrogate(word[fits - 1]) ? fits
                 : Math.Min(word.Length, char.IsHighSurrogate(word[0]) ? 2 : 1);
         }
+
+        private static string? FewLines(string? address) =>
+            address?.ReplaceLineEndings("\n").Split('\n') is { Length: > AddressLines } lines
+                ? string.Join('\n', [.. lines[..(AddressLines - 1)], string.Join(", ", lines[(AddressLines - 1)..].Where(line => !string.IsNullOrWhiteSpace(line)))])
+                : address;
 
         private static string? OneLine(string? text) => text?.ReplaceLineEndings(" ");
 
