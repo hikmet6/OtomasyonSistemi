@@ -130,14 +130,16 @@
         @if (line.Code is not null)
         {
             <span class="doc-code">@line.Code</span>
+            @(" ")
         }
         @line.Description
         @if (line.BrandName is not null)
         {
-            <span class="mud-text-secondary">· @line.BrandName</span>
+            <span class="mud-text-secondary">@($" · {line.BrandName}")</span>
         }
         @if (line.CardIsPassive)
         {
+            @(" ")
             <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined" title="Bu stok kartı pasif: ancak stokta olan kadarı sipariş edilir.">Pasif</MudChip>
         }
     </text>;

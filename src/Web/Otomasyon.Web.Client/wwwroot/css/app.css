@@ -1510,7 +1510,7 @@ code {
 }
 
 .quote-order-amount {
-    flex: 1 1 auto;
+    margin-left: auto;
     padding-top: 18px;
     text-align: right;
     font-weight: 600;

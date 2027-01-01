@@ -337,7 +337,7 @@ public sealed class QuoteOrderScreenTests
 
     [Theory]
     [InlineData("closed", "Teklif kapatılmış")]
-    [InlineData("revised", "açık bir revizyon taslağı var")]
+    [InlineData("revised", "Açık bir revizyon taslağı var; önce gönderin ya da silin.")]
     [InlineData("taken", "açık miktarı kalmadı")]
     public async Task What_became_of_the_quote_meanwhile_stops_the_window(string change, string said)
     {

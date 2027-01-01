@@ -121,7 +121,7 @@ public sealed class QuoteOrderForm
     public string? Blocked =>
         Quote.CloseKind is not null ? "Teklif kapatılmış; siparişe çevrilemez."
         : Quote.PendingOrder is not null ? "Yarım kalan bir sipariş var. Bu pencereyi kapatıp teklifte “Tamamla”ya basın."
-        : Quote.Current.SentAt is null ? "Teklifin açık bir revizyon taslağı var; gönderilmeden ya da silinmeden sipariş açılamaz."
+        : Quote.Current.SentAt is null ? "Açık bir revizyon taslağı var; önce gönderin ya da silin."
         : Rows.Count == 0 ? "Teklifin açık miktarı kalmadı."
         : null;
 
