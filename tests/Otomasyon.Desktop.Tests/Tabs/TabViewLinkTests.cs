@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Windows;
 using Microsoft.Web.WebView2.Core;
 using Otomasyon.Desktop.Tabs;
 
@@ -89,6 +91,26 @@ public sealed class TabViewLinkTests
         Assert.Empty(opened);
         Assert.Single(frame.Loads);
         Assert.Null(view.Problem);
+    });
+
+    [Fact(Explicit = true)]
+    public Task A_page_cannot_close_the_program() => TabStage.RunAsync(async stage =>
+    {
+        var view = await stage.OpenDrawnAsync(new StageFrame());
+        var window = Window.GetWindow(view)!;
+        var asked = 0;
+        void Stay(object? sender, CancelEventArgs closing)
+        {
+            asked++;
+            closing.Cancel = true;
+        }
+
+        window.Closing += Stay;
+        await TabStage.JsAsync(view, "window.close()");
+        await Task.Delay(500);
+        window.Closing -= Stay;
+
+        Assert.Equal(0, asked);
     });
 
     /// <summary>The tab may say no: the pinned Ana Sayfa opens everything elsewhere.</summary>

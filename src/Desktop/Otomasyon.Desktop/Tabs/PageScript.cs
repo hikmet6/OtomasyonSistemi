@@ -11,6 +11,8 @@ internal static class PageScript
     public const string Text = $$"""
         (() => {
             const host = window.chrome.webview;
+            // The control answers this by closing the window it stands in: that is the whole program.
+            window.close = () => { };
             window.external = {
                 sendMessage: message => host.postMessage(message),
                 receiveMessage: take => host.addEventListener('message', event => take(event.data)),
