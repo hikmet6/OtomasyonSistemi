@@ -10,7 +10,7 @@
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.16" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.16" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
-    <!-- Issue 17: the live hub's client; the browser app (Web.Client) and the integration tests only. -->
+    <!-- Issue 17: the live hub's client; the web clients' HTTP library (Web.Http) and the integration tests only. -->
     <PackageVersion Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup Label="QR codes (MIT; only the pure SVG output is used, no System.Drawing)">

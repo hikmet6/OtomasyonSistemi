@@ -1,31 +1,28 @@
 using System.Net;
-using System.Reflection;
+using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui.Identity;
 
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>
 /// The web client's calls answer a lost connection with a message instead of throwing, so a page and its idempotency key
-/// survive and the form can be sent again under the same key (review 11 platform, N13). Pure; the client is internal to
-/// the WebAssembly project (whose <c>Program</c> would clash with the API's), so it is reached by reflection.
+/// survive and the form can be sent again under the same key (review 11 platform, N13). Pure.
 /// </summary>
 public sealed class ApiHttpTests
 {
     private const string ConnectionError = "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.";
     private const string Unreadable = "Sunucudan okunabilir bir yanıt gelmedi. Sayfayı yenileyin; kayıt yapıyorduysanız önce kaydedilip kaydedilmediğine bakın.";
 
-    private static readonly Type ApiHttp = Assembly.Load("Otomasyon.Web.Client").GetType("Otomasyon.Web.Client.ApiHttp", throwOnError: true)!;
-
     [Fact]
     public async Task A_call_that_times_out_answers_that_the_server_could_not_be_reached()
     {
-        var api = Create(new HttpClient(new Waiting()) { BaseAddress = new Uri("http://localhost/"), Timeout = TimeSpan.FromMilliseconds(50) });
+        var api = new ApiHttp(new HttpClient(new Waiting()) { BaseAddress = new Uri("http://localhost/"), Timeout = TimeSpan.FromMilliseconds(50) });
 
-        var typed = await CallAsync(api, "SendAsync", [typeof(string)], HttpMethod.Post, "stock/sale", new { });
-        var plain = await CallAsync(api, "SendAsync", [], HttpMethod.Post, "stock/sale", new { });
-        var deleted = await CallAsync(api, "DeleteAsync", [], "bins/1");
-        var list = await CallAsync(api, "GetListAsync", [typeof(string)], "bins");
-        var one = await CallAsync(api, "GetAsync", [typeof(string)], "bins/1", CancellationToken.None, null);
+        var typed = await api.SendAsync<string>(HttpMethod.Post, "stock/sale", new { });
+        var plain = await api.SendAsync(HttpMethod.Post, "stock/sale", new { });
+        var deleted = await api.DeleteAsync("bins/1");
+        var list = await api.GetListAsync<string>("bins");
+        var one = await api.GetAsync<string>("bins/1", CancellationToken.None);
 
         Assert.All([typed, plain, deleted, list, one], result => Assert.Equal((ConnectionError, true), (result.ErrorText, result.NoAnswer)));
     }
@@ -63,16 +60,16 @@ public sealed class ApiHttpTests
     [Fact]
     public async Task A_page_in_the_place_of_the_answer_is_no_answer_for_any_kind_of_call()
     {
-        var api = Create(new HttpClient(new Answering(HttpStatusCode.OK, "<html>Misafir ağı</html>", "text/html")) { BaseAddress = new Uri("http://localhost/") });
+        var api = new ApiHttp(new HttpClient(new Answering(HttpStatusCode.OK, "<html>Misafir ağı</html>", "text/html")) { BaseAddress = new Uri("http://localhost/") });
         foreach (var result in await EveryKindAsync(api))
         {
             Assert.Equal((false, true, Unreadable), (result.Succeeded, result.NoAnswer, result.ErrorText));
         }
 
-        var done = Create(new HttpClient(new Answering(HttpStatusCode.NoContent, string.Empty)) { BaseAddress = new Uri("http://localhost/") });
-        Assert.True((await CallAsync(done, "SendAsync", [], HttpMethod.Post, "stock/sale", new { })).Succeeded);
-        Assert.True((await CallAsync(done, "SendAsync", [], HttpMethod.Put, "favorites/1")).Succeeded);
-        Assert.True((await CallAsync(done, "DeleteAsync", [], "bins/1")).Succeeded);
+        var done = new ApiHttp(new HttpClient(new Answering(HttpStatusCode.NoContent, string.Empty)) { BaseAddress = new Uri("http://localhost/") });
+        Assert.True((await done.SendAsync(HttpMethod.Post, "stock/sale", new { })).Succeeded);
+        Assert.True((await done.SendAsync(HttpMethod.Put, "favorites/1")).Succeeded);
+        Assert.True((await done.DeleteAsync("bins/1")).Succeeded);
     }
 
     /// <summary>
@@ -84,7 +81,7 @@ public sealed class ApiHttpTests
     [InlineData("nonsense")]
     public async Task An_answer_in_an_unknown_encoding_is_no_answer_for_any_kind_of_call(string charset)
     {
-        var api = Create(new HttpClient(new Answering(HttpStatusCode.OK, "<html>Misafir ağı</html>", "text/html", charset)) { BaseAddress = new Uri("http://localhost/") });
+        var api = new ApiHttp(new HttpClient(new Answering(HttpStatusCode.OK, "<html>Misafir ağı</html>", "text/html", charset)) { BaseAddress = new Uri("http://localhost/") });
 
         Assert.All(await EveryKindAsync(api), result => Assert.Equal((false, true, Unreadable), (result.Succeeded, result.NoAnswer, result.ErrorText)));
     }
@@ -102,29 +99,29 @@ public sealed class ApiHttpTests
         Assert.Equal("Mal yetmiyor.", refused.WhatHappened);
     }
 
-    private static async Task<IReadOnlyList<ApiResult>> EveryKindAsync(object api) =>
+    private static async Task<IReadOnlyList<ApiResult>> EveryKindAsync(ApiHttp api) =>
     [
-        await CallAsync(api, "GetListAsync", [typeof(string)], "bins"),
-        await CallAsync(api, "GetAsync", [typeof(string)], "bins/1", CancellationToken.None, null),
-        await CallAsync(api, "SendAsync", [typeof(string)], HttpMethod.Post, "stock/sale", new { }),
-        await CallAsync(api, "SendAsync", [], HttpMethod.Post, "stock/sale", new { }),
-        await CallAsync(api, "SendAsync", [], HttpMethod.Put, "favorites/1"),
-        await CallAsync(api, "DeleteAsync", [], "bins/1"),
-        await CallAsync(api, "DeleteAsync", [typeof(string)], "receipts/1/lines/1"),
-        await CallAsync(api, "FileAsync", [], "quotes/1/pdf", null, "teklif.pdf"),
-        await CallAsync(api, "PostContentAsync", [typeof(string)], "excel/imports/cards", new StringContent(string.Empty)),
+        await api.GetListAsync<string>("bins"),
+        await api.GetAsync<string>("bins/1", CancellationToken.None),
+        await api.SendAsync<string>(HttpMethod.Post, "stock/sale", new { }),
+        await api.SendAsync(HttpMethod.Post, "stock/sale", new { }),
+        await api.SendAsync(HttpMethod.Put, "favorites/1"),
+        await api.DeleteAsync("bins/1"),
+        await api.DeleteAsync<string>("receipts/1/lines/1"),
+        await api.FileAsync("quotes/1/pdf"),
+        await api.PostContentAsync<string>("excel/imports/cards", new StringContent(string.Empty)),
     ];
 
     /// <summary>What a page is told when the server answers a write so; the screen tests use it too.</summary>
-    internal static Task<ApiResult> AnsweredAsync(HttpStatusCode status, string body) => CallAsync(
-        Create(new HttpClient(new Answering(status, body)) { BaseAddress = new Uri("http://localhost/") }), "SendAsync", [typeof(string)], HttpMethod.Post, "picking/1/pick", new { });
+    internal static async Task<ApiResult> AnsweredAsync(HttpStatusCode status, string body) =>
+        await new ApiHttp(new HttpClient(new Answering(status, body)) { BaseAddress = new Uri("http://localhost/") }).SendAsync<string>(HttpMethod.Post, "picking/1/pick", new { });
 
     [Fact]
     public async Task A_read_the_caller_cancels_still_throws_so_a_search_typed_over_drops_its_answer()
     {
-        var api = Create(new HttpClient(new Waiting()) { BaseAddress = new Uri("http://localhost/") });
+        var api = new ApiHttp(new HttpClient(new Waiting()) { BaseAddress = new Uri("http://localhost/") });
         using var cancel = new CancellationTokenSource();
-        var call = CallAsync(api, "GetAsync", [typeof(string)], "search", cancel.Token, null);
+        var call = api.GetAsync<string>("search", cancel.Token);
         await cancel.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
@@ -134,28 +131,12 @@ public sealed class ApiHttpTests
     public async Task A_refusal_because_of_orders_names_them()
     {
         const string body = """{"status":409,"detail":"tahsisli","field":"lines[0].quantity","available":2,"orders":[{"id":"6f9619ff-8b86-d011-b42d-00c04fc964ff","code":"MS-000001","quantity":5}]}""";
-        var api = Create(new HttpClient(new Answering(HttpStatusCode.Conflict, body)) { BaseAddress = new Uri("http://localhost/") });
+        var api = new ApiHttp(new HttpClient(new Answering(HttpStatusCode.Conflict, body)) { BaseAddress = new Uri("http://localhost/") });
 
-        var result = await CallAsync(api, "SendAsync", [typeof(string)], HttpMethod.Post, "stock/sale", new { });
+        var result = await api.SendAsync<string>(HttpMethod.Post, "stock/sale", new { });
 
         Assert.Equal((2m, "tahsisli"), (result.Available, result.ErrorText));
         Assert.Equal(("MS-000001", 5m), (Assert.Single(result.Orders).Code, result.Orders[0].Quantity));
-    }
-
-    private static object Create(HttpClient http) => Activator.CreateInstance(ApiHttp, http)!;
-
-    private static async Task<ApiResult> CallAsync(object api, string name, Type[] typeArguments, params object?[] arguments)
-    {
-        var method = ApiHttp.GetMethods().Single(m =>
-            m.Name == name && m.GetParameters().Length == arguments.Length && m.GetGenericArguments().Length == typeArguments.Length);
-        if (typeArguments.Length > 0)
-        {
-            method = method.MakeGenericMethod(typeArguments);
-        }
-
-        var task = (Task)method.Invoke(api, arguments)!;
-        await task;
-        return (ApiResult)task.GetType().GetProperty("Result")!.GetValue(task)!;
     }
 
     private sealed class Answering(HttpStatusCode status, string body, string mediaType = "text/plain", string? charset = null) : HttpMessageHandler

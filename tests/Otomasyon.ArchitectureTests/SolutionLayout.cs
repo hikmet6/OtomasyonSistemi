@@ -19,6 +19,7 @@ internal static class SolutionLayout
     public const string SharedKernel = "Otomasyon.SharedKernel";
     public const string Infrastructure = "Otomasyon.Infrastructure";
     public const string WebUi = "Otomasyon.Web.Ui";
+    public const string WebHttp = "Otomasyon.Web.Http";
 
     /// <summary>The modules the plan defines; each one needs an implementation and a Contracts project.</summary>
     public static readonly IReadOnlyList<string> Modules =

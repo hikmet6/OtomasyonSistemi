@@ -4,8 +4,8 @@ using Otomasyon.Web.Ui.Identity;
 namespace Otomasyon.Web.Ui.Inventory;
 
 /// <summary>
-/// The Inventory module's API as the screens use it. The web client implements it over HTTP; the future desktop app
-/// supplies its own. Every call returns a result instead of throwing.
+/// The Inventory module's API as the screens use it. Otomasyon.Web.Http implements it over HTTP for every host.
+/// Every call returns a result instead of throwing.
 /// </summary>
 public interface IInventoryClient
 {

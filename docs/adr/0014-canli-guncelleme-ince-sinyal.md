@@ -24,8 +24,8 @@ Issue 17: bir cihazdaki işlem, aynı veriyi gösteren öteki cihazlarda sayfa y
 ## Consequences
 
 - **Konu numaraları geri alınamaz:** tel biçimidir, `LiveWireTests` korur. T2 yeni belgeler için yeni numara ekler; mevcut numara değişmez.
-- **Sınır testleri:** `SignalrBoundaryTests` SignalR'ın yalnız host `Live/` ve Web.Client'ta geçtiğini denetler (Web.Ui, Contracts, SharedKernel, modüller SignalR'a başvurmaz).
-- **İstemci katmanı** Web.Ui'de `ILiveTransport` arkasındadır; masaüstü uygulaması kendi uyarlamasını yazar, olayları arayüz iş parçacığına aktarmalı ve çerez yerine token ile gelen kimliği `ILiveAccess.IdentifyAsync`'e okutmalıdır.
+- **Sınır testleri:** `SignalrBoundaryTests` SignalR'ın yalnız host `Live/` ve Web.Client'ta geçtiğini denetler (Web.Ui, Contracts, SharedKernel, modüller SignalR'a başvurmaz). **Not (2027-01-01, ADR 0034):** istemci tarafında artık yalnız `Web.Http`; Web.Client da SignalR'ı anamaz.
+- **İstemci katmanı** Web.Ui'de `ILiveTransport` arkasındadır; masaüstü uygulaması kendi uyarlamasını yazar, olayları arayüz iş parçacığına aktarmalı ve çerez yerine token ile gelen kimliği `ILiveAccess.IdentifyAsync`'e okutmalıdır. **Not (2027-01-01, ADR 0034):** SignalR istemci taşıması artık `Otomasyon.Web.Http`'dedir; tarayıcı ve masaüstü paylaşır. Web.Client'ta yalnız tarayıcıya özgü sarmalayıcı (`BrowserLiveTransport`) ve kaydı kalır.
 - **Formlar abone olmaz** (kullanıcı girdisi bozulmasın); listeler ilk sayfada sessiz yenilenir, "Daha fazla" sonrası "Liste değişti · Yenile" şeridi çıkar.
 - **Saklanmayan bildirim:** zil durumdan türeyen sayaçtır; saklama ve okundu T2'dedir. Favoriler canlı eşitlenmez. **Not (2026-12-31):** saklama ve okundu yapıldı (ADR 0026).
 - **Canlıda** Caddy WebSocket yükseltmesi, `Host` başlığı, tamponlama ve zaman aşımı ayarları gerekir; WebSocket ara katmanı varsayılan olarak `Origin` denetlemez (koruma çerezlerin `SameSite=Strict`'idir; alan adı belli olunca `AllowedOrigins`). Ayrıntı issue 18'dedir.

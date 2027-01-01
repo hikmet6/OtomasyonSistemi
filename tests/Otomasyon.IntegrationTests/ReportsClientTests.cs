@@ -1,14 +1,14 @@
-using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Modules.Reporting.Contracts;
+using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui.Reports;
 
 namespace Otomasyon.IntegrationTests;
 
-/// <summary>The web client's calls of the six reports of T2-11 and of Alım Önerisi (T2-12) against the real API, made by reflection as in <see cref="TransferClientTests"/>.</summary>
+/// <summary>The web client's calls of the six reports of T2-11 and of Alım Önerisi (T2-12) against the real API.</summary>
 public sealed class ReportsClientTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -17,8 +17,7 @@ public sealed class ReportsClientTests(OtomasyonApiFactory factory) : IClassFixt
     public async Task Every_call_reaches_its_report_with_its_filters()
     {
         var world = await StockWorld.CreateAsync(factory, true, "AA01");
-        var type = Assembly.Load("Otomasyon.Web.Client").GetType("Otomasyon.Web.Client.HttpReportsClient", throwOnError: true)!;
-        var client = (IReportsClient)Activator.CreateInstance(type, world.Admin)!;
+        IReportsClient client = new HttpReportsClient(world.Admin);
         ProductSummary[] cards = [.. new[] { await world.BearingAsync(), await world.BearingAsync(), await world.BearingAsync(), await world.BearingAsync() }.OrderBy(p => p.InternalCode, StringComparer.Ordinal)];
         var today = OrderTestData.Today;
         await world.ReceiveAsync(cards[0].Id, "AA01", 10);

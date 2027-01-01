@@ -9,8 +9,8 @@ namespace Otomasyon.Web.Ui.Search;
 
 /// <summary>
 /// The search API (issue 08) as the screens use it: the layered search, the identifier lookup of the keyboard-wedge
-/// reader, the card of the detail panel and the device the browser runs on. Kept apart from <c>ICatalogClient</c>. The web
-/// client implements it over HTTP; the future desktop app supplies its own. Every call returns a result instead of throwing,
+/// reader, the card of the detail panel and the device the browser runs on. Kept apart from <c>ICatalogClient</c>.
+/// Otomasyon.Web.Http implements it over HTTP for every host. Every call returns a result instead of throwing,
 /// except that a cancelled call throws <see cref="OperationCanceledException"/>.
 /// </summary>
 public interface ISearchClient

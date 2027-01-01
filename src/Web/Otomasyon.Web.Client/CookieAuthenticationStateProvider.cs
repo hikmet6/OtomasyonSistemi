@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Components.Authorization;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui.Auth;
 
 namespace Otomasyon.Web.Client;
@@ -12,7 +13,7 @@ namespace Otomasyon.Web.Client;
 /// Learns who is signed in from the API's session cookie (the browser sends it on same-origin calls)
 /// and signs in and out through the API.
 /// </summary>
-internal sealed class CookieAuthenticationStateProvider(HttpClient http) : AuthenticationStateProvider, IAuthClient
+internal sealed class CookieAuthenticationStateProvider(HttpClient http) : AuthenticationStateProvider, IAuthClient, ISessionEndListener
 {
     private static readonly AuthenticationState Anonymous = new(new ClaimsPrincipal(new ClaimsIdentity()));
 

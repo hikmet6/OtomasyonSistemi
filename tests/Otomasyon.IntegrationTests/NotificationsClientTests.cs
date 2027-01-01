@@ -1,10 +1,10 @@
-using System.Reflection;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui.Notifications;
 
 namespace Otomasyon.IntegrationTests;
 
-/// <summary>The web client's calls of the notifications against the real API (T2-13), made by reflection as in <see cref="TransferClientTests"/>.</summary>
+/// <summary>The web client's calls of the notifications against the real API (T2-13).</summary>
 public sealed class NotificationsClientTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
     [Fact]
@@ -13,8 +13,7 @@ public sealed class NotificationsClientTests(OtomasyonApiFactory factory) : ICla
         var world = await StockWorld.CreateAsync(factory, true, "A-01");
         var product = await world.BearingAsync();
         using var reader = await world.OperatorAsync([InventoryPermissions.ReservationsView, PickListPermissions.Execute]);
-        var type = Assembly.Load("Otomasyon.Web.Client").GetType("Otomasyon.Web.Client.HttpNotificationsClient", throwOnError: true)!;
-        var client = (INotificationsClient)Activator.CreateInstance(type, reader)!;
+        INotificationsClient client = new HttpNotificationsClient(reader);
         Assert.Equal(new NotificationSummary(0, 0), (await client.GetSummaryAsync()).Value);
 
         List<Guid> orders = [];

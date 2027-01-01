@@ -1,0 +1,355 @@
+using System.Net;
+using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.Http.Connections.Client;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.SharedKernel.Live;
+using Otomasyon.Web.Ui.Live;
+
+namespace Otomasyon.Web.Http;
+
+/// <summary>
+/// The live connection of both hosts (issue 17, K10): SignalR to <c>/api/live</c> over WebSockets or long polling, with the
+/// host's identity (<paramref name="configureHttp"/>, which also brings the same session handling as every API call,
+/// <see cref="SessionExpiryHandler"/>: a 401 signs out, a 403 asks the profile endpoint). <paramref name="hubAddress"/> is the
+/// API's address with <see cref="LiveWire.Path"/>. It retries for ever (0, 2, 5, 10, 30 s, then every 30 s; a server restart can take
+/// minutes) until the server refuses the session: then it stops until the next sign-in. Back in the foreground
+/// (<see cref="BackInForegroundAsync"/>) it reconnects at once if it is down; the screens read again when it is connected again, not
+/// before (a read made while the hub was still down could miss what came in meanwhile; review 17 platform I-4).
+/// <para>
+/// It can be called from any thread and raises its events on whatever thread it is on: the browser has only one, and a host with a
+/// UI thread takes them there itself (<see cref="ILiveTransport"/>).
+/// </para>
+/// </summary>
+public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOptions> configureHttp) : ILiveTransport, IAsyncDisposable
+{
+    /// <summary>Hidden longer than this, the app reads again when it comes back even if the connection looks up.</summary>
+    private static readonly TimeSpan HiddenLong = TimeSpan.FromSeconds(30);
+
+    /// <summary>Guards the fields below and <see cref="State"/>; never held while an event is raised or a wait is cancelled.</summary>
+    private readonly Lock gate = new();
+
+    private HubConnection? connection;
+    private CancellationTokenSource? running;
+    private CancellationTokenSource? wake;
+    private bool refused;
+    private HubConnection? starting;
+    private bool lostWhileStarting;
+
+    public event Action<LiveSignal>? Received;
+
+    public event Action? StateChanged;
+
+    /// <summary>Never raised: coming back always goes through a reconnect, whose <see cref="StateChanged"/> refreshes.</summary>
+    public event Action? Resumed
+    {
+        add { }
+        remove { }
+    }
+
+    public LiveConnectionState State { get; private set; } = LiveConnectionState.Disconnected;
+
+    public Task StartAsync()
+    {
+        HubConnection hub;
+        CancellationToken stop;
+        lock (gate)
+        {
+            if (connection is not null)
+            {
+                return Task.CompletedTask;
+            }
+
+            refused = false;
+            connection = hub = Build();
+            running = new CancellationTokenSource();
+            stop = running.Token;
+        }
+
+        _ = KeepStartedAsync(hub, stop);
+        return Task.CompletedTask;
+    }
+
+    public async Task StopAsync()
+    {
+        HubConnection? stopping;
+        CancellationTokenSource? ended;
+        bool changed;
+        lock (gate)
+        {
+            stopping = connection;
+            connection = null;
+            ended = running;
+            running = null;
+            changed = State != LiveConnectionState.Disconnected;
+            State = LiveConnectionState.Disconnected;
+        }
+
+        ended?.Cancel();
+        ended?.Dispose();
+        if (changed)
+        {
+            StateChanged?.Invoke();
+        }
+
+        if (stopping is not null)
+        {
+            try
+            {
+                await stopping.DisposeAsync();
+            }
+            catch (Exception)
+            {
+                // Already gone.
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync() => await StopAsync();
+
+    /// <summary>
+    /// Back in the foreground after this long hidden: a connection that is down tries at once; one that looks up after a long
+    /// time hidden may be dead without knowing it (a phone drops it in the background), so it is closed and started again.
+    /// Either way the screens read again once it is connected (<see cref="LiveUpdates"/> refreshes on every reconnect).
+    /// </summary>
+    public async Task BackInForegroundAsync(TimeSpan hidden)
+    {
+        CancellationTokenSource? waiting = null;
+        HubConnection? doubtful = null;
+        lock (gate)
+        {
+            if (connection is null || refused)
+            {
+                return;
+            }
+
+            if (State != LiveConnectionState.Connected)
+            {
+                waiting = wake;
+            }
+            else if (hidden > HiddenLong)
+            {
+                doubtful = connection;
+            }
+        }
+
+        try
+        {
+            waiting?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The wait was over by itself.
+        }
+
+        if (doubtful is not null)
+        {
+            try
+            {
+                // Closed starts it again.
+                await doubtful.StopAsync();
+            }
+            catch (Exception)
+            {
+                // Closed already.
+            }
+        }
+    }
+
+    private HubConnection Build()
+    {
+        var built = new HubConnectionBuilder()
+            .WithUrl(hubAddress, options =>
+            {
+                options.Transports = HttpTransportType.WebSockets | HttpTransportType.LongPolling;
+                configureHttp(options);
+            })
+            .AddJsonProtocol(options => options.PayloadSerializerOptions.TypeInfoResolverChain.Insert(0, LiveJsonContext.Default))
+            .Build();
+        built.On<LiveSignal>(LiveWire.ChangedMethod, signal => Received?.Invoke(signal));
+        built.Closed += error =>
+        {
+            // Lost (or closed to reconnect after a long time hidden): start again with the same delays, unless refused.
+            CancellationToken? again = null;
+            lock (gate)
+            {
+                if (ReferenceEquals(built, connection) && running is { } run && !refused)
+                {
+                    again = run.Token;
+                }
+            }
+
+            if (again is { } stop)
+            {
+                Changed(built, LiveConnectionState.Reconnecting);
+                _ = KeepStartedAsync(built, stop);
+            }
+            else
+            {
+                Changed(built, LiveConnectionState.Disconnected);
+            }
+
+            return Task.CompletedTask;
+        };
+        return built;
+    }
+
+    private async Task KeepStartedAsync(HubConnection hub, CancellationToken stop)
+    {
+        lock (gate)
+        {
+            if (!ReferenceEquals(hub, connection))
+            {
+                return;
+            }
+
+            if (ReferenceEquals(starting, hub))
+            {
+                lostWhileStarting = true;
+                return;
+            }
+
+            starting = hub;
+            lostWhileStarting = false;
+        }
+
+        try
+        {
+            do
+            {
+                await StartUntilUpAsync(hub, stop);
+            }
+            while (MustStartAgain(hub));
+        }
+        catch (Exception)
+        {
+            // A subscriber threw: the next start does not wait for this one. Only here, because after a normal end the mark may
+            // be that of the next start already.
+            StartingEnded(hub);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Whether the connection was lost again before its start had quite ended: on another thread Closed can come in between, and
+    /// it leaves the next start to the one that is still running.
+    /// </summary>
+    private bool MustStartAgain(HubConnection hub)
+    {
+        lock (gate)
+        {
+            if (ReferenceEquals(starting, hub) && lostWhileStarting)
+            {
+                lostWhileStarting = false;
+                return true;
+            }
+
+            StartingEnded(hub);
+            return false;
+        }
+    }
+
+    private void StartingEnded(HubConnection hub)
+    {
+        lock (gate)
+        {
+            if (ReferenceEquals(starting, hub))
+            {
+                starting = null;
+            }
+        }
+    }
+
+    private async Task StartUntilUpAsync(HubConnection hub, CancellationToken stop)
+    {
+        for (var attempt = 0; !stop.IsCancellationRequested && ReferenceEquals(hub, connection); attempt++)
+        {
+            Changed(hub, attempt == 0 && State == LiveConnectionState.Disconnected ? LiveConnectionState.Connecting : LiveConnectionState.Reconnecting);
+            try
+            {
+                await hub.StartAsync(stop);
+                Changed(hub, LiveConnectionState.Connected);
+                return;
+            }
+            catch (HttpRequestException exception) when (IsRefusal(exception))
+            {
+                lock (gate)
+                {
+                    refused |= ReferenceEquals(hub, connection);
+                }
+
+                Changed(hub, LiveConnectionState.Disconnected);
+                return;
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception)
+            {
+                // The server is down or restarting: wait and try again.
+            }
+
+            await WaitAsync(RetryDelay(attempt + 1), stop);
+        }
+    }
+
+    /// <summary>Waits out the delay, or less when the app comes back to the foreground.</summary>
+    private async Task WaitAsync(TimeSpan delay, CancellationToken stop)
+    {
+        using var woken = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        lock (gate)
+        {
+            wake = woken;
+        }
+
+        try
+        {
+            await Task.Delay(delay, woken.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopped, or woken to try at once.
+        }
+        finally
+        {
+            lock (gate)
+            {
+                // A start right after a stop may be waiting already.
+                if (ReferenceEquals(wake, woken))
+                {
+                    wake = null;
+                }
+            }
+        }
+    }
+
+    /// <summary>The state of the connection in use; one that was stopped meanwhile has no say any more.</summary>
+    private void Changed(HubConnection hub, LiveConnectionState state)
+    {
+        lock (gate)
+        {
+            if (!ReferenceEquals(hub, connection) || State == state)
+            {
+                return;
+            }
+
+            State = state;
+        }
+
+        StateChanged?.Invoke();
+    }
+
+    private static bool IsRefusal(HttpRequestException exception) =>
+        exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
+
+    /// <summary>The wait before each try: 0 (at once), 2, 5, 10, 30 seconds, then every 30 seconds for ever.</summary>
+    internal static TimeSpan RetryDelay(long attempt) => attempt switch
+    {
+        0 => TimeSpan.Zero,
+        1 => TimeSpan.FromSeconds(2),
+        2 => TimeSpan.FromSeconds(5),
+        3 => TimeSpan.FromSeconds(10),
+        _ => TimeSpan.FromSeconds(30),
+    };
+}

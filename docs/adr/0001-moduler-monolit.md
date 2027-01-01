@@ -9,5 +9,5 @@ Sistem 6 kullanıcıyla tek bir VPS'te çalışacak ama Envanter'in ardından CR
 
 ## Consequences
 
-- Kurallar `tests/Otomasyon.ArchitectureTests` ile denetlenir: modül → yalnızca SharedKernel, Infrastructure ve `*.Contracts`; Contracts → yalnızca SharedKernel; web projeleri → yalnızca Contracts, SharedKernel ve Web.Ui.
+- Kurallar `tests/Otomasyon.ArchitectureTests` ile denetlenir: modül → yalnızca SharedKernel, Infrastructure ve `*.Contracts`; Contracts → yalnızca SharedKernel; web projeleri → yalnızca Contracts, SharedKernel ve Web.Ui. **Not (2027-01-01, ADR 0034):** tarayıcıyla masaüstü uygulamasının paylaştığı `Otomasyon.Web.Http` (API istemcileri ve SignalR bağlantısı) eklendi; Contracts, SharedKernel ve Web.Ui'ye başvurabilir, ona yalnız ekranların host'ları başvurabilir.
 - Tarayıcıda çalışan Blazor WebAssembly istemcisi sunucu kodu ve veri erişim paketleri (EF Core, SqlClient, Identity) taşıyamaz; istemciyle sunucu arasındaki sözleşme Contracts projeleridir.

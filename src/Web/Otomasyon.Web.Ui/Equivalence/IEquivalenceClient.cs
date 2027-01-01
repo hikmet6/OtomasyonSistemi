@@ -4,8 +4,8 @@ using Otomasyon.Web.Ui.Identity;
 namespace Otomasyon.Web.Ui.Equivalence;
 
 /// <summary>
-/// The equivalence engine's API as the screens use it (kept apart from <see cref="Catalog.ICatalogClient"/>). The web
-/// client implements it over HTTP; every call returns a result instead of throwing.
+/// The equivalence engine's API as the screens use it (kept apart from <see cref="Catalog.ICatalogClient"/>). Otomasyon.Web.Http
+/// implements it over HTTP for every host; every call returns a result instead of throwing.
 /// </summary>
 public interface IEquivalenceClient
 {

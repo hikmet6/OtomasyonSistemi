@@ -2,13 +2,14 @@ using System.Net;
 using System.Reflection;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Web.Http;
 
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>
 /// After a 403 the web client asks the profile endpoint whether the session is dead: only its answer "not signed in" (401, or
-/// 403 when the login permission is gone) signs the user out, never a passing fault. The handler is internal to the WebAssembly
-/// project (whose <c>Program</c> would clash with the API's), so it is made by reflection. Pure.
+/// 403 when the login permission is gone) signs the user out, never a passing fault. The authentication
+/// state is internal to the WebAssembly project (whose <c>Program</c> would clash with the API's), so it is reached by reflection. Pure.
 /// </summary>
 public sealed class SessionExpiryTests
 {
@@ -22,15 +23,12 @@ public sealed class SessionExpiryTests
     [InlineData(null, false)]
     public async Task A_refusal_signs_out_only_when_the_profile_says_not_signed_in(HttpStatusCode? profile, bool signedOut)
     {
-        var client = Assembly.Load("Otomasyon.Web.Client");
-        var provider = client.GetType("Otomasyon.Web.Client.CookieAuthenticationStateProvider", throwOnError: true)!;
-        await using var services = new ServiceCollection().AddSingleton(new HttpClient()).AddSingleton(provider).BuildServiceProvider();
+        var provider = Assembly.Load("Otomasyon.Web.Client").GetType("Otomasyon.Web.Client.CookieAuthenticationStateProvider", throwOnError: true)!;
+        await using var services = new ServiceCollection().AddSingleton(new HttpClient()).AddSingleton(provider)
+            .AddSingleton(sp => (ISessionEndListener)sp.GetRequiredService(provider)).BuildServiceProvider();
         var signOuts = 0;
         ((AuthenticationStateProvider)services.GetRequiredService(provider)).AuthenticationStateChanged += _ => signOuts++;
-        var handler = (DelegatingHandler)Activator.CreateInstance(
-            client.GetType("Otomasyon.Web.Client.SessionExpiryHandler", throwOnError: true)!, services)!;
-        handler.InnerHandler = new Server(profile);
-        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://localhost") };
+        using var http = new HttpClient(new SessionExpiryHandler(services) { InnerHandler = new Server(profile) }) { BaseAddress = new Uri("https://localhost") };
 
         using var refused = await http.GetAsync("api/roles", TestContext.Current.CancellationToken);
 

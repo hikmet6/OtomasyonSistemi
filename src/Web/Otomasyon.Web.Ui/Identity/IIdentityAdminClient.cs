@@ -3,8 +3,8 @@ using Otomasyon.Modules.Identity.Contracts;
 namespace Otomasyon.Web.Ui.Identity;
 
 /// <summary>
-/// The Identity module's administration API as the screens use it. The web client implements it over
-/// HTTP; the future desktop app supplies its own. Every call returns a result instead of throwing.
+/// The Identity module's administration API as the screens use it. Otomasyon.Web.Http implements it
+/// over HTTP for every host. Every call returns a result instead of throwing.
 /// </summary>
 public interface IIdentityAdminClient
 {

@@ -1,10 +1,10 @@
-using System.Reflection;
 using Otomasyon.Modules.Jobs.Contracts;
+using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui.Jobs;
 
 namespace Otomasyon.IntegrationTests;
 
-/// <summary>The web client's calls of the scheduled jobs against the real API (T2-14), made by reflection as in <see cref="TransferClientTests"/>.</summary>
+/// <summary>The web client's calls of the scheduled jobs against the real API (T2-14).</summary>
 public sealed class JobsClientTests(JobsApiFactory factory) : IClassFixture<JobsApiFactory>
 {
     [Fact]
@@ -13,8 +13,7 @@ public sealed class JobsClientTests(JobsApiFactory factory) : IClassFixture<Jobs
         var stop = TestContext.Current.CancellationToken;
         using var admin = await factory.SignedInAsAdministratorAsync();
         await factory.ResetAsync(stop);
-        var type = Assembly.Load("Otomasyon.Web.Client").GetType("Otomasyon.Web.Client.HttpJobsClient", throwOnError: true)!;
-        var client = (IJobsClient)Activator.CreateInstance(type, admin)!;
+        IJobsClient client = new HttpJobsClient(admin);
         var key = factory.Job.Definition.Key;
 
         Assert.Null((await client.GetJobsAsync()).Value!.Single(j => j.Key == key).RowVersion);

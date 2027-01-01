@@ -42,6 +42,7 @@
   </Folder>
   <Folder Name="/src/Web/">
     <Project Path="src/Web/Otomasyon.Web.Client/Otomasyon.Web.Client.csproj" />
+    <Project Path="src/Web/Otomasyon.Web.Http/Otomasyon.Web.Http.csproj" />
     <Project Path="src/Web/Otomasyon.Web.Ui/Otomasyon.Web.Ui.csproj" />
   </Folder>
   <Folder Name="/tests/">

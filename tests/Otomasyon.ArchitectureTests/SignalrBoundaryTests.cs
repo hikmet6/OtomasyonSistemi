@@ -3,33 +3,32 @@ using System.Xml.Linq;
 namespace Otomasyon.ArchitectureTests;
 
 /// <summary>
-/// SignalR stays at the edges (issue 17, K13): the hub lives in the API host's Live folder, the client package only in the
-/// browser host; the shared screens (Web.Ui, ready for the desktop app), the contracts, the shared kernel and the modules
-/// know only <c>ILiveSignals</c> and <c>ILiveTransport</c>. The client package moves with the rest of ASP.NET Core.
+/// SignalR stays at the edges (issue 17, K13): the hub lives in the API host's Live folder, the client package only in
+/// Web.Http, which the browser and the coming desktop host share; the shared screens (Web.Ui), the contracts, the shared kernel and
+/// the modules know only <c>ILiveSignals</c> and <c>ILiveTransport</c>. The client package moves with the rest of ASP.NET Core.
 /// </summary>
 public sealed class SignalrBoundaryTests
 {
     private const string ClientPackage = "Microsoft.AspNetCore.SignalR.Client";
-    private const string WebClient = "Otomasyon.Web.Client";
 
     private static readonly string[] SignalrFolders =
     [
         Path.Combine("src", "Host", "Otomasyon.Api", "Live"),
-        Path.Combine("src", "Web", "Otomasyon.Web.Client"),
+        Path.Combine("src", "Web", SolutionLayout.WebHttp),
     ];
 
     [Fact]
-    public void Only_the_browser_host_references_the_signalr_client()
+    public void Only_web_http_references_the_signalr_client()
     {
         var holders = SolutionLayout.SourceProjects
             .Where(project => project.PackageReferences.Contains(ClientPackage, StringComparer.Ordinal))
             .Select(project => project.Name);
 
-        Assert.Equal([WebClient], holders);
+        Assert.Equal([SolutionLayout.WebHttp], holders);
     }
 
     [Fact]
-    public void SignalR_is_named_only_in_the_hub_folder_and_the_browser_host()
+    public void SignalR_is_named_only_in_the_hub_folder_and_web_http()
     {
         // Any mention: a using, a global using, a fully qualified name, a csproj <Using> or package (review 17 platform M-7).
         string[] kinds = [".cs", ".razor", ".csproj", ".props", ".targets"];

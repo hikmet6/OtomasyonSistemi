@@ -1,21 +1,17 @@
-using System.Reflection;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui.Inventory;
 
 namespace Otomasyon.IntegrationTests;
 
-/// <summary>
-/// The web client's transfer calls against the real API (T2-06): each reaches its endpoint and reads its answer. The client is
-/// internal to the WebAssembly project (whose <c>Program</c> would clash with the API's), so it is made by reflection.
-/// </summary>
+/// <summary>The web client's transfer calls against the real API (T2-06): each reaches its endpoint and reads its answer.</summary>
 public sealed class TransferClientTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
     [Fact]
     public async Task Every_call_reaches_its_endpoint()
     {
         var route = await TransferRoute.CreateAsync(factory);
-        var type = Assembly.Load("Otomasyon.Web.Client").GetType("Otomasyon.Web.Client.HttpTransfersClient", throwOnError: true)!;
-        var client = (ITransfersClient)Activator.CreateInstance(type, route.Source.Admin)!;
+        ITransfersClient client = new HttpTransfersClient(route.Source.Admin);
         var product = await route.Source.GreaseAsync();
 
         var opened = (await client.OpenAsync(route.Form(new TransferProduct(product.Id, 5)))).Value!;

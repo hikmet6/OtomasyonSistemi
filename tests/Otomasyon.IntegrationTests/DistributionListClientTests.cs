@@ -1,18 +1,17 @@
-using System.Reflection;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui.Inventory;
 
 namespace Otomasyon.IntegrationTests;
 
-/// <summary>The web client's distribution list calls against the real API (T2-09), made by reflection as in <see cref="TransferClientTests"/>.</summary>
+/// <summary>The web client's distribution list calls against the real API (T2-09).</summary>
 public sealed class DistributionListClientTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
     [Fact]
     public async Task Every_call_reaches_its_endpoint()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01");
-        var type = Assembly.Load("Otomasyon.Web.Client").GetType("Otomasyon.Web.Client.HttpDistributionListsClient", throwOnError: true)!;
-        var client = (IDistributionListsClient)Activator.CreateInstance(type, world.Admin)!;
+        IDistributionListsClient client = new HttpDistributionListsClient(world.Admin);
         var (_, first, _) = await world.PickedOrderAsync(5, 5);
         var (_, second, _) = await world.PickedOrderAsync(3, 3);
 

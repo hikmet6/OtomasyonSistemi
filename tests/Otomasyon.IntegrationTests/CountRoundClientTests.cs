@@ -1,11 +1,11 @@
-using System.Reflection;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui.Inventory;
 using static Otomasyon.IntegrationTests.CountTestData;
 
 namespace Otomasyon.IntegrationTests;
 
-/// <summary>The web client's full count calls against the real API (T2-10), made by reflection as in <see cref="TransferClientTests"/>, and its Excel file.</summary>
+/// <summary>The web client's full count calls against the real API (T2-10), and its Excel file.</summary>
 public sealed class CountRoundClientTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -14,8 +14,7 @@ public sealed class CountRoundClientTests(OtomasyonApiFactory factory) : IClassF
     public async Task Every_call_reaches_its_endpoint()
     {
         var world = await StockWorld.CreateAsync(factory, true, "A-01");
-        var type = Assembly.Load("Otomasyon.Web.Client").GetType("Otomasyon.Web.Client.HttpCountRoundsClient", throwOnError: true)!;
-        var client = (ICountRoundsClient)Activator.CreateInstance(type, world.Admin)!;
+        ICountRoundsClient client = new HttpCountRoundsClient(world.Admin);
 
         var first = (await client.StartAsync(new(StockOperationTestData.NewKey(), world.Branch.Id, "yıl sonu"))).Value!;
         Assert.Equal(("yıl sonu", 3), (first.Header.Note, first.Places.Count));

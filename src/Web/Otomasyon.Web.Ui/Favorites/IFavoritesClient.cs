@@ -4,8 +4,8 @@ using Otomasyon.Web.Ui.Identity;
 namespace Otomasyon.Web.Ui.Favorites;
 
 /// <summary>
-/// The signed-in user's favorites (issue 16b, <c>/api/me/favorites</c>). The web client implements it over HTTP; the future
-/// desktop app supplies its own. Every call returns a result instead of throwing.
+/// The signed-in user's favorites (issue 16b, <c>/api/me/favorites</c>). Otomasyon.Web.Http implements it over HTTP for
+/// every host. Every call returns a result instead of throwing.
 /// </summary>
 public interface IFavoritesClient
 {

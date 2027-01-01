@@ -10,8 +10,8 @@ public sealed record ExcelFile(string FileName, byte[] Content)
 }
 
 /// <summary>
-/// The Excel API (issue 13) as the screens use it: templates, import (dry run and write), error report, export. The web
-/// client implements it over HTTP; the future desktop app supplies its own. Every call returns a result instead of throwing.
+/// The Excel API (issue 13) as the screens use it: templates, import (dry run and write), error report, export.
+/// Otomasyon.Web.Http implements it over HTTP for every host. Every call returns a result instead of throwing.
 /// </summary>
 public interface IExcelClient
 {
