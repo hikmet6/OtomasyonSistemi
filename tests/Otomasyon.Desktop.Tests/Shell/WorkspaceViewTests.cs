@@ -52,8 +52,8 @@ public sealed class WorkspaceViewTests
         }
 
         Themed.Lay((Control)view.Parent, new Size(1024, 640), scale);
-        // The names of the tabs end in three dots there.
-        Assert.Empty(Themed.CutOff(view).Except(["TextBlock Name"]));
+        // So many tabs do not fit there: their names end in three dots, and the last one that is seen fades away.
+        Assert.Empty(Themed.CutOff(view).Except(["TextBlock Name", "TabHeader "]));
         Assert.All(Themed.Parts<RailButton>(view.Rail), button => Assert.Equal(64, button.ActualWidth));
     });
 

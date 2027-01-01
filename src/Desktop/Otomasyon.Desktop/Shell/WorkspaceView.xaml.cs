@@ -19,6 +19,7 @@ namespace Otomasyon.Desktop.Shell;
 /// </summary>
 public sealed partial class WorkspaceView : UserControl
 {
+    private readonly Workspaces workspaces;
     private readonly Workspace workspace;
     private bool menuFromKeyboard;
 
@@ -29,6 +30,7 @@ public sealed partial class WorkspaceView : UserControl
 
     internal WorkspaceView(DesktopCore core, Workspace workspace, string version, Func<WorkspaceTab, ITabView> open)
     {
+        workspaces = core.Workspaces;
         this.workspace = workspace;
         InitializeComponent();
 
@@ -51,6 +53,11 @@ public sealed partial class WorkspaceView : UserControl
         Bottom.Show(messages, workspace.Live, clock, core.Settings.Server?.Authority ?? "", version);
         tabs.Refused += sentence => messages.Say(sentence, warning: true);
 
+        Person.Show(workspace);
+        Person.Menu.SwitchUserRequested += workspaces.SwitchUser;
+        Person.Menu.SettingsRequested += () => SettingsRequested?.Invoke();
+        Person.Menu.SignOutRequested += SignOut;
+
         Strip.Used += TakeFocusSoon;
         Strip.Show(tabs);
         // After the strip: each page tells its tab there how it is.
@@ -70,6 +77,9 @@ public sealed partial class WorkspaceView : UserControl
         };
         ShowLock();
     }
+
+    /// <summary>"Ayarlar" in the menu of the person.</summary>
+    public event Action? SettingsRequested;
 
     /// <summary>The keyboard goes to the page in front, or to what there is to do in its place. Only after the person did something in this window.</summary>
     public void TakeFocus() => Pages.TakeFocus();
@@ -132,6 +142,14 @@ public sealed partial class WorkspaceView : UserControl
             HideMenu();
             TakeFocusSoon();
         }
+    }
+
+    private async void SignOut()
+    {
+        var leaving = workspaces.SignOutAsync();
+        // If a page asks about what was not saved, that is answered in the page.
+        TakeFocusSoon();
+        await leaving;
     }
 
     /// <summary>The screens the person may see, as the last sign-in answered.</summary>

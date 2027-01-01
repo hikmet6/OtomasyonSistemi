@@ -1,0 +1,22 @@
+<!-- WPF looks a style up under the very type of an element: one that builds on another would go without. -->
+<ContextMenu x:Class="Otomasyon.Desktop.Shell.PersonMenu"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:icons="clr-namespace:MudBlazor;assembly=MudBlazor"
+             xmlns:shell="clr-namespace:Otomasyon.Desktop.Shell"
+             Style="{DynamicResource {x:Type ContextMenu}}">
+
+    <!-- Which computer this is to the server. In a TextBlock, or a menu would take a "_" in its name for the sign of an access key. -->
+    <MenuItem x:Name="Device" Icon="{x:Static icons:Icons+Material+Filled.Computer}" IsEnabled="False">
+        <MenuItem.Header>
+            <TextBlock x:Name="DeviceLine" />
+        </MenuItem.Header>
+    </MenuItem>
+    <Separator x:Name="BelowDevice" />
+    <MenuItem x:Name="SwitchUser" Click="OnSwitchUser" Header="{x:Static shell:FrameTexts.SwitchUser}" Icon="{x:Static icons:Icons+Material+Filled.SwitchAccount}" />
+    <MenuItem x:Name="Settings" Click="OnSettings" Header="{x:Static shell:FrameTexts.Settings}" Icon="{x:Static icons:Icons+Material+Filled.Settings}" />
+    <Separator />
+    <MenuItem x:Name="SignOut" Click="OnSignOut" Header="{x:Static shell:FrameTexts.SignOut}" Icon="{x:Static icons:Icons+Material+Filled.Logout}" />
+
+</ContextMenu>

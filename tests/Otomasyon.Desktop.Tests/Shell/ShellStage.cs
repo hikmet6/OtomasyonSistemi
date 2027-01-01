@@ -11,6 +11,7 @@ using Otomasyon.Desktop.Shell;
 using Otomasyon.Desktop.Tests.Core;
 using Otomasyon.Desktop.Tests.Look;
 using Otomasyon.IntegrationTests;
+using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui.Live;
 
 namespace Otomasyon.Desktop.Tests.Shell;
@@ -110,8 +111,10 @@ internal sealed class ShellStage : IDisposable
     /// <summary>What was begun comes to its end: what is being read, and then what waits for the thread.</summary>
     public async Task SettleAsync()
     {
-        foreach (var workspace in Core.Workspaces.All)
+        foreach (var workspace in Core.Workspaces.All.Where(workspace => workspace.Locked is null))
         {
+            // Begins nothing a second time: whoever asks shares the start that is on its way.
+            await workspace.Shell.StartAsync(workspace.User.ToPrincipal());
             await workspace.Pending.Idle();
             await workspace.Notifications.Idle();
         }

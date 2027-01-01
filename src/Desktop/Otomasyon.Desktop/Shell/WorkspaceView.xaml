@@ -20,7 +20,12 @@
             <!-- Nothing can lie over a page: open, it takes its room from the pages. -->
             <shell:MenuPanel x:Name="Menu" DockPanel.Dock="Left" Visibility="Collapsed" />
             <Grid DockPanel.Dock="Top" Height="36" Background="{DynamicResource NavyBrush}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <shell:Strip x:Name="Strip" />
+                <shell:PersonButton x:Name="Person" Grid.Column="1" />
             </Grid>
             <shell:PageStack x:Name="Pages" />
         </DockPanel>
