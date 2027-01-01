@@ -1,0 +1,101 @@
+using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using Otomasyon.Desktop.Look;
+
+namespace Otomasyon.Desktop.Tests.Look;
+
+/// <summary>The hint and the icon of a text box and of a password box.</summary>
+public sealed class FieldTests
+{
+    [Fact]
+    public async Task A_text_box_shows_its_hint_only_while_it_is_empty()
+    {
+        var seen = await LookThread.RunAsync(() =>
+        {
+            var box = new TextBox();
+            Field.SetHint(box, "Menüde ara");
+            return Watch(box, () => box.Text = "sayım", () => box.Text = "");
+        });
+
+        Assert.Equal([Visibility.Visible, Visibility.Collapsed, Visibility.Visible], seen);
+    }
+
+    [Fact]
+    public async Task A_password_box_shows_its_hint_only_while_it_is_empty()
+    {
+        var seen = await LookThread.RunAsync(() =>
+        {
+            var box = new PasswordBox();
+            Field.SetHint(box, "Şifre");
+            return Watch(box, () => box.Password = "uydurma", box.Clear);
+        });
+
+        Assert.Equal([Visibility.Visible, Visibility.Collapsed, Visibility.Visible], seen);
+    }
+
+    [Fact]
+    public async Task A_box_that_was_filled_before_it_got_a_hint_does_not_show_it()
+    {
+        var empty = await LookThread.RunAsync(() =>
+        {
+            var box = new TextBox { Text = "sayım" };
+            Field.SetHint(box, "Menüde ara");
+            return Field.GetIsEmpty(box);
+        });
+
+        Assert.False(empty);
+    }
+
+    [Fact]
+    public async Task An_icon_takes_no_room_where_there_is_none()
+    {
+        var (without, with) = await LookThread.RunAsync(() =>
+        {
+            var plain = new TextBox();
+            var drawn = new TextBox();
+            Field.SetIcon(drawn, MudBlazor.Icons.Material.Filled.Search);
+            Themed.Show(plain, drawn);
+            return (Themed.Part<MaterialIcon>(plain).Visibility, Themed.Part<MaterialIcon>(drawn).Visibility);
+        });
+
+        Assert.Equal((Visibility.Collapsed, Visibility.Visible), (without, with));
+    }
+
+    /// <summary>A hint is the only word that says what belongs into the box, so a screen reader must say it too, also when something is in it.</summary>
+    [Theory]
+    [InlineData(null, "Menüde ara")]
+    [InlineData("Ekran adı", "Ekran adı")]
+    public async Task The_hint_is_the_name_of_the_box_unless_it_has_one(string? own, string expected)
+    {
+        var name = await LookThread.RunAsync(() =>
+        {
+            var box = new TextBox { Text = "sayım" };
+            Field.SetHint(box, "Menüde ara");
+            if (own is not null)
+            {
+                System.Windows.Automation.AutomationProperties.SetName(box, own);
+            }
+
+            Themed.Show(box);
+            return UIElementAutomationPeer.CreatePeerForElement(box).GetName();
+        });
+
+        Assert.Equal(expected, name);
+    }
+
+    /// <summary>Whether the hint is there: at first, and after each thing that is done.</summary>
+    private static List<Visibility> Watch(Control box, params Action[] deeds)
+    {
+        Themed.Show(box);
+        var hint = Themed.Part<TextBlock>(box, "Hint");
+        List<Visibility> seen = [hint.Visibility];
+        foreach (var deed in deeds)
+        {
+            deed();
+            seen.Add(hint.Visibility);
+        }
+
+        return seen;
+    }
+}

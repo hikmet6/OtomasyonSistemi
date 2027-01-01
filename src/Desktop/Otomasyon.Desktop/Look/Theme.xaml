@@ -3,6 +3,10 @@
     <!-- The one way into the look: to be merged by the program, so that every window of it has it. -->
     <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="Ground.xaml" />
+        <ResourceDictionary Source="Buttons.xaml" />
+        <ResourceDictionary Source="Fields.xaml" />
+        <ResourceDictionary Source="Choices.xaml" />
+        <ResourceDictionary Source="Progress.xaml" />
     </ResourceDictionary.MergedDictionaries>
 
 </ResourceDictionary>

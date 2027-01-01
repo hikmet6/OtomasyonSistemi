@@ -25,6 +25,8 @@ internal sealed class Picture
         }
     }
 
+    public bool IsSameAs(Picture other) => Width == other.Width && _pixels.AsSpan().SequenceEqual(other._pixels);
+
     /// <param name="element">An element without a parent.</param>
     /// <param name="size">The room it gets, in the units of WPF.</param>
     /// <param name="scale">The scale of the screen: 1.25 is 125 %.</param>
