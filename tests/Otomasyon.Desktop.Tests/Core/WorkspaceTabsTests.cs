@@ -394,6 +394,23 @@ public sealed class WorkspaceTabsTests : IDisposable
         Assert.True(await closing);
     });
 
+    /// <summary>A link the router does not know, or "Yeniden aç" over a page that does not respond: nobody has said that what was typed may go.</summary>
+    [Fact]
+    public Task One_that_is_loaded_anew_while_its_question_is_open_stays() => ui.RunAsync(async () =>
+    {
+        var tab = tabs.OpenNew("/a")!;
+        Load(tab).Unsaved = new();
+
+        var (closing, leaving) = (tabs.CloseAsync(tab), tabs.MayLeaveAsync());
+        tab.StartsAnew();
+
+        Assert.Equal((false, false), (await closing, await leaving));
+        Assert.Contains(tab, tabs.All);
+        // The new page is asked itself.
+        Load(tab);
+        Assert.True(await tabs.CloseAsync(tab));
+    });
+
     /// <summary>The cross is pressed again while a later tab asks: the one that has answered is not asked a second time.</summary>
     [Fact]
     public Task Wanted_twice_all_tabs_are_asked_in_one_round() => ui.RunAsync(async () =>

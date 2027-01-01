@@ -48,7 +48,7 @@ public sealed class WorkspaceTab : Observable, ITabFrame
 
     public void Attach(ITabPage page, IServiceProvider services)
     {
-        Drop();
+        Drop(mayLeave: false);
         if (closed)
         {
             // Closed while the page was starting.
@@ -126,16 +126,16 @@ public sealed class WorkspaceTab : Observable, ITabFrame
     /// <summary>To be told when the page threw where nothing caught it, or when its process ended.</summary>
     public void Broke()
     {
-        Drop();
+        Drop(mayLeave: true);
         IsBroken = true;
     }
 
     /// <summary><see cref="IsBroken"/> stays what it is until the new page is there.</summary>
-    public void StartsAnew() => Drop();
+    public void StartsAnew() => Drop(mayLeave: false);
 
     /// <summary>
     /// Whether the page may go, by its own question about what nobody saved. A page that has one comes to the front, where it can be answered; one that
-    /// breaks meanwhile has nothing left to ask for. Asked twice, it is one question, which comes to the front again.
+    /// breaks meanwhile has nothing left to ask for. Of one that is loaded anew meanwhile nobody has answered, so the tab stays. Asked twice, it is one question, which comes to the front again.
     /// </summary>
     public Task<bool> MayLeaveAsync()
     {
@@ -173,7 +173,7 @@ public sealed class WorkspaceTab : Observable, ITabFrame
     {
         closed = true;
         Show(false);
-        Drop();
+        Drop(mayLeave: true);
     }
 
     private async Task<bool> AskAsync(AttachedPage asked)
@@ -187,7 +187,7 @@ public sealed class WorkspaceTab : Observable, ITabFrame
                 await Task.WhenAny(answer, asked.Gone.Task);
             }
 
-            return asked.Gone.Task.IsCompleted || await answer;
+            return asked.Gone.Task.IsCompleted ? await asked.Gone.Task : await answer;
         }
         catch (Exception exception)
         {
@@ -197,14 +197,15 @@ public sealed class WorkspaceTab : Observable, ITabFrame
         }
     }
 
-    private void Drop()
+    /// <param name="mayLeave">What becomes of a question of the page that nobody has answered.</param>
+    private void Drop(bool mayLeave)
     {
         if (page is { } gone)
         {
             page = null;
             // The scope it came from ends when the web view says so; until then it must not hear of anything any more.
             gone.Live.Dispose();
-            gone.Gone.TrySetResult();
+            gone.Gone.TrySetResult(mayLeave);
             HasOldPermissions = false;
         }
     }
@@ -215,7 +216,7 @@ public sealed class WorkspaceTab : Observable, ITabFrame
 
         public TabLiveTransport Live { get; } = live;
 
-        public TaskCompletionSource Gone { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> Gone { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task<bool>? Question { get; set; }
     }
