@@ -78,6 +78,21 @@ public sealed class WorkspacesTests : IDisposable
     });
 
     [Fact]
+    public async Task A_session_whose_workspace_cannot_be_built_is_closed_again()
+    {
+        // The program forgot what it has to bring.
+        using var faulty = new Desk(_ => { });
+        await faulty.RunAsync(async () =>
+        {
+            await Assert.ThrowsAsync<AggregateException>(() => faulty.Workspaces.SignInAsync("ayse", Desk.Password));
+            await faulty.IdleAsync();
+
+            Assert.Empty(faulty.Workspaces.All);
+            Assert.Empty(faulty.Server.Sessions);
+        });
+    }
+
+    [Fact]
     public Task A_person_is_known_by_the_id_and_not_by_the_name() => desk.RunAsync(async () =>
     {
         var workspace = await desk.SignInAsync("ayse");

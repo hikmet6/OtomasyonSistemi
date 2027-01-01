@@ -1,6 +1,10 @@
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.JSInterop;
 using Otomasyon.Desktop.Core.Sessions;
+using Otomasyon.Web.Ui.Excel;
+using Otomasyon.Web.Ui.Scanning;
 
 namespace Otomasyon.Desktop.Core;
 
@@ -22,8 +26,9 @@ public sealed class DesktopHost
     public required ILoggerFactory Logs { get; init; }
 
     /// <summary>
-    /// Adds what only the program has to the services of a workspace's tabs: the web view's own, the downloads, the scanner. Called once for every
-    /// workspace; each page gets a scope.
+    /// Adds what only the program has to the services of a workspace's tabs: the web view's own (<see cref="IJSRuntime"/>,
+    /// <see cref="NavigationManager"/>), the downloads (<see cref="IFileDownloader"/>) and the scanner (<see cref="IBarcodeScanner"/>). Without one of
+    /// the four no workspace can be built, and every sign-in throws. Called once for every workspace; each page gets a scope.
     /// </summary>
     public required Action<IServiceCollection> AddTabServices { get; init; }
 }

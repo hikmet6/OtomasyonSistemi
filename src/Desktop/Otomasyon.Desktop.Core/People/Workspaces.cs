@@ -163,20 +163,30 @@ public sealed class Workspaces : Observable
     {
         var begun = turn;
         var result = await signIn.SignInAsync(userName, password);
-        if (result.Session is not { } session || begun == turn && TryOpen(session))
+        if (result.Session is not { } session)
         {
             return result;
         }
 
-        var signingOut = Track(session.CloseAsync());
-        if (begun == turn)
+        if (begun != turn)
         {
-            return SignInResult.NoRoom(result.ComputerNotKept);
+            // Everything was closed meanwhile, and whoever did that waits for this one too.
+            await session.CloseAsync();
+            return SignInResult.NoAnswer();
         }
 
-        // Everything was closed meanwhile, and whoever did that waits for this one too.
-        await signingOut;
-        return SignInResult.NoAnswer();
+        try
+        {
+            return TryOpen(session) ? result : SignInResult.NoRoom(result.ComputerNotKept);
+        }
+        finally
+        {
+            // There was no room, or something threw on the way: what nobody here has would stay on the server until its hours are over.
+            if (!all.Any(workspace => workspace.Has(session)))
+            {
+                _ = Track(session.CloseAsync());
+            }
+        }
     }
 
     /// <returns>False when there is no room for one more person.</returns>

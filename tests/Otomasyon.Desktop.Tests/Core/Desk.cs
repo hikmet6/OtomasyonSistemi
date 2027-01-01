@@ -21,7 +21,8 @@ internal sealed class Desk : IDisposable
     private readonly HashSet<WorkspaceTab> watched = [];
     private int mostShown;
 
-    public Desk()
+    /// <param name="addTabServices">In place of what the window brings for the tabs.</param>
+    public Desk(Action<IServiceCollection>? addTabServices = null)
     {
         // The feeds note when they read by the real clock, and the age of that is measured with this one.
         Clock.Advance(DateTimeOffset.UtcNow - Clock.GetUtcNow());
@@ -34,7 +35,7 @@ internal sealed class Desk : IDisposable
                 Ui = Ui,
                 Clock = Clock,
                 Logs = Logs,
-                AddTabServices = FakeWindow.AddTabServices,
+                AddTabServices = addTabServices ?? FakeWindow.AddTabServices,
             },
             new ConnectionPool("Otomasyon-Masaustu/1.2.3 (Windows 10.0.19045; MAGAZA-PC)", Server),
             session =>
