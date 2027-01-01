@@ -1,5 +1,6 @@
 @page "/firma-bilgileri"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + OrganizationPermissions.CompanyManage)]
+@using Otomasyon.Web.Ui.Operations
 @inject ICompanyClient Client
 @inject CompanyBrand Brand
 @inject IDialogService Dialogs
@@ -25,34 +26,42 @@ else
         <MudItem xs="12" md="7">
             <MudPaper Outlined="true" Class="pa-4">
                 <MudTextField @bind-Value="form.Name" Label="Firma adı" HelperText="Basılan fişlerin başında yazar." Immediate="true" MaxLength="@CompanyLimits.Name"
-                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+                              Variant="Variant.Outlined" Margin="Margin.Dense"
+                              Disabled="busy" Error="@(Field("name") is not null)" ErrorText="@Field("name")" />
                 <MudTextField @bind-Value="form.Address" Label="Adres" Lines="2" Sizing="InputSizing.Auto" Immediate="true" MaxLength="@CompanyLimits.Address"
-                              Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3"
+                              Disabled="busy" Error="@(Field("address") is not null)" ErrorText="@Field("address")" />
                 <MudGrid Spacing="3" Class="mt-0">
                     <MudItem xs="12" sm="6">
                         <MudTextField @bind-Value="form.Phone" Label="Telefon" InputType="InputType.Telephone" Immediate="true" MaxLength="@CompanyLimits.Phone"
-                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                      Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      Disabled="busy" Error="@(Field("phone") is not null)" ErrorText="@Field("phone")" />
                     </MudItem>
                     <MudItem xs="12" sm="6">
                         <MudTextField @bind-Value="form.Email" Label="E-posta" InputType="InputType.Email" Immediate="true" MaxLength="@CompanyLimits.Email"
-                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                      Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      Disabled="busy" Error="@(Field("email") is not null)" ErrorText="@Field("email")" />
                     </MudItem>
                     <MudItem xs="12">
                         <MudTextField @bind-Value="form.Website" Label="Web adresi" InputType="InputType.Url" Immediate="true" MaxLength="@CompanyLimits.Website"
-                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                      Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      Disabled="busy" Error="@(Field("website") is not null)" ErrorText="@Field("website")" />
                     </MudItem>
                     <MudItem xs="12" sm="6">
                         <MudTextField @bind-Value="form.TaxOffice" Label="Vergi dairesi" Immediate="true" MaxLength="@CompanyLimits.TaxOffice"
-                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                      Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      Disabled="busy" Error="@(Field("taxOffice") is not null)" ErrorText="@Field("taxOffice")" />
                     </MudItem>
                     <MudItem xs="12" sm="6">
                         <MudTextField @bind-Value="form.TaxNumber" Label="Vergi numarası" InputMode="InputMode.numeric" Immediate="true" MaxLength="@CompanyLimits.TaxNumber"
-                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                                      Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      Disabled="busy" Error="@(Field("taxNumber") is not null)" ErrorText="@Field("taxNumber")" />
                     </MudItem>
                 </MudGrid>
-                @if (saveError is not null)
+                @* Said here too, and not at the box alone: on a phone the box may be off the screen. *@
+                @if (failure is not null)
                 {
-                    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3" role="alert">@saveError</MudAlert>
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3" role="alert">@failure.ErrorText</MudAlert>
                 }
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target mt-3" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
             </MudPaper>
@@ -91,13 +100,15 @@ else
     private CompanyForm form = new();
     private CompanyDetails? saved;
     private string? readError;
-    private string? saveError;
+    private ApiResult? failure;
     private string? logoError;
     private bool busy;
     private bool logoBusy;
     private int picks;
 
     private bool Unsaved => saved is not null && form.Request(null) != CompanyForm.Of(saved).Request(null);
+
+    private string? Field(string name) => OperationTexts.FieldError(failure, name);
 
     protected override Task OnInitializedAsync() => ReadAsync();
 
@@ -128,7 +139,7 @@ else
             return;
         }
 
-        (busy, saveError) = (true, null);
+        (busy, failure) = (true, null);
         var result = await Client.SaveAsync(form.Request(saved.RowVersion));
         busy = false;
         if (result.Value is { } company)
@@ -138,7 +149,7 @@ else
         }
         else
         {
-            saveError = result.ErrorText;
+            failure = result;
         }
     }
 
@@ -166,7 +177,7 @@ else
                 await stream.CopyToAsync(memory);
             }
 
-            var result = await Client.SaveLogoAsync(new(memory.ToArray()));
+            var result = await Client.SaveLogoAsync(new(memory.ToArray(), saved?.Logo?.Hash));
             if (result.Value is { } logo)
             {
                 ShowLogo(logo);
@@ -191,6 +202,11 @@ else
 
     private async Task RemoveLogoAsync()
     {
+        if (saved?.Logo is not { } seen)
+        {
+            return;
+        }
+
         var confirmed = await Dialogs.ShowMessageBoxAsync(
             "Logoyu kaldır", "Üst çubuk ve basılan fişler logosuz görünür. Logo dosyası saklanmaz.", yesText: "Kaldır", cancelText: "Vazgeç");
         if (confirmed != true)
@@ -199,7 +215,7 @@ else
         }
 
         (logoBusy, logoError) = (true, null);
-        var result = await Client.RemoveLogoAsync();
+        var result = await Client.RemoveLogoAsync(seen);
         logoBusy = false;
         if (result.Succeeded)
         {

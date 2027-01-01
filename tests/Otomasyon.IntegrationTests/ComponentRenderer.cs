@@ -111,6 +111,11 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
         }
     });
 
+    /// <summary>The browser says of the one picture that listens for it that it was drawn (<c>onload</c>) or could not be (<c>onerror</c>).</summary>
+    public Task PictureAsync(string name) => Dispatcher.InvokeAsync(() => DispatchEventAsync(
+        components.SelectMany(Frames).Single(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == name && f.AttributeEventHandlerId != 0).AttributeEventHandlerId,
+        null, name == "onerror" ? new Microsoft.AspNetCore.Components.Web.ErrorEventArgs() : new ProgressEventArgs()));
+
     /// <summary>The drawn components of one type in the order they were drawn: a test raises what the user would (a customer chosen, a tab opened).</summary>
     public IReadOnlyList<T> Parts<T>() where T : IComponent => Read(() =>
     {

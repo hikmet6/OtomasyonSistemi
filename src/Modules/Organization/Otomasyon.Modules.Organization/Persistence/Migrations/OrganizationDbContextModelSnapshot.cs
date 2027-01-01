@@ -116,6 +116,7 @@ namespace Otomasyon.Modules.Organization.Persistence.Migrations
                         .HasColumnType("varbinary(max)");
 
                     b.Property<string>("ContentHash")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(64)
                         .IsUnicode(false)

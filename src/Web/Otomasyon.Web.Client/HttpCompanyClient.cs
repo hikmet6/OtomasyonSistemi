@@ -19,7 +19,7 @@ internal sealed class HttpCompanyClient(HttpClient http) : ICompanyClient
     public Task<ApiResult<CompanyLogoInfo>> SaveLogoAsync(SaveCompanyLogoRequest request) =>
         api.SendAsync<CompanyLogoInfo>(HttpMethod.Put, LogoUrl, request);
 
-    public Task<ApiResult> RemoveLogoAsync() => api.DeleteAsync(LogoUrl);
+    public Task<ApiResult> RemoveLogoAsync(CompanyLogoInfo seen) => api.DeleteAsync(LogoAddress(seen));
 
     public string LogoAddress(CompanyLogoInfo logo) => $"{LogoUrl}/{logo.Hash}";
 }

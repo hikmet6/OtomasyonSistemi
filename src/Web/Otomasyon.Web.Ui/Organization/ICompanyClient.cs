@@ -13,7 +13,8 @@ public interface ICompanyClient
 
     Task<ApiResult<CompanyLogoInfo>> SaveLogoAsync(SaveCompanyLogoRequest request);
 
-    Task<ApiResult> RemoveLogoAsync();
+    /// <summary>Removes the logo the user saw; another one is left as it is and the call refused.</summary>
+    Task<ApiResult> RemoveLogoAsync(CompanyLogoInfo seen);
 
     /// <summary>Where a page shows the picture from.</summary>
     string LogoAddress(CompanyLogoInfo logo);

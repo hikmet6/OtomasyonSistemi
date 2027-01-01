@@ -445,6 +445,12 @@ public sealed class GeneralRateScreenTests
         await desk.Screen.ClickAsync("Fiyatı kaydet");
         Assert.Empty(desk.Requests);
 
+        await desk.Screen.TypeAsync("Kur", "41"); // what was typed went with its currency, and so did that it was typed
+        await desk.CurrencyAsync("EUR");
+        await desk.CurrencyAsync("USD");
+        await desk.Screen.ClickAsync("Fiyatı kaydet");
+        Assert.Empty(desk.Requests);
+
         await desk.Screen.TypeAsync("Kur", "5");
         await desk.Screen.TypeAsync("Kur", "");
         await desk.Screen.ClickAsync("Fiyatı kaydet");

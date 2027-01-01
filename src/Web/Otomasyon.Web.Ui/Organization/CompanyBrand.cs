@@ -16,12 +16,16 @@ public sealed class CompanyBrand(ICompanyClient client)
     /// <summary>The address of the logo; null without one.</summary>
     public string? LogoAddress { get; private set; }
 
-    public async Task RefreshAsync()
+    /// <summary>False when it could not be read: what was known stays.</summary>
+    public async Task<bool> RefreshAsync()
     {
-        if ((await client.GetAsync()).Value is { } company)
+        if ((await client.GetAsync()).Value is not { } company)
         {
-            Show(company);
+            return false;
         }
+
+        Show(company);
+        return true;
     }
 
     /// <summary>What the settings page has just read or saved.</summary>

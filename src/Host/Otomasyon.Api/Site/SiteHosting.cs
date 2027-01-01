@@ -81,6 +81,7 @@ internal static partial class SiteHosting
     /// <summary>
     /// The session renews its cookie on every request and then forbids keeping the answer. An endpoint whose address names its very
     /// bytes says so with <see cref="ResponseCacheAttribute"/>; this step was registered first, so it runs last and has the last word.
+    /// What may be kept carries no cookie: the next request renews the session.
     /// </summary>
     private static Task KeepWhatNeverChanges(object state)
     {
@@ -92,6 +93,7 @@ internal static partial class SiteHosting
             headers.CacheControl = $"private, max-age={kept.Duration}, immutable";
             headers.Remove("Pragma");
             headers.Remove("Expires");
+            headers.Remove("Set-Cookie");
         }
 
         return Task.CompletedTask;

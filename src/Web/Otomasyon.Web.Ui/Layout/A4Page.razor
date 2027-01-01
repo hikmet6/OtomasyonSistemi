@@ -8,25 +8,32 @@
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
         <MudButton Class="touch-target" Href="@BackHref" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack">@BackText</MudButton>
         <MudSpacer />
-        <MudButton Class="touch-target" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Print" Disabled="!Ready" OnClick="PrintAsync">Yazdır</MudButton>
+        <MudButton Class="touch-target" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Print" Disabled="@(!Ready || logoPending)" OnClick="PrintAsync">Yazdır</MudButton>
     </MudStack>
     @if (Error is not null)
     {
         <MudAlert Severity="Severity.Error" Class="mt-2">@Error</MudAlert>
     }
-    else if (!Ready)
+    else if (!Ready || logoPending)
     {
         <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-2" />
     }
-    else if (Warning is not null)
+    else
     {
-        <MudAlert Severity="Severity.Warning" Class="mt-2">@Warning</MudAlert>
+        @if (Warning is not null)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mt-2">@Warning</MudAlert>
+        }
+        @if (logoMissing)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mt-2">Firma logosu okunamadı; kâğıt logosuz basılır. Logolu basmak için önce sayfayı yenileyin.</MudAlert>
+        }
     }
 </div>
 @if (Ready)
 {
     <div class="a4-desk">
-        <div class="a4-sheet">@ChildContent</div>
+        <div class="a4-sheet"><CascadingValue Value="this" IsFixed="true">@ChildContent</CascadingValue></div>
     </div>
 }
 
@@ -50,6 +57,16 @@
 
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
+
+    private bool logoPending;
+    private bool logoMissing;
+
+    /// <summary>Said by the <see cref="CompanyHead"/> on the sheet; a paper without one waits for no logo.</summary>
+    internal void LogoIs(bool pending, bool missing)
+    {
+        (logoPending, logoMissing) = (pending, missing);
+        StateHasChanged();
+    }
 
     private const string Style =
         """
