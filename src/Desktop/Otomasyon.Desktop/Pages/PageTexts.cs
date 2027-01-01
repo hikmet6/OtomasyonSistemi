@@ -20,7 +20,8 @@ internal static class PageTexts
 
     public const string FavoriteReports = "Favori Raporlar";
 
-    public const string NoFavorites = "Simgenin köşesindeki yıldızla ekleyin.";
+    /// <summary>The star is there only for the mouse that is over an icon, and for the keyboard.</summary>
+    public const string NoFavorites = "Bir simgenin üzerine gelin, köşesinde çıkan yıldıza basın.";
 
     public const string RemoveHidden = "Kaldır";
 
