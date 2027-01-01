@@ -413,7 +413,7 @@ Açılış stoğu dosyasında **Giriş Tarihi** hücresi boş satırlara yazıla
 ## Ekranlar
 
 **Masaüstü uygulaması** (Desktop app, `Otomasyon.Desktop`):
-Web ile aynı ekranları uygulama içi sekmelerde gösteren ve pencere sormadan yazdıran Windows programı. Cihaz türü **Kanal**'da "Masaüstü uygulaması"dır; bilgisayar bir kez yönetici onayından geçer (ADR 0034).
+Web ile aynı ekranları uygulama içi sekmelerde gösteren Windows programı. Cihaz türü **Kanal**'da "Masaüstü uygulaması"dır; bilgisayar bir kez yönetici onayından geçer (ADR 0034).
 _Avoid_: masaüstü istemcisi
 
 **Çalışma alanı** (Workspace):

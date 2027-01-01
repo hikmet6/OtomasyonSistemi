@@ -2,7 +2,7 @@
 
 ## Amaç
 
-Dört Windows bilgisayarda (2 Windows 10, 2 Windows 11) çalışan bir uygulama olsun: uygulama içi sekmeler ve pencere sormadan yazdırma. Ekranlar web'dekilerle aynıdır. Web yedek olarak açık kalır. İnternet gerekir.
+Dört Windows bilgisayarda (2 Windows 10, 2 Windows 11) çalışan bir uygulama olsun: uygulama içi sekmeler; yazdırma olağan yazdırma penceresiyle. Ekranlar web'dekilerle aynıdır. Web yedek olarak açık kalır. İnternet gerekir.
 
 Kaynaklar: sahip kararları `sorular.md`, araştırma `arastirma-calisma-ortami.md` ve `arastirma-yazdirma-ve-kurulum.md`, ölçümler `olcum-sekme-ve-yazdirma.md`, kararlar `docs/adr/0004`, `0014`, `0034`, `0035`, `0036`, `0037`, terimler `GLOSSARY.md`.
 
@@ -12,7 +12,7 @@ Kaynaklar: sahip kararları `sorular.md`, araştırma `arastirma-calisma-ortami.
 |---|---|
 | İşletim sistemi | Yalnız Windows (şimdilik) |
 | S48 | İnternetsiz çalışma yok |
-| S49 | Uygulama içi sekmeler ve pencere sormadan yazdırma; klavye kısayolu istenmedi |
+| S49 | Uygulama içi sekmeler ve pencere sormadan yazdırma; klavye kısayolu istenmedi. Pencere sormadan yazdırma sonraya bırakıldı |
 | S50 | Epson L3250 (A4); etiket yazıcısı yok |
 | S51 | Barkod okuyucu şimdilik yok |
 | S52 | 4 bilgisayar: 2 Windows 10, 2 Windows 11; hepsinde çalışmalı |
@@ -26,8 +26,8 @@ Kaynaklar: sahip kararları `sorular.md`, araştırma `arastirma-calisma-ortami.
 | Proje | Hedef | İçerik |
 |---|---|---|
 | `src/Web/Otomasyon.Web.Http` | `net10.0` | `Web.Client`'tan taşınan tipli API istemcileri (`ApiHttp`, bütün `Http*Client`'lar, `SessionExpiryHandler`, SignalR taşıması). Davranış değişmez; tarayıcı ve masaüstü aynı kopyayı kullanır |
-| `src/Desktop/Otomasyon.Desktop.Core` | `net10.0`, WPF yok | Oturum ve token ile giriş istemcisi, çalışma alanı ve sekme modeli, canlı bağlantı paylaşımı, ayar modeli, güncelleme kararı, yazdırma işi modeli |
-| `src/Desktop/Otomasyon.Desktop` | `net10.0-windows`, `EnableWindowsTargeting` | WPF pencereleri, kendi WebView2 sekmelerimiz, yazıcılar, DPAPI, güncelleyici, dosya pencereleri |
+| `src/Desktop/Otomasyon.Desktop.Core` | `net10.0`, WPF yok | Oturum ve token ile giriş istemcisi, çalışma alanı ve sekme modeli, canlı bağlantı paylaşımı, ayar modeli, güncelleme kararı |
+| `src/Desktop/Otomasyon.Desktop` | `net10.0-windows`, `EnableWindowsTargeting` | WPF pencereleri, kendi WebView2 sekmelerimiz, DPAPI, güncelleyici, dosya pencereleri |
 | `tests/Otomasyon.Desktop.Tests` | `net10.0-windows` | `Desktop.Core` ve WPF projesinin testleri |
 
 - `Web.Client`'ta kalanlar: yönlendirici, çerezli `AuthenticationStateProvider`, JS uyarlamaları, `wwwroot`.
@@ -79,7 +79,7 @@ Sahibin verdiği DIA ekran görüntüsünden düzen ve sıklık alınır; logosu
 - "Menü" ağaç menüyü "menüde ara" kutusuyla yandan açar. Başta kapalıdır; asıl menü ana sayfadır.
 - Üstte aynı koyu renkte sekme şeridi: simge, ad ve kapatma çarpısı; öndeki sekme açık renklidir; sonda "+". Sağ uçta kullanıcının adı ve menüsü (Kullanıcı değiştir, Ayarlar, Çıkış).
 - Şeridin altında sayfanın ince, açık çubuğu: ürün arama, lokasyon, canlı işareti (ortak bir Blazor yerleşiminden).
-- Altta açık durum çubuğu: solda uygulamanın son mesajı ve saati (yazdırma, bağlantı, güncelleme); sağda sunucu, bağlantı, yazıcı ve sürüm.
+- Altta açık durum çubuğu: solda uygulamanın son mesajı ve saati (bağlantı, güncelleme); sağda sunucu, bağlantı ve sürüm.
 
 **Ana sayfa**
 
@@ -93,19 +93,19 @@ Karşılığı olmayan öğeler (sosyal medya, hesap makinesi, telefon, dönem) 
 
 ## Yazdırma
 
-- `Web.Ui`'de `IPagePrinter`: tarayıcı uyarlaması bugünkü gibi `print` çağırır; masaüstü, Ayarlar'da bir kez seçilen yazıcıya A4 olarak, pencere sormadan basar.
-- Sonuç sözle söylenir: "Yazıcıya gönderildi"; "çıktı" denmez (ADR 0037).
-- Kâğıt sayfaları: teslim fişi, sevk fişi, toplama listesi, dağıtım listesi, raflama listesi, raf etiketleri ve teklif PDF'i.
-- Teklif PDF'inin kendi "Yazdır" düğmesi yalnız dosya basılabilen yerde görünür.
-- Yazıcı seçilmemişse ya da basılamazsa sade bir sözle söylenir; "Yazıcı seç" düğmesi ve çıkış yolu olarak "Pencereyle yazdır" (Windows/WebView2'nin olağan yazdırma penceresi) sunulur.
-- Seçili yazıcı artık bilgisayarda yoksa söylenir ve başka yazıcı istenir; varsayılan yazıcıya sessizce basılmaz.
+İlk sürümde masaüstü web gibi yazdırır: sayfanın "Yazdır" düğmesi, sekmenin web view'unda olağan yazdırma penceresini açar; yazıcı, kopya ve kâğıt orada seçilir. Ortak sayfalar değişmez. Teklif PDF'i "PDF aç" görüntüleyicisinden basılır.
 
-Masaüstünde sayfayı sekmenin kendi WebView2'si basar; her iş yazıcının adını ve kâğıt boyunu verir (ADR 0037). Teklif PDF'i gizli, düz bir WebView2'de açılıp aynı çağrıyla basılır (ADR 0037).
+- Kâğıt sayfaları: teslim fişi, sevk fişi, toplama listesi, dağıtım listesi, raflama listesi, raf etiketleri ve teklif PDF'i.
+- Kilitlenmiş bir çalışma alanının yazdırma penceresi görünür kalmaz.
+- Kâğıtlar web'dekiyle aynı görünür.
+- Tarayıcının üst ve alt bilgi satırları, kişi istemedikçe kâğıda çıkmaz. Deneme bunu yönetemediğimizi gösterirse burası düzeltilir.
+
+Pencere sormadan yazdırma sonraya bırakıldı (`issues/06-yazdirma.md`, ADR 0037).
 
 ## Dosyalar
 
 - Excel ve PDF "indir": kaydetme penceresi.
-- "PDF aç": uygulama içinde görüntüleyici.
+- "PDF aç": uygulama içinde görüntüleyici; ince çubuğunda "Yazdır" (olağan yazdırma penceresini açar) ve "Kaydet".
 - Firma logosu: web, logoyu adresinden çerezle yükler; WebView'da çerez yoktur. Masaüstünde yalnız bu adresi program cevaplar: logo baytlarını kişinin oturumuyla alır ve bellekte tutar. Ortak sayfalar değişmez.
 - Stok verisi bilgisayarda saklanmaz: API verisi yalnız .NET belleğinden geçer. WebView gizli kipte çalışır ve program kapanınca sayfaların verisini unutur; ekranların hatırladıkları (son seçilen lokasyon, etiket sayfası) programın ayar dosyasındadır (ADR 0036).
 
@@ -180,10 +180,10 @@ Program ikinci kez başlatılırsa ikinci bir kopya açılmaz, açık pencere ö
 | 03 | Sekme ve yazdırma denemesi | yok |
 | 04 | Oturum ve çalışma alanı | 01, 02 |
 | 05 | Pencere, sekmeler, menü | 03, 04 |
-| 06 | Yazdırma | 03, 05 |
-| 07 | Dosyalar ve PDF | 05, 06 |
+| 06 | Pencere sormadan yazdırma (sonraya bırakıldı) | 03, 05, 07 |
+| 07 | Dosyalar ve PDF | 05 |
 | 08 | Kurulum ve güncelleme | 05 |
-| 09 | Son denetim | 01-08 |
+| 09 | Son denetim | 01-05, 07, 08 |
 
 Sırası belirsiz: 10 (canlı bağlantıda eskiden kalan kusurlar) ve 11 (kopyalanan cihaz anahtarıyla hesap kilitleme). İkisi de web'de de vardır; bu iş onları düzeltmez.
 

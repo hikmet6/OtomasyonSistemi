@@ -8,7 +8,7 @@ CRM'den sonra yapılır (S55). Kararlar 2027-01-01'de verildi. Şartname `spec.m
 |---|---|
 | İşletim sistemi | Yalnız Windows (şimdilik) |
 | S48. İnternetsiz çalışsın mı? | Hayır. İnternet gerekir |
-| S49. Asıl beklenti | a) uygulama içi sekmeler, b) pencere sormadan doğrudan yazdırma. Klavye kısayolları istenmedi |
+| S49. Asıl beklenti | a) uygulama içi sekmeler, b) pencere sormadan doğrudan yazdırma. Klavye kısayolları istenmedi. (b) 2027-01-01'de sonraya bırakıldı: "Yazdırda ekstra pencere açılmama görevini daha sonraya bırakabiliriz." |
 | S50. Yazıcı | Epson L3250 (A4, mürekkep püskürtmeli). Etiket yazıcısı yok |
 | S51. Barkod okuyucu | Şu an yok, ileride olabilir |
 | S52. Bilgisayarlar | 4 adet: 2 Windows 10 (Windows 11'e geçirilemiyor), 2 Windows 11. Program ikisinde de çalışmalı |
@@ -57,7 +57,7 @@ Pencere sormadan yazdırmayı denemek için, kâğıda basmak yerine bir şey so
 
 Önerim: evet.
 
-**Cevap (2027-01-01): evet.** "Otomasyon Deneme Yazicisi" eklendi. İş bitince yazıcı, bağlantı noktası ve `C:\Users\Public\Documents\OtomasyonDeneme` klasörü kaldırılır. Sahibin varsayılan yazıcısı "Microsoft Print to PDF"dir ve öyle kalmalıdır. "Windows'un varsayılan yazıcımı yönetmesine izin ver" ayarı açık olduğu için her deneme baskısı deneme yazıcısını varsayılan yapar; ayara dokunulmaz, varsayılan her denemeden hemen sonra geri alınır.
+**Cevap (2027-01-01): evet.** "Otomasyon Deneme Yazicisi" eklendi. İş bitince yazıcı, bağlantı noktası ve `C:\Users\Public\Documents\OtomasyonDeneme` klasörü kaldırılır. Sahibin varsayılan yazıcısı "Microsoft Print to PDF"dir ve öyle kalmalıdır. "Windows'un varsayılan yazıcımı yönetmesine izin ver" ayarı açık olduğu için her deneme baskısı deneme yazıcısını varsayılan yapar; ayara dokunulmaz, varsayılan her denemeden hemen sonra geri alınır. Deneme yazıcısı yalnız bu iş bitene kadar durur; sonraya bırakılan pencere sormadan yazdırma işi (S49) için yeniden evet gerekir.
 
 ## Canlıya geçişte bakılacak
 
