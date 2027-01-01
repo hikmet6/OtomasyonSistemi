@@ -21,7 +21,7 @@
                     <Border x:Name="Row" MinHeight="26" Background="Transparent" CornerRadius="3">
                         <Grid>
                             <Border x:Name="Here" Width="3" Margin="0,5" HorizontalAlignment="Left" Background="{StaticResource AccentBrush}" CornerRadius="1.5" Visibility="Collapsed" />
-                            <ContentPresenter Margin="9,0" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+                            <ContentPresenter Margin="9,0" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" Style="{StaticResource OneLine}" />
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -88,7 +88,7 @@
                                 <DockPanel Margin="{Binding Converter={x:Static look:TreeIndent.Instance}, RelativeSource={RelativeSource TemplatedParent}}">
                                     <look:MaterialIcon x:Name="Arrow" DockPanel.Dock="Left" Width="18" Margin="6,0,2,0" Foreground="{StaticResource QuietTextBrush}"
                                                        Icon="{x:Static icons:Icons+Material+Filled.ChevronRight}" Visibility="Hidden" />
-                                    <ContentPresenter x:Name="PART_Header" Margin="0,0,6,0" VerticalAlignment="Center" ContentSource="Header" />
+                                    <ContentPresenter x:Name="PART_Header" Margin="0,0,6,0" VerticalAlignment="Center" ContentSource="Header" Style="{StaticResource OneLine}" />
                                 </DockPanel>
                                 <!-- A row with others below it opens and closes wherever it is pressed: nobody aims at a small arrow. -->
                                 <ToggleButton x:Name="Opener" ClickMode="Press" Focusable="False" IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"

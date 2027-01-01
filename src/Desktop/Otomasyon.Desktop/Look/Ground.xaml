@@ -25,6 +25,15 @@
         <Setter Property="FontSize" Value="12" />
     </Style>
 
+    <!-- For a presenter whose words stand in one line. Without the dots a name there is no room for would end within a letter and look like a whole one. -->
+    <Style x:Key="OneLine" TargetType="ContentPresenter">
+        <Style.Resources>
+            <Style TargetType="TextBlock">
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
+        </Style.Resources>
+    </Style>
+
     <!-- A sheet of its own above the window. Its letters are as sharp as the window's only because it says that nothing shines through. -->
     <Style x:Key="Sheet" TargetType="look:SharpBorder">
         <Setter Property="Background" Value="{StaticResource WhiteBrush}" />

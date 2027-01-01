@@ -41,7 +41,7 @@
                                                    Icon="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}}" />
                                 <look:MaterialIcon x:Name="Arrow" DockPanel.Dock="Right" Width="18" Margin="0,0,4,0" Foreground="{StaticResource QuietTextBrush}"
                                                    Icon="{x:Static icons:Icons+Material+Filled.ChevronRight}" Visibility="Collapsed" />
-                                <ContentPresenter Margin="0,0,18,0" VerticalAlignment="Center" ContentSource="Header" RecognizesAccessKey="True" />
+                                <ContentPresenter Margin="0,0,18,0" VerticalAlignment="Center" ContentSource="Header" RecognizesAccessKey="True" Style="{StaticResource OneLine}" />
                             </DockPanel>
                             <Popup x:Name="PART_Popup" AllowsTransparency="True" Focusable="False" HorizontalOffset="3" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
                                    Placement="Right" PopupAnimation="None" VerticalOffset="-4">

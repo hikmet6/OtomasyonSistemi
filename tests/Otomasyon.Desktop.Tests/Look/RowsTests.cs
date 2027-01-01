@@ -87,6 +87,29 @@ public sealed class RowsTests
         Assert.Equal(lefts[0], lefts[1]);
     }
 
+    /// <summary>A name that ends within a letter looks like a whole one, and like that of the other printer.</summary>
+    [Theory]
+    [InlineData("check box")]
+    [InlineData("choice box")]
+    [InlineData("choice")]
+    [InlineData("row of a list")]
+    [InlineData("row of a tree")]
+    [InlineData("row of a menu")]
+    public async Task Words_there_is_no_room_for_end_in_dots(string name)
+    {
+        var (cut, trimming) = await LookThread.RunAsync(() =>
+        {
+            var element = Sample.All[name].Make();
+            var stage = Themed.Show(element);
+            element.Width = element.ActualWidth - 10;
+            stage.UpdateLayout();
+            return (Themed.CutOff(element), Themed.Parts<TextBlock>(element).Single().TextTrimming);
+        });
+
+        Assert.Empty(cut);
+        Assert.Equal(TextTrimming.CharacterEllipsis, trimming);
+    }
+
     /// <summary>Nothing of ours moves, so nothing of it has to ask Windows whether it may. WPF itself would let these fade in for 150 ms.</summary>
     [Fact]
     public async Task What_opens_is_there_at_once()
