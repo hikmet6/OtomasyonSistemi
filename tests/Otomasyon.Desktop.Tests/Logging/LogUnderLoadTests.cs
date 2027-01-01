@@ -53,45 +53,32 @@ public sealed partial class LogUnderLoadTests : IDisposable
         var file = Path.Combine(Folder, "2027-01-01.log");
         Directory.CreateDirectory(Folder);
         using var log = new LogFileProvider(Folder, new ManualClock());
-        var logger = log.CreateLogger("Thread0");
-        TimeSpan took;
         await using (new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            var clock = Stopwatch.StartNew();
-            for (var i = 0; i < Said; i++)
-            {
-                logger.LogInformation("{Number}", i);
-            }
-
-            took = clock.Elapsed;
+            AssertNobodyIsHeldUp(log.CreateLogger("Thread0"), Said);
             log.WriteOut(); // Gives up after a while.
         }
 
-        var lines = await LogReader.WaitForAsync(file, lines => lines.Any(line => line.Contains("missing", StringComparison.Ordinal)));
+        await LogReader.WaitForAsync(file, lines => lines.Any(line => line.Contains("missing", StringComparison.Ordinal)));
         log.WriteOut();
         var (written, missing) = Count(LogReader.Lines(file));
 
-        TestContext.Current.TestOutputHelper!.WriteLine($"written {written}, missing {missing}, all said in {took.TotalMilliseconds:0} ms");
+        TestContext.Current.TestOutputHelper!.WriteLine($"written {written}, missing {missing}");
         Assert.Equal(Said, written + missing);
         Assert.InRange(written, 10_000, Said - 1);
-        Assert.InRange(took, TimeSpan.Zero, TimeSpan.FromSeconds(1));
-        Assert.NotEmpty(lines);
     }
 
     [Fact]
     public void Where_there_is_no_folder_to_be_had_the_program_goes_on()
     {
         File.WriteAllText(Folder, "a file in the way");
-        var clock = Stopwatch.StartNew();
-        using (var log = new LogFileProvider(Folder))
-        {
-            for (var i = 0; i < 20_000; i++)
-            {
-                log.CreateLogger("K").LogError("{Number}", i);
-            }
-        }
+        var log = new LogFileProvider(Folder);
+        AssertNobodyIsHeldUp(log.CreateLogger("K"), 20_000);
 
-        Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(6));
+        var clock = Stopwatch.StartNew();
+        log.Dispose();
+
+        Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
         Assert.Equal("a file in the way", File.ReadAllText(Folder));
     }
 
@@ -126,6 +113,18 @@ public sealed partial class LogUnderLoadTests : IDisposable
         await program.EndAsync();
 
         Assert.Equal((5000, 0), Count(LogReader.Lines(Directory.GetFiles(temp.Path, "*.log").Single())));
+    }
+
+    /// <summary>Says numbered lines, far more than the log keeps when it cannot write; stops when that takes too long, as one that waits would wait for hours.</summary>
+    private static void AssertNobodyIsHeldUp(ILogger logger, int lines)
+    {
+        var clock = Stopwatch.StartNew();
+        for (var i = 0; i < lines && clock.Elapsed < TimeSpan.FromSeconds(1); i++)
+        {
+            logger.LogInformation("{Number}", i);
+        }
+
+        Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(1));
     }
 
     /// <summary>Every line is whole, and each thread's numbers come in their order and without a gap the log does not own up to.</summary>
