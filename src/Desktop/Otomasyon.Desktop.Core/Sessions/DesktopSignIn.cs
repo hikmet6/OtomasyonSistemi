@@ -24,6 +24,9 @@ public sealed class DesktopSignIn
     private readonly ILogger logger;
     private readonly ILogger<DesktopSession> sessionLogger;
 
+    // Moves on when the computer is forgotten: a sign-in that began before is answered with what the computer was known by then.
+    private int forgotten;
+
     internal DesktopSignIn(DesktopSettings settings, IDeviceTokenStore computer, ConnectionPool pool, IUiThread ui, TimeProvider clock, ILoggerFactory logs)
     {
         this.settings = settings;
@@ -45,6 +48,7 @@ public sealed class DesktopSignIn
         try
         {
             computer.Forget();
+            forgotten++;
             return true;
         }
         catch (Exception exception)
@@ -65,9 +69,10 @@ public sealed class DesktopSignIn
         using var limit = new CancellationTokenSource(Limit, clock);
         try
         {
+            var before = forgotten;
             var request = new DesktopLoginRequest(userName, password, ReadComputer());
             using var answer = await http.PostAsJsonAsync(new Uri(server, "api/auth/desktop/login"), request, limit.Token);
-            return await ReadAsync(answer, server);
+            return await ReadAsync(answer, server, before);
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested)
         {
@@ -82,11 +87,11 @@ public sealed class DesktopSignIn
         }
     }
 
-    private async Task<SignInResult> ReadAsync(HttpResponseMessage answer, Uri server)
+    private async Task<SignInResult> ReadAsync(HttpResponseMessage answer, Uri server, int before)
     {
         var body = await ReadBodyAsync(answer);
         // Whatever the server says of the person, it says too what it knows this computer by.
-        var kept = body?.DeviceToken is not { Length: > 0 } token || WriteComputer(token);
+        var kept = forgotten != before || body?.DeviceToken is not { Length: > 0 } token || WriteComputer(token);
         var outcome = await LoginAnswer.OutcomeAsync(answer);
         if (outcome != LoginOutcome.Succeeded)
         {

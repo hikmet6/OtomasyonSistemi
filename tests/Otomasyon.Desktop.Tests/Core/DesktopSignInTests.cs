@@ -194,6 +194,27 @@ public sealed class DesktopSignInTests : IDisposable
         Assert.False(signIn.ForgetThisComputer());
     });
 
+    /// <summary>The answer still speaks of the computer it was when somebody began to sign in.</summary>
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, "GIZLI-BEKLEYEN")]
+    public Task Forgotten_while_a_sign_in_is_on_its_way_it_stays_forgotten(bool canBeDropped, string? kept) => ui.RunAsync(async () =>
+    {
+        computer.Token = "GIZLI-ESKI";
+        var answer = new TaskCompletionSource<HttpResponseMessage?>();
+        server.Answer = (_, _) => answer.Task;
+        var signingIn = signIn.SignInAsync("ayse", Password);
+
+        computer.CannotWrite = !canBeDropped;
+        Assert.Equal(canBeDropped, signIn.ForgetThisComputer());
+        computer.CannotWrite = false;
+        answer.SetResult(FakeServer.Json(new Dictionary<string, string> { ["deviceStatus"] = "Revoked", ["deviceToken"] = "GIZLI-BEKLEYEN" }, HttpStatusCode.Forbidden));
+        var result = await signingIn;
+
+        Assert.Equal((LoginOutcome.DeviceRevoked, false), (result.Refusal, result.ComputerNotKept));
+        Assert.Equal(kept, computer.Token);
+    });
+
     [Fact]
     public Task Names_that_signed_in_are_remembered_as_the_server_writes_them() => ui.RunAsync(async () =>
     {
