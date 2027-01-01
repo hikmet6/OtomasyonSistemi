@@ -410,14 +410,43 @@ public sealed class SignInViewTests
     });
 
     [Fact]
-    public Task The_keyboard_is_where_the_person_goes_on() => ProgramStage.RunAsync(stage =>
+    public Task The_keyboard_is_where_the_person_goes_on() => ProgramStage.RunAsync(async stage =>
     {
         stage.Core.Settings.Remember("ayse");
+        var (view, seen) = OpenView(stage);
+        seen.StandInActiveWindow();
+        // The window gives it to the first step.
+        view.TakeFocus();
+        Assert.Equal("ayse", Keyboard());
 
-        Assert.Equal("ayse", FirstKey(stage, []));
-        Assert.Equal("Şifre", FirstKey(stage, ["ayse"]));
-        Assert.Equal("Kullanıcı adı", FirstKey(stage, ["Başka kullanıcı"]));
-        return Task.CompletedTask;
+        Assert.Equal("Kullanıcı adı", After("Başka kullanıcı"));
+        Assert.Equal("ayse", After("Geri"));
+        Assert.Equal("Şifre", After("ayse"));
+
+        stage.Server.Answer = (_, _) => FakeServer.Status(HttpStatusCode.Unauthorized);
+        seen.The<PasswordBox>().Password = ProgramStage.Password;
+        Assert.Equal("Şifre", await AnsweredAsync("Giriş yap"));
+        stage.Server.Answer = (_, _) => throw new HttpRequestException("bağlantı yok");
+        seen.The<PasswordBox>().Password = ProgramStage.Password;
+        Assert.Equal("Yeniden dene", await AnsweredAsync("Giriş yap"));
+        stage.Server.Answer = (_, _) => Device(DeviceStatus.Pending);
+        Assert.Equal("Onaylandı, yeniden dene", await AnsweredAsync("Yeniden dene"));
+        Assert.Equal("ayse", After("Başka kullanıcıyla giriş"));
+
+        string? Keyboard() => seen.Asked() is Control part ? Seen.Name(part) : null;
+
+        string? After(string pressed)
+        {
+            seen.Press(pressed);
+            return Keyboard();
+        }
+
+        async Task<string?> AnsweredAsync(string pressed)
+        {
+            seen.Press(pressed);
+            await ProgramStage.UntilAsync(() => view.IsEnabled, "the answer");
+            return Keyboard();
+        }
     });
 
     /// <summary>In what belongs to the view: a closed card or an answer that was waited for could hold on to it unseen.</summary>
@@ -444,18 +473,6 @@ public sealed class SignInViewTests
         Assert.False(Holdings.Of(view).Contains(ProgramStage.Password));
         Assert.DoesNotContain(stage.Logs.Lines, line => line.Contains(ProgramStage.Password));
     });
-
-    private static string FirstKey(ProgramStage stage, string[] pressed)
-    {
-        var (view, seen) = OpenView(stage);
-        foreach (var word in pressed)
-        {
-            seen.Press(word);
-        }
-
-        view.TakeFocus();
-        return Seen.Name((Control)seen.Keyboard()!);
-    }
 
     private static Seen Open(ProgramStage stage) => OpenView(stage).Seen;
 

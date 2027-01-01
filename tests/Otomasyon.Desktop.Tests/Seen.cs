@@ -21,6 +21,8 @@ internal sealed class Seen
     /// <summary>The window around it, which is not opened and so does not ask again how much its content wants.</summary>
     private readonly Window? window;
 
+    private IInputElement? asked;
+
     /// <param name="element">An element without a parent.</param>
     /// <param name="size">The room it gets, in the units of WPF; that of a small screen if nothing else is said.</param>
     public Seen(FrameworkElement element, Size? size = null, double scale = 1)
@@ -35,6 +37,7 @@ internal sealed class Seen
         };
         Themed.Lay(root, size ?? new Size(1366, 704), scale);
         source = new NoWindow { RootVisual = root };
+        root.AddHandler(System.Windows.Input.Keyboard.PreviewGotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) => asked = e.NewFocus));
     }
 
     private Seen(Window window)
@@ -79,6 +82,20 @@ internal sealed class Seen
     public void Enter() => Key("\r");
 
     public void Escape() => Key("\e");
+
+    /// <summary>From now on it is in a window that somebody works in.</summary>
+    public void StandInActiveWindow() => StandInWindow.Around(root, isActive: true);
+
+    /// <summary>
+    /// Which part wanted the keyboard last and could take it at that moment, and none any more when this was asked. Without a window WPF gives it to none, but it
+    /// says each time who is to have it.
+    /// </summary>
+    public IInputElement? Asked()
+    {
+        var last = asked;
+        asked = null;
+        return last;
+    }
 
     /// <summary>Which part has the keyboard, or would have it if this were a window.</summary>
     public IInputElement? Keyboard()

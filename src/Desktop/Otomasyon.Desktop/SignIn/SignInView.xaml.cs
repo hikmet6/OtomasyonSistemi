@@ -227,6 +227,8 @@ internal sealed partial class SignInView : UserControl
     {
         if (Window.GetWindow(this) is { IsActive: true })
         {
+            // A step that came just now is not laid out yet and cannot take the keyboard before.
+            UpdateLayout();
             TakeFocus();
         }
     }

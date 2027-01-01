@@ -9,8 +9,6 @@ namespace Otomasyon.Desktop.Tests.Shell;
 /// <summary>When the keyboard follows what the person does in the frame, and when it leaves them alone. Without it somebody types where they do not look.</summary>
 public sealed class KeyboardTests
 {
-    private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic;
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -18,7 +16,7 @@ public sealed class KeyboardTests
     {
         var view = await stage.OpenAsync();
         var tabs = stage.Core.Workspaces.Front!.Tabs;
-        StandInWindow(view, isActive);
+        StandInWindow.Around((FrameworkElement)view.Parent, isActive);
 
         var page = stage.PageOf(tabs.OpenNew("/siparisler")!);
         stage.Settle();
@@ -73,19 +71,10 @@ public sealed class KeyboardTests
         Assert.NotEqual(0, stage.PageOf(tabs.All[1]).Focused);
     });
 
-    /// <summary>Tells everything in the view that it stands in this window, which is never opened.</summary>
-    private static void StandInWindow(FrameworkElement view, bool isActive)
-    {
-        var window = new Window();
-        window.SetValue((DependencyPropertyKey)typeof(Window).GetField("IsActivePropertyKey", Hidden)!.GetValue(null)!, isActive);
-        ((FrameworkElement)view.Parent).SetValue((DependencyProperty)typeof(Window).GetField("IWindowServiceProperty", Hidden)!.GetValue(null)!, window);
-        Assert.Same(window, Window.GetWindow(view));
-    }
-
     /// <summary>Without a window nothing gets the keyboard, so WPF is told that it is there. Others work on this thread too: nothing may be awaited meanwhile.</summary>
     private static void WhileItIsIn(IInputElement? element, Action act)
     {
-        var field = typeof(KeyboardDevice).GetField("_focus", Hidden)!;
+        var field = typeof(KeyboardDevice).GetField("_focus", BindingFlags.Instance | BindingFlags.NonPublic)!;
         field.SetValue(Keyboard.PrimaryDevice, element);
         try
         {
