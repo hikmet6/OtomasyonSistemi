@@ -356,6 +356,7 @@
         public decimal? Max { get; set; }
     }
 
+    private readonly IdempotencyKeyHolder keys = new();
     private bool submitted;
     private bool busy;
     private string? error;
@@ -638,7 +639,7 @@
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(designation) || categoryId is null || brandId is not { } brand || unitId is not { } unit)
+        if (busy || string.IsNullOrWhiteSpace(designation) || categoryId is null || brandId is not { } brand || unitId is not { } unit)
         {
             return;
         }
@@ -656,7 +657,7 @@
             Product?.RowVersion);
 
         var result = Product is null
-            ? await Client.CreateProductAsync(request)
+            ? await Client.CreateProductAsync(request with { IdempotencyKey = keys.KeyFor(request) })
             : await Client.UpdateProductAsync(Product.Id, request);
         busy = false;
 

@@ -6,8 +6,8 @@ namespace Otomasyon.Web.Ui.Operations;
 /// <summary>
 /// The idempotency key of one form (issue 11). The same form sent again keeps its key, so a retry after a lost answer is
 /// written once; a changed form gets a new key, and so does the next form after a success. Another body under a used key is
-/// never written: most of the API refuses it with 409, but the company cards, their contacts and activities answer the record that
-/// key made (200). Pure: the form calls it with its body as it stands.
+/// never written: most of the API refuses it with 409, but the product cards, the company cards, their contacts and activities answer
+/// the record that key made (200). Pure: the form calls it with its body as it stands.
 /// </summary>
 public sealed class IdempotencyKeyHolder
 {

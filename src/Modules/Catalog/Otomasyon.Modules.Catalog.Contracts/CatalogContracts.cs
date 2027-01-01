@@ -335,6 +335,10 @@ public sealed record ProductSummary(
 /// The lists (barcodes, alternative codes, units, location levels) replace the old ones. On an update,
 /// <paramref name="RowVersion"/> is the version the editor opened; when the card has changed since, the update is refused with 409.
 /// </summary>
+/// <param name="IdempotencyKey">
+/// Of a new card, at most 64 characters: the same key again makes no second one but answers the card it made (200), as it stands by then.
+/// Without it every request makes a card. An update and an import do not look at it.
+/// </param>
 public sealed record SaveProductRequest(
     Guid? CategoryId,
     Guid? BaseCodeId,
@@ -352,7 +356,8 @@ public sealed record SaveProductRequest(
     IReadOnlyList<AltCode>? AltCodes = null,
     IReadOnlyList<ProductUnit>? Units = null,
     IReadOnlyList<LocationLevel>? LocationLevels = null,
-    byte[]? RowVersion = null);
+    byte[]? RowVersion = null,
+    string? IdempotencyKey = null);
 
 /// <summary>
 /// What other modules need to know about a stock card; they never read the module's tables (ADR 0001).

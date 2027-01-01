@@ -1,5 +1,8 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Catalog.Writing;
 
 namespace Otomasyon.Modules.Catalog;
 
@@ -42,7 +45,7 @@ internal static class ProductRules
     public const int RowVersionLength = 8;
 
     /// <summary>A new concurrency token: the card writer sets one on every save.</summary>
-    public static byte[] NewRowVersion() => System.Security.Cryptography.RandomNumberGenerator.GetBytes(RowVersionLength);
+    public static byte[] NewRowVersion() => RandomNumberGenerator.GetBytes(RowVersionLength);
 
     /// <summary>The largest price or quantity that fits the columns (precision 18, scale 4).</summary>
     public const decimal MaxNumber = 99_999_999_999_999m;
@@ -52,4 +55,21 @@ internal static class ProductRules
 
     public static string InternalCodeFor(string prefix, int number) =>
         string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{prefix}-{number:D6}");
+
+    /// <summary>The longest key a form may bring.</summary>
+    public const int KeyLength = 64;
+
+    /// <summary>A new card may come without a key; one that is there is as long as the other forms'.</summary>
+    public static WriteError? CheckKey(string? key) =>
+        key is null ? null
+        : string.IsNullOrWhiteSpace(key) ? WriteError.Invalid("idempotencyKey", "İşlem anahtarı gerekli.")
+        : key.Length > KeyLength ? WriteError.Invalid("idempotencyKey", $"İşlem anahtarı en çok {KeyLength} karakter olabilir.")
+        : null;
+
+    /// <summary>
+    /// The id of the card a form makes, from its key, so the primary key refuses the same form a second time. These ids are stored: the
+    /// format may never change (ADR 0009).
+    /// </summary>
+    public static Guid IdOf(Guid companyId, string key) =>
+        new(SHA256.HashData(Encoding.UTF8.GetBytes($"product:{companyId:D}:{key}")).AsSpan(0, 16));
 }

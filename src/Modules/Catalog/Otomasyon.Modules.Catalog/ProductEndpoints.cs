@@ -4,11 +4,13 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Belts;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Catalog.Persistence;
 using Otomasyon.Modules.Catalog.Writing;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Catalog;
@@ -125,13 +127,58 @@ internal static class ProductEndpoints
         return product is null ? Results.NotFound() : Results.Ok(ToSummary(product, await CanSeePriceAsync(user, authorization)));
     }
 
+    /// <summary>
+    /// A new card (201). A form with a key makes one card however often it comes: once that card is there, the answer is the card as it
+    /// stands now (200). The same form sent twice at once meets its own card anywhere in the writing (its barcode in the checks, a unique
+    /// index, the primary key), so whatever refuses it, the card of its key is looked for again before the refusal is passed on.
+    /// </summary>
     private static async Task<IResult> CreateAsync(
-        SaveProductRequest request, ClaimsPrincipal user, IAuthorizationService authorization, ProductWriter writer, CancellationToken cancellationToken)
+        SaveProductRequest request, ClaimsPrincipal user, IAuthorizationService authorization, ProductWriter writer, CatalogDbContext db,
+        ICompanyDirectory company, CancellationToken cancellationToken)
     {
+        if (ProductRules.CheckKey(request.IdempotencyKey) is { } wrong)
+        {
+            return wrong.ToHttp();
+        }
+
         var showPrice = await CanSeePriceAsync(user, authorization);
-        return (await writer.CreateAsync(request, showPrice, cancellationToken))
-            .ToHttp(product => Results.Created($"/api/products/{product.Id}", ToSummary(product, showPrice)));
+        Guid? id = request.IdempotencyKey is { } key ? ProductRules.IdOf(await company.GetCompanyIdAsync(cancellationToken), key) : null;
+        if (await MadeBeforeAsync(db, id, showPrice, cancellationToken) is { } before)
+        {
+            return before;
+        }
+
+        WriteResult<Product> written;
+        try
+        {
+            written = await writer.CreateAsync(request, showPrice, cancellationToken, id);
+        }
+        catch (DbUpdateException exception) when (SqlErrors.IsUniqueViolation(exception))
+        {
+            if (await MadeBeforeAsync(db, id, showPrice, cancellationToken) is { } winner)
+            {
+                return winner;
+            }
+
+            throw;
+        }
+
+        if (written.Error is not null && await MadeBeforeAsync(db, id, showPrice, cancellationToken) is { } own)
+        {
+            return own;
+        }
+
+        return written.ToHttp(product => Results.Created($"/api/products/{product.Id}", ToSummary(product, showPrice)));
     }
+
+    /// <summary>
+    /// The answer of a form whose card is there already; null without a key or a card. Read without tracking: after a failed save the
+    /// context still holds the card that was not written, and a tracking query would give that one back.
+    /// </summary>
+    private static async Task<IResult?> MadeBeforeAsync(CatalogDbContext db, Guid? id, bool showPrice, CancellationToken cancellationToken) =>
+        id is { } made && await WithChildren(db.Products.AsNoTracking()).SingleOrDefaultAsync(p => p.Id == made, cancellationToken) is { } product
+            ? Results.Ok(ToSummary(product, showPrice))
+            : null;
 
     private static async Task<IResult> UpdateAsync(
         Guid id, SaveProductRequest request, ClaimsPrincipal user, IAuthorizationService authorization, ProductWriter writer,

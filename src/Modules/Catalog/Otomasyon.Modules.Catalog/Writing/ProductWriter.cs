@@ -41,9 +41,13 @@ internal sealed class ProductWriter(
     private PreloadedReferences? preloaded;
 
     /// <param name="canSetPrice">Whether the caller may see (and so set) the list price; otherwise the price fields are kept.</param>
-    public async Task<WriteResult<Product>> CreateAsync(SaveProductRequest request, bool canSetPrice, CancellationToken cancellationToken)
+    /// <param name="id">
+    /// The card's id when the form came with a key (<see cref="ProductRules.IdOf"/>). Any refusal may then be about the card that id has
+    /// already, and the save may break the primary key: the caller looks for that card before it passes either on.
+    /// </param>
+    public async Task<WriteResult<Product>> CreateAsync(SaveProductRequest request, bool canSetPrice, CancellationToken cancellationToken, Guid? id = null)
     {
-        var product = new Product { Id = Guid.CreateVersion7() };
+        var product = new Product { Id = id ?? Guid.CreateVersion7() };
         if (await ApplyAsync(request, product, canSetPrice, queried, cancellationToken) is { } problem)
         {
             return problem;
