@@ -106,6 +106,7 @@ internal sealed partial class Rail : UserControl, IDisposable
         try
         {
             var size = BitmapFrame.Create(new MemoryStream(picture.Content), BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+            var turn = TurnOf(size);
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
@@ -118,6 +119,7 @@ internal sealed partial class Rail : UserControl, IDisposable
                 image.DecodePixelHeight = Math.Min(size.PixelHeight, LogoPixels);
             }
 
+            image.Rotation = turn;
             image.StreamSource = new MemoryStream(picture.Content);
             image.EndInit();
             image.Freeze();
@@ -127,6 +129,30 @@ internal sealed partial class Rail : UserControl, IDisposable
         {
             // The server looks at the head of a picture only: the rest may be broken.
             return null;
+        }
+    }
+
+    /// <summary>
+    /// How a photograph is to be turned: a JPEG may lie on its side and say so, and the pages follow that. A mirrored one, which no camera makes, stays as it is.
+    /// </summary>
+    private static Rotation TurnOf(BitmapFrame picture)
+    {
+        try
+        {
+            return picture.Decoder is JpegBitmapDecoder && picture.Metadata is BitmapMetadata said
+                ? said.GetQuery("/app1/ifd/{ushort=274}") switch
+                {
+                    (ushort)3 => Rotation.Rotate180,
+                    (ushort)6 => Rotation.Rotate90,
+                    (ushort)8 => Rotation.Rotate270,
+                    _ => Rotation.Rotate0,
+                }
+                : Rotation.Rotate0;
+        }
+        catch (Exception exception) when (exception is NotSupportedException or IOException or ArgumentException or InvalidOperationException or COMException)
+        {
+            // What is written beside the picture is broken; the picture need not be.
+            return Rotation.Rotate0;
         }
     }
 

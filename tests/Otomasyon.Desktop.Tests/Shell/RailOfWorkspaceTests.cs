@@ -1,5 +1,6 @@
 using System.Net;
 using System.Windows.Automation;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Otomasyon.Desktop.Shell;
 using Otomasyon.Desktop.Tests.Core;
@@ -59,7 +60,13 @@ public sealed class RailOfWorkspaceTests
         var rail = (await stage.OpenAsync()).Rail;
         await ShowsAsync(isLogo: false);
 
+        // The same one, which the server could not give before.
+        content = CompanyLogoTests.Png(30, 10);
+        await OpenAgainAsync();
+        await ShowsAsync(isLogo: true);
+
         // Broken behind its head, which is all the server looks at.
+        logo = logo with { Hash = new string('c', 64) };
         content = [.. CompanyLogoTests.Png(3000, 1000).Take(60)];
         await OpenAgainAsync();
         await ShowsAsync(isLogo: false);
@@ -92,6 +99,69 @@ public sealed class RailOfWorkspaceTests
             Assert.Equal((isLogo, !isLogo), (rail.Logo.IsVisible, rail.Company.IsVisible));
         }
     });
+
+    [Fact]
+    public Task A_logo_that_comes_late_does_not_take_the_place_of_the_one_after_it() => ShellStage.RunAsync(async stage =>
+    {
+        var hash = new string('a', 64);
+        var late = new TaskCompletionSource<HttpResponseMessage?>();
+        stage.Server.Answer = (asked, _) => asked.Path == CompanyPath
+                ? Task.FromResult<HttpResponseMessage?>(FakeServer.Json(new CompanyDetails("Örnek Rulman", Logo: new(hash, "image/png"))))
+            : asked.Path == $"{CompanyPath}/logo/{new string('a', 64)}" ? late.Task
+            : Task.FromResult<HttpResponseMessage?>(asked.Path == $"{CompanyPath}/logo/{hash}" ? CompanyLogoTests.Picture(CompanyLogoTests.Png(30, 10)) : null);
+        var rail = (await stage.OpenAsync()).Rail;
+        await ProgramStage.UntilAsync(() => stage.Server.To($"{CompanyPath}/logo/{hash}").Count == 1, "the question for the first logo");
+
+        hash = new string('b', 64);
+        stage.Core.Workspaces.SwitchUser();
+        await stage.SignInAsync("ayse");
+        await ProgramStage.UntilAsync(() => rail.Logo.Source is not null, "the second logo");
+
+        late.SetResult(CompanyLogoTests.Picture(CompanyLogoTests.Png(50, 10)));
+        for (var turn = 0; turn < 20; turn++)
+        {
+            await stage.SettleAsync();
+            await Task.Delay(5);
+        }
+
+        Assert.Equal(30, ((BitmapSource)rail.Logo.Source).PixelWidth);
+    });
+
+    /// <summary>As a telephone saves a picture: lying, with a word about how it was held. A browser turns it, and so the papers show it upright.</summary>
+    [Theory]
+    [InlineData(1, 160, 53, false)]
+    [InlineData(3, 160, 53, true)]
+    [InlineData(6, 53, 160, false)]
+    [InlineData(8, 53, 160, true)]
+    public Task A_photograph_stands_as_it_was_taken(int orientation, int width, int height, bool isDarkAtTheEnd) => ShellStage.RunAsync(async stage =>
+    {
+        var content = Photograph((ushort)orientation);
+        var hash = new string('a', 64);
+        stage.Server.Answer = (asked, _) => Task.FromResult<HttpResponseMessage?>(
+            asked.Path == CompanyPath ? FakeServer.Json(new CompanyDetails("Örnek Rulman", Logo: new(hash, "image/jpeg")))
+            : asked.Path == $"{CompanyPath}/logo/{hash}" ? CompanyLogoTests.Picture(content)
+            : null);
+        var rail = (await stage.OpenAsync()).Rail;
+        await ProgramStage.UntilAsync(() => rail.Logo.Source is not null, "the logo");
+
+        var drawn = new FormatConvertedBitmap((BitmapSource)rail.Logo.Source, PixelFormats.Gray8, null, 0);
+        Assert.Equal((width, height), (drawn.PixelWidth, drawn.PixelHeight));
+        var points = new byte[width * height];
+        drawn.CopyPixels(points, width, 0);
+        Assert.Equal(isDarkAtTheEnd, points[0] > points[^1]);
+    });
+
+    /// <summary>600 x 200, its first third dark and the rest light.</summary>
+    private static byte[] Photograph(ushort orientation)
+    {
+        var points = Enumerable.Range(0, 600 * 200).Select(at => (byte)(at % 600 < 200 ? 0 : 255)).ToArray();
+        var said = new BitmapMetadata("jpg");
+        said.SetQuery("/app1/ifd/{ushort=274}", orientation);
+        var encoder = new JpegBitmapEncoder { Frames = { BitmapFrame.Create(BitmapSource.Create(600, 200, 96, 96, PixelFormats.Gray8, null, points, 600), null, said, null) } };
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        return stream.ToArray();
+    }
 
     [Fact]
     public Task It_says_how_much_waits_and_follows_it() => ShellStage.RunAsync(async stage =>
