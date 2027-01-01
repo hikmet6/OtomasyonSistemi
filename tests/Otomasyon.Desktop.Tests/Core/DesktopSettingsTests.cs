@@ -66,13 +66,13 @@ public sealed class DesktopSettingsTests : IDisposable
     [InlineData("\0\0\0\0")]
     public void A_file_that_cannot_be_read_is_set_aside_and_the_program_goes_on_without(string content)
     {
-        System.IO.File.WriteAllText(folder.File(File), content);
+        System.IO.File.WriteAllText(folder.Of(File), content);
 
         var settings = Start();
 
         Assert.Empty(settings.Names);
-        Assert.Equal(content, System.IO.File.ReadAllText(folder.File(Broken)));
-        Assert.False(System.IO.File.Exists(folder.File(File)));
+        Assert.Equal(content, System.IO.File.ReadAllText(folder.Of(Broken)));
+        Assert.False(System.IO.File.Exists(folder.Of(File)));
         Assert.Contains(logs.Lines, line => line.Contains(Broken, StringComparison.Ordinal));
 
         settings.Remember("ayse");
@@ -86,12 +86,12 @@ public sealed class DesktopSettingsTests : IDisposable
     public void A_good_file_that_another_program_has_open_is_read_all_the_same(FileShare share)
     {
         Start().Remember("ayse");
-        using var other = new FileStream(folder.File(File), FileMode.Open, FileAccess.ReadWrite, share);
+        using var other = new FileStream(folder.Of(File), FileMode.Open, FileAccess.ReadWrite, share);
 
         var settings = Start();
 
         Assert.Equal(["ayse"], settings.Names);
-        Assert.Equal([folder.File(File)], Directory.GetFiles(folder.Path));
+        Assert.Equal([folder.Of(File)], Directory.GetFiles(folder.Path));
         Assert.Empty(logs.Lines);
     }
 
@@ -99,7 +99,7 @@ public sealed class DesktopSettingsTests : IDisposable
     public void One_that_another_program_holds_shut_for_a_moment_is_waited_for()
     {
         Start().Remember("ayse");
-        var other = new FileStream(folder.File(File), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var other = new FileStream(folder.Of(File), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         var letsGo = new Thread(() =>
         {
             Thread.Sleep(100);
@@ -118,9 +118,9 @@ public sealed class DesktopSettingsTests : IDisposable
     public void One_that_stays_shut_is_not_lost_the_program_starts_without_it_and_puts_it_aside_before_it_writes()
     {
         Start().Remember("ayse");
-        var before = System.IO.File.ReadAllText(folder.File(File));
+        var before = System.IO.File.ReadAllText(folder.Of(File));
         DesktopSettings settings;
-        using (new FileStream(folder.File(File), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        using (new FileStream(folder.Of(File), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             settings = Start();
             Assert.Empty(settings.Names);
@@ -129,12 +129,12 @@ public sealed class DesktopSettingsTests : IDisposable
             Assert.Equal(["mehmet"], settings.Names);
         }
 
-        Assert.Equal(before, System.IO.File.ReadAllText(folder.File(File)));
-        Assert.False(System.IO.File.Exists(folder.File(Broken)));
+        Assert.Equal(before, System.IO.File.ReadAllText(folder.Of(File)));
+        Assert.False(System.IO.File.Exists(folder.Of(Broken)));
 
         settings.Remember("zeynep");
 
-        Assert.Equal(before, System.IO.File.ReadAllText(folder.File(Broken)));
+        Assert.Equal(before, System.IO.File.ReadAllText(folder.Of(Broken)));
         Assert.Equal(["zeynep", "mehmet"], Start().Names);
     }
 
@@ -142,20 +142,20 @@ public sealed class DesktopSettingsTests : IDisposable
     public void One_that_stopped_while_it_was_written_leaves_the_old_settings()
     {
         Start().Remember("ayse");
-        System.IO.File.WriteAllText(folder.File(File + ".yeni"), """{"names":["meh""");
+        System.IO.File.WriteAllText(folder.Of(File + ".yeni"), """{"names":["meh""");
 
         var settings = Start();
         Assert.Equal(["ayse"], settings.Names);
 
         settings.Remember("mehmet");
         Assert.Equal(["mehmet", "ayse"], Start().Names);
-        Assert.Equal([folder.File(File)], Directory.GetFiles(folder.Path));
+        Assert.Equal([folder.Of(File)], Directory.GetFiles(folder.Path));
     }
 
     [Fact]
     public void What_is_missing_in_the_file_is_missing_and_no_reason_to_drop_the_rest()
     {
-        System.IO.File.WriteAllText(folder.File(File), """{"names":[null,"ayse"],"people":{"ayse":null,"mehmet":{"otomasyon.lokasyon":"DEPO"}},"computer":null}""");
+        System.IO.File.WriteAllText(folder.Of(File), """{"names":[null,"ayse"],"people":{"ayse":null,"mehmet":{"otomasyon.lokasyon":"DEPO"}},"computer":null}""");
 
         var settings = Start();
 
@@ -169,7 +169,7 @@ public sealed class DesktopSettingsTests : IDisposable
     [InlineData("https://ayse:sifre@sunucu.ornek.com")]
     public void An_address_somebody_wrote_into_the_file_has_to_be_as_safe_as_a_typed_one(string address)
     {
-        System.IO.File.WriteAllText(folder.File(File), $$"""{"server":"{{address}}","names":["ayse"]}""");
+        System.IO.File.WriteAllText(folder.Of(File), $$"""{"server":"{{address}}","names":["ayse"]}""");
 
         var settings = Start();
 
@@ -196,7 +196,7 @@ public sealed class DesktopSettingsTests : IDisposable
     public void A_disk_that_takes_nothing_stops_nobody()
     {
         // A file where the folder should be.
-        var blocked = folder.File("dolu");
+        var blocked = folder.Of("dolu");
         System.IO.File.WriteAllText(blocked, "");
         var settings = new DesktopSettings(blocked, logs.CreateLogger<DesktopSettings>());
 
@@ -232,7 +232,7 @@ public sealed class DesktopSettingsTests : IDisposable
         }
 
         Assert.Equal(Enumerable.Range(1, 10).Reverse().Select(number => $"kisi{number}"), settings.Names);
-        Assert.DoesNotContain("MAGAZA", System.IO.File.ReadAllText(folder.File(File)), StringComparison.Ordinal);
+        Assert.DoesNotContain("MAGAZA", System.IO.File.ReadAllText(folder.Of(File)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -246,7 +246,7 @@ public sealed class DesktopSettingsTests : IDisposable
         settings.Forget("Ayse");
 
         Assert.Equal(["mehmet"], Start().Names);
-        var left = System.IO.File.ReadAllText(folder.File(File));
+        var left = System.IO.File.ReadAllText(folder.Of(File));
         Assert.DoesNotContain("ayse", left, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("MAGAZA", left, StringComparison.Ordinal);
     }
@@ -258,7 +258,7 @@ public sealed class DesktopSettingsTests : IDisposable
         settings.Keep("ayse", LocationPreference.StorageKey, "MAGAZA");
 
         Assert.Equal("MAGAZA", settings.Recall("ayse", LocationPreference.StorageKey));
-        Assert.DoesNotContain("MAGAZA", System.IO.File.ReadAllText(folder.File(File)), StringComparison.Ordinal);
+        Assert.DoesNotContain("MAGAZA", System.IO.File.ReadAllText(folder.Of(File)), StringComparison.Ordinal);
     }
 
     [Fact]

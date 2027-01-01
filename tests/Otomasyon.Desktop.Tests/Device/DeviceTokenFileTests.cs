@@ -3,7 +3,6 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Desktop.Device;
 using Otomasyon.Desktop.Tests.Logging;
-using Otomasyon.Desktop.Tests.Start;
 
 namespace Otomasyon.Desktop.Tests.Device;
 
@@ -18,6 +17,8 @@ public sealed class DeviceTokenFileTests : IDisposable
     public DeviceTokenFileTests() => file = new DeviceTokenFile(Path, logger);
 
     private string Path => temp.Of("cihaz.bin");
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public void Dispose() => temp.Dispose();
 
@@ -106,17 +107,48 @@ public sealed class DeviceTokenFileTests : IDisposable
         AssertLoggedWithoutContent();
     }
 
+    /// <summary>A virus scanner or a backup. Were it taken for none, the computer would register itself anew and lose the token that is approved.</summary>
     [Fact]
-    public void One_another_program_holds_counts_as_none()
+    public async Task One_another_program_holds_is_waited_for_and_never_counts_as_none()
     {
         file.Write(Token);
+        Task<string?> reading;
         using (new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.None))
         {
-            Assert.Null(file.Read());
+            Assert.Throws<IOException>(file.Read);
+
+            reading = Task.Run(file.Read, Ct);
+            await Task.Delay(200, Ct);
         }
 
+        Assert.Equal(Token, await reading);
+        Assert.Empty(logger.Entries);
+    }
+
+    /// <summary>A folder in its place, for one: there it stays as long as nobody mends it, and until then the computer can at least be approved again.</summary>
+    [Fact]
+    public void One_that_cannot_be_opened_for_good_counts_as_none()
+    {
+        Directory.CreateDirectory(Path);
+
+        Assert.Null(file.Read());
         AssertLoggedWithoutContent();
+    }
+
+    [Fact]
+    public async Task A_write_waits_for_a_program_that_has_the_old_one_open()
+    {
+        file.Write("eski");
+        Task writing;
+        using (new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            writing = Task.Run(() => file.Write(Token), Ct);
+            await Task.Delay(200, Ct);
+        }
+
+        await writing;
         Assert.Equal(Token, file.Read());
+        Assert.Equal(["cihaz.bin"], temp.Files());
     }
 
     [Fact]

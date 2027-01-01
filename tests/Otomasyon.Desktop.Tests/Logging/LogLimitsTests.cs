@@ -1,7 +1,6 @@
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Desktop.Logging;
-using Otomasyon.Desktop.Tests.Start;
 
 namespace Otomasyon.Desktop.Tests.Logging;
 
@@ -125,6 +124,24 @@ public sealed class LogLimitsTests : IDisposable
         Assert.Equal(["2026-12-31.log", "2027-01-01.log"], Files());
     }
 
+    /// <summary>They cannot go, and there is no room beside them: today's own lines are the last that may be given up for that.</summary>
+    [Fact]
+    public void Beside_files_that_somebody_holds_open_today_keeps_a_little_room()
+    {
+        Write(new DateOnly(2026, 12, 31), 20 * Megabyte);
+        using var held = new FileStream(temp.Of("Gunluk", "2026-12-31.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var log = new LogFileProvider(temp.Of("Gunluk"), clock);
+        for (var i = 0; i < 50; i++)
+        {
+            log.CreateLogger("K").LogInformation("{Number} {Filler}", i, new string('x', 100_000));
+            log.WriteOut();
+        }
+
+        var numbers = LogReader.Lines(temp.Of("Gunluk", "2027-01-01.log")).Select(line => int.Parse(line.Split(": ")[1].Split(' ')[0])).ToArray();
+        Assert.Equal(Enumerable.Range(numbers[0], 50 - numbers[0]), numbers);
+        Assert.InRange(numbers.Length, 4, 10);
+    }
+
     [Fact]
     public void What_is_not_the_logs_own_is_left_alone()
     {
@@ -150,6 +167,24 @@ public sealed class LogLimitsTests : IDisposable
         Assert.Equal(
             "2027-01-01 08:00:00.000 Information K: yarım ka\n2027-01-01 15:20:01.123 Information K: bugün\r\n2027-01-01 15:20:01.123 Information K: bir daha\r\n",
             LogReader.Text(temp.Of("Gunluk", "2027-01-01.log")));
+    }
+
+    /// <summary>A full disk does not take even the end of the line that was cut. As soon as there is room, the log goes on.</summary>
+    [Fact]
+    public async Task What_goes_wrong_right_after_its_file_is_opened_does_not_lock_the_log_out_of_it()
+    {
+        const string Cut = "2027-01-01 08:00:00.000 Information K: yarım ka";
+        Write(new DateOnly(2027, 1, 1), Cut);
+        using var log = new LogFileProvider(temp.Of("Gunluk"), clock);
+        using (var other = new FileStream(temp.Of("Gunluk", "2027-01-01.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            other.Lock(other.Length, 1000); // Nothing can be written behind the line.
+            log.CreateLogger("K").LogInformation("bugün");
+            log.WriteOut(); // Gives up after a while.
+        }
+
+        var lines = await LogReader.WaitForAsync(temp.Of("Gunluk", "2027-01-01.log"), lines => lines.Length == 1);
+        Assert.Equal([$"{Cut}\n2027-01-01 15:20:01.123 Information K: bugün"], lines);
     }
 
     private void Log(string words)

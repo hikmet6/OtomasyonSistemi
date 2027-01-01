@@ -55,9 +55,10 @@ public sealed partial class WindowPlacement(string path, ILogger<WindowPlacement
     /// <summary>In the window's Closing event: afterwards it has no place any more.</summary>
     public void Save(Window window)
     {
-        if (PresentationSource.FromVisual(window)?.CompositionTarget is not { } target)
+        var handle = new WindowInteropHelper(window).Handle;
+        if (handle == 0 || HwndSource.FromHwnd(handle)?.CompositionTarget is not { } target)
         {
-            return; // Never shown, or closed already.
+            return; // It has no place yet, or none any more.
         }
 
         // The scale WPF made the units of the next line with.

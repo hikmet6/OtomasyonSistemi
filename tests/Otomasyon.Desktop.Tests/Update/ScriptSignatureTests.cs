@@ -7,12 +7,12 @@ namespace Otomasyon.Desktop.Tests.Update;
 /// <summary>deploy/masaustu-paket.sh signs with openssl, the program checks with .NET: here one reads what the other wrote.</summary>
 public sealed class ScriptSignatureTests : IDisposable
 {
-    private readonly string _folder = Directory.CreateTempSubdirectory("otomasyon-signature-").FullName;
+    private readonly TempFolder _folder = new();
 
     [Fact]
     public void The_program_takes_what_the_script_signed()
     {
-        var feed = Path.Combine(_folder, "releases.win.json");
+        var feed = _folder.Of("releases.win.json");
         File.WriteAllText(feed, """{"Assets":[]}""");
 
         Sign(TestFile("test-key.pem"), feed);
@@ -23,7 +23,7 @@ public sealed class ScriptSignatureTests : IDisposable
         Assert.False(key.Signed("""{"Assets":[{}]}"""u8.ToArray(), signature));
     }
 
-    public void Dispose() => TemporaryFolder.Delete(_folder);
+    public void Dispose() => _folder.Dispose();
 
     private static string TestFile(string name) => Path.Combine(Repository.Root, "tests", "Otomasyon.Desktop.Tests", "Update", name);
 

@@ -68,9 +68,21 @@ public sealed class DesktopSignIn
         var before = forgotten;
         using var http = new HttpClient(pool.CreateHandler());
         using var limit = new CancellationTokenSource(Limit, clock);
+        string? known;
         try
         {
-            var request = new DesktopLoginRequest(userName, password, ReadComputer());
+            known = await Task.Run(computer.Read);
+        }
+        catch (Exception exception)
+        {
+            // Asked without it, the server would take this computer for a new one and give it a token in the place of the one that is approved.
+            logger.LogWarning(exception, "The token of this computer cannot be read just now; the server is not asked.");
+            return SignInResult.ComputerNotRead();
+        }
+
+        try
+        {
+            var request = new DesktopLoginRequest(userName, password, known);
             using var answer = await http.PostAsJsonAsync(new Uri(server, "api/auth/desktop/login"), request, limit.Token);
             return await ReadAsync(answer, server, before);
         }
@@ -93,7 +105,7 @@ public sealed class DesktopSignIn
         // Whatever the server says of the person, it says too what it knows this computer by. That is not for now any more when the computer was forgotten
         // meanwhile, or works with another server, whose token would be lost.
         var isLate = forgotten != before || server != settings.Server;
-        var kept = isLate || body?.DeviceToken is not { Length: > 0 } token || WriteComputer(token);
+        var kept = isLate || body?.DeviceToken is not { Length: > 0 } token || await WriteComputerAsync(token, before);
         var outcome = await LoginAnswer.OutcomeAsync(answer);
         if (outcome != LoginOutcome.Succeeded)
         {
@@ -123,24 +135,16 @@ public sealed class DesktopSignIn
         }
     }
 
-    private string? ReadComputer()
+    private async Task<bool> WriteComputerAsync(string token, int before)
     {
         try
         {
-            return computer.Read();
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning(exception, "The token of this computer cannot be read; the server will take it for a new one.");
-            return null;
-        }
-    }
+            await Task.Run(() => computer.Write(token));
+            if (forgotten != before)
+            {
+                computer.Forget(); // Somebody asked for that while it was being written.
+            }
 
-    private bool WriteComputer(string token)
-    {
-        try
-        {
-            computer.Write(token);
             return true;
         }
         catch (Exception exception)

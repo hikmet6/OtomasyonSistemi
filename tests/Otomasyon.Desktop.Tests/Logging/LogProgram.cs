@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Desktop.Logging;
@@ -35,10 +36,20 @@ internal static class LogProgram
         ChildProgram.StayUntilKilled();
     }
 
+    /// <summary>On one core, and with more right to it than the thread of the log: that one has its first turn when everything is said.</summary>
+    public static void Says_more_than_the_log_keeps_before_that_has_a_turn()
+    {
+        using var self = Process.GetCurrentProcess();
+        self.ProcessorAffinity = 1;
+        Thread.CurrentThread.Priority = ThreadPriority.Highest;
+        using var log = new LogFileProvider(ChildProgram.Folder);
+        Say(log, 20_000);
+    }
+
     /// <summary>As the updater ends the program: without a Dispose anywhere.</summary>
     public static void Ends_in_the_middle_of_its_work()
     {
-        Say5000Lines(new LogFileProvider(ChildProgram.Folder));
+        Say(new LogFileProvider(ChildProgram.Folder), 5000);
         Environment.Exit(0);
     }
 
@@ -47,16 +58,35 @@ internal static class LogProgram
         SetErrorMode(WithoutDialog);
         var log = new LogFileProvider(ChildProgram.Folder);
         var errors = new UnhandledErrors(new UiThread().Dispatcher, new LoggerFactory([log]).CreateLogger<UnhandledErrors>(), log.WriteOut);
-        Say5000Lines(log);
+        Say(log, 5000);
         new Thread(() => throw new InvalidOperationException("ölümcül")).Start();
         ChildProgram.StayUntilKilled();
         GC.KeepAlive(errors);
     }
 
-    private static void Say5000Lines(LogFileProvider log)
+    /// <summary>It logs without a pause, and another program has the file: the log is full. Shortly after the error the file is free again.</summary>
+    public static void Dies_while_its_log_is_full()
+    {
+        SetErrorMode(WithoutDialog);
+        var held = new FileStream(Path.Combine(ChildProgram.Folder, $"{DateTime.Now:yyyy-MM-dd}.log"), FileMode.Create, FileAccess.Write, FileShare.None);
+        AppDomain.CurrentDomain.UnhandledException += (_, _) => new Thread(() =>
+        {
+            Thread.Sleep(200);
+            held.Dispose();
+        }).Start();
+        var log = new LogFileProvider(ChildProgram.Folder);
+        var errors = new UnhandledErrors(new UiThread().Dispatcher, new LoggerFactory([log]).CreateLogger<UnhandledErrors>(), log.WriteOut);
+        new Thread(() => Say(log, int.MaxValue)) { IsBackground = true }.Start();
+        Thread.Sleep(500);
+        new Thread(() => throw new InvalidOperationException("ölümcül")).Start();
+        ChildProgram.StayUntilKilled();
+        GC.KeepAlive(errors);
+    }
+
+    private static void Say(LogFileProvider log, int lines)
     {
         var logger = log.CreateLogger("K");
-        for (var i = 0; i < 5000; i++)
+        for (var i = 0; i < lines; i++)
         {
             logger.LogInformation("{Number}", i);
         }

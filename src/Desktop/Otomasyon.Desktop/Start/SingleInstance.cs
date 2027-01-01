@@ -3,6 +3,19 @@ using System.Windows.Threading;
 
 namespace Otomasyon.Desktop.Start;
 
+/// <summary>What became of the program that was there before. Only after the first of them is there nothing to tell the person.</summary>
+public enum OtherInstance
+{
+    /// <summary>It has come to the front.</summary>
+    Shown,
+
+    /// <summary>It was called and did not answer.</summary>
+    NoAnswer,
+
+    /// <summary>It runs with the rights of an administrator, and so cannot be called from here.</summary>
+    NoRight,
+}
+
 /// <summary>
 /// One program per Windows session and data folder: a second start has the first show itself, and ends. All of it hangs on things of Windows that vanish
 /// with the program that made them, so one that died stands in nobody's way.
@@ -18,13 +31,17 @@ public sealed partial class SingleInstance : IDisposable
     private readonly EventWaitHandle call;
     private readonly EventWaitHandle answer;
     private readonly ManualResetEvent leave = new(false);
-    private readonly TaskCompletionSource<bool> decided = new();
+    private readonly TaskCompletionSource<OtherInstance?> decided = new();
+    private readonly TimeSpan patience;
+    private readonly Func<int, bool> letToFront;
     private readonly Thread holder;
     private RegisteredWaitHandle? calls;
     private volatile bool left;
 
-    private SingleInstance(string name)
+    private SingleInstance(string name, TimeSpan patience, Func<int, bool> letToFront)
     {
+        this.patience = patience;
+        this.letToFront = letToFront;
         place = new Mutex(false, name + ".place");
         call = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".call");
         answer = new EventWaitHandle(false, EventResetMode.ManualReset, name + ".answer");
@@ -35,22 +52,26 @@ public sealed partial class SingleInstance : IDisposable
     }
 
     /// <summary>
-    /// This program as the only one of the folder, which has to be there (<see cref="DataFolder.Prepare"/>). Null: another one is open and was asked to show
-    /// itself, so this one ends. Waits while the other one is just closing, and then takes its place.
+    /// This program as the only one of the folder, which has to be there (<see cref="DataFolder.Prepare"/>). Null: another one is open, <paramref name="other"/>
+    /// says what became of it, and this one ends. Waits while the other one is just closing, and then takes its place.
     /// </summary>
-    public static SingleInstance? Start(string dataFolder)
+    public static SingleInstance? Start(string dataFolder, out OtherInstance? other) => Start(dataFolder, Patience, AllowSetForegroundWindow, out other);
+
+    internal static SingleInstance? Start(string dataFolder, TimeSpan patience, Func<int, bool> letToFront, out OtherInstance? other)
     {
         SingleInstance instance;
         try
         {
-            instance = new SingleInstance($@"Local\Otomasyon.Desktop.{FolderIdentity.Of(dataFolder)}");
+            instance = new SingleInstance($@"Local\Otomasyon.Desktop.{FolderIdentity.Of(dataFolder)}", patience, letToFront);
         }
         catch (UnauthorizedAccessException)
         {
-            return null; // The other one runs with the rights of an administrator: it is there, but cannot be called from here.
+            other = OtherInstance.NoRight;
+            return null;
         }
 
-        if (instance.decided.Task.Result)
+        other = instance.decided.Task.Result;
+        if (other is null)
         {
             return instance;
         }
@@ -79,6 +100,11 @@ public sealed partial class SingleInstance : IDisposable
 
     public void Dispose()
     {
+        if (left)
+        {
+            return;
+        }
+
         left = true;
         calls?.Unregister(null);
         leave.Set();
@@ -91,34 +117,39 @@ public sealed partial class SingleInstance : IDisposable
 
     private void Hold()
     {
-        var first = IsFree(TimeSpan.Zero);
-        if (!first)
+        var other = TryTake(TimeSpan.Zero);
+        if (other is not null)
         {
             // Before the call: Windows lets a program come to the front only if the person is at it, and that is this one, just started, not the one called.
-            AllowSetForegroundWindow(AnyProgram);
+            letToFront(AnyProgram);
             answer.Reset();
             call.Set();
-            first = IsFree(Patience);
+            other = TryTake(patience);
         }
 
-        decided.SetResult(first);
-        if (first)
+        decided.SetResult(other);
+        if (other is null)
         {
             leave.WaitOne();
             place.ReleaseMutex();
         }
     }
 
-    /// <summary>True when the place is this program's now. An answer of the other one ends the wait.</summary>
-    private bool IsFree(TimeSpan patience)
+    /// <summary>Null when the place is this program's now. An answer of the other one ends the wait.</summary>
+    private OtherInstance? TryTake(TimeSpan wait)
     {
         try
         {
-            return WaitHandle.WaitAny([place, answer], patience) == 0;
+            return WaitHandle.WaitAny([place, answer], wait) switch
+            {
+                0 => null,
+                1 => OtherInstance.Shown,
+                _ => OtherInstance.NoAnswer,
+            };
         }
         catch (AbandonedMutexException)
         {
-            return true; // Whoever had it died without giving it back.
+            return null; // Whoever had it died without giving it back.
         }
     }
 

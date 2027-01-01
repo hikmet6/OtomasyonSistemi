@@ -6,6 +6,7 @@ using Otomasyon.Api.Live;
 using Otomasyon.Desktop.Core;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Core.Sessions;
+using Otomasyon.Desktop.Tests;
 using Otomasyon.Desktop.Tests.Core;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.SharedKernel.Live;

@@ -156,17 +156,31 @@ public sealed class DesktopSignInTests : IDisposable
         Assert.Empty(server.Requests);
     });
 
+    /// <summary>Asked without it, the server would take the computer for a new one, and the token that is approved would be gone.</summary>
     [Fact]
-    public Task A_token_that_cannot_be_read_counts_as_none() => ui.RunAsync(async () =>
+    public Task While_the_token_cannot_be_read_the_server_is_not_asked() => ui.RunAsync(async () =>
     {
         computer.Token = "GIZLI-ESKI";
         computer.CannotRead = true;
 
         var result = await signIn.SignInAsync("ayse", Password);
 
-        Assert.Equal((SignInStatus.SignedIn, false), (result.Status, result.ComputerNotKept));
-        Assert.Null(Read(Assert.Single(server.Requests)).DeviceToken);
-        Assert.Equal("GIZLI-CIHAZ", computer.Token);
+        Assert.Equal((SignInStatus.ComputerNotRead, DesktopTexts.ComputerNotRead), (result.Status, result.Text));
+        Assert.Empty(server.Requests);
+
+        computer.CannotRead = false;
+        await signIn.SignInAsync("ayse", Password);
+        Assert.Equal("GIZLI-ESKI", Read(Assert.Single(server.Requests)).DeviceToken);
+    });
+
+    /// <summary>It may be slow, and another program may have the file for a moment.</summary>
+    [Fact]
+    public Task The_window_does_not_wait_for_the_disk() => ui.RunAsync(async () =>
+    {
+        await signIn.SignInAsync("ayse", Password);
+
+        Assert.Equal(2, computer.Threads.Count); // Read and written.
+        Assert.DoesNotContain(Environment.CurrentManagedThreadId, computer.Threads);
     });
 
     [Fact]
@@ -216,6 +230,16 @@ public sealed class DesktopSignInTests : IDisposable
     });
 
     [Fact]
+    public Task Forgotten_while_its_new_token_is_being_written_it_stays_forgotten() => ui.RunAsync(async () =>
+    {
+        computer.Writing = () => signIn.ForgetThisComputer();
+
+        await signIn.SignInAsync("ayse", Password);
+
+        Assert.Null(computer.Token);
+    });
+
+    [Fact]
     public Task Names_that_signed_in_are_remembered_as_the_server_writes_them() => ui.RunAsync(async () =>
     {
         server.People["AYSE"] = FakeServer.Person("ayse");
@@ -230,9 +254,12 @@ public sealed class DesktopSignInTests : IDisposable
     {
         computer.Token = "GIZLI-ESKI";
         var signedIn = await signIn.SignInAsync("ayse", Password);
-        computer.CannotWrite = computer.CannotRead = true;
+        computer.CannotWrite = true;
         var unkept = await signIn.SignInAsync("ayse", Password);
         signIn.ForgetThisComputer();
+        computer.CannotRead = true;
+        var unread = await signIn.SignInAsync("ayse", Password);
+        computer.CannotRead = false;
         server.Answer = (_, _) => throw new HttpRequestException("bağlantı yok");
         await signIn.SignInAsync("ayse", Password);
         await signedIn.Session!.CloseAsync();
@@ -242,7 +269,7 @@ public sealed class DesktopSignInTests : IDisposable
         string[] texts =
         [
             .. logs.Lines, .. Directory.GetFiles(folder.Path).Select(File.ReadAllText), signedIn.ToString()!, signedIn.Session.ToString()!,
-            unkept.ToString()!, signIn.ToString()!, settings.ToString()!,
+            unkept.ToString()!, unread.ToString()!, signIn.ToString()!, settings.ToString()!,
         ];
         Assert.True(logs.Lines.Count >= 6, $"{logs.Lines.Count} lines");
         Assert.All(texts, text => Assert.DoesNotContain("GIZLI", text, StringComparison.OrdinalIgnoreCase));

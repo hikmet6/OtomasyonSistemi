@@ -39,9 +39,13 @@ public sealed partial class LogUnderLoadTests : IDisposable
             threads.ForEach(thread => thread.Join());
         }
 
-        var (written, missing) = Count(LogReader.Lines(Path.Combine(Folder, "2027-01-01.log")));
-        TestContext.Current.TestOutputHelper!.WriteLine($"written {written}, missing {missing}, longest call {longest.Max() * 1000.0 / Stopwatch.Frequency:0.0} ms");
+        var lines = LogReader.Lines(Path.Combine(Folder, "2027-01-01.log"));
+        var (written, missing) = Count(lines);
+        var gaps = lines.Length - written;
+        TestContext.Current.TestOutputHelper!.WriteLine(
+            $"written {written}, missing {missing} in {gaps} places, longest call {longest.Max() * 1000.0 / Stopwatch.Frequency:0.0} ms");
         Assert.Equal(8 * Each, written + missing);
+        Assert.InRange(gaps, 0, written / 5_000);
         Assert.InRange(TimeSpan.FromSeconds((double)longest.Max() / Stopwatch.Frequency), TimeSpan.Zero, TimeSpan.FromSeconds(1));
     }
 
@@ -66,6 +70,114 @@ public sealed partial class LogUnderLoadTests : IDisposable
         TestContext.Current.TestOutputHelper!.WriteLine($"written {written}, missing {missing}");
         Assert.Equal(Said, written + missing);
         Assert.InRange(written, 10_000, Said - 1);
+    }
+
+    /// <summary>Protected, or held by a program that does not end: that is no reason for the next days to be without a log.</summary>
+    [Fact]
+    public async Task What_the_file_of_a_day_does_not_take_goes_to_the_next_when_the_day_is_over()
+    {
+        var clock = new ManualClock();
+        Directory.CreateDirectory(Folder);
+        using var log = new LogFileProvider(Folder, clock);
+        await using var held = new FileStream(Path.Combine(Folder, "2027-01-01.log"), FileMode.Create, FileAccess.Write, FileShare.None);
+        log.CreateLogger("K").LogInformation("Akşam");
+        log.WriteOut(); // Gives up after a while.
+
+        clock.Advance(TimeSpan.FromHours(9));
+        log.CreateLogger("K").LogInformation("Sabah");
+
+        Assert.Equal(
+            ["2027-01-01 15:20:01.123 Information K: Akşam", "2027-01-02 00:20:01.123 Information K: Sabah"],
+            await LogReader.WaitForAsync(Path.Combine(Folder, "2027-01-02.log"), lines => lines.Length == 2));
+    }
+
+    /// <summary>Ten thousand entries of everyday size are little, ten thousand as long as an entry may be are four gigabytes.</summary>
+    [Fact]
+    public async Task What_waits_for_the_disk_is_bounded_by_its_size_too()
+    {
+        const int Said = 2_000;
+        var file = Path.Combine(Folder, "2027-01-01.log");
+        Directory.CreateDirectory(Folder);
+        using var log = new LogFileProvider(Folder, new ManualClock());
+        var logger = log.CreateLogger("K");
+        var page = new string('x', 200_000);
+        await using (new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            for (var i = 0; i < Said; i++)
+            {
+                logger.Log(LogLevel.Information, 0, page, exception: null, (words, _) => words);
+            }
+        }
+
+        string? missing = null;
+        await LogReader.WaitForAsync(file, lines => (missing = lines.FirstOrDefault(line => Missing().IsMatch(line))) is not null);
+        Assert.InRange(int.Parse(Missing().Match(missing!).Groups[1].Value), Said - 130, Said - 120);
+    }
+
+    /// <summary>Whoever reads the log looks for what is missing where the line about it stands.</summary>
+    [Fact]
+    public async Task What_is_missing_is_said_where_it_is_missing()
+    {
+        using var log = new LogFileProvider(Folder, new ManualClock());
+        var logger = log.CreateLogger("K");
+        var (first, second, third) = (new Gate(), new Gate(), new Gate());
+
+        // While the writer stands at the first gate, 10 000 find room: 5000 numbers, the second gate and 4999 numbers.
+        logger.LogError(first, "Kapı");
+        await first.Reached.WaitAsync(Ct);
+        Say(0, 5_000);
+        logger.LogError(second, "Kapı");
+        Say(5_000, 15_000);
+
+        // Now half of them, so the next one finds room before the writer has come to the end of the others.
+        first.Open();
+        await second.Reached.WaitAsync(Ct);
+        Say(15_000, 15_001);
+        second.Open();
+
+        // And once more with nobody after them.
+        logger.LogError(third, "Kapı");
+        await third.Reached.WaitAsync(Ct);
+        Say(15_001, 30_000);
+        third.Open();
+        log.WriteOut();
+
+        var lines = LogReader.Lines(Path.Combine(Folder, "2027-01-01.log")).Where(line => !line.EndsWith("kapı", StringComparison.OrdinalIgnoreCase)).Select(Words).ToArray();
+        Assert.Equal(
+            [
+                .. Numbers(0, 9_999), "(5001 entries are missing here", .. Numbers(15_000, 25_001), "(4999 entries are missing here",
+            ],
+            lines);
+
+        void Say(int from, int to)
+        {
+            for (var i = from; i < to; i++)
+            {
+                logger.LogInformation("{Number}", i);
+            }
+        }
+
+        static IEnumerable<string> Numbers(int from, int to) => Enumerable.Range(from, to - from).Select(number => $"Information K: {number}");
+
+        static string Words(string line) => line["2027-01-01 15:20:01.123 ".Length..].Split(": they")[0];
+    }
+
+    /// <summary>On a busy computer the thread of the log may have to wait for its first turn until more is said than it keeps.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_is_said_before_the_log_has_its_first_turn_is_written_or_counted(bool isSecondDay)
+    {
+        string[] before = isSecondDay ? [$"{DateTime.Now.AddDays(-1):yyyy-MM-dd}.log"] : [];
+        Array.ForEach(before, name => File.WriteAllText(temp.Of(name), "dün\r\n"));
+        using var program = new ChildProgram(LogProgram.Says_more_than_the_log_keeps_before_that_has_a_turn, temp.Path);
+        await program.EndAsync();
+
+        var files = temp.Files();
+        Assert.Equal([.. before, $"{DateTime.Now:yyyy-MM-dd}.log"], files);
+        var (written, missing) = Count(LogReader.Lines(temp.Of(files[^1])));
+        Assert.Equal(20_000, written + missing);
+        Assert.NotEqual(0, missing);
     }
 
     [Fact]
@@ -151,6 +263,24 @@ public sealed partial class LogUnderLoadTests : IDisposable
 
         Assert.InRange(gaps, 0, missing);
         return (lines.Length - lines.Count(line => Missing().IsMatch(line)), missing);
+    }
+
+    /// <summary>Holds the thread up that puts it into words, and that is the log's own. What waits for it goes on on another one.</summary>
+    private sealed class Gate : Exception
+    {
+        private readonly TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ManualResetEventSlim open = new();
+
+        public Task Reached => reached.Task;
+
+        public void Open() => open.Set();
+
+        public override string ToString()
+        {
+            reached.SetResult();
+            open.Wait(TimeSpan.FromSeconds(20));
+            return "kapı";
+        }
     }
 
     [GeneratedRegex(@"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} Information (\w+): (\d+)$")]

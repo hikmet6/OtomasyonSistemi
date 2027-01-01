@@ -10,13 +10,14 @@ internal static partial class Secrets
 {
     public static string TakeOut(string text) => Named().Replace(Bearer().Replace(text, "$1***"), "$1***");
 
-    [GeneratedRegex(@"(\bBearer\s+)\S+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    /// <summary>Between the word and the token stands whatever a notation puts there, also what an address makes of a blank (%20).</summary>
+    [GeneratedRegex(@"(\bBearer(?:%[0-9A-F]{2}|\W)+)[\w+/=.~-]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Bearer();
 
     /// <summary>
-    /// In JSON, in JSON that stands in a text once more, and as .NET writes a record. The access token is the one of "Bearer", under the name it has in the answer
-    /// to the sign-in, right beside the other. Names that only begin alike (DeviceTokenFile) are none.
+    /// The same, and JSON may write its quotes as \u0022. The access token is the one of "Bearer", under the name it has in the answer to the sign-in, right beside
+    /// the other, or in an address. Names that only begin alike (DeviceTokenFile) are none.
     /// </summary>
-    [GeneratedRegex(@"(\b(?:deviceToken|accessToken)\b[""'\\]*\s*[:=]?\s*)[^\s,;}&]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"((?:device|access)_?Token(?:\\u00[0-9A-F]{2}|%[0-9A-F]{2}|\W)+)[\w+/=.~-]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Named();
 }

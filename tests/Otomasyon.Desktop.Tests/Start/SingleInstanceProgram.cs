@@ -16,7 +16,7 @@ internal static class SingleInstanceProgram
 
     private static void Play(Action<SingleInstance> begin)
     {
-        begin(SingleInstance.Start(ChildProgram.Folder)!);
+        begin(SingleInstance.Start(ChildProgram.Folder, out _)!);
         ChildProgram.Say("hazir");
         ChildProgram.StayUntilKilled();
     }

@@ -5,7 +5,11 @@ using Microsoft.Extensions.Logging;
 
 namespace Otomasyon.Desktop.Logging;
 
-internal sealed record LogEntry(DateTimeOffset Time, LogLevel Level, string Category, string Message, Exception? Exception);
+internal sealed record LogEntry(DateTimeOffset Time, LogLevel Level, string Category, string Message, Exception? Exception)
+{
+    /// <summary>So many directly before this one found no room in the log.</summary>
+    public int MissingBefore { get; init; }
+}
 
 /// <summary>
 /// Writes what is said on all threads on one of its own, so nobody who says something waits for the disk, the window least of all. While the disk does not take
@@ -14,6 +18,13 @@ internal sealed record LogEntry(DateTimeOffset Time, LogLevel Level, string Cate
 internal sealed class LogWriter : IDisposable
 {
     private const int MostWaiting = 10_000;
+
+    /// <summary>Of the messages, 50 MB of memory. An exception is put into words only when it is written.</summary>
+    private const int MostCharactersWaiting = 25_000_000;
+
+    /// <summary>Room that only the error gets that ends the program: the log is full exactly when something else goes wrong again and again.</summary>
+    private const int ForTheEnd = 100;
+
     private const int MostAtOnce = 64 * 1024;
     private const int MostOfOne = 200_000;
     private static readonly TimeSpan CountSaidAfter = TimeSpan.FromMinutes(1);
@@ -23,12 +34,16 @@ internal sealed class LogWriter : IDisposable
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(2);
 
     /// <summary>Entries, and between them marks of those who want everything before them written.</summary>
-    private readonly BlockingCollection<object> waiting = new(MostWaiting);
+    private readonly BlockingCollection<object> waiting = [];
 
     private readonly LogFolder files;
     private readonly TimeProvider clock;
     private readonly ITimer countIsDue;
     private readonly Thread thread;
+
+    /// <summary>For what waits, and for the count of those that found no room since the last one that did. Nobody has it for longer than a moment.</summary>
+    private readonly Lock gate = new();
+    private long characters;
     private int missing;
 
     // From here on the writer's thread alone.
@@ -37,21 +52,32 @@ internal sealed class LogWriter : IDisposable
     private string? last;
     private DateTimeOffset repeatedAt;
     private int repeats;
+    private int missingToSay;
 
     public LogWriter(string folder, TimeProvider clock)
     {
         files = new LogFolder(folder);
         this.clock = clock;
-        countIsDue = clock.CreateTimer(_ => Offer(new TaskCompletionSource(), TimeSpan.Zero), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        day = DayOf(clock.GetLocalNow()); // From the start: what is written first may be a count of missing entries.
+        countIsDue = clock.CreateTimer(_ => Offer(new TaskCompletionSource()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         thread = new Thread(Run) { IsBackground = true, Name = "Log" };
         thread.Start();
     }
 
     public void Add(LogEntry entry)
     {
-        if (!Offer(entry, TimeSpan.Zero))
+        lock (gate)
         {
-            Interlocked.Increment(ref missing);
+            // The next one that finds room takes the count along, so it is said where they are missing.
+            if (HasRoomFor(entry) && Offer(entry with { MissingBefore = missing }))
+            {
+                missing = 0;
+                characters += entry.Message.Length;
+            }
+            else
+            {
+                missing++;
+            }
         }
     }
 
@@ -59,7 +85,7 @@ internal sealed class LogWriter : IDisposable
     public void WriteOut()
     {
         var written = new TaskCompletionSource();
-        if (Offer(written, Patience))
+        if (Offer(written))
         {
             written.Task.Wait(Patience);
         }
@@ -72,11 +98,24 @@ internal sealed class LogWriter : IDisposable
         countIsDue.Dispose();
     }
 
-    private bool Offer(object next, TimeSpan patience)
+    private bool HasRoomFor(LogEntry entry)
+    {
+        if (entry.Level == LogLevel.Critical)
+        {
+            return waiting.Count < MostWaiting + ForTheEnd;
+        }
+
+        // Once it is full, nothing gets in until half is written: one gap and then many in a row, not a gap before every one.
+        var share = missing == 0 ? 1 : 2;
+        return waiting.Count < MostWaiting / share && characters < MostCharactersWaiting / share;
+    }
+
+    private bool Offer(object next)
     {
         try
         {
-            return waiting.TryAdd(next, patience);
+            waiting.Add(next);
+            return true;
         }
         catch (InvalidOperationException)
         {
@@ -88,31 +127,56 @@ internal sealed class LogWriter : IDisposable
     {
         foreach (var next in waiting.GetConsumingEnumerable())
         {
+            var mark = next as TaskCompletionSource;
             if (next is LogEntry entry)
             {
                 Take(entry);
+                lock (gate)
+                {
+                    characters -= entry.Message.Length;
+                }
             }
-            else
+
+            var isLast = waiting.Count == 0;
+            if (isLast)
+            {
+                TakeOverMissing();
+            }
+
+            if (mark is not null || (isLast && missingToSay > 0))
             {
                 SayRepeats();
-                Save();
-                ((TaskCompletionSource)next).SetResult();
+                SayMissing(clock.GetLocalNow());
             }
 
-            if (waiting.Count == 0 || text.Length >= MostAtOnce)
+            if (mark is not null || isLast || text.Length >= MostAtOnce)
             {
                 Save();
             }
+
+            mark?.SetResult();
         }
 
+        TakeOverMissing();
         SayRepeats();
+        SayMissing(clock.GetLocalNow());
         Save();
         files.Close();
     }
 
+    /// <summary>When nobody came after them who would have taken the count along.</summary>
+    private void TakeOverMissing()
+    {
+        lock (gate)
+        {
+            missingToSay += missing;
+            missing = 0;
+        }
+    }
+
     private void Take(LogEntry entry)
     {
-        var today = DateOnly.FromDateTime(entry.Time.DateTime);
+        var today = DayOf(entry.Time);
         if (today != day)
         {
             SayRepeats();
@@ -128,6 +192,7 @@ internal sealed class LogWriter : IDisposable
             words = $"{words[..MostOfOne]} (cut: it had {words.Length} characters)"; // One alone must not fill what the whole log may have.
         }
 
+        missingToSay += entry.MissingBefore;
         if (words == last)
         {
             repeatedAt = entry.Time;
@@ -140,6 +205,7 @@ internal sealed class LogWriter : IDisposable
         }
 
         SayRepeats();
+        SayMissing(entry.Time);
         last = words;
         Line(entry.Time, words);
     }
@@ -153,15 +219,17 @@ internal sealed class LogWriter : IDisposable
         }
     }
 
+    private void SayMissing(DateTimeOffset at)
+    {
+        if (missingToSay > 0)
+        {
+            Line(at, $"({missingToSay} entries are missing here: they came faster than they could be written)");
+            (missingToSay, last) = (0, null); // "The entry above" is this line now.
+        }
+    }
+
     private void Save()
     {
-        if (Interlocked.Exchange(ref missing, 0) is > 0 and var count)
-        {
-            SayRepeats();
-            Line(clock.GetLocalNow(), $"({count} entries are missing here: they came faster than they could be written)");
-            last = null; // "The entry above" is this line now.
-        }
-
         if (text.Length == 0)
         {
             return;
@@ -171,7 +239,14 @@ internal sealed class LogWriter : IDisposable
         text.Clear();
         while (!TryAppend(bytes) && !waiting.IsAddingCompleted)
         {
-            Thread.Sleep(NextTry);
+            var today = DayOf(clock.GetLocalNow());
+            if (day == today)
+            {
+                Thread.Sleep(NextTry);
+            }
+
+            // A file may refuse for good. What is left of a day that is over goes to the next one's then; every line has its date.
+            day = today;
         }
     }
 
@@ -189,6 +264,8 @@ internal sealed class LogWriter : IDisposable
             return false;
         }
     }
+
+    private static DateOnly DayOf(DateTimeOffset time) => DateOnly.FromDateTime(time.DateTime);
 
     private void Line(DateTimeOffset time, string words) =>
         text.Append(time.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture)).Append(' ').AppendLine(words);

@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Desktop.Logging;
-using Otomasyon.Desktop.Tests.Start;
 
 namespace Otomasyon.Desktop.Tests.Logging;
 
@@ -67,14 +66,22 @@ public sealed class LogFileProviderTests : IDisposable
 
     [Theory]
     [InlineData("Authorization: Bearer gizli.abc-1_2+3/4==", "Authorization: Bearer ***")]
-    [InlineData("authorization: bearer  gizli, sonra", "authorization: bearer  *** sonra")]
-    [InlineData("{\"deviceToken\":\"gizli\",\"user\":1}", "{\"deviceToken\":***,\"user\":1}")]
-    [InlineData("{\"deviceToken\" : \"gizli\"}", "{\"deviceToken\" : ***}")]
-    [InlineData("{\\\"deviceToken\\\":\\\"gizli\\\"}", "{\\\"deviceToken\\\":***}")]
-    [InlineData("{\"accessToken\":\"gizli\",\"deviceToken\":\"gizli\"}", "{\"accessToken\":***,\"deviceToken\":***}")]
+    [InlineData("authorization: bearer  gizli, sonra", "authorization: bearer  ***, sonra")]
+    [InlineData("Bearer: gizli", "Bearer: ***")]
+    [InlineData("Bearer%20gizli%20sonra", "Bearer%20***%20sonra")]
+    [InlineData("{\"deviceToken\":\"gizli\",\"user\":1}", "{\"deviceToken\":\"***\",\"user\":1}")]
+    [InlineData("{\"deviceToken\" : \"gizli\"}", "{\"deviceToken\" : \"***\"}")]
+    [InlineData("{\\\"deviceToken\\\":\\\"gizli\\\"}", "{\\\"deviceToken\\\":\\\"***\\\"}")]
+    [InlineData(@"{\u0022deviceToken\u0022:\u0022gizli\u0022}", @"{\u0022deviceToken\u0022:\u0022***\u0022}")]
+    [InlineData("%7B%22deviceToken%22%3A%22gizli%22%7D", "%7B%22deviceToken%22%3A%22***%22%7D")]
+    [InlineData("{\"accessToken\":\"gizli\",\"deviceToken\":\"gizli\"}", "{\"accessToken\":\"***\",\"deviceToken\":\"***\"}")]
     [InlineData("DesktopLoginResponse { AccessToken = gizli, DeviceToken = gizli, User = a }", "DesktopLoginResponse { AccessToken = ***, DeviceToken = ***, User = a }")]
     [InlineData("?devicetoken=gizli&x=1", "?devicetoken=***&x=1")]
+    [InlineData("?access_token=gizli-1_2&x=1", "?access_token=***&x=1")]
     [InlineData("DEVICETOKEN gizli", "DEVICETOKEN ***")]
+    [InlineData("[deviceToken, gizli] (deviceToken, gizli)", "[deviceToken, ***] (deviceToken, ***)")]
+    [InlineData("deviceToken -> gizli, deviceToken == gizli", "deviceToken -> ***, deviceToken == ***")]
+    [InlineData("_deviceToken = gizli, newDeviceToken = gizli", "_deviceToken = ***, newDeviceToken = ***")]
     [InlineData("DeviceTokenFile opened, LoginProblem.DeviceTokens: 3", "DeviceTokenFile opened, LoginProblem.DeviceTokens: 3")]
     public void A_token_somebody_gave_it_all_the_same_is_taken_out(string given, string written)
     {
@@ -95,6 +102,17 @@ public sealed class LogFileProviderTests : IDisposable
         Assert.EndsWith($": {written}", lines[0], StringComparison.Ordinal);
         Assert.EndsWith($": {written}", lines[2], StringComparison.Ordinal);
         Assert.DoesNotContain("gizli", LogReader.Text(Today), StringComparison.Ordinal);
+    }
+
+    /// <summary>Nothing of it is a token, and it was looked through again from each of its blanks.</summary>
+    [Fact]
+    public void A_long_text_does_not_hold_the_log_up()
+    {
+        var blanks = new string(' ', 50_000);
+        logger.LogInformation("{Long}", $"deviceToken{blanks}; Bearer{blanks};");
+        log.WriteOut();
+
+        Assert.Single(LogReader.Lines(Today));
     }
 
     [Fact]

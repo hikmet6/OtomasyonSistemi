@@ -19,6 +19,9 @@ public enum SignInStatus
 
     /// <summary>Another sign-in still waits for its answer.</summary>
     Busy,
+
+    /// <summary>The token of this computer is there and cannot be read just now. The server was not asked.</summary>
+    ComputerNotRead,
 }
 
 /// <summary>How a sign-in went, and the sentence for the person. No record: it carries the session to the workspace.</summary>
@@ -59,4 +62,6 @@ public sealed class SignInResult
     internal static SignInResult NoRoom(bool computerNotKept) => new(SignInStatus.NoRoom, DesktopTexts.NoRoom) { ComputerNotKept = computerNotKept };
 
     internal static SignInResult Busy() => new(SignInStatus.Busy, DesktopTexts.Busy);
+
+    internal static SignInResult ComputerNotRead() => new(SignInStatus.ComputerNotRead, DesktopTexts.ComputerNotRead);
 }

@@ -20,7 +20,7 @@ internal sealed class UpdateTrial : IDisposable
     public const string Newer = "2027.101.903";
     public const string Older = "2026.1231.2359";
 
-    private readonly string _folder = Directory.CreateTempSubdirectory("otomasyon-guncelleme-").FullName;
+    private readonly TempFolder _folder = new();
     private readonly ECDsa _signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);
     private readonly List<ProgramUpdates> _programs = [];
 
@@ -35,9 +35,9 @@ internal sealed class UpdateTrial : IDisposable
 
     public FeedKey Key { get; }
 
-    public string Packages => Path.Combine(_folder, "packages");
+    public string Packages => _folder.Of("packages");
 
-    public string Updater => Path.Combine(_folder, "Update.exe");
+    public string Updater => _folder.Of("Update.exe");
 
     /// <summary>The updaters that were started, each with its arguments.</summary>
     public ConcurrentQueue<string[]> Started { get; } = new();
@@ -123,11 +123,11 @@ internal sealed class UpdateTrial : IDisposable
         _programs.ForEach(program => program.Dispose());
         Server.Dispose();
         _signer.Dispose();
-        TemporaryFolder.Delete(_folder);
+        _folder.Dispose();
     }
 
     private sealed class Locator(UpdateTrial trial, string? installed)
-        : TestVelopackLocator("OtomasyonDeneme", installed ?? "0.0.0", trial.Packages, appDir: null, trial._folder, trial.Updater, "win")
+        : TestVelopackLocator("OtomasyonDeneme", installed ?? "0.0.0", trial.Packages, appDir: null, trial._folder.Path, trial.Updater, "win")
     {
         public override Velopack.SemanticVersion? CurrentlyInstalledVersion => installed is null ? null : base.CurrentlyInstalledVersion;
 

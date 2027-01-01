@@ -15,7 +15,7 @@
     <Compile Include="..\Otomasyon.Desktop.Tests\Core\FakeComputer.cs" Link="Desktop\FakeComputer.cs" />
     <Compile Include="..\Otomasyon.Desktop.Tests\Core\FakePage.cs" Link="Desktop\FakePage.cs" />
     <Compile Include="..\Otomasyon.Desktop.Tests\Core\FakeWindow.cs" Link="Desktop\FakeWindow.cs" />
-    <Compile Include="..\Otomasyon.Desktop.Tests\Core\TempFolder.cs" Link="Desktop\TempFolder.cs" />
+    <Compile Include="..\Otomasyon.Desktop.Tests\TempFolder.cs" Link="Desktop\TempFolder.cs" />
     <Compile Include="..\Otomasyon.Desktop.Tests\Core\TestLogs.cs" Link="Desktop\TestLogs.cs" />
     <Compile Include="..\Otomasyon.Desktop.Tests\Core\UiPump.cs" Link="Desktop\UiPump.cs" />
   </ItemGroup>

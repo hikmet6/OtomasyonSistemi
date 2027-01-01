@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace Otomasyon.Desktop.Tests.Start;
+namespace Otomasyon.Desktop.Tests;
 
 /// <summary>
 /// A folder of one test, gone with everything in it when the test ends. A virus scanner may put a file of its own beside one of ours for a moment, under the same
@@ -8,7 +8,9 @@ namespace Otomasyon.Desktop.Tests.Start;
 /// </summary>
 internal sealed class TempFolder : IDisposable
 {
-    public string Path { get; } = Directory.CreateTempSubdirectory("otomasyon-masaustu-").FullName;
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
+
+    public string Path { get; } = Directory.CreateTempSubdirectory("otomasyon-test-").FullName;
 
     public string Of(params string[] names) => System.IO.Path.Combine([Path, .. names]);
 
@@ -24,14 +26,19 @@ internal sealed class TempFolder : IDisposable
     public void Dispose()
     {
         var clock = Stopwatch.StartNew();
-        while (true)
+        while (Directory.Exists(Path))
         {
             try
             {
                 Directory.Delete(Path, recursive: true);
-                return;
+
+                // When a file came into it meanwhile, .NET says nothing and the folder stays. Without "recursive" it does say so.
+                if (Directory.Exists(Path))
+                {
+                    Directory.Delete(Path);
+                }
             }
-            catch (IOException) when (clock.Elapsed < TimeSpan.FromSeconds(5))
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && clock.Elapsed < Patience)
             {
                 Thread.Sleep(20);
             }
