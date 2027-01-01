@@ -28,6 +28,7 @@ public sealed class DesktopCore : IDisposable
         this.pool = pool;
         Settings = new DesktopSettings(host.DataFolder, host.Logs.CreateLogger<DesktopSettings>());
         SignIn = new DesktopSignIn(Settings, host.Computer, pool, host.Ui, host.Clock, host.Logs);
+        ServerCheck = new ServerCheck(pool, host.Clock, host.Logs.CreateLogger<ServerCheck>());
         Workspaces = new Workspaces(host, Settings, SignIn, connect);
     }
 
@@ -35,7 +36,22 @@ public sealed class DesktopCore : IDisposable
 
     public DesktopSignIn SignIn { get; }
 
+    public ServerCheck ServerCheck { get; }
+
     public Workspaces Workspaces { get; }
+
+    /// <summary>
+    /// Works with this server from now on. What is open belongs to the one before: it is all closed first, unasked (<see cref="People.Workspaces.MayLeaveAsync"/>
+    /// comes before this). With the one there is nothing changes.
+    /// </summary>
+    public async Task UseServerAsync(Uri address)
+    {
+        if (address != Settings.Server)
+        {
+            await Workspaces.CloseAllAsync();
+            Settings.Server = address;
+        }
+    }
 
     /// <summary>After <see cref="People.Workspaces.CloseAllAsync"/>: it ends the connections of everybody.</summary>
     public void Dispose() => pool.Dispose();

@@ -446,6 +446,41 @@ public sealed class WorkspacesTests : IDisposable
     });
 
     [Fact]
+    public Task Before_another_server_is_worked_with_everything_of_the_one_before_is_closed() => desk.RunAsync(async () =>
+    {
+        await SignInAsync("ayse", "mehmet");
+        var other = new Uri("https://baska-sunucu.ornek/");
+        List<Uri?> atSignOut = [];
+        Server.Answer = (asked, _) =>
+        {
+            if (asked.Path == FakeServer.LogoutPath)
+            {
+                atSignOut.Add(desk.Core.Settings.Server);
+            }
+
+            return Task.FromResult<HttpResponseMessage?>(null);
+        };
+
+        await desk.Core.UseServerAsync(other);
+
+        Assert.Equal((0, null), (Workspaces.All.Count, Workspaces.Front));
+        Assert.Empty(Server.Sessions);
+        Assert.Equal([FakeServer.Address, FakeServer.Address], atSignOut);
+        Assert.Equal(other, desk.Core.Settings.Server);
+    });
+
+    [Fact]
+    public Task With_the_server_that_is_worked_with_already_nothing_closes() => desk.RunAsync(async () =>
+    {
+        var workspace = await desk.SignInAsync("ayse");
+
+        await desk.Core.UseServerAsync(new Uri("https://SUNUCU.ornek"));
+
+        Assert.Equal((workspace, null), (Workspaces.Front, workspace.Locked));
+        Assert.Equal(FakeServer.Address, desk.Core.Settings.Server);
+    });
+
+    [Fact]
     public Task The_shared_numbers_are_read_again_on_a_move_when_they_are_older_than_a_minute() => desk.RunAsync(async () =>
     {
         Server.People["ayse"] = FakeServer.Person("ayse", InventoryPermissions.ReservationsView, PickListPermissions.Execute);

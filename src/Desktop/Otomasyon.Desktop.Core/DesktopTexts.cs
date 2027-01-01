@@ -23,6 +23,11 @@ public static class DesktopTexts
 
     public const string ServerNotReached = "Sunucuya ulaşılamadı. Bağlantınızı ve sunucu adresini kontrol edip yeniden deneyin.";
 
+    public const string CertificateNotTrusted =
+        "Bu adresin güvenlik sertifikasına güvenilmiyor. Adresi ve bilgisayarın tarihini kontrol edin; ikisi de doğruysa yöneticinize haber verin.";
+
+    public const string OtherServer = "Bu adreste Otomasyon sunucusu yok, başka bir şey cevap veriyor. Adresi kontrol edip yeniden deneyin.";
+
     public const string NoAnswer = "Sunucu cevap vermedi. Biraz sonra yeniden deneyin.";
 
     public const string NoRoom = "Bu bilgisayarda en çok 3 kişi açık kalabilir. Önce birinin çalışma alanını kapatın.";
