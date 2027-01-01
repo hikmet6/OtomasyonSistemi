@@ -1,3 +1,4 @@
+@using Otomasyon.Web.Ui.Operations
 @inject IPartiesClient Client
 
 <MudDialog>
@@ -72,6 +73,7 @@
     [Parameter]
     public CustomerSide StartsAs { get; set; } = CustomerSide.Customer;
 
+    private readonly IdempotencyKeyHolder keys = new();
     private MudForm form = default!;
     private bool busy;
     private string? error;
@@ -123,7 +125,7 @@
     private async Task SaveAsync()
     {
         await form.ValidateAsync();
-        if (!form.IsValid)
+        if (!form.IsValid || busy)
         {
             return;
         }
@@ -135,7 +137,7 @@
             side == CustomerSide.Customer, isSupplier, isActive, Party?.RowVersion, side == CustomerSide.Candidate);
 
         var result = Party is null
-            ? await Client.CreateAsync(request)
+            ? await Client.CreateAsync(request with { IdempotencyKey = keys.KeyFor(request) })
             : await Client.UpdateAsync(Party.Id, request);
         busy = false;
 

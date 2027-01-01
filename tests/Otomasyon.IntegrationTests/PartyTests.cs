@@ -283,6 +283,97 @@ public sealed class PartyTests(OtomasyonApiFactory factory) : IClassFixture<Otom
         Assert.Equal(HttpStatusCode.Forbidden, nobodyList.StatusCode);
     }
 
+    /// <summary>The window sends its form again after a lost answer: it finds the card it made, as it stands by now, and takes no other code.</summary>
+    [Fact]
+    public async Task A_form_sent_again_with_its_key_answers_the_card_it_made()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (_, viewer) = await factory.SignedInWithAsync(admin, "cari.tekrar", PartiesPermissions.PartiesView);
+        using var viewerClient = viewer;
+        var form = new SavePartyRequest("Yanıtı Kaybolan", PartyKind.Company, ValidVkn, IsCustomer: true, IdempotencyKey: NewKey());
+        var made = await CreateAsync(admin, form);
+        using var changed = await admin.PutAsJsonAsync($"/api/parties/{made.Id}", form with { Title = "Sonradan Değişen", RowVersion = made.RowVersion }, Ct);
+        var stands = await changed.Content.ReadFromJsonAsync<PartySummary>(Ct);
+
+        using var again = await admin.PostAsJsonAsync("/api/parties", form, Ct);
+        using var refused = await viewer.PostAsJsonAsync("/api/parties", form, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        Assert.Equal(stands, await again.Content.ReadFromJsonAsync<PartySummary>(Ct));
+        Assert.Equal(("Sonradan Değişen", made.Code), (stands!.Title, stands.Code));
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+
+        var next = await CreateAsync(admin, form with { IdempotencyKey = NewKey() });
+        Assert.NotEqual(made.Id, next.Id);
+        Assert.Equal(Number(made) + 1, Number(next));
+    }
+
+    [Fact]
+    public async Task The_same_form_sent_many_times_at_once_makes_one_card()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var form = new SavePartyRequest("Aynı Anda Gönderilen", PartyKind.Company, IdempotencyKey: NewKey());
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => admin.PostAsJsonAsync("/api/parties", form, Ct)));
+        var cards = await Task.WhenAll(answers.Select(a => a.Content.ReadFromJsonAsync<PartySummary>(Ct)));
+
+        Assert.Single(answers, a => a.StatusCode == HttpStatusCode.Created);
+        Assert.Equal(5, answers.Count(a => a.StatusCode == HttpStatusCode.OK));
+        Assert.Single(cards.Distinct());
+        Assert.Single(await SearchAsync(admin, form.Title));
+    }
+
+    /// <summary>The Excel import and older callers send no key: each form is a card of its own, as before.</summary>
+    [Fact]
+    public async Task Without_a_key_the_same_form_makes_another_card()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var form = new SavePartyRequest("Anahtarsız", PartyKind.Company);
+
+        Assert.NotEqual((await CreateAsync(admin, form)).Id, (await CreateAsync(admin, form)).Id);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(65)]
+    public async Task A_key_that_is_blank_or_too_long_is_refused_and_an_update_does_not_look_at_it(int length)
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var key = length > 64 ? new string('a', length) : new string(' ', length);
+        var form = new SavePartyRequest($"Anahtar {length}", PartyKind.Company);
+
+        using var refused = await admin.PostAsJsonAsync("/api/parties", form with { IdempotencyKey = key }, Ct);
+        await BranchTests.AssertValidationAsync(refused, "idempotencyKey");
+
+        var card = await CreateAsync(admin, form);
+        using var updated = await admin.PutAsJsonAsync($"/api/parties/{card.Id}", form with { IdempotencyKey = key }, Ct);
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+    }
+
+    /// <summary>A code somebody else has is another collision: no card was made, so none is answered, and the form may go again.</summary>
+    [Fact]
+    public async Task A_collision_of_codes_is_not_taken_for_the_same_form()
+    {
+        await using var fresh = new OtomasyonApiFactory();
+        using var admin = await fresh.SignedInAsAdministratorAsync();
+        await using (var connection = new SqlConnection(fresh.Services.GetRequiredService<IConfiguration>().GetConnectionString("Otomasyon")))
+        {
+            await connection.OpenAsync(Ct);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "ALTER SEQUENCE parties.PartyCodes RESTART WITH 1"; // that is Perakende's
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        var form = new SavePartyRequest("Kodu Dolu", PartyKind.Company, IdempotencyKey: NewKey());
+        using var failed = await admin.PostAsJsonAsync("/api/parties", form, Ct);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+        Assert.Equal("C-000002", (await CreateAsync(admin, form)).Code);
+    }
+
+    private static string NewKey() => Guid.NewGuid().ToString("N");
+
     [Fact]
     public async Task Every_party_and_location_carries_the_id_of_the_one_company()
     {

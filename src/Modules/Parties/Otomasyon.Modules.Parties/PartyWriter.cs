@@ -15,7 +15,7 @@ internal sealed record PartyProblem(string Field, string Message);
 /// </summary>
 internal sealed class PartyWriter(PartiesDbContext db, ICompanyDirectory company)
 {
-    /// <summary>Opens a card; the code comes from the sequence. Saves at once unless <paramref name="save"/> is false. Only "Perakende" brings its own <paramref name="id"/>.</summary>
+    /// <summary>Opens a card; the code comes from the sequence. Saves at once unless <paramref name="save"/> is false. "Perakende" and a form with a key bring their own <paramref name="id"/>.</summary>
     public async Task<(Party? Party, PartyProblem? Problem)> CreateAsync(SavePartyRequest request, bool save, CancellationToken cancellationToken, Guid? id = null)
     {
         var party = new Party { Id = id ?? Guid.CreateVersion7() };

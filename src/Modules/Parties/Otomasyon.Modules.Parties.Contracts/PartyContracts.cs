@@ -67,6 +67,10 @@ public sealed record PartyListItem(
 /// "Aday müşteri": not a customer yet, so not together with <paramref name="IsCustomer"/>, which ends it. Null leaves the card as it is;
 /// a card that was ever a customer never becomes a candidate.
 /// </param>
+/// <param name="IdempotencyKey">
+/// Of a new card, at most 64 characters: the same key again makes no second one but answers the card it made (200), as it stands by then.
+/// Without it every request makes a card. An update does not look at it.
+/// </param>
 public sealed record SavePartyRequest(
     string Title,
     PartyKind Kind,
@@ -79,7 +83,8 @@ public sealed record SavePartyRequest(
     bool IsSupplier = false,
     bool IsActive = true,
     byte[]? RowVersion = null,
-    bool? IsCandidate = null);
+    bool? IsCandidate = null,
+    string? IdempotencyKey = null);
 
 /// <summary>Permission keys owned by the Parties module.</summary>
 public static class PartiesPermissions

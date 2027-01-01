@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -22,16 +24,32 @@ internal static class PartyRules
     public const int PhoneLength = 30;
     public const int EmailLength = 200;
     public const int AddressLength = 500;
+    public const int KeyLength = 64;
 
     /// <summary>How many suggestions a search returns to a box, and how many cards the list returns, searched or not.</summary>
     public const int SuggestionCount = 20;
     public const int ListCount = PartyLists.Parties;
 
     public static string CodeFor(int number) => string.Create(CultureInfo.InvariantCulture, $"C-{number:D6}");
+
+    /// <summary>A new card may come without a key; one that is there is as long as the other forms' (CrmRules, FormRules).</summary>
+    public static PartyProblem? CheckKey(string? key) =>
+        key is null ? null
+        : string.IsNullOrWhiteSpace(key) ? new("idempotencyKey", "İşlem anahtarı gerekli.")
+        : key.Length > KeyLength ? new("idempotencyKey", $"İşlem anahtarı en çok {KeyLength} karakter olabilir.")
+        : null;
+
+    /// <summary>
+    /// The id of the card a form makes, from its key, so the primary key refuses the same form a second time. These ids are stored: the
+    /// format may never change (ADR 0009).
+    /// </summary>
+    public static Guid IdOf(Guid companyId, string key) =>
+        new(SHA256.HashData(Encoding.UTF8.GetBytes($"party:{companyId:D}:{key}")).AsSpan(0, 16));
 }
 
 internal static class PartyEndpoints
 {
+    private const string PrimaryKey = "PK_Parties";
     private const string StaleMessage = "Cari kartı siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
     private const string NotCandidateMessage = "Cari artık aday müşteri değil; müşteri yapmak için kartı düzenleyin.";
 
@@ -166,13 +184,44 @@ internal static class PartyEndpoints
         (await authorization.AuthorizeAsync(user, PermissionPolicy.For(PartiesPermissions.PartiesDetails))).Succeeded
         || (await authorization.AuthorizeAsync(user, PermissionPolicy.For(PartiesPermissions.PartiesManage))).Succeeded;
 
-    private static async Task<IResult> CreateAsync(SavePartyRequest request, PartyWriter writer, CancellationToken cancellationToken)
+    /// <summary>A new card is 201. The same key answers the card it made (200), as it is by now, and takes no code; without a key every request makes one.</summary>
+    private static async Task<IResult> CreateAsync(
+        SavePartyRequest request, PartyWriter writer, PartiesDbContext db, ICompanyDirectory company, CancellationToken cancellationToken)
     {
-        var (party, problem) = await writer.CreateAsync(request, save: true, cancellationToken);
-        return problem is not null
-            ? ApiProblems.Validation(problem.Field, problem.Message)
-            : Results.Created($"/api/parties/{party!.Id}", ToSummary(party));
+        if (PartyRules.CheckKey(request.IdempotencyKey) is { } wrong)
+        {
+            return ApiProblems.Validation(wrong.Field, wrong.Message);
+        }
+
+        Guid? id = request.IdempotencyKey is { } key ? PartyRules.IdOf(await company.GetCompanyIdAsync(cancellationToken), key) : null;
+        if (await MadeBeforeAsync(db, id, cancellationToken) is { } before)
+        {
+            return before;
+        }
+
+        try
+        {
+            var (party, problem) = await writer.CreateAsync(request, save: true, cancellationToken, id);
+            return problem is not null
+                ? ApiProblems.Validation(problem.Field, problem.Message)
+                : Results.Created($"/api/parties/{party!.Id}", ToSummary(party));
+        }
+        catch (DbUpdateException exception) when (SqlErrors.IsUniqueViolation(exception, PrimaryKey))
+        {
+            // The same form was sent twice at once and the other one won.
+            if (await MadeBeforeAsync(db, id, cancellationToken) is { } winner)
+            {
+                return winner;
+            }
+
+            throw;
+        }
     }
+
+    private static async Task<IResult?> MadeBeforeAsync(PartiesDbContext db, Guid? id, CancellationToken cancellationToken) =>
+        id is { } made && await db.Parties.AsNoTracking().SingleOrDefaultAsync(p => p.Id == made, cancellationToken) is { } party
+            ? Results.Ok(ToSummary(party))
+            : null;
 
     private static async Task<IResult> UpdateAsync(Guid id, SavePartyRequest request, PartiesDbContext db, CancellationToken cancellationToken)
     {

@@ -69,6 +69,53 @@ public sealed class PartyCandidateScreenTests
         bool Explained() => place.Screen.Parts<MudText>().Any(t => t.Typo == Typo.caption);
     }
 
+    /// <summary>After a lost answer the same form goes again under its key and finds its card; a changed one is another card. An edit has its version instead.</summary>
+    [Fact]
+    public async Task A_new_card_whose_answer_was_lost_goes_again_with_the_same_key()
+    {
+        await using var place = new Place(customer: true, candidate: false) { Created = () => Task.FromResult(Lost) };
+        await place.OpenWindowAsync(null);
+        await place.Screen.TypeAsync("Unvan", "Çelik Rulman");
+        await place.Screen.ClickAsync("Kaydet");
+        await place.Screen.ClickAsync("Kaydet");
+        await place.Screen.TypeAsync("Telefon", "0216 1");
+        await place.Screen.ClickAsync("Kaydet");
+
+        var keys = place.Saved.Select(r => r.IdempotencyKey).ToList();
+        Assert.Equal(3, keys.Count);
+        Assert.Matches("^[0-9a-f]{32}$", keys[0]);
+        Assert.Equal(keys[0], keys[1]);
+        Assert.NotEqual(keys[1], keys[2]);
+
+        await place.Screen.ClickAsync("Vazgeç");
+        await place.OpenWindowAsync(place.Card);
+        await place.Screen.ClickAsync("Kaydet");
+        Assert.Null(place.Saved[^1].IdempotencyKey);
+    }
+
+    [Fact]
+    public async Task A_double_click_sends_a_new_card_once()
+    {
+        var answer = new TaskCompletionSource<ApiResult<PartySummary>>();
+        await using var place = new Place(customer: true, candidate: false) { Created = () => answer.Task };
+        await place.OpenWindowAsync(null);
+        await place.Screen.TypeAsync("Unvan", "Çelik Rulman");
+
+        var save = place.Screen.Button("Kaydet");
+        Task first = Task.CompletedTask, second = Task.CompletedTask;
+        await place.Screen.RunAsync(() =>
+        {
+            (first, second) = (save.OnClick.InvokeAsync(new()), save.OnClick.InvokeAsync(new()));
+            return Task.CompletedTask;
+        });
+        answer.SetResult(ApiResult<PartySummary>.Success(place.Card));
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Single(place.Saved);
+    }
+
+    private static ApiResult<PartySummary> Lost => ApiResult<PartySummary>.Failed(new ApiResult { Errors = ["Sunucuya ulaşılamadı."], NoAnswer = true });
+
     /// <summary>The list ignores a text that is too short, and so does its file; the API would refuse it.</summary>
     [Fact]
     public async Task The_export_leaves_out_a_text_the_list_does_not_search()
@@ -172,7 +219,16 @@ public sealed class PartyCandidateScreenTests
                 services.AddCascadingValue(_ => Breakpoint.Lg);
                 services.AddSingleton(Fake.Of<IExcelClient>((name, _) => throw new NotSupportedException(name)));
                 services.AddSingleton(System.Reflection.DispatchProxy.Create<IFileDownloader, FieldMessageTests.NoCalls>());
-                services.AddSingleton(Fake.Of<IPartiesClient>((name, args) => Task.FromResult(Answer(name, args))));
+                services.AddSingleton(Fake.Of<IPartiesClient>(async (name, args) =>
+                {
+                    if (name != nameof(IPartiesClient.CreateAsync))
+                    {
+                        return Answer(name, args);
+                    }
+
+                    Saved.Add((SavePartyRequest)args[0]!);
+                    return await Created!();
+                }));
             });
         }
 
@@ -181,6 +237,9 @@ public sealed class PartyCandidateScreenTests
         public PartySummary Card { get; private set; }
 
         public List<SavePartyRequest> Saved { get; } = [];
+
+        /// <summary>What a new card is answered with.</summary>
+        public Func<Task<ApiResult<PartySummary>>>? Created { get; init; }
 
         public List<Guid> Made { get; } = [];
 
