@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 
 namespace Otomasyon.Desktop.Tests.Shell;
@@ -14,7 +13,7 @@ internal static class TabOrder
     private static readonly MethodInfo Container = typeof(KeyboardNavigation).GetMethod("GetGroupParent", Hidden, [typeof(DependencyObject), typeof(bool)])!;
 
     /// <summary>Everything in a view that Tab comes to, from the first on.</summary>
-    public static List<UIElement> In(UserControl view)
+    public static List<UIElement> In(FrameworkElement view)
     {
         var navigation = typeof(KeyboardNavigation).GetProperty("Current", Hidden)!.GetValue(null)!;
         typeof(KeyboardNavigation).GetField("_navigationProperty", Hidden)!.SetValue(navigation, KeyboardNavigation.TabNavigationProperty);

@@ -14,7 +14,7 @@ public sealed class SettingsWindowTests
         Assert.Equal(["Sunucu", "Kişiler", "Bu bilgisayar", "Program"], seen.The<ListBox>().Items.Cast<object>().Select(section => section.ToString()));
         // The server is the first, with the address that is worked with.
         Assert.Equal("https://sunucu.ornek", seen.The<TextBox>().Text);
-        Assert.Equal(["Kapat", "Bağlan"], seen.Buttons);
+        Assert.Equal(["Bağlan", "Kapat"], seen.Buttons);
         return Task.CompletedTask;
     });
 
@@ -24,7 +24,7 @@ public sealed class SettingsWindowTests
         stage.Core.Settings.Remember("can");
         await stage.SignInAsync("ayse");
         var seen = Open(stage, "Kişiler");
-        Assert.Equal(["Kapat", "can: Listeden kaldır"], seen.Buttons);
+        Assert.Equal(["can: Listeden kaldır", "Kapat"], seen.Buttons);
 
         seen.Press("can: Listeden kaldır");
 

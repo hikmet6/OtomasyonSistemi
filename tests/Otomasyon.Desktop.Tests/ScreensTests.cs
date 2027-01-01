@@ -10,6 +10,7 @@ using Otomasyon.Desktop.Start;
 using Otomasyon.Desktop.Tabs;
 using Otomasyon.Desktop.Tests.Core;
 using Otomasyon.Desktop.Tests.Look;
+using Otomasyon.Desktop.Tests.Shell;
 using Otomasyon.Web.Ui.Auth;
 
 namespace Otomasyon.Desktop.Tests;
@@ -115,6 +116,26 @@ public sealed class ScreensTests
             Assert.DoesNotContain("<path", spoken, StringComparison.Ordinal);
         });
         return Task.CompletedTask;
+    });
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public Task With_Tab_one_goes_down_or_to_the_right_and_comes_to_every_button_and_field(string name) => ProgramStage.RunAsync(stage =>
+    {
+        stage.Core.Settings.Remember("ayse");
+        var screen = All[name](stage);
+        var seen = new Seen(screen, Small);
+
+        var stops = TabOrder.In(screen).Cast<FrameworkElement>().ToList();
+        Assert.All(stops.Zip(stops.Skip(1)), step =>
+        {
+            var (from, to) = (PlaceOf(step.First), PlaceOf(step.Second));
+            Assert.True(to.Top >= from.Bottom || to.Left >= from.Right, $"{Seen.Name(step.First)} -> {Seen.Name(step.Second)}");
+        });
+        Assert.Empty(seen.All<Control>().Where(part => part is Button or TextBox or PasswordBox).Except(stops.OfType<Control>()).Select(Seen.Name));
+        return Task.CompletedTask;
+
+        Rect PlaceOf(FrameworkElement part) => part.TransformToAncestor(screen).TransformBounds(new Rect(part.RenderSize));
     });
 
     private static ProblemCard Problems(Problem problem)
