@@ -61,7 +61,7 @@ internal sealed partial class QuoteOrdering(
             if (after is null)
             {
                 // Somebody else completed it in between, and may have done more: what the caller saw may not be so any more.
-                return QuoteOutcome.Conflict(QuoteWriter.StaleMessage);
+                return QuoteOutcome.Conflict(QuoteTexts.ChangedMeanwhile);
             }
 
             // Completing the earlier one moved the quote on from what the caller read.
@@ -106,7 +106,7 @@ internal sealed partial class QuoteOrdering(
 
         if (RowVersions.IsStale(version, quote.RowVersion))
         {
-            return (QuoteOutcome.Conflict(QuoteWriter.StaleMessage), null);
+            return (QuoteOutcome.Conflict(QuoteTexts.ChangedMeanwhile), null);
         }
 
         if (await db.QuoteOrders.Where(o => o.QuoteId == id && o.State == QuoteOrderProgress.Pending).Select(o => (Guid?)o.Id).SingleOrDefaultAsync(cancellationToken) is { } earlier)

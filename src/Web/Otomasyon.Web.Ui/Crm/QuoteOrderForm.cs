@@ -50,6 +50,9 @@ public sealed class QuoteOrderRow
     /// <summary>What was refused of the line and belongs to no box of it.</summary>
     public string? LineError { get; private set; }
 
+    /// <summary>Something of the line has to be put right before it is ordered.</summary>
+    public bool IsWrong => Taken && (QuantityError ?? CardError ?? LineError) is not null;
+
     public void Choose(Guid line)
     {
         chosenId = line;
@@ -63,6 +66,13 @@ public sealed class QuoteOrderRow
         var untouched = quantity == Default(Line);
         Line = line;
         quantity = untouched ? Default(line) : quantity;
+    }
+
+    /// <summary>Nothing of the line is chosen any more, and it names all that is open.</summary>
+    internal void BeginAnew()
+    {
+        Forget();
+        (Taken, quantity) = (false, Default(Line));
     }
 
     internal bool Check()
@@ -129,12 +139,15 @@ public sealed class QuoteOrderForm
     public IReadOnlyList<QuoteCurrencyTotal> Totals => QuoteMath.TotalsOf(
         Rows.Where(r => r is { Taken: true, Quantity: > 0m } && r.Quantity <= r.Open).Select(r => r.Chosen with { Quantity = r.Quantity!.Value, Alternatives = [] }));
 
+    /// <summary>The lines whose card or open quantity the last <see cref="Follow"/> changed: "Satır 2", "Satır 3: açığı kalmadı".</summary>
+    public IReadOnlyList<string> Changes { get; private set; } = [];
+
     /// <summary>Shows the quote as it is now and keeps what was typed.</summary>
     /// <returns>Whether that was possible: a revision sent meanwhile has other lines, and the form begins anew with them.</returns>
     public bool Follow(QuoteDetail quote)
     {
         var same = quote.Current.No == Quote.Current.No;
-        Quote = quote;
+        (Quote, Changes) = (quote, []);
         if (!same)
         {
             (rows, sent) = (RowsOf(quote), []);
@@ -142,16 +155,28 @@ public sealed class QuoteOrderForm
         }
 
         var lines = quote.Current.Lines.ToDictionary(l => l.Id);
+        var changes = new List<string>();
         foreach (var row in rows)
         {
             if (lines.TryGetValue(row.Line.Id, out var line))
             {
+                var (open, cards) = (row.Open, CardsOf(row));
                 row.Follow(line);
+                if (open != row.Open || (row.Open > 0m && !cards.SequenceEqual(CardsOf(row))))
+                {
+                    changes.Add($"Satır {row.Number}{(row.Open > 0m ? null : ": açığı kalmadı")}");
+                }
             }
         }
 
+        Changes = changes;
         return true;
+
+        static List<Guid?> CardsOf(QuoteOrderRow row) => [.. row.Choices.Select(c => c.OrderProductId)];
     }
+
+    /// <summary>Takes back every choice: another order of the rest is then one the user makes, and no press that was still meant for the first.</summary>
+    public void BeginAnew() => rows.ForEach(r => r.BeginAnew());
 
     /// <summary>Marks what is missing. False when there is something, or nothing is chosen.</summary>
     public bool Check() => Rows.Where(r => r.Taken).ToList() is { Count: > 0 } taken && taken.Count(r => r.Check()) == taken.Count;
@@ -192,7 +217,8 @@ public sealed class QuoteOrderForm
 
     /// <summary>
     /// The order this form made, looked for in the quote as it was read after the form was sent: one that was not there before and says the
-    /// same. Nobody else's can be meant, for of two orders on one version of the quote only the first is taken.
+    /// same. Of two orders on one version of the quote only the first is taken, so an order of somebody else that says exactly the same passes for it
+    /// too: nothing is ordered twice by that, and the quote stands as the user wanted it.
     /// </summary>
     public QuoteOrderInfo? MadeBy(OrderQuoteRequest request, QuoteDetail now) => now.Orders.LastOrDefault(o =>
         Quote.Orders.All(before => before.Id != o.Id)

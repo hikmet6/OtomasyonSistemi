@@ -65,6 +65,12 @@ public sealed class QuoteOrderTests(OtomasyonApiFactory factory) : IClassFixture
         Assert.Equal(
             [(3m, 87.65m, "EUR", boxed.InternalCode, "Kutu", box.Name), (4m, 6.5m, "USD", other.InternalCode, "Muadil", world.Piece.Name)],
             made.Lines.Select(l => (l.Quantity, l.UnitPrice, l.Currency, l.Code!, l.Description, l.UnitName)));
+        // The window finds the order of a lost answer in the quote, and takes no other form for it.
+        var (window, lost) = (new Otomasyon.Web.Ui.Crm.QuoteOrderForm(quote), form with { Note = "Acele" });
+        Assert.Equal(made.Id, window.MadeBy(lost, ordered)?.Id);
+        Assert.All(
+            [lost with { Note = "Yavaş" }, lost with { Urgent = false }, lost with { DeliveryDate = null }, lost with { Lines = [lost.Lines![0]] }, lost with { Lines = [lost.Lines![0], lost.Lines[1] with { Quantity = 3 }] }],
+            other => Assert.Null(window.MadeBy(other, ordered)));
         var said = ordered.Events[^1];
         Assert.Equal((QuoteEventKind.Ordered, 1, row.Code, quote.CreatedByName), (said.Kind, said.RevisionNo, said.Note, said.ByName));
 
@@ -323,7 +329,7 @@ public sealed class QuoteOrderTests(OtomasyonApiFactory factory) : IClassFixture
         Assert.Equal((QuoteEventKind.CardTied, 1, $"Özel burç → {card.InternalCode}"), (tied.Events[^1].Kind, tied.Events[^1].RevisionNo, tied.Events[^1].Note));
         // The same sent again is done once; another one on the old version is stale.
         Assert.Equivalent(tied, await ReadAsync(await world.Admin.TieAsync(quote, text.Id, card.Id)), strict: true);
-        await StaleEditTests.AssertStaleAsync(await world.Admin.TieAsync(quote, text.Id, null), "Teklif");
+        await ConflictAsync(await world.Admin.TieAsync(quote, text.Id, null), QuoteActionTests.Changed);
         var both = await ReadAsync(await world.Admin.TieAsync(tied, other.Id, card.Id));
 
         var ordered = await world.Admin.OrderedAsync(both, OrderForm(world, both) with { Lines = [new(text.Id, 2)] });
@@ -676,7 +682,9 @@ public sealed class QuoteOrderCutTests(CutOrderApiFactory factory) : IClassFixtu
             await ReadAsync(await world.Admin.TieAsync(done, done.Current.Lines[0].Id, unseen.Id));
         };
 
-        await StaleEditTests.AssertStaleAsync(await world.Admin.OrderAsync(half, OrderForm(world, half, 3)), "Teklif");
+        Assert.Equal(
+            (HttpStatusCode.Conflict, QuoteActionTests.Changed),
+            await world.Admin.OrderAsync(half, OrderForm(world, half, 3)) is var late ? (late.StatusCode, (await StockOperationTestData.ProblemAsync(late)).GetProperty("detail").GetString()) : default);
 
         Assert.Null(factory.Cuts.BeforeSecondStep);
         Assert.Equal(seen.Id, Assert.Single(Assert.Single((await world.Admin.QuoteAsync(quote.Id)).Orders).Lines).ProductId);

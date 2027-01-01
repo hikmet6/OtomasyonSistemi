@@ -38,13 +38,14 @@
                         @if (MayTie)
                         {
                             <MudButton Variant="Variant.Text" Class="touch-target" Disabled="Disabled" OnClick="ChangeCard">@(Row.ChangesCard ? "Vazgeç" : "Kartı değiştir")</MudButton>
+                            <MudButton Variant="Variant.Text" Class="touch-target" Disabled="Disabled" OnClick="() => Tied.InvokeAsync(null)">Kart bağını kaldır</MudButton>
                         }
                     </div>
                 }
                 @if (MayTie && (Row.NeedsCard || Row.ChangesCard))
                 {
                     <MudText Typo="Typo.caption" Class="d-block mb-1">Serbest satır: hangi stok kartıyla sipariş edileceğini seçin. Kart teklifin satırına hemen bağlanır.</MudText>
-                    <div inert="@Disabled"><ProductPicker Picked="Tied" BranchId="BranchId" /></div>
+                    <div inert="@Disabled"><ProductPicker Picked="card => Tied.InvokeAsync(card)" BranchId="BranchId" /></div>
                 }
                 @if (Row.CardError is { } noCard)
                 {
@@ -85,9 +86,9 @@
     [Parameter]
     public EventCallback Changed { get; set; }
 
-    /// <summary>A card was picked for the chosen free-text line.</summary>
+    /// <summary>A card was picked for the chosen free-text line; null takes its card off again.</summary>
     [Parameter]
-    public EventCallback<Guid> Tied { get; set; }
+    public EventCallback<Guid?> Tied { get; set; }
 
     private object? shown;
 

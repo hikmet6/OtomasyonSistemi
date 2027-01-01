@@ -26,7 +26,7 @@ public sealed class QuoteOrderScreenTests
 {
     private const string Open = "Siparişe çevir";
     private const string Send = "Siparişi aç";
-    private const string Stale = "Teklif siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+    private const string Stale = "Teklif bu arada değişti; son haline bakıp yeniden deneyin.";
     private static readonly Guid Id = Guid.NewGuid();
     private static readonly Guid Party = Guid.NewGuid();
     private static readonly Guid Piece = Guid.NewGuid();
@@ -76,7 +76,7 @@ public sealed class QuoteOrderScreenTests
         await desk.TakeAsync(1, false);
         await desk.Screen.TypeAsync("Sipariş notu", " Acele ");
         await desk.Screen.RunAsync(() => desk.Screen.Parts<MudCheckBox<bool>>().Single(b => b.Label == "Acil").ValueChanged.InvokeAsync(true));
-        await desk.Screen.RunAsync(() => desk.Screen.Parts<MudDatePicker>().Single().DateChanged.InvokeAsync(new DateTime(2027, 1, 5)));
+        await desk.DeliverAsync(new DateTime(2027, 1, 5));
         await desk.Screen.ClickAsync(Send);
         await desk.ClosedAsync();
 
@@ -125,7 +125,7 @@ public sealed class QuoteOrderScreenTests
         await desk.Screen.TypeAsync("Sipariş notu", "Acele");
         await desk.Screen.ClickAsync(Send);
         var window = await desk.WindowAsync();
-        Assert.All(["Pasif karta yeni mal gelmez", "yazdıklarınız duruyor", "Acele"], text => Assert.Contains(text, window, StringComparison.Ordinal));
+        Assert.All(["Pasif karta yeni mal gelmez", "Acele"], text => Assert.Contains(text, window, StringComparison.Ordinal));
 
         await desk.Screen.TypeAsync("Miktar (Adet)", "3");
         await desk.Screen.ClickAsync(Send);
@@ -156,8 +156,8 @@ public sealed class QuoteOrderScreenTests
         await desk.Screen.ClickAsync(Send);
 
         var window = await desk.WindowAsync();
-        Assert.All(["değiştirildi. ", "yazdıklarınız duruyor", "Açık: 6 Adet", "Açık: 5 Adet"], text => Assert.Contains(text.Trim(), window, StringComparison.Ordinal));
-        Assert.DoesNotContain("yeniden açın", window, StringComparison.Ordinal);
+        Assert.All(["Teklif bu arada değişti (Satır 1, Satır 2).", "yazdıklarınız duruyor", "Açık: 6 Adet", "Açık: 5 Adet"], text => Assert.Contains(text, window, StringComparison.Ordinal));
+        Assert.DoesNotContain("yeniden deneyin", window, StringComparison.Ordinal); // the window has read it again itself
         await desk.Screen.ClickAsync(Send);
         Assert.Contains("En çok 6 Adet sipariş edilebilir.", await desk.WindowAsync(), StringComparison.Ordinal);
         await desk.Screen.TypeAsync("Miktar (Adet)", "6", nth: 0);
@@ -239,27 +239,213 @@ public sealed class QuoteOrderScreenTests
         Assert.True(desk.Screen.Button(Send).Disabled);
     }
 
-    /// <summary>The first answer and the read after it were both lost: the refusal of the changed form tells of the order that is there.</summary>
-    [Fact]
-    public async Task An_order_found_later_is_told_before_another_one_is_made()
+    /// <summary>
+    /// The first answer and the read after it were both lost, and the form was changed: the order that is there is told, and nothing leads
+    /// to a second one. Only who chooses a line again orders of the rest.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_order_found_later_is_told_and_another_one_is_a_choice_of_its_own(bool amount)
     {
         await using var desk = new Desk(Rights);
-        desk.Answers.Enqueue(() =>
-        {
-            desk.Make(desk.Sent[^1]);
-            desk.Unreadable = true;
-            return Lost();
-        });
+        desk.LoseAfterMaking();
         await desk.OpenAsync();
         await desk.Screen.TypeAsync("Miktar (Adet)", "6");
         await desk.Screen.ClickAsync(Send);
         desk.Unreadable = false;
-        await desk.Screen.TypeAsync("Miktar (Adet)", "4");
+        await (amount ? desk.Screen.TypeAsync("Miktar (Adet)", "4") : desk.DeliverAsync(new DateTime(2027, 1, 5)));
         desk.Answers.Enqueue(() => ApiResult<QuoteDetail>.Failed([Stale]));
         await desk.Screen.ClickAsync(Send);
         var window = await desk.WindowAsync();
-        Assert.Contains("önceki denemeniz MS-000001 siparişini açmış", window, StringComparison.Ordinal);
-        Assert.Contains("Açık: 4 Adet", window, StringComparison.Ordinal);
+        Assert.All(["önceki denemeniz MS-000001 siparişini açmış: 6 Adet RLM-1 6204 2RS.", "bu siparişe girmedi"], text => Assert.Contains(text, window, StringComparison.Ordinal));
+        Assert.All(["yeniden basın", "bu arada değişti", "duruyor"], text => Assert.DoesNotContain(text, window, StringComparison.Ordinal));
+
+        // Whoever presses once more without reading orders nothing.
+        await desk.Screen.ClickAsync(Send);
+        window = await desk.WindowAsync();
+        Assert.All(["En az bir kalem seçin.", "önceki denemeniz MS-000001"], text => Assert.Contains(text, window, StringComparison.Ordinal));
+        Assert.Equal(2, desk.Sent.Count);
+
+        await desk.TakeAsync(0, true);
+        Assert.Contains("Açık: 4 Adet", await desk.WindowAsync(), StringComparison.Ordinal);
+        await desk.Screen.ClickAsync(Send);
+        await desk.ClosedAsync();
+        Assert.Equal([new(Bearing.Id, 4)], desk.Sent[2].Lines!);
+        Assert.Equal(3, desk.Sent.Select(s => s.IdempotencyKey).Distinct().Count());
+    }
+
+    /// <summary>The quote is read again by tying a card too: that read must not pass over the order.</summary>
+    [Fact]
+    public async Task An_order_found_while_a_card_is_tied_is_told_as_well()
+    {
+        await using var desk = new Desk(Rights) { Stored = Quote(Bearing, Bush) };
+        desk.LoseAfterMaking();
+        await desk.OpenAsync();
+        await desk.TakeAsync(1, false);
+        await desk.Screen.TypeAsync("Miktar (Adet)", "6");
+        await desk.Screen.ClickAsync(Send);
+        desk.Answers.Enqueue(() => ApiResult<QuoteDetail>.Failed([Stale]));
+        await desk.Screen.TypeAsync("Miktar (Adet)", "4");
+        await desk.Screen.ClickAsync(Send);
+        Assert.Contains("son hali okunamadı", await desk.WindowAsync(), StringComparison.Ordinal);
+        desk.Unreadable = false;
+        desk.Ties.Enqueue(() => ApiResult<QuoteDetail>.Failed([Stale]));
+        await desk.TakeAsync(1, true);
+        await desk.PickAsync(Card);
+
+        Assert.Contains("önceki denemeniz MS-000001", await desk.WindowAsync(), StringComparison.Ordinal);
+        await desk.Screen.ClickAsync(Send);
+        Assert.Equal(2, desk.Sent.Count);
+    }
+
+    /// <summary>Everything a form can say is found again in the order it made.</summary>
+    [Fact]
+    public async Task A_lost_form_with_a_note_a_date_an_alternative_and_two_lines_is_found()
+    {
+        await using var desk = new Desk(Rights) { Stored = Quote(Bearing, Bush with { OrderProductId = Card, OrderProductCode = "RLM-7" }) };
+        desk.Answers.Enqueue(() =>
+        {
+            desk.Make(desk.Sent[^1]);
+            return Lost();
+        });
+        await desk.OpenAsync();
+        await desk.Screen.RunAsync(() => desk.Screen.Parts<MudRadioGroup<Guid>>().Single().ValueChanged.InvokeAsync(Other.Id));
+        await desk.Screen.TypeAsync("Miktar (Adet)", "2,5");
+        await desk.Screen.TypeAsync("Sipariş notu", " Acele ");
+        await desk.DeliverAsync(new DateTime(2027, 1, 5));
+        await desk.Screen.ClickAsync(Send);
+        await desk.ClosedAsync();
+        Assert.Equal([new(Other.Id, 2.5m), new(Bush.Id, 2)], Assert.Single(desk.Sent).Lines!);
+        Assert.Equal(["MS-000001 siparişi açıldı."], desk.Toasts);
+    }
+
+    /// <summary>With ten lines, or on a phone, the message at the box is out of sight: the place is named where the button is.</summary>
+    [Theory]
+    [InlineData("lines[1].lineId", false, "Satır 2", "Aynı kart iki satırda farklı fiyatla seçildi.")]
+    [InlineData("lines[0].quantity", false, "Satır 1", "Pasif karta yeni mal gelmez.")]
+    [InlineData("lines[1].productId", true, "Satır 2", "Seri takipli kart sipariş edilemez.")]
+    [InlineData("deliveryDate", true, "Teslim tarihi", "Teslim tarihi geçmiş olamaz.")]
+    [InlineData("branchId", true, "Lokasyon", "Bu lokasyonda sipariş açamazsınız.")]
+    [InlineData("note", false, "Sipariş notu", "Not uzun.")]
+    public async Task What_the_server_refuses_is_named_above_the_buttons(string field, bool moved, string place, string message)
+    {
+        await using var desk = new Desk(Rights) { Stored = Quote(Bearing, Bush with { OrderProductId = Card, OrderProductCode = "RLM-7" }) };
+        desk.Answers.Enqueue(() => desk.Refuse(field, message, moved));
+        await desk.OpenAsync();
+        await desk.Screen.ClickAsync(Send);
+        var window = await desk.WindowAsync();
+        Assert.Contains(message, window, StringComparison.Ordinal);
+        Assert.Contains($"Sipariş açılmadı; düzeltilecek yer: {place}.", window, StringComparison.Ordinal);
+        Assert.DoesNotContain("yeniden basın", window, StringComparison.Ordinal); // as it is, it would be refused again
+    }
+
+    /// <summary>The library gives no day for a text it cannot read: the order would go without the day the window shows.</summary>
+    [Theory]
+    [InlineData("32.01.2027")]
+    [InlineData("5.1.2027")]
+    public async Task A_delivery_day_nobody_can_read_stops_the_order(string typed)
+    {
+        await using var desk = new Desk(Rights);
+        await desk.OpenAsync();
+        foreach (var before in new[] { string.Empty, "04.01.2027" })
+        {
+            await desk.Screen.TypeAsync("Teslim tarihi", before);
+            await desk.Screen.TypeAsync("Teslim tarihi", typed);
+            await desk.Screen.ClickAsync(Send);
+            Assert.Empty(desk.Sent);
+            Assert.Contains("Tarih okunamadı", await desk.WindowAsync(), StringComparison.Ordinal);
+        }
+
+        await desk.Screen.TypeAsync("Teslim tarihi", "05.01.2027");
+        Assert.DoesNotContain("Tarih okunamadı", await desk.WindowAsync(), StringComparison.Ordinal);
+        await desk.Screen.ClickAsync(Send);
+        await desk.ClosedAsync();
+        Assert.Equal(new DateOnly(2027, 1, 5), Assert.Single(desk.Sent).DeliveryDate);
+    }
+
+    [Fact]
+    public async Task What_was_refused_of_a_box_is_forgotten_with_its_change()
+    {
+        await using var desk = new Desk(Rights);
+        desk.Answers.Enqueue(() => desk.Refuse("deliveryDate", "Gün olmaz."));
+        desk.Answers.Enqueue(() => desk.Refuse("note", "Not olmaz."));
+        await desk.OpenAsync();
+        await desk.Screen.ClickAsync(Send);
+        Assert.Contains("Gün olmaz.", await desk.WindowAsync(), StringComparison.Ordinal);
+        await desk.DeliverAsync(new DateTime(2027, 1, 5));
+        Assert.DoesNotContain("Gün olmaz.", await desk.WindowAsync(), StringComparison.Ordinal);
+        await desk.Screen.ClickAsync(Send);
+        Assert.Contains("Not olmaz.", await desk.WindowAsync(), StringComparison.Ordinal);
+        await desk.Screen.TypeAsync("Sipariş notu", "Başka");
+        Assert.DoesNotContain("Not olmaz.", await desk.WindowAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Another card or a smaller quantity in one line of many is found by nobody who is not told where.</summary>
+    [Fact]
+    public async Task The_lines_that_others_changed_are_named()
+    {
+        var (second, third) = (Line("RLM-2", "6205", 8, 7, "TRY"), Line("RLM-3", "6206", 3, 7, "TRY"));
+        var bush = Bush with { OrderProductId = Card, OrderProductCode = "RLM-7" };
+        await using var desk = new Desk(Rights) { Stored = Quote(Bearing, second, bush, third) };
+        await desk.OpenAsync();
+        desk.Answers.Enqueue(() =>
+        {
+            desk.Stored = desk.Stored with { RowVersion = [7], Current = desk.Stored.Current with { Lines = [Bearing, second with { OpenQuantity = 0 }, bush with { OrderProductId = Guid.NewGuid() }, third] } };
+            return ApiResult<QuoteDetail>.Failed([Stale]);
+        });
+        await desk.Screen.ClickAsync(Send);
+        Assert.Contains("Teklif bu arada değişti (Satır 2: açığı kalmadı, Satır 3).", await desk.WindowAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Somebody else tied the same card, and changed another line before: that is not one's own success.</summary>
+    [Fact]
+    public async Task A_tie_refused_as_old_says_what_changed_even_when_the_card_is_the_same()
+    {
+        await using var desk = new Desk(Rights) { Stored = Quote(Bearing, Bush) };
+        await desk.OpenAsync();
+        desk.Ties.Enqueue(() =>
+        {
+            desk.Stored = desk.Stored with { Current = desk.Stored.Current with { Lines = [Bearing with { OpenQuantity = 3 }, Bush] } };
+            desk.Tie(Card);
+            return ApiResult<QuoteDetail>.Failed([Stale]);
+        });
+        await desk.PickAsync(Card);
+        var window = await desk.WindowAsync();
+        Assert.All(["Teklif bu arada değişti (Satır 1, Satır 2).", "RLM-7"], text => Assert.Contains(text, window, StringComparison.Ordinal));
+        Assert.Empty(desk.Screen.Parts<ProductPicker>());
+    }
+
+    /// <summary>A wrong scan is written at once, so it is taken off again here too.</summary>
+    [Fact]
+    public async Task A_card_is_untied_again()
+    {
+        await using var desk = new Desk(Rights) { Stored = Quote(Bearing, Bush with { OrderProductId = Card, OrderProductCode = "RLM-7" }) };
+        desk.Ties.Enqueue(() =>
+        {
+            desk.Tie(null);
+            return ApiResult<QuoteDetail>.Success(desk.Stored);
+        });
+        await desk.OpenAsync();
+        await desk.Screen.ClickAsync("Kart bağını kaldır");
+        Assert.Equal((Bush.Id, null), (desk.Tied.Single().Line, desk.Tied.Single().Request.ProductId));
+        Assert.DoesNotContain("RLM-7", await desk.WindowAsync(), StringComparison.Ordinal);
+        Assert.Single(desk.Screen.Parts<ProductPicker>());
+        await desk.Screen.ClickAsync(Send);
+        Assert.Contains("Sipariş için önce stok kartını seçin.", await desk.WindowAsync(), StringComparison.Ordinal);
+        Assert.Empty(desk.Sent);
+    }
+
+    /// <summary>The sentence for a customer nobody could read would come and go again on every quote.</summary>
+    [Fact]
+    public async Task Nothing_is_said_of_a_candidate_while_the_customer_is_read()
+    {
+        await using var desk = new Desk(Rights) { Customer = new() };
+        await desk.OpenAsync();
+        Assert.DoesNotContain("aday", await desk.WindowAsync(), StringComparison.Ordinal);
+        desk.Customer.SetResult();
+        await desk.Screen.ClickAsync(Send);
+        await desk.ClosedAsync();
     }
 
     [Fact]
@@ -467,8 +653,12 @@ public sealed class QuoteOrderScreenTests
             services.AddCascadingValue(_ => Breakpoint.Lg);
             services.AddSingleton<TimeProvider>(new Standing());
             services.AddSingleton<ILiveTransport>(Live);
-            services.AddSingleton(Fake.Of<IPartiesClient>((_, _) => Task.FromResult<object>(ApiResult<PartySummary>.Success(
-                new(Party, "C-1", "Çelik Rulman", PartyKind.Company, null, null, null, null, null, !Candidate, false, true, Now, null, [1]) { IsCandidate = Candidate }))));
+            services.AddSingleton(Fake.Of<IPartiesClient>(async (_, _) =>
+            {
+                await (Customer?.Task ?? Task.CompletedTask);
+                return ApiResult<PartySummary>.Success(
+                    new(Party, "C-1", "Çelik Rulman", PartyKind.Company, null, null, null, null, null, !Candidate, false, true, Now, null, [1]) { IsCandidate = Candidate });
+            }));
             services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name switch
             {
                 nameof(IInventoryClient.GetBinBranchesAsync) => ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new(Branch, "DEPO", "Ana Depo", true, 1, 1)]),
@@ -492,6 +682,9 @@ public sealed class QuoteOrderScreenTests
         public QuoteRevisionInfo? Old { get; set; }
 
         public bool Candidate { get; init; }
+
+        /// <summary>The customer is read once this is done.</summary>
+        public TaskCompletionSource? Customer { get; init; }
 
         /// <summary>The quote cannot be read.</summary>
         public bool Unreadable { get; set; }
@@ -545,16 +738,24 @@ public sealed class QuoteOrderScreenTests
             return ApiResult<QuoteDetail>.Success(Stored);
         }
 
-        /// <summary>A refusal by the stock side: the pending row came and went, and the version with it.</summary>
-        public ApiResult<QuoteDetail> Refuse(string field, string message)
+        /// <summary>The next order is made, but neither its answer nor the quote reaches the window.</summary>
+        public void LoseAfterMaking() => Answers.Enqueue(() =>
         {
-            Stored = Stored with { RowVersion = Next() };
+            Make(Sent[^1]);
+            Unreadable = true;
+            return Lost();
+        });
+
+        /// <summary>A refusal by the stock side moved the version, for the pending row came and went; one by the quote's own rules did not.</summary>
+        public ApiResult<QuoteDetail> Refuse(string field, string message, bool moved = true)
+        {
+            Stored = moved ? Stored with { RowVersion = Next() } : Stored;
             return ApiResult<QuoteDetail>.Failed(new ApiResult { Errors = [message], Fields = new Dictionary<string, IReadOnlyList<string>> { [field] = [message] } });
         }
 
-        public void Tie(Guid card) => Stored = Stored with
+        public void Tie(Guid? card) => Stored = Stored with
         {
-            RowVersion = Next(), Current = Stored.Current with { Lines = [.. Stored.Current.Lines.Select(l => l.ProductId is null ? l with { OrderProductId = card, OrderProductCode = "RLM-7" } : l)] },
+            RowVersion = Next(), Current = Stored.Current with { Lines = [.. Stored.Current.Lines.Select(l => l.ProductId is null ? l with { OrderProductId = card, OrderProductCode = card is null ? null : "RLM-7" } : l)] },
         };
 
         private async Task<object> AnswerAsync(string name, object?[] args)
@@ -613,6 +814,8 @@ public sealed class QuoteOrderScreenTests
         public Task ClosedAsync() => UntilAsync(() => Task.FromResult(Screen.Parts<MudDialogContainer>().Count == 0));
 
         public Task TakeAsync(int row, bool taken) => Screen.RunAsync(() => Screen.Parts<MudCheckBox<bool>>().Where(b => b.Label is null).ElementAt(row).ValueChanged.InvokeAsync(taken));
+
+        public Task DeliverAsync(DateTime day) => Screen.RunAsync(() => Screen.Parts<MudDatePicker>().Single().DateChanged.InvokeAsync(day));
 
         public Task PickAsync(Guid card) => Screen.RunAsync(() => Screen.Parts<ProductPicker>().Single().Picked.InvokeAsync(card));
 

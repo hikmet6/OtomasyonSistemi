@@ -1,0 +1,70 @@
+@implements IUnreadBox
+@implements IDisposable
+@inject UnreadNumbers Unread
+
+@* The box of one day in a form. The library takes a day it cannot read for no day at all, and the form would go without it; so such a
+   text is said here, and UnreadNumbers keeps the form from being sent. *@
+<MudDatePicker @ref="box" Date="day" DateChanged="ChangedAsync" TextChanged="_ => StateHasChanged()" Label="@Label" HelperText="@HelperText" Culture="OperationTexts.Turkish" Converter="reading" DateFormat="@DayText.Format"
+               Editable="true" Clearable="true" MinDate="MinDate" MaxDate="MaxDate" Disabled="Disabled" Variant="Variant.Outlined" Margin="Margin.Dense"
+               Error="@(Wrong is not null)" ErrorText="@Wrong" />
+
+@code {
+    private readonly DayText reading = new();
+    private MudDatePicker? box;
+
+    /// <summary>The day as the box has it: this component may be drawn before its page has given the new one back, and the old one would take it away.</summary>
+    private DateTime? day;
+
+    [CascadingParameter]
+    private IMudDialogInstance? Window { get; set; }
+
+    [Parameter]
+    public DateTime? Date { get; set; }
+
+    [Parameter]
+    public EventCallback<DateTime?> DateChanged { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = null!;
+
+    [Parameter]
+    public string? HelperText { get; set; }
+
+    [Parameter]
+    public DateTime? MinDate { get; set; }
+
+    [Parameter]
+    public DateTime? MaxDate { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>What the server said of the day; null when nothing.</summary>
+    [Parameter]
+    public string? Refused { get; set; }
+
+    protected override void OnParametersSet() => day = Date;
+
+    private Task ChangedAsync(DateTime? value)
+    {
+        day = value;
+        return DateChanged.InvokeAsync(value);
+    }
+
+    private bool IsUnread => !Disabled && !string.IsNullOrWhiteSpace(box?.Text) && !DayText.TryRead(box.Text, out _);
+
+    /// <summary>Said by this box itself: with an error of its own to show, the library would lose the one it found at every drawing.</summary>
+    private string? Wrong => IsUnread ? DayText.UnreadableMessage : Refused;
+
+    IMudDialogInstance? IUnreadBox.Window => Window;
+
+    object? IUnreadBox.Part => null;
+
+    bool IUnreadBox.IsUnread => IsUnread;
+
+    ValueTask IUnreadBox.FocusAsync() => box?.FocusAsync() ?? ValueTask.CompletedTask;
+
+    protected override void OnInitialized() => Unread.Note(this);
+
+    public void Dispose() => Unread.Leave(this);
+}

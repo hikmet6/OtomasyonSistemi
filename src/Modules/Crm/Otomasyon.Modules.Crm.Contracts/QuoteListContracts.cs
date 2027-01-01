@@ -81,6 +81,9 @@ public static class QuoteListLimits
 /// <summary>The Turkish words of a quote that the screens and the Excel file both say.</summary>
 public static class QuoteTexts
 {
+    /// <summary>The refusal of an action on a quote that is no longer as the caller saw it. A window that reads the quote again knows it by this text.</summary>
+    public const string ChangedMeanwhile = "Teklif bu arada değişti; son haline bakıp yeniden deneyin.";
+
     public static string StatusOf(QuoteStatus status) => status switch
     {
         QuoteStatus.Draft => "Taslak",
