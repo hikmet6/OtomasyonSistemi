@@ -83,6 +83,7 @@ internal sealed class StandInPage : FrameworkElement, ITabView
     public Task ReloadAsync()
     {
         Reloads++;
+        tab.StartsAnew();
         Start(true);
         return Task.CompletedTask;
     }

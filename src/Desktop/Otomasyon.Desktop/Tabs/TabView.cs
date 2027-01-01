@@ -103,6 +103,7 @@ public sealed class TabView : Decorator, ITabView, IPageOwner
     {
         // The person was in the page, where the button for this is: the keyboard goes to what comes in its place.
         var focused = page is { View.IsFocused: true };
+        frame.StartsAnew();
         Starts(true);
         await EndPageAsync();
         if (closed)

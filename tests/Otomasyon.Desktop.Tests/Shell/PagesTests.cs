@@ -213,6 +213,8 @@ public sealed class PagesTests
 
         page.Stand(null);
         Assert.Equal((true, false), (page.IsVisible, place.Waiting.IsVisible));
+        inside.Unsaved.SetResult(false);
+        stage.Settle();
 
         page.Stand(TabProblem.NotResponding);
         Hand.Click(Themed.Parts<Button>(place.Waiting).Single());

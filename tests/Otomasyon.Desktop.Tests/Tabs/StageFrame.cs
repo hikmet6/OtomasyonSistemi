@@ -41,4 +41,6 @@ internal sealed class StageFrame(string address = "/bildirimler") : ITabFrame
         Address = address;
         OnWent?.Invoke(address);
     }
+
+    public void StartsAnew() => Heard.Add("starts anew");
 }

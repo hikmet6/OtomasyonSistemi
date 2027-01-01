@@ -20,4 +20,10 @@ public interface ITabFrame
 
     /// <summary>The page has gone to this address.</summary>
     void Went(string address);
+
+    /// <summary>
+    /// To be told before the page is loaded anew, whatever for, and after the last <see cref="Went"/> of the old one. What the web view calls itself until the
+    /// new page is there is no title, and the old page is not asked any more.
+    /// </summary>
+    void StartsAnew();
 }

@@ -18,12 +18,14 @@ public sealed class TabStartingTests
         var taken = Path.Combine(folder.Path, "tarayici");
         await File.WriteAllTextAsync(taken, "");
         await using var services = new ServiceCollection().AddSingleton<ILoggerFactory>(logs).AddLogging().AddTabViews().BuildServiceProvider();
-        var view = new TabView(new WebEnvironment(taken, logs.CreateLogger<WebEnvironment>()), services, new StageFrame());
+        var frame = new StageFrame();
+        var view = new TabView(new WebEnvironment(taken, logs.CreateLogger<WebEnvironment>()), services, frame);
         var arrived = new TaskCompletionSource();
         var heard = new List<bool>();
         view.StartingChanged += () =>
         {
             heard.Add(view.IsStarting);
+            frame.Heard.Add(view.IsStarting ? "on the way" : "not on the way");
             arrived.TrySetResult();
         };
 
@@ -35,6 +37,8 @@ public sealed class TabStartingTests
         // The same problem again is no news, but that it is not on the way any more is.
         await view.ReloadAsync();
         Assert.Equal([false, true, false], heard);
+        // The tab hears of it first: what is said of the page from then on is not the old one's.
+        Assert.Equal(["not on the way", "starts anew", "on the way", "not on the way"], frame.Heard);
         await view.CloseAsync();
     });
 }

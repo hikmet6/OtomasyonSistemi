@@ -130,10 +130,7 @@ public sealed class WorkspaceTab : Observable, ITabFrame
         IsBroken = true;
     }
 
-    /// <summary>
-    /// To be told before the page is loaded anew, whatever for. What the web view calls itself until the new page is there is no title, and the old page
-    /// is not asked any more. <see cref="IsBroken"/> stays what it is until then.
-    /// </summary>
+    /// <summary><see cref="IsBroken"/> stays what it is until the new page is there.</summary>
     public void StartsAnew() => Drop();
 
     /// <summary>
