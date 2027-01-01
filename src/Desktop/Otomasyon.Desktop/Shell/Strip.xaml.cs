@@ -20,10 +20,18 @@ internal sealed partial class Strip : UserControl
         choose = new TabCommand(Choose);
         close = new TabCommand(Close);
         InitializeComponent();
+        Menu.OpenAgainRequested += OpenAgain;
+        Menu.CloseRequested += Close;
+        Menu.CloseOthersRequested += CloseOthers;
+        // It is a window of its own, which would stay when the workspace is locked below it.
+        IsVisibleChanged += (_, _) => Menu.IsOpen = false;
     }
 
     /// <summary>The person has used it, and the keyboard belongs into the page that is in front now.</summary>
     public event Action? Used;
+
+    /// <summary>The menu of the right mouse button.</summary>
+    internal TabMenu Menu { get; } = new();
 
     public void Show(WorkspaceTabs shown)
     {
@@ -38,7 +46,7 @@ internal sealed partial class Strip : UserControl
 
     private void Add(WorkspaceTab tab)
     {
-        var header = new TabHeader { CanClose = !tab.IsPinned, CommandParameter = tab, Command = choose, CloseCommand = close };
+        var header = new TabHeader { CanClose = !tab.IsPinned, CommandParameter = tab, Command = choose, CloseCommand = close, ContextMenu = Menu };
         header.SetBinding(TabHeader.TitleProperty, new Binding(nameof(tab.Title)) { Source = tab });
         header.SetBinding(TabHeader.IconProperty, new Binding(nameof(tab.Icon)) { Source = tab });
         header.MouseDown += (_, press) =>
@@ -49,6 +57,7 @@ internal sealed partial class Strip : UserControl
                 Close(tab);
             }
         };
+        header.ContextMenuOpening += (_, _) => Menu.For(tab, tabs.All);
         headers.Add(tab, header);
         // Before the "+", so that the keyboard too comes to the tabs first.
         Row.Children.Insert(Row.Children.IndexOf(Plus), header);
@@ -74,10 +83,19 @@ internal sealed partial class Strip : UserControl
         Used?.Invoke();
     }
 
-    private async void Close(WorkspaceTab tab)
+    private void OpenAgain(WorkspaceTab tab)
     {
-        var closing = tabs.CloseAsync(tab);
-        // If its page asks about what was not saved, that is answered in the page.
+        tabs.OpenNew(tab.Address);
+        Used?.Invoke();
+    }
+
+    private void Close(WorkspaceTab tab) => UsedUntil(tabs.CloseAsync(tab));
+
+    private void CloseOthers(WorkspaceTab tab) => UsedUntil(tabs.CloseOthersAsync(tab));
+
+    /// <summary>If a page asks about what was not saved, that is answered in the page; and when all is done the keyboard goes to the one that is in front then.</summary>
+    private async void UsedUntil(Task closing)
+    {
         Used?.Invoke();
         await closing;
         Used?.Invoke();

@@ -73,6 +73,43 @@ public sealed class StripTests
     });
 
     [Fact]
+    public Task The_right_button_offers_the_same_again_and_to_close_it_or_the_others() => ShellStage.RunAsync(async stage =>
+    {
+        var view = await stage.OpenAsync();
+        var tabs = stage.Core.Workspaces.Front!.Tabs;
+        // Alone, "Ana Sayfa" can only be opened again.
+        Assert.Equal([("Aynısını yeni sekmede aç", true), ("Kapat", false), ("Diğerlerini kapat", false)], Offered(tabs.Home));
+
+        var (orders, history, stock) = (tabs.OpenNew("/siparisler?durum=toplanacak")!, tabs.OpenNew("/hareketler")!, tabs.OpenNew("/stok-durumu")!);
+        stage.Settle();
+        Assert.Equal([true, false, true], Offered(tabs.Home).Select(row => row.Enabled));
+        Assert.Equal([true, true, true], Offered(orders).Select(row => row.Enabled));
+
+        Hand.Choose(MenuOf(orders).OpenAgain);
+        stage.Settle();
+        Assert.Equal(("/siparisler?durum=toplanacak", tabs.All[4]), (tabs.Active.Address, tabs.Active));
+        Assert.NotEqual(0, stage.PageOf(tabs.Active).Focused);
+
+        Hand.Choose(MenuOf(orders).Close);
+        stage.Settle();
+        Assert.DoesNotContain(orders, tabs.All);
+
+        var before = stage.PageOf(history).Focused;
+        Hand.Choose(MenuOf(history).CloseOthers);
+        stage.Settle();
+        Assert.Equal([tabs.Home, history], tabs.All);
+        Assert.True(stage.PageOf(stock).Closed);
+        Assert.Same(history, tabs.Active);
+        Assert.NotEqual(before, stage.PageOf(history).Focused);
+        // With nothing but "Ana Sayfa" beside it there are no others.
+        Assert.Equal([true, true, false], Offered(history).Select(row => row.Enabled));
+
+        TabMenu MenuOf(WorkspaceTab tab) => Hand.RightClick<TabMenu>(HeaderOf(view, tab));
+
+        List<(object Words, bool Enabled)> Offered(WorkspaceTab tab) => [.. MenuOf(tab).Items.Cast<MenuItem>().Select(row => (row.Header, row.IsEnabled))];
+    });
+
+    [Fact]
     public Task While_a_page_asks_about_what_was_not_saved_the_keyboard_is_in_it() => ShellStage.RunAsync(async stage =>
     {
         var view = await stage.OpenAsync();

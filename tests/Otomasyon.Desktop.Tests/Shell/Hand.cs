@@ -1,6 +1,8 @@
+using System.Reflection;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
+using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using Otomasyon.Desktop.Tests.Look;
@@ -41,6 +43,27 @@ internal static class Hand
             }
         }
     });
+
+    /// <summary>
+    /// The menu of the right mouse button over an element, as it is when it opens. It does not open: that would be a window on the screen of whoever works
+    /// there. WPF keeps to itself how it says that one is about to, so that is made by reflection.
+    /// </summary>
+    public static T RightClick<T>(FrameworkElement element)
+        where T : ContextMenu
+    {
+        Assert.True(element.IsVisible, "Nobody can press what is not seen.");
+        element.RaiseEvent((RoutedEventArgs)Activator.CreateInstance(
+            typeof(ContextMenuEventArgs), BindingFlags.Instance | BindingFlags.NonPublic, binder: null, [element, true], culture: null)!);
+        return Assert.IsType<T>(element.ContextMenu);
+    }
+
+    /// <summary>Chooses a row of a menu, which is not opened for it either.</summary>
+    public static void Choose(MenuItem row)
+    {
+        Assert.True(row is { IsEnabled: true, Visibility: Visibility.Visible }, "Nobody can choose that.");
+        row.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, row));
+        LookThread.DoEvents();
+    }
 
     /// <summary>Presses a key on an element that has the keyboard.</summary>
     public static void Press(Key key, UIElement element) => Do(element, () =>

@@ -1,0 +1,14 @@
+<!-- WPF looks a style up under the very type of an element: one that builds on another would go without. -->
+<ContextMenu x:Class="Otomasyon.Desktop.Shell.TabMenu"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:icons="clr-namespace:MudBlazor;assembly=MudBlazor"
+             xmlns:shell="clr-namespace:Otomasyon.Desktop.Shell"
+             Style="{DynamicResource {x:Type ContextMenu}}">
+
+    <MenuItem x:Name="OpenAgain" Click="OnOpenAgain" Header="{x:Static shell:FrameTexts.OpenAgain}" Icon="{x:Static icons:Icons+Material+Filled.ContentCopy}" />
+    <MenuItem x:Name="Close" Click="OnClose" Header="{x:Static shell:FrameTexts.CloseTab}" Icon="{x:Static icons:Icons+Material+Filled.Close}" />
+    <MenuItem x:Name="CloseOthers" Click="OnCloseOthers" Header="{x:Static shell:FrameTexts.CloseOtherTabs}" />
+
+</ContextMenu>
