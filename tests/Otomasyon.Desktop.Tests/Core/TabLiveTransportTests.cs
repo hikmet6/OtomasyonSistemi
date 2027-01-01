@@ -270,6 +270,28 @@ public sealed class TabLiveTransportTests : IDisposable
         Assert.Equal(1, tab.Reads);
     });
 
+    /// <summary>A server, or what stands before it, can take the connection and then say nothing for minutes.</summary>
+    [Fact]
+    public Task Opened_again_before_a_server_that_stays_silent_it_waits_two_seconds_to_read_and_reads_again_when_it_is_connected() => ui.RunAsync(async () =>
+    {
+        var tab = await ConnectedAsync();
+        tab.Transport.Show(false);
+        await workspace.StopAsync();
+        await workspace.StartAsync();
+        tab.Transport.Show(true);
+        clock.Advance(TimeSpan.FromSeconds(1.999));
+        Assert.Equal(0, tab.Reads);
+
+        clock.Advance(TimeSpan.FromSeconds(0.001));
+        Assert.Equal(1, tab.Reads);
+        clock.Advance(TimeSpan.FromMinutes(10));
+        Assert.Equal(1, tab.Reads);
+
+        await BecomeAsync(LiveConnectionState.Connected);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(2, tab.Reads);
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
