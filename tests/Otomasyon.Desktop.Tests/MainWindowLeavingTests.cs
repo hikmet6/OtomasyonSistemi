@@ -126,6 +126,25 @@ public sealed class MainWindowLeavingTests
         late.SetResult(null);
     });
 
+    /// <summary>As when the browser behind it hangs. It goes with the program.</summary>
+    [Fact]
+    public Task A_page_that_does_not_end_holds_nobody_up_longer_than_three_seconds() => ProgramStage.RunAsync(async stage =>
+    {
+        var window = Open(stage, out var isClosed);
+        var workspace = await stage.SignInAsync("ayse", tabs: 2);
+        var page = stage.Pages[workspace.Tabs.All[1]];
+        page.Ending = new();
+
+        window.Close();
+        await ProgramStage.UntilAsync(() => page.Closed && stage.Server.Sessions.Count == 0, "the sign-out");
+        stage.Clock.Advance(TimeSpan.FromSeconds(2.9));
+        await Task.Delay(50);
+        Assert.False(isClosed());
+        stage.Clock.Advance(TimeSpan.FromSeconds(0.1));
+
+        await ProgramStage.UntilAsync(isClosed, "the end");
+    });
+
     [Fact]
     public Task When_Windows_shuts_down_nobody_is_asked_and_everybody_signed_out() => ProgramStage.RunAsync(async stage =>
     {

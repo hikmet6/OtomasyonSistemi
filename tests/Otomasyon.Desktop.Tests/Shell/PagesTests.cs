@@ -110,6 +110,23 @@ public sealed class PagesTests
         Assert.Equal((true, false, TabMark.None), (page.IsVisible, place.Problem.IsVisible, MarkOf(view, tab)));
     });
 
+    public static MatrixTheoryData<TabProblem, double> DeadAndScales => new(Dead.Select(row => row.Data), [1, 1.25, 1.5, 1.75, 2]);
+
+    /// <summary>On a screen of 1366 x 768 at 150 %, and beside the open menu.</summary>
+    [Theory]
+    [MemberData(nameof(DeadAndScales))]
+    public Task The_card_has_room_on_a_small_screen_at_any_scale(TabProblem problem, double scale) => ShellStage.RunAsync(async stage =>
+    {
+        var view = await stage.OpenAsync();
+        var page = stage.PageOf(stage.Core.Workspaces.Front!.Tabs.OpenNew("/hareketler")!);
+        page.Stand(problem);
+        view.ToggleMenu(fromKeyboard: false);
+
+        Themed.Lay((Control)view.Parent, new Size(910, 432), scale);
+
+        Assert.Empty(Themed.CutOff(PlaceOf(page)));
+    });
+
     /// <summary>Without its runtime the browser says so at once.</summary>
     [Fact]
     public Task A_page_that_cannot_live_from_its_first_moment_has_a_card_and_a_mark_like_any_other() => ShellStage.RunAsync(async stage =>
