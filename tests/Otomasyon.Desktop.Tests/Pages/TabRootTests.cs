@@ -7,7 +7,10 @@ using Otomasyon.Desktop.Tests.Tabs;
 using Otomasyon.IntegrationTests;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Web.Ui;
 using Otomasyon.Web.Ui.Catalog;
+using Otomasyon.Web.Ui.Excel;
+using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Navigation;
 using Otomasyon.Web.Ui.Pages;
 using Otomasyon.Web.Ui.Pages.Roles;
@@ -146,6 +149,25 @@ public sealed class TabRootTests
 
         await screen.PressAsync(PageTexts.OpenAnew);
         Assert.Equal(1, screen.Navigation().Reloads);
+    }
+
+    /// <summary>A spoiled answer of the server: every row of the list throws, and each of them twice.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(200)]
+    public async Task So_is_one_that_throws_in_many_places_at_once(int rows)
+    {
+        await using var screen = PageStage.At("/markalar", [CatalogPermissions.ProductsView], services => services
+            .AddSingleton(Fake.Of<IFileDownloader>((_, _) => null!))
+            .AddSingleton(Fake.Of<ICatalogClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<BrandSummary>>.Success([.. Enumerable.Repeat<BrandSummary>(null!, rows)])))));
+        var failures = new List<Exception>();
+
+        var root = await screen.ShowAsync<TabRoot>(Parameters(new StageFrame("/markalar"), failures.Add));
+
+        await screen.RunAsync(async () => await Task.Yield());
+        Assert.True(failures.Count > rows);
+        Assert.Equal($"{PageTexts.Failed} {PageTexts.TypedIsLost} {PageTexts.OpenAnew}", PageStage.Words(await screen.HtmlAsync(root)));
     }
 
     /// <summary>A page with something typed and not saved is asked before it is closed.</summary>
