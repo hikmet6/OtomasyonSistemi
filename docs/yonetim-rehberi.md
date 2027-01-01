@@ -439,6 +439,7 @@ Ekrandaki son satırları okuyun; ne yapılacağını söyler.
 
 - `Masaüstü paketi hazırlanamadı`: sunucuya hiçbir şey gönderilmedi; nedeni üstündeki satırlardadır.
 - `özel yarısı bu bilgisayarda yok`: USB bellekteki `masaustu-imza.pem` dosyasını ekranda yazan yere kopyalayın ve yeniden yayınlayın.
+- `Dosya sunucuya gönderilemedi`: sunucuda çalışan sürüm değişmedi. İnternet bağlantınızı denetleyip yeniden yayınlayın.
 - `ESKİ SÜRÜM ÇALIŞIYOR`: işiniz sürer. Geliştiriciye günlüğü gönderin.
 - `Bağlantı koptu`: birkaç dakika sonra siteyi açın; açılmıyorsa yeniden yayınlayın.
 - `Uygulama DURDURULMUŞ bırakıldı`: önce düzeltilmiş sürümü yayınlatın. Olmuyorsa ekrandaki `sudo otomasyon-restore --real --release ...` komutunu **aynen** çalıştırın. O yedekten sonra girilenler silinir.

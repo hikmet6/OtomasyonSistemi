@@ -1336,6 +1336,15 @@ publish_desktop_after_trial() { # the key and the id of a trial are still set in
   expect_output "DENEME PAKETİ, yayınlamayın: kimliği OtomasyonDeneme, anahtarı"
 }
 
+publish_connection_breaks() {
+  new_repository
+  touch "$FAKE/cut-send"
+  run "$REPO/deploy/publish.sh" owner@server.example
+  expect_code 1
+  expect_output "HATA: Dosya sunucuya gönderilemedi"
+  expect_no_call "ssh"
+}
+
 publish_dirty() {
   new_repository
   echo change > "$REPO/new.txt"
@@ -1454,6 +1463,7 @@ check "publish: clean tree" publish_clean
 check "publish: package of the desktop app" publish_desktop
 check "publish: package of the desktop app fails" publish_desktop_fails
 check "publish: a trial's key and id in the shell" publish_desktop_after_trial
+check "publish: connection breaks while sending" publish_connection_breaks
 check "publish: dirty tree" publish_dirty
 check "publish: unpushed commit" publish_unpushed
 check "publish: failure is reported" publish_reports_failure

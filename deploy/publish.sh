@@ -97,7 +97,8 @@ DIGEST="$(sha256sum "$WORK_DIR/$ARCHIVE" | cut -d ' ' -f 1)"
 DIGEST="${DIGEST#\\}"
 
 say "Sunucuya gönderiliyor: $TARGET"
-scp "$WORK_DIR/$ARCHIVE" "$TARGET:$ARCHIVE"
+scp "$WORK_DIR/$ARCHIVE" "$TARGET:$ARCHIVE" \
+  || die "Dosya sunucuya gönderilemedi; nedeni yukarıda. Sunucuda çalışan sürüm değişmedi. Yeniden yayınlayın."
 
 say "Sunucuda devreye alınıyor (uygulama bu sırada kısa süre kapanır)..."
 STATUS=0
