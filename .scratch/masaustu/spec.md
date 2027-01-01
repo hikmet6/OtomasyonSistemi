@@ -98,7 +98,9 @@ Karşılığı olmayan öğeler (sosyal medya, hesap makinesi, telefon, dönem) 
 - Kâğıt sayfaları: teslim fişi, sevk fişi, toplama listesi, dağıtım listesi, raflama listesi, raf etiketleri ve teklif PDF'i.
 - Kilitlenmiş bir çalışma alanının yazdırma penceresi görünür kalmaz.
 - Kâğıtlar web'dekiyle aynı görünür.
-- Tarayıcının üst ve alt bilgi satırları, kişi istemedikçe kâğıda çıkmaz. Deneme bunu yönetemediğimizi gösterirse burası düzeltilir.
+- Tarayıcının üst ve alt bilgi satırları (tarih, adres) kâğıda çıkmaz: masaüstünün stil dosyası o kenarları kendi boş kutusuyla doldurur, pencere de seçeneği göstermez. Yalnız rulo etiket, sayfası A4 olan bir yazıcıya gönderilirse seçenek durur ve açık başlar; etiket sayfası zaten kapatılmasını söyler.
+- Pencere, Windows'un varsayılan yazıcısı, A4, gerçek boyut ve kapalı arka planla açılır. Seçilen yazıcı ve ayarlar program açık kaldıkça bütün sekmelerde hatırlanır; program yeniden başlayınca unutulur (gizli kip).
+- Pencere sekmenin web view'unun içindedir: sekme değişince ve çalışma alanı kilitlenince onunla gizlenir, sekme kapanınca onunla kapanır. Açıkken o sekmenin sayfası durur, öbür sekmeler çalışır.
 
 Pencere sormadan yazdırma sonraya bırakıldı (`issues/06-yazdirma.md`, ADR 0037).
 

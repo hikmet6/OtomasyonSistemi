@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Components.WebView;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
+using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Core.Tabs;
 using Otomasyon.Desktop.Pages;
 
@@ -37,6 +38,8 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
     private static readonly TimeSpan CloseLimit = TimeSpan.FromSeconds(3);
 
     private readonly IOutsidePrograms outside = services.GetRequiredService<IOutsidePrograms>();
+
+    private readonly CompanyLogo logo = services.GetRequiredService<CompanyLogo>();
 
     /// <summary>The JS calls the page has not answered yet.</summary>
     private readonly HashSet<long> unanswered = [];
@@ -282,6 +285,12 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
 
     private void Answer(CoreWebView2WebResourceRequestedEventArgs request, CoreWebView2Environment made)
     {
+        if (PageLogo.AddressIn(request.Request.Method, request.Request.Uri) is { } address)
+        {
+            PageLogo.Answer(request, made, logo.ReadAsync(address));
+            return;
+        }
+
         // The address of a screen has no file: it gets the host page, in which the router draws the screen. A picture or a script without one gets a 404.
         var isPage = request.ResourceContext == CoreWebView2WebResourceContext.Document;
         if (TryGetResponseContent(request.Request.Uri.Split('?')[0], isPage, out var code, out var message, out var content, out var headers))

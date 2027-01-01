@@ -569,9 +569,38 @@ html {
     cursor: pointer;
 }
 
-/* A shelving list is printed as it stands in its tab; the sheet has its own margins. */
+/* On paper the letters are the web's: a paper is the same whichever of the two printed it. What its own style does not say it would take from the page around
+   it, whose lines are closer here. These are the values of MudBlazor's own theme; a test holds them to it. */
+.a4-sheet,
+.label-page,
+.putaway-print {
+    color: #424242;
+    font-family: Roboto, Helvetica, Arial, sans-serif;
+    font-size: .875rem;
+    font-weight: 400;
+    line-height: 1.43;
+    /* Of the body around the paper, not of the paper's own larger letters. */
+    letter-spacing: calc(.875rem * .01071);
+}
+
+/* The browser would write its own lines at the top and the bottom of every paper: date, title, and the address of the tab, which says nothing to anybody. Its
+   print window switches them on at each start of the program, and no host can tell it otherwise. A box of the page's own in that edge, an empty one too, keeps
+   them away. The ground is for who prints the backgrounds too: the margins would have the grey of the web view. */
+@page {
+    background: #fff;
+
+    @top-left {
+        content: "";
+    }
+
+    @bottom-left {
+        content: "";
+    }
+}
+
+/* A shelving list is printed as it stands in its tab, with the edge the web has around its pages. */
 @media print {
     .app-content {
-        padding: 0;
+        padding: 16px;
     }
 }

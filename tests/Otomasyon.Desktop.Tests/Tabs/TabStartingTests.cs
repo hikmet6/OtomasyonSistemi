@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Tabs;
 using Otomasyon.Desktop.Tests.Core;
 using Otomasyon.Desktop.Tests.Look;
@@ -17,7 +18,8 @@ public sealed class TabStartingTests
         // Where the browser's folder would be there is a file.
         var taken = Path.Combine(folder.Path, "tarayici");
         await File.WriteAllTextAsync(taken, "");
-        await using var services = new ServiceCollection().AddSingleton<ILoggerFactory>(logs).AddLogging().AddTabViews().BuildServiceProvider();
+        await using var services = new ServiceCollection().AddSingleton<ILoggerFactory>(logs).AddLogging().AddTabViews()
+            .AddSingleton(new CompanyLogo(new HttpClient())).BuildServiceProvider();
         var frame = new StageFrame();
         var view = new TabView(new WebEnvironment(taken, logs.CreateLogger<WebEnvironment>()), services, frame);
         var arrived = new TaskCompletionSource();
