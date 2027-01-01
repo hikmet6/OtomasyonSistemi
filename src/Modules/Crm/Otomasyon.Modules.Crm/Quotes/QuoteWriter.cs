@@ -289,6 +289,7 @@ internal sealed class QuoteWriter(
             var main = Row(line.ProductId, line.OrderProductId, card, line.Code, line.BrandName, line.Description, line.DeliveryNote, line.Currency);
             (main.ListPrice, main.DiscountPercent, main.NetPrice, main.VatRate) =
                 (line.ListPrice, QuoteMath.StoredDiscount(line.ListPrice, line.DiscountPercent, line.NetPrice), line.NetPrice, line.VatRate);
+            (main.DiscountSource, main.DiscountSourceText) = (line.DiscountSource, line.DiscountSourceText);
 
             for (var j = 0; j < line.Alternatives!.Count; j++)
             {
@@ -320,6 +321,7 @@ internal sealed class QuoteWriter(
                 var row = Row(other.ProductId, other.OrderProductId, otherCard, other.Code, other.BrandName, other.Description, other.DeliveryNote, other.Currency);
                 (row.ListPrice, row.DiscountPercent, row.NetPrice, row.VatRate) =
                     (other.ListPrice, QuoteMath.StoredDiscount(other.ListPrice, other.DiscountPercent, other.NetPrice), other.NetPrice, other.VatRate);
+                (row.DiscountSource, row.DiscountSourceText) = (other.DiscountSource, other.DiscountSourceText);
                 row.MainLineId = main.Id;
             }
 

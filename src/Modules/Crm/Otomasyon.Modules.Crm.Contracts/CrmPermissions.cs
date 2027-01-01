@@ -19,6 +19,9 @@ public static class CrmPermissions
     /// <summary>Writes quotes. It includes seeing them: the answer of a save is the whole quote.</summary>
     public const string QuotesManage = "Crm.Quotes.Manage";
 
+    /// <summary>Sees and changes the discounts of a customer (Müşteri İskontosu).</summary>
+    public const string DiscountsManage = "Crm.Discounts.Manage";
+
     /// <summary>Changes what new quotes start with and what every quote PDF ends with (Teklif Ayarları).</summary>
     public const string QuoteSettingsManage = "Crm.QuoteSettings.Manage";
 }

@@ -121,6 +121,28 @@ public sealed class QuotePdfTests
         Assert.DoesNotContain("123.45", raw, StringComparison.Ordinal);
     }
 
+    /// <summary>Nor do its properties, whatever the quote shows.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Where_a_discount_comes_from_never_reaches_the_file(bool shown)
+    {
+        QuoteLine line = new()
+        {
+            Description = "Rulman", Quantity = 2, UnitName = "Adet", ListPrice = 100, DiscountPercent = 5, NetPrice = 95, Currency = "TRY", VatRate = 20,
+            DiscountSource = DiscountSource.Brand, DiscountSourceText = "Marka: GIZLIKURAL",
+        };
+        var file = Render(QuotePdfModel.Of(
+            new Quote { Code = "TK-000001", PartyTitle = "Deneme A.Ş." },
+            new QuoteRevision { No = 1, ShowDiscount = shown, QuoteDate = new(2027, 1, 5), ValidUntil = new(2027, 1, 20) }, [line], new QuoteSettings(), Company, null, null, isDraft: false));
+        var info = PdfText.Open(file).Info;
+        var texts = info.Elements.Keys.Select(key => info.Elements.GetValue(key)?.ToString() ?? string.Empty)
+            .Append(PdfText.All(file)).Append(Encoding.Latin1.GetString(file)).Append(Encoding.BigEndianUnicode.GetString(file));
+
+        Assert.All(texts, text => Assert.DoesNotContain("GIZLIKURAL", text, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(typeof(QuotePdfLine).GetProperties(), p => p.Name.Contains("Source", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void Every_page_of_a_draft_says_so_and_a_line_without_a_price_is_named()
     {

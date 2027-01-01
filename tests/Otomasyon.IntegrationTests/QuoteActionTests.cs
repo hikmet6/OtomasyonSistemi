@@ -399,6 +399,8 @@ public sealed class QuoteActionTests(OtomasyonApiFactory factory) : IClassFixtur
             // Every collation passes over spaces at the end, and over the case of a currency.
             $"UPDATE crm.QuoteLines SET Description = Description + N'  ' WHERE Id = '{line}'",
             $"UPDATE crm.QuoteLines SET Currency = 'try' WHERE Id = '{line}'",
+            $"UPDATE crm.QuoteLines SET DiscountSource = 3 WHERE Id = '{line}'",
+            $"UPDATE crm.QuoteLines SET DiscountSourceText = 'x' WHERE Id = '{line}'",
             $"""
             INSERT crm.QuoteLines (Id, RevisionId, [LineNo], Description, Quantity, UnitId, UnitName, Currency, VatRate)
             SELECT NEWID(), RevisionId, 9, Description, Quantity, UnitId, UnitName, Currency, VatRate FROM crm.QuoteLines WHERE Id = '{line}'

@@ -39,6 +39,18 @@ public sealed class StaleEditTests(OtomasyonApiFactory factory) : IClassFixture<
             (name, version) => new SaveContactRequest(name, RowVersion: version), "İlgili kişi");
     }
 
+    /// <summary>Also of two people who open the empty form.</summary>
+    [Fact]
+    public async Task The_discounts_of_a_customer()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var address = $"/api/crm/parties/{(await admin.CreatePartyAsync(isSupplier: false)).Id}/discounts";
+
+        await AssertGuardedAsync(
+            admin, address, async () => (await admin.GetFromJsonAsync<CustomerDiscountsInfo>(address, Ct))!.Then(d => (d.GeneralPercent?.ToString("0") ?? string.Empty, d.RowVersion)),
+            (percent, version) => new SaveCustomerDiscountsRequest(decimal.Parse(percent), RowVersion: version), "Müşterinin iskontoları", ["5", "6", "7"]);
+    }
+
     [Fact]
     public async Task An_activity()
     {
