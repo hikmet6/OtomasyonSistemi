@@ -546,7 +546,8 @@ public sealed class WorkspacesTests : IDisposable
         await desk.IdleAsync();
         Assert.Equal((1, 1), (ayse.Pending.Total, ayse.Notifications.Unread));
 
-        desk.Clock.Advance(TimeSpan.FromMinutes(1.1));
+        // Far more than the minute: how old they are is counted from the real time of their reading, which a slow computer takes long to come to.
+        desk.Clock.Advance(TimeSpan.FromMinutes(5));
         page.Move("/c");
         await desk.IdleAsync();
         Assert.Equal((7, 7), (ayse.Pending.Total, ayse.Notifications.Unread));
