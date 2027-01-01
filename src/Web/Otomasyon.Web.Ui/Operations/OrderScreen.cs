@@ -30,6 +30,13 @@ public static class OrderScreen
         : $"{OperationTexts.Price(price)} {OperationTexts.CurrencySymbol(line.Currency ?? OperationTexts.DefaultCurrency)} / {line.PriceUnitName ?? line.BaseUnitName}";
 
     /// <summary>
+    /// The price agreed is in a foreign currency and has no exchange rate, and "Fiyat düzenle" can still write one: once the order is
+    /// closed or cancelled its price is written nowhere any more, and the slips say what the deliveries lack.
+    /// </summary>
+    public static bool LacksRate(OrderListItem order, OrderLine line) => order.IsOpen && order.CancelledAt is null
+        && line is { UnitPrice: not null, Rate: null } && (line.Currency ?? OperationTexts.DefaultCurrency) != OperationTexts.DefaultCurrency;
+
+    /// <summary>
     /// One entry of the history in words: "6204 ZZ: miktar 8 → 6". Quantities are the ones before and after, in base units.
     /// </summary>
     public static string HistoryText(OrderHistoryEntry entry)

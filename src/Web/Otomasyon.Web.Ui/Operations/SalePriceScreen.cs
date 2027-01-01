@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.Web.Ui.Operations;
@@ -19,13 +20,17 @@ public static class SalePriceScreen
             return (InUnit(sale, null), null);
         }
 
-        if (sale is { Sequence: 0, Written: [{ UnitPrice: { } written }] })
+        if (sale.UnitPrice is not null && SoldAt(sale) is [{ UnitPrice: { } written }])
         {
             return (OperationTexts.Plain(written), unit.UnitId);
         }
 
         return (InUnit(sale, unit.UnitId), unit.UnitId);
     }
+
+    /// <summary>The prices it was sold at, while none was written since; the same price at another exchange rate is no other price.</summary>
+    public static IReadOnlyList<SaleWrittenPrice> SoldAt(SalePriceDetail sale) =>
+        sale.Sequence > sale.History.Count(h => h.RateOnly) ? [] : [.. sale.Written.DistinctBy(w => (w.UnitPrice, w.Currency, w.UnitName))];
 
     /// <summary>The price that stands, per one of the product's units (null is the base unit).</summary>
     public static decimal? InUnit(SalePriceDetail sale, Guid? unitId) => sale.UnitPrice is not { } each ? null
@@ -74,6 +79,53 @@ public static class SalePriceScreen
 
     private static string PriceText(decimal? price, string? currency, Func<decimal, string> text) =>
         price is { } value ? $"{text(value)} {OperationTexts.CurrencySymbol(currency ?? OperationTexts.DefaultCurrency)}" : "—";
+
+    /// <summary>An exchange rate without trailing zeros: "41,1234".</summary>
+    public static string Rate(decimal rate) => rate.ToString("0.######", OperationTexts.Turkish);
+
+    /// <summary>A price of the history with its rate, for a rate may be all that a write changed: "10,00 USD · kur 41,5".</summary>
+    public static string KeptPriceText(decimal? price, string? currency, decimal? rate) =>
+        KeptPriceText(price, currency) + (price is not null && rate is { } known ? $" · kur {Rate(known)}" : string.Empty);
+
+    /// <summary>What a write of the price replaced: a price at several rates says so.</summary>
+    public static string PreviousText(SalePriceChange change) => 
+        KeptPriceText(change.PreviousUnitPrice, change.PreviousCurrency, change.PreviousRate) + (change.HadDifferentRates ? " · farklı kurlar" : string.Empty);
+
+    /// <summary>The rates that are written for the sale in <paramref name="currency"/>; null when none is.</summary>
+    public static IReadOnlyList<decimal?>? WrittenRates(SalePriceDetail sale, string currency) =>
+        sale.Rates.FirstOrDefault(r => r.Currency == currency && r.Rates.Any(each => each is not null))?.Rates;
+
+    /// <summary>What stands in the place of the rate box's own number: that the lines have different rates, or the written one while the box is empty.</summary>
+    public static string? WrittenRatesText(SalePriceDetail sale, string currency, decimal? rate) => WrittenRates(sale, currency) switch
+    {
+        null => null,
+        { Count: > 1 } rates => $"Satırların kuru farklı: {DeliveryNoteTexts.Rates(rates)}. Yazacağınız kur hepsinin yerine geçer.",
+        var one => rate is null ? $"Yazılmış kur: {DeliveryNoteTexts.Rates(one)}" : null,
+    };
+
+    /// <summary>
+    /// Whether saving now would empty written rates without the user having said so: the box is empty because the lines have different
+    /// rates (the server refuses that too) or another currency was chosen meanwhile, not because the user <paramref name="touched"/> it.
+    /// </summary>
+    public static bool EmptiesRates(SalePriceDetail sale, string currency, decimal? rate, bool touched) =>
+        rate is null && WrittenRates(sale, currency) is not null && (!touched || sale.Rate is null);
+
+    public static readonly ApiResult RateNeeded = new()
+    {
+        Errors = [RateNeededMessage], Fields = new Dictionary<string, IReadOnlyList<string>> { ["rate"] = [RateNeededMessage] },
+    };
+
+    private const string RateNeededMessage = "Yazılmış kurlar silinmesin diye kaydedilmedi; kuru yazın.";
+
+    /// <summary>A write of the exchange rate alone in the history: "Kur (USD): 40 → 41,5".</summary>
+    public static string RateChangeText(SalePriceChange change) =>
+        $"Kur ({change.Currency}): {(change.PreviousCurrency is null ? "farklı kurlar" : RateOrNone(change.PreviousRate))} → {RateOrNone(change.Rate)}";
+
+    private static string RateOrNone(decimal? rate) => rate is { } known ? Rate(known) : "yok";
+
+    /// <summary>The rates beside a price of the slip: "kur 41,5", or each with its currency; empty when there is none to show.</summary>
+    public static string RatesText(DeliveryNoteLine line) => string.Join(" · ", line.Rates.Where(r => r.IsWritten)
+        .Select(r => $"{(line.Rates.Count > 1 ? r.Currency + " " : string.Empty)}{(r is { Rate: null, Lacks: false } ? string.Empty : "kur ")}{DeliveryNoteTexts.Rate(r)}"));
 
     /// <summary>
     /// What the button beside a written price says: who may write it corrects it, the others see its history when there is

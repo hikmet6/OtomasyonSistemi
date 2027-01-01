@@ -146,7 +146,7 @@ public sealed class PermissionTests(OtomasyonApiFactory factory) : IClassFixture
         string[] expected =
             [IdentityPermissions.UsersManage, IdentityPermissions.RolesManage, IdentityPermissions.UsersView, IdentityPermissions.Login,
              IdentityPermissions.DevicesView, IdentityPermissions.DevicesManage,
-             OrganizationPermissions.BranchesView, OrganizationPermissions.BranchesManage,
+             OrganizationPermissions.BranchesView, OrganizationPermissions.BranchesManage, OrganizationPermissions.RatesManage, OrganizationPermissions.CompanyManage,
              PartiesPermissions.PartiesView, PartiesPermissions.PartiesDetails, PartiesPermissions.PartiesManage,
              CatalogPermissions.ProductsView, CatalogPermissions.ProductsManage, CatalogPermissions.DefinitionsManage, CatalogPermissions.PriceView,
              CatalogPermissions.EquivalenceView, CatalogPermissions.EquivalenceManage, CatalogPermissions.EquivalenceExceptionsManage,

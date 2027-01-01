@@ -18,7 +18,7 @@ internal sealed record SalePriceWritten(SalePriceDetail Detail, Guid BranchId);
 /// a write adds a correction with the next sequence, and the price that stands is the latest one. The caller must see (read)
 /// or operate at (write) the location of the movement.
 /// </summary>
-internal sealed class SalePriceService(
+internal sealed partial class SalePriceService(
     InventoryDbContext db,
     BinAccess access,
     StockOperations operations,
@@ -60,7 +60,8 @@ internal sealed class SalePriceService(
     /// <summary>
     /// Writes the price: (1) never empty, by the currency rules; (2) the sale (404) where the caller operates (403), not
     /// reversed (400); (3) a unit of the card, the price turned into one per base unit; (4) the sequence the caller read must
-    /// still stand (409); (5) the permission for an empty or a written price (403); (6) the correction added, the unique
+    /// still stand (409); (5) the permission for an empty or a written price (403); (6) no written rate emptied that the caller
+    /// could not see (400); (7) the correction added, the unique
     /// sequence turning a concurrent write of the same sequence into a conflict.
     /// </summary>
     public async Task<(SalePriceWritten? Value, OperationProblem? Problem)> WriteAsync(
@@ -125,25 +126,16 @@ internal sealed class SalePriceService(
             return (new SalePriceWritten(await DetailAsync(sale, cancellationToken), sale.BranchId), null);
         }
 
-        var had = current.UnitPrice is not null;
-        db.SalePriceCorrections.Add(new SalePriceCorrection
+        if (SalePriceRules.EmptiedUnseen(current, sale.Price.Rates, wanted) is { } unseen)
         {
-            Id = Guid.CreateVersion7(),
-            CompanyId = await company.GetCompanyIdAsync(cancellationToken),
-            MovementId = movementId,
-            ProductId = productId,
-            Sequence = current.Sequence + 1,
-            UnitPrice = wanted.UnitPrice!.Value,
-            Currency = wanted.Currency!,
-            Rate = wanted.Rate,
-            PreviousUnitPrice = current.UnitPrice,
-            PreviousCurrency = had ? current.Currency ?? CurrencyRules.Default : null,
-            PreviousRate = had ? current.Rate : null,
-            EnteredFactor = SplitFactor(sale.Lines, units),
-            Note = note,
-            CreatedAt = clock.GetUtcNow(),
-            CreatedBy = user.UserId,
-        });
+            return (null, OperationProblem.Invalid("rate", SalePriceRules.RateNeededMessage(unseen)));
+        }
+
+        // Only another rate: the price is not written again, so no amount moves by what a price per base unit rounds away.
+        var companyId = await company.GetCompanyIdAsync(cancellationToken);
+        db.SalePriceCorrections.Add(current.UnitPrice == basePrice && CurrencyRules.Normalize(current.Currency) == wanted.Currency
+            ? RateAlone(companyId, movementId, productId, current.Sequence + 1, sale.Price.Rates.Single(r => r.Currency == wanted.Currency), wanted.Rate, note)
+            : Correction(companyId, movementId, productId, current, wanted, SplitFactor(sale.Lines, units), note));
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -158,6 +150,49 @@ internal sealed class SalePriceService(
         (sale, problem) = await FindAsync(movementId, productId, access.CanOperateAsync, cancellationToken);
         return problem is not null ? (null, problem) : (new SalePriceWritten(await DetailAsync(sale!, cancellationToken), sale!.BranchId), null);
     }
+
+    /// <summary>The row that puts <paramref name="wanted"/> in the place of <paramref name="current"/>.</summary>
+    private SalePriceCorrection Correction(
+        Guid companyId, Guid movementId, Guid productId, SalePrice current, SalePrice wanted, decimal? enteredFactor, string? note)
+    {
+        var had = current.UnitPrice is not null;
+        return new SalePriceCorrection
+        {
+            Id = Guid.CreateVersion7(),
+            CompanyId = companyId,
+            MovementId = movementId,
+            ProductId = productId,
+            Sequence = current.Sequence + 1,
+            UnitPrice = wanted.UnitPrice!.Value,
+            Currency = wanted.Currency!,
+            Rate = wanted.Rate,
+            PreviousUnitPrice = current.UnitPrice,
+            PreviousCurrency = had ? current.Currency ?? CurrencyRules.Default : null,
+            PreviousRate = had ? current.Rate : null,
+            EnteredFactor = enteredFactor,
+            Note = note,
+            CreatedAt = clock.GetUtcNow(),
+            CreatedBy = user.UserId,
+        };
+    }
+
+    /// <summary>The row that writes the exchange rate of a currency in the place of <paramref name="standing"/> and no price.</summary>
+    private SalePriceCorrection RateAlone(Guid companyId, Guid movementId, Guid productId, int sequence, SaleRate standing, decimal? rate, string? note) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        CompanyId = companyId,
+        MovementId = movementId,
+        ProductId = productId,
+        Sequence = sequence,
+        RateOnly = true,
+        Currency = standing.Currency,
+        Rate = rate,
+        PreviousCurrency = standing.Standing.Count == 1 ? standing.Currency : null,
+        PreviousRate = standing.Rate,
+        Note = note,
+        CreatedAt = clock.GetUtcNow(),
+        CreatedBy = user.UserId,
+    };
 
     /// <summary>
     /// The unit of the lines the ledger split over balances: they name it but not how many of it, so the reports need its
@@ -256,7 +291,16 @@ internal sealed class SalePriceService(
                     g.Sum(l => l.Quantity)))],
             [.. sale.Price.Corrections.OrderByDescending(c => c.Sequence).Select(c => new SalePriceChange(
                 c.Sequence, c.UnitPrice, c.Currency, c.Rate, c.PreviousUnitPrice, c.PreviousCurrency, c.PreviousRate, c.Note, c.CreatedAt,
-                c.CreatedBy is { } by ? names.GetValueOrDefault(by)?.FullName : null))],
-            [.. units.OrderByDescending(u => u.IsBase).ThenBy(u => u.Factor).Select(u => new ProductFormUnit(u.UnitId, u.Name, u.Factor))]);
+                c.CreatedBy is { } by ? names.GetValueOrDefault(by)?.FullName : null)
+                {
+                    RateOnly = c.RateOnly,
+                    HadDifferentRates = !c.RateOnly && c.PreviousCurrency is not null
+                        && SalePriceRules.Rates(sale.Price.Written, SalePriceReader.Of(sale.Price.Corrections.Where(before => before.Sequence < c.Sequence)))
+                            .Any(r => r.Standing.Count > 1),
+                })],
+            [.. units.OrderByDescending(u => u.IsBase).ThenBy(u => u.Factor).Select(u => new ProductFormUnit(u.UnitId, u.Name, u.Factor))])
+        {
+            Rates = [.. sale.Price.Rates.Select(r => new SaleStandingRates(r.Currency, r.Standing))],
+        };
     }
 }

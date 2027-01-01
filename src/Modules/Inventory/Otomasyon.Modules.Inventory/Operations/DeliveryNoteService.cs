@@ -9,9 +9,13 @@ using Otomasyon.Modules.Parties.Contracts;
 
 namespace Otomasyon.Modules.Inventory.Operations;
 
-/// <summary>What of the slips a list or an export asks for; <see cref="Source"/> is "order", "counter" or empty for both.</summary>
+/// <summary>
+/// What of the slips a list or an export asks for; <see cref="Source"/> is "order", "counter" or empty for both. <see cref="MissingRate"/>:
+/// only those with a foreign price without an exchange rate, for a user who may see prices.
+/// </summary>
 internal sealed record DeliveryNoteFilter(
-    Guid? BranchId = null, Guid? PartyId = null, Guid? OrderId = null, string? Source = null, string? Q = null, DateOnly? From = null, DateOnly? To = null);
+    Guid? BranchId = null, Guid? PartyId = null, Guid? OrderId = null, string? Source = null, string? Q = null, DateOnly? From = null, DateOnly? To = null,
+    bool MissingRate = false);
 
 /// <summary>
 /// Teslim Fişleri (T2-04, K13, K14): the slips at the locations the caller may see. A slip is only written with its movement
@@ -36,6 +40,8 @@ internal sealed class DeliveryNoteService(
     public const string NotFoundMessage = "Teslim fişi bulunamadı.";
 
     public const string NoAccessMessage = "Bu lokasyonun teslim fişlerini görme yetkiniz yok.";
+
+    public const string NoPriceMessage = "Kuru girilmemiş fişleri süzmek için satış fiyatını görme yetkisi gerekir.";
 
     public async Task<(DeliveryNoteList? Value, OperationProblem? Problem)> ListAsync(
         DeliveryNoteFilter filter, int? skip, int? take, CancellationToken cancellationToken)
@@ -96,7 +102,7 @@ internal sealed class DeliveryNoteService(
             && (await salePrices.StatesAsync(note.MovementId, cancellationToken)).Value is { } states)
         {
             var byProduct = states.ToDictionary(s => s.ProductId);
-            lines = [.. lines.Select(l => byProduct.GetValueOrDefault(l.ProductId) is { } state ? l with { CanWritePrice = state.CanWrite, IsPriceCorrected = state.IsCorrected } : l)];
+            lines = [.. lines.Select(l => byProduct.GetValueOrDefault(l.ProductId) is { } state ? l with { CanWritePrice = state.CanWrite, IsPriceCorrected = state.IsCorrected, CanWriteRate = l.CanWriteRate && state.CanWrite } : l)];
         }
 
         return (new DeliveryNoteDetail(header, branch?.Name ?? header.BranchCode, cancelledAt, lines)
@@ -134,6 +140,17 @@ internal sealed class DeliveryNoteService(
         }
 
         var query = db.DeliveryNotes.AsNoTracking().Where(n => visible.Contains(n.BranchId));
+        if (filter.MissingRate)
+        {
+            if (!await operations.MayAsync(InventoryPermissions.PriceView))
+            {
+                return (null, new OperationProblem(StatusCodes.Status403Forbidden, NoPriceMessage));
+            }
+
+            var lacking = db.LackingRate();
+            query = query.Where(n => lacking.Contains(n.MovementId));
+        }
+
         if (filter.BranchId is { } branch)
         {
             query = query.Where(n => n.BranchId == branch);
@@ -187,9 +204,10 @@ internal sealed class DeliveryNoteService(
         }
 
         var movementIds = notes.Select(n => n.MovementId).ToList();
-        var reversed = (await db.StockMovements.AsNoTracking()
-            .Where(m => m.ReversesMovementId != null && movementIds.Contains(m.ReversesMovementId.Value))
-            .Select(m => m.ReversesMovementId!.Value).ToListAsync(cancellationToken)).ToHashSet();
+        var reversed = await ReversedAsync(movementIds, cancellationToken);
+        HashSet<Guid> lacking = await operations.MayAsync(InventoryPermissions.PriceView)
+            ? [.. await db.LackingRate().Where(id => movementIds.Contains(id)).Distinct().ToListAsync(cancellationToken)]
+            : [];
         var products = await db.StockMovementLines.AsNoTracking().Where(l => movementIds.Contains(l.MovementId))
             .GroupBy(l => l.MovementId)
             .Select(g => new { g.Key, Count = g.Select(l => l.ProductId).Distinct().Count() })
@@ -209,9 +227,18 @@ internal sealed class DeliveryNoteService(
                 n.PartyId, party?.Code ?? string.Empty, party?.Name ?? string.Empty,
                 n.OrderId, n.OrderId is { } orderId ? orders.GetValueOrDefault(orderId) : null,
                 n.MovementId, n.ReceivedBy, n.CreatedAt, n.CreatedBy is { } by ? names.GetValueOrDefault(by)?.FullName : null,
-                reversed.Contains(n.MovementId), products.GetValueOrDefault(n.MovementId));
+                reversed.Contains(n.MovementId), products.GetValueOrDefault(n.MovementId))
+            {
+                LacksRate = lacking.Contains(n.MovementId),
+            };
         })];
     }
+
+    /// <summary>Which of these movements were undone.</summary>
+    private async Task<HashSet<Guid>> ReversedAsync(IReadOnlyCollection<Guid> movementIds, CancellationToken cancellationToken) =>
+        [.. await db.StockMovements.AsNoTracking()
+            .Where(m => m.ReversesMovementId != null && movementIds.Contains(m.ReversesMovementId.Value))
+            .Select(m => m.ReversesMovementId!.Value).ToListAsync(cancellationToken)];
 
     /// <summary>What these movements gave out, per product in the order written, with the price that stands when the caller may see prices.</summary>
     private async Task<Dictionary<Guid, List<DeliveryNoteLine>>> LinesAsync(IReadOnlyCollection<Guid> movementIds, CancellationToken cancellationToken)
@@ -231,6 +258,7 @@ internal sealed class DeliveryNoteService(
         var prices = await operations.MayAsync(InventoryPermissions.PriceView)
             ? await SalePriceReader.ReadAsync(db, catalog, movementIds, cancellationToken)
             : null;
+        var reversed = prices is null ? [] : await ReversedAsync(movementIds, cancellationToken);
 
         return rows.GroupBy(r => r.MovementId).ToDictionary(m => m.Key, m => m
             .GroupBy(r => r.ProductId)
@@ -255,12 +283,17 @@ internal sealed class DeliveryNoteService(
                     return line;
                 }
 
+                var undone = reversed.Contains(m.Key);
+                DeliveryNoteRate[] rates = [.. price.Rates.Select(r => new DeliveryNoteRate(r.Currency, undone ? r.OnlyWritten : r.Rate, r.Lacks && !undone, r.IsWritten))];
                 return line with
                 {
                     UnitPrice = price.Current.UnitPrice,
                     Currency = price.Current.UnitPrice is null ? null : price.Current.Currency,
-                    Rate = price.Current.Rate,
+                    Rate = rates is [var only] ? only.Rate : null,
+                    Rates = rates,
                     HasMixedPrices = price.IsMixed,
+                    PriceSequence = price.Current.Sequence,
+                    CanWriteRate = price.Rates.Count > 0,
                 };
             })
             .ToList());

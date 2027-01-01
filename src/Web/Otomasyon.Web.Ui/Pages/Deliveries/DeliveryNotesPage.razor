@@ -49,6 +49,9 @@
     <FacetChip T="DeliveryNoteSource" Value="DeliveryNoteSource.Order">@DeliveryNoteTexts.OfOrder</FacetChip>
     <FacetChip T="DeliveryNoteSource" Value="DeliveryNoteSource.Counter">@DeliveryNoteTexts.Counter</FacetChip>
 </FacetChips>
+<AuthorizeView Policy="@(PermissionPolicy.Prefix + InventoryPermissions.PriceView)">
+    <MudSwitch T="bool" Value="missingRate" ValueChanged="MissingRateChangedAsync" Color="Color.Primary" Label="Kuru girilmemiş" Class="mb-2" />
+</AuthorizeView>
 
 @if (paged.Error is not null)
 {
@@ -75,6 +78,10 @@
                 @if (context.IsCancelled)
                 {
                     <MudChip T="string" Size="Size.Small" Color="Color.Error" Class="ml-1">@DeliveryNoteTexts.Cancelled</MudChip>
+                }
+                @if (context.LacksRate)
+                {
+                    <NoRateChip />
                 }
             </div>
         </MudTd>
@@ -106,10 +113,11 @@
     private DateTime? from;
     private DateTime? to;
     private DeliveryNoteSource source;
+    private bool missingRate;
     private LivePagedList<DeliveryNoteItem, DeliveryNoteList> paged = null!;
     private LiveRefresher? live;
 
-    private DeliveryNoteQuery Query(int skip) => new(branchId, customer?.Id, source, code, Day(from), Day(to), skip, PageSize);
+    private DeliveryNoteQuery Query(int skip) => new(branchId, customer?.Id, source, code, Day(from), Day(to), skip, PageSize, missingRate);
 
     private static DateOnly? Day(DateTime? value) => value is { } day ? DateOnly.FromDateTime(day) : null;
 
@@ -157,6 +165,12 @@
     private async Task ToChangedAsync(DateTime? value)
     {
         to = value;
+        await paged.LoadAsync();
+    }
+
+    private async Task MissingRateChangedAsync(bool value)
+    {
+        missingRate = value;
         await paged.LoadAsync();
     }
 

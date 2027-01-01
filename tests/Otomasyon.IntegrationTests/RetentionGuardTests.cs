@@ -8,6 +8,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Inventory.Persistence;
 using Otomasyon.Modules.Inventory.Retention;
 using Otomasyon.Modules.Jobs.Contracts;
+using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -29,7 +30,7 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         "inventory.Reservations", "inventory.CustomerOrderLines", "inventory.CustomerOrderEvents", "inventory.ProductAllocations",
         "inventory.PickLists", "inventory.PickListLines", "inventory.PickListPicks", "inventory.PutawayLists", "inventory.PutawayListLines",
         "catalog.Products", "parties.Parties", "crm.Contacts", "crm.Activities",
-        "crm.Quotes", "crm.QuoteRevisions", "crm.QuoteLines", "crm.QuoteEvents", "crm.QuoteOrders", "crm.QuoteOrderLines",
+        "crm.Quotes", "crm.QuoteRevisions", "crm.QuoteLines", "crm.QuoteEvents", "crm.QuoteOrders", "crm.QuoteOrderLines", "org.GeneralRates",
     ];
 
     /// <summary>No record of stock, sales, purchases or counts: the catalog's lists, people and rights, places, the jobs themselves and the migrations.</summary>
@@ -43,7 +44,7 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         "identity.AspNetRoleClaims", "identity.AspNetRoles", "identity.AspNetUserClaims", "identity.AspNetUserLogins", "identity.AspNetUserRoles",
         "identity.AspNetUsers", "identity.AspNetUserTokens", "identity.BranchAccess", "identity.Permissions", "identity.RegisteredDevices",
         "identity.RegisteredDeviceUsers", "identity.RolePermissions", "identity.UserFavorites", "identity.UserPermissions",
-        "inventory.Bins", "inventory.StockReasons", "inventory.StorageConditions", "org.Branches", "org.Companies",
+        "inventory.Bins", "inventory.StockReasons", "inventory.StorageConditions", "org.Branches", "org.Companies", "org.CompanyLogos", "org.CompanyProfiles",
         "jobs.JobRuns", "jobs.JobSchedules",
         "crm.QuoteSettings",
         "catalog.__EFMigrationsHistory", "crm.__EFMigrationsHistory", "identity.__EFMigrationsHistory", "inventory.__EFMigrationsHistory", "jobs.__EFMigrationsHistory",
@@ -169,6 +170,8 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         await PricesAsync(world);
         await SurplusAsync();
         await CompanyCardAsync(world);
+        using var rate = await admin.PostAsJsonAsync("/api/general-rates", new EnterGeneralRateRequest(Key, "USD", 41.2m), Ct);
+        rate.EnsureSuccessStatusCode();
         await ShelvesAsync(world);
 
         var (_, first, _) = await world.PickedOrderAsync(2, 2);

@@ -1,0 +1,155 @@
+@page "/genel-kur"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + OrganizationPermissions.RatesManage)]
+@inject IGeneralRatesClient Client
+@inject UnreadNumbers Unread
+@inject ISnackbar Snackbar
+@inject TimeProvider Clock
+
+<PageTitle>@GeneralRateTexts.Title</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-3">@GeneralRateTexts.Title</MudText>
+<MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+    Kur yazılan formlarda bu kur önerilir; isteyen elle başka kur yazar. Kur değişmediyse de günün kuru olarak yeniden kaydedin.
+    Yazılmış belgelerin kuru değişmez. Yanlış girilen kurun yerine doğrusunu girin.
+</MudAlert>
+
+<MudGrid Spacing="2" Class="mb-3">
+    @foreach (var form in forms)
+    {
+        <MudItem @key="form" xs="12" sm="6">
+            <CascadingValue Name="@UnreadNumbers.Part" Value="form" IsFixed="true">
+                <MudPaper Outlined="true" Class="pa-3">
+                    <MudText Typo="Typo.h6">@form.Currency</MudText>
+                    @if (newest.FirstOrDefault(r => r.Currency == form.Currency) is { } last)
+                    {
+                        <MudText Typo="Typo.body2"><b>@GeneralRateTexts.Rate(last.Rate)</b> · @OperationTexts.Time(last.EnteredAt) · @(last.EnteredByName ?? "—")</MudText>
+                        @if (!GeneralRateTexts.IsToday(last.EnteredAt, Clock.GetUtcNow()))
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block">@GeneralRateTexts.NotToday</MudText>
+                        }
+                    }
+                    else if (history.Error is null && !history.Loading)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Henüz girilmedi.</MudText>
+                    }
+                    <MudStack Row="true" AlignItems="AlignItems.Start" Class="mt-2">
+                        <NumberBox @bind-Value="form.Rate" Label="@($"Kur (1 {form.Currency} kaç TL)")" DotIsDecimal="true" Min="0" HideSpinButtons="true" Immediate="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="form.Busy"
+                                   Error="@(form.RateError is not null)" ErrorText="@form.RateError" Validation="@FieldMessage.Keep(() => form.RateError)" />
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target mt-1" Disabled="@(form.Busy || form.Rate is null)" OnClick="() => SaveAsync(form)">Kaydet</MudButton>
+                    </MudStack>
+                    @if (form.FoundFrom is { } found)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2" role="alert">
+                            Bu kur @OperationTexts.Time(found) tarihinde kaydedilmişti. Bugünün kuru olarak da yazmak için yeniden "Kaydet"e basın.
+                        </MudAlert>
+                    }
+                    @if (OperationTexts.OtherErrors(form.Failure, ["rate"]) is { Count: > 0 } others)
+                    {
+                        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2" role="alert">@string.Join(" ", others)</MudAlert>
+                    }
+                </MudPaper>
+            </CascadingValue>
+        </MudItem>
+    }
+</MudGrid>
+
+<MudText Typo="Typo.h6" Class="mb-1">Geçmiş</MudText>
+@if (history.Error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2" role="alert">@history.Error</MudAlert>
+}
+@if (history.Loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+@if (history.Items.Count > 0)
+{
+    <MudTable Items="history.Items" T="GeneralRateEntry" Dense="true" Hover="true" Breakpoint="Breakpoint.Sm" Outlined="true" Elevation="0">
+        <HeaderContent>
+            <MudTh>Zaman</MudTh>
+            <MudTh>Para birimi</MudTh>
+            <MudTh>Kur</MudTh>
+            <MudTh>Kim</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Zaman">@OperationTexts.Time(context.EnteredAt)</MudTd>
+            <MudTd DataLabel="Para birimi">@context.Currency</MudTd>
+            <MudTd DataLabel="Kur">@GeneralRateTexts.Rate(context.Rate)</MudTd>
+            <MudTd DataLabel="Kim">@(context.EnteredByName ?? "—")</MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+else if (!history.Loading && history.Error is null)
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">Henüz kur girilmedi.</MudText>
+}
+@if (history.HasMore)
+{
+    <MudButton Variant="Variant.Text" Color="Color.Primary" Class="touch-target mt-1" Disabled="history.Loading" OnClick="history.MoreAsync">Daha fazla göster</MudButton>
+}
+
+@code {
+    private const int PageSize = 20;
+
+    private readonly List<RateForm> forms = [.. GeneralRateCurrencies.All.Select(c => new RateForm(c))];
+    private IReadOnlyList<GeneralRateEntry> newest = [];
+    private LivePagedList<GeneralRateEntry, GeneralRateHistory> history = null!;
+
+    protected override Task OnInitializedAsync()
+    {
+        history = new(PageSize, skip => Client.GetHistoryAsync(skip, PageSize), page => (page.Items, page.Total), entry => (entry.Currency, entry.EnteredAt), StateHasChanged, page => newest = page?.Newest ?? newest);
+        return history.LoadAsync();
+    }
+
+    private async Task SaveAsync(RateForm form)
+    {
+        if (await Unread.StopAsync(null, form) || form.Busy)
+        {
+            return;
+        }
+
+        (form.Busy, form.Failure, form.FoundFrom) = (true, null, null);
+        var request = new EnterGeneralRateRequest(null, form.Currency, form.Rate);
+        var result = await Client.EnterAsync(request with { IdempotencyKey = form.Keys.KeyFor(request) });
+        form.Busy = false;
+        if (!result.Succeeded)
+        {
+            form.Failure = result;
+            return;
+        }
+
+        form.Keys.Succeeded();
+        if (result.Value is { } written && !GeneralRateTexts.IsToday(written.EnteredAt, Clock.GetUtcNow()))
+        {
+            // The answer of an earlier day was lost and the same press found its entry: today has no rate yet, so the box stays.
+            form.FoundFrom = written.EnteredAt;
+        }
+        else
+        {
+            form.Rate = null;
+            Snackbar.Add($"{form.Currency} kuru kaydedildi.", Severity.Success);
+        }
+
+        await history.LoadAsync();
+    }
+
+    /// <summary>The box of one currency; each is saved by itself.</summary>
+    private sealed class RateForm(string currency)
+    {
+        public string Currency { get; } = currency;
+
+        public decimal? Rate { get; set; }
+
+        public bool Busy { get; set; }
+
+        public ApiResult? Failure { get; set; }
+
+        /// <summary>When the entry was made that the last press only found again; null when it wrote one of today.</summary>
+        public DateTimeOffset? FoundFrom { get; set; }
+
+        public IdempotencyKeyHolder Keys { get; } = new();
+
+        public string? RateError => OperationTexts.FieldError(Failure, "rate");
+    }
+}

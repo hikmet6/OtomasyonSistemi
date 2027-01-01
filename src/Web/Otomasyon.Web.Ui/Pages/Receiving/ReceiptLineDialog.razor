@@ -3,6 +3,7 @@
 @inject ICatalogClient Catalog
 @inject IDialogService Dialogs
 @inject UnreadNumbers Unread
+@inject GeneralRateReader Rates
 
 @* A receipt line (T2-01, K3..K5): the product, what the supplier's document says, and what was counted, sound and
    damaged, in the card's base unit. The storage condition and the lot only where the card keeps them; the purchase price
@@ -82,19 +83,15 @@
                                Validation="@FieldMessage.Keep(() => Field("unitPrice"))" />
                 </MudItem>
                 <MudItem xs="6" sm="3">
-                    <MudSelect T="string" @bind-Value="currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense">
-                        @foreach (var currencyCode in OperationTexts.Currencies)
-                        {
-                            <MudSelectItem T="string" Value="@currencyCode">@currencyCode</MudSelectItem>
-                        }
-                    </MudSelect>
+                    <CurrencySelect @bind-Currency="currency" EmptyRate="() => rate = null" />
                 </MudItem>
                 @if (currency != "TRY")
                 {
                     <MudItem xs="6" sm="4">
-                        <NumberBox @bind-Value="rate" Label="Kur" DotIsDecimal="true" Min="0" HideSpinButtons="true"
+                        <NumberBox @key="currency" @bind-Value="rate" Label="Kur" DotIsDecimal="true" Min="0" HideSpinButtons="true"
                                    Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(Field("rate") is not null)" ErrorText="@Field("rate")"
                                    Validation="@FieldMessage.Keep(() => Field("rate"))" />
+                        <RateSuggestion Rates="Rates" Currency="@currency" Value="rate" OnUse="value => rate = value" />
                     </MudItem>
                 }
             }

@@ -11,6 +11,9 @@ namespace Otomasyon.Modules.Inventory.Operations;
 internal sealed record SaleProductPrice(
     SalePrice Current, IReadOnlyList<SaleLinePrice> Written, IReadOnlyList<SalePriceCorrection> Corrections)
 {
+    /// <summary>The exchange rates that stand, one entry for each foreign currency.</summary>
+    public IReadOnlyList<SaleRate> Rates { get; } = SalePriceRules.Rates(Written, SalePriceReader.Of(Corrections));
+
     public bool HasPrice => Corrections.Count > 0 || Written.Any(l => l.UnitPrice is not null);
 
     /// <summary>The lines carry different prices and no correction has replaced them.</summary>
@@ -54,7 +57,7 @@ internal static class SalePriceReader
                         l.UnitPrice, l.PriceCurrency, l.PriceRate, Factor(l.ProductId, l.Quantity, l.EnteredQuantity, l.EnteredUnitId), l.Quantity)).ToList();
                     var corrected = corrections[g.Key].ToList();
                     return new SaleProductPrice(
-                        SalePriceRules.Current(written, [.. corrected.Select(c => new SalePrice(c.UnitPrice, c.Currency, c.Rate, c.Sequence))]),
+                        SalePriceRules.Current(written, Of(corrected)),
                         written,
                         corrected);
                 });
@@ -64,6 +67,36 @@ internal static class SalePriceReader
             : entered is > 0m ? quantity / entered.Value
             : units.GetValueOrDefault(productId)?.GetValueOrDefault(unit, 1m) ?? 1m;
     }
+
+    /// <summary>
+    /// The movements that still count with a price that stands in a foreign currency and has no exchange rate, one entry for each such
+    /// line or correction: <see cref="SalePriceRules.Rates"/> in SQL, for the list of slips, its filter and its file.
+    /// </summary>
+    public static IQueryable<Guid> LackingRate(this InventoryDbContext db)
+    {
+        var all = db.SalePriceCorrections.AsNoTracking();
+        var prices = all.Where(c => !c.RateOnly);
+        var alone = all.Where(c => c.RateOnly);
+        var written = db.StockMovementLines.AsNoTracking()
+            .Where(l => l.UnitPrice != null && l.PriceCurrency != null && l.PriceCurrency != "" && l.PriceCurrency != CurrencyRules.Default
+                && !prices.Any(p => p.MovementId == l.MovementId && p.ProductId == l.ProductId)
+                && (l.PriceRate == null || alone.Any(c => c.MovementId == l.MovementId && c.ProductId == l.ProductId && c.Currency == l.PriceCurrency))
+                && !alone.Any(c => c.MovementId == l.MovementId && c.ProductId == l.ProductId && c.Currency == l.PriceCurrency && c.Rate != null
+                    && !alone.Any(later => later.MovementId == c.MovementId && later.ProductId == c.ProductId && later.Currency == c.Currency && later.Sequence > c.Sequence)))
+            .Select(l => l.MovementId);
+        var corrected = prices
+            .Where(p => p.Currency != CurrencyRules.Default
+                && !prices.Any(later => later.MovementId == p.MovementId && later.ProductId == p.ProductId && later.Sequence > p.Sequence)
+                && (p.Rate == null || alone.Any(c => c.MovementId == p.MovementId && c.ProductId == p.ProductId && c.Currency == p.Currency && c.Sequence > p.Sequence))
+                && !alone.Any(c => c.MovementId == p.MovementId && c.ProductId == p.ProductId && c.Currency == p.Currency && c.Sequence > p.Sequence && c.Rate != null
+                    && !alone.Any(later => later.MovementId == c.MovementId && later.ProductId == c.ProductId && later.Currency == c.Currency && later.Sequence > c.Sequence)))
+            .Select(p => p.MovementId);
+        return written.Concat(corrected).Where(id => !db.StockMovements.Any(m => m.ReversesMovementId == id));
+    }
+
+    /// <summary>The stored writes as the rules read them.</summary>
+    public static IReadOnlyCollection<SaleCorrection> Of(IEnumerable<SalePriceCorrection> corrections) =>
+        [.. corrections.Select(c => new SaleCorrection(c.Sequence, c.UnitPrice, c.Currency, c.Rate, c.RateOnly))];
 
     /// <summary>The price of a product of a movement in what <see cref="ReadAsync"/> read; none when it is not in it.</summary>
     public static SaleProductPrice Of(

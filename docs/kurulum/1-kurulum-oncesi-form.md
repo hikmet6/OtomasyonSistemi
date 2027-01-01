@@ -21,7 +21,7 @@
 |---|---|
 | Alan adı | |
 | Sitenin adresi (`stok.` ile başlar) | |
-| Firma adı (teslim fişinde basılır, sonradan değiştiren ekran yok) | |
+| Firma adı (teslim fişinde basılır, sonradan Firma Bilgileri ekranında değişir) | |
 | İlk yöneticinin kullanıcı adı (Türkçe harf ve boşluk yok) | |
 | İlk yöneticinin adı soyadı | |
 | İkinci yöneticinin adı soyadı | |
@@ -57,4 +57,4 @@ Bu adresler iki işe yarar: sunucunun yönetimi yalnız bu yerlere açılır ve 
 | Satış personeli depoyu görebilir mi | **Evet** (depoda Görüntüle). Adları: |
 | Hareket geri alma yetkisi kimde olacak | |
 | Yalnız işyerinden girecek kişiler | |
-| Logo hazır mı (yoksa geçici simge kalır) | |
+| Telefon simgesi için logo dosyası hazır mı (yoksa geçici simge kalır; fişlerdeki logo Firma Bilgileri ekranından yüklenir) | |

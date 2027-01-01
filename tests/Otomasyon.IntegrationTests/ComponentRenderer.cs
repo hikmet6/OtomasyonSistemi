@@ -13,9 +13,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.JSInterop;
 using MudBlazor;
 using MudBlazor.Services;
+using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Web.Ui;
 using Otomasyon.Web.Ui.Auth;
+using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Operations;
+using Otomasyon.Web.Ui.Organization;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -44,6 +47,9 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
         services.AddScoped<UnreadNumbers>();
         services.AddSingleton<IJSRuntime, NoScripts>();
         services.AddSingleton<NavigationManager, NoNavigation>();
+        // The papers show the company's logo; there is none, a test about one gives its own client.
+        services.AddScoped<CompanyBrand>();
+        services.AddSingleton(Fake.Of<ICompanyClient>((_, _) => Task.FromResult<object>(ApiResult<CompanyDetails>.Success(new("Firma")))));
         add?.Invoke(services);
         return new ComponentRenderer(services.BuildServiceProvider());
     }
@@ -56,6 +62,8 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
         services.AddAuthorizationCore();
         services.AddOtomasyonUi();
         services.AddCascadingValue(_ => Task.FromResult(new AuthenticationState(user)));
+        // No general rate was entered; a test about them gives its own client.
+        services.AddSingleton(Fake.Of<IGeneralRatesClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<GeneralRateInfo>>.Success([]))));
         clients(services);
     });
 
@@ -334,5 +342,9 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
     private sealed class NoNavigation : NavigationManager
     {
         public NoNavigation() => Initialize("https://localhost/", "https://localhost/");
+
+        protected override void SetNavigationLockState(bool value)
+        {
+        }
     }
 }

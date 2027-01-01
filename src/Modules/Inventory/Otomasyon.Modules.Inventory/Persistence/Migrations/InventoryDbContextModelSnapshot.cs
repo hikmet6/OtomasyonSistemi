@@ -1565,10 +1565,14 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         .HasPrecision(18, 6)
                         .HasColumnType("decimal(18,6)");
 
+                    b.Property<bool>("RateOnly")
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<int>("Sequence")
                         .HasColumnType("int");
 
-                    b.Property<decimal>("UnitPrice")
+                    b.Property<decimal?>("UnitPrice")
                         .HasPrecision(22, 8)
                         .HasColumnType("decimal(22,8)");
 
@@ -1582,7 +1586,7 @@ namespace Otomasyon.Modules.Inventory.Persistence.Migrations
                         {
                             t.HasTrigger("TR_SalePriceCorrections_Immutable");
 
-                            t.HasCheckConstraint("CK_SalePriceCorrections_Values", "[Sequence] > 0 AND [UnitPrice] >= 0 AND ([EnteredFactor] IS NULL OR [EnteredFactor] > 0)");
+                            t.HasCheckConstraint("CK_SalePriceCorrections_Values", "[Sequence] > 0 AND (([RateOnly] = 0 AND [UnitPrice] IS NOT NULL AND [UnitPrice] >= 0) OR ([RateOnly] = 1 AND [UnitPrice] IS NULL)) AND ([EnteredFactor] IS NULL OR [EnteredFactor] > 0)");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);

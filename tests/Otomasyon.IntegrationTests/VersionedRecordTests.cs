@@ -2,6 +2,7 @@ using System.Text.Json;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 
 namespace Otomasyon.IntegrationTests;
@@ -26,6 +27,7 @@ public sealed class VersionedRecordTests
         [nameof(BaseCodeAliasSummary)] = v => new BaseCodeAliasSummary(Id, Id, "Rulman", "6806", "61806", BaseCodeAliasKind.Full, null, v),
         [nameof(BaseCodeRuleSummary)] = v => new BaseCodeRuleSummary(Id, Id, "Rulman", "68##", "618##", null, v),
         [nameof(EquivalenceOverrideSummary)] = v => new EquivalenceOverrideSummary(Id, Card, Card, EquivalenceOverrideKind.Equivalent, null, v),
+        [nameof(CompanyDetails)] = v => new CompanyDetails("Örnek", "Sanayi Mah.", Logo: new("ab", "image/png"), RowVersion: v),
         [nameof(PartySummary)] = v => new PartySummary(
             Id, "C-000001", "Çelik", PartyKind.Company, null, null, null, null, null, true, false, true, DateTimeOffset.UnixEpoch, null, v),
         [nameof(ContactInfo)] = v => new ContactInfo(Id, Id, "Ali Veli", null, null, null, null, null, true, v),

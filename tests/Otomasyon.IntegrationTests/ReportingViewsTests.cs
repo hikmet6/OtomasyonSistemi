@@ -262,8 +262,8 @@ public sealed class ReportingViewsTests(OtomasyonApiFactory factory) : IClassFix
             .ToList();
 
         Assert.Equal(3, lists.Count(list => list.SequenceEqual(purchase)));
-        Assert.Equal(1, lists.Count(list => list.SequenceEqual(sale)));
-        Assert.Equal(4, lists.Count);
+        Assert.Equal(2, lists.Count(list => list.SequenceEqual(sale))); // the price that stands and the rate written alone
+        Assert.Equal(5, lists.Count);
         // The report shows a sale price on exactly these kinds and on an internal use, which has no correction.
         Assert.Equal(sale, Enum.GetValues<MovementKind>().Where(MovementTexts.PriceIsSale).Except([MovementKind.InternalUse]).Select(k => (int)k).Order());
     }

@@ -1,5 +1,6 @@
 @inject IStockOperationsClient Operations
 @inject UnreadNumbers Unread
+@inject GeneralRateReader Rates
 
 @* Fiyatı düzelt (T2-04, K25): the sale price of a product of a written sale or delivery as it stands, its history (who, when,
    old, new, why), and a new price for whoever may write it now: an empty one with the price permission, a written one only
@@ -20,11 +21,11 @@
             <MudText Typo="Typo.subtitle1" Class="mb-2">
                 Geçerli fiyat: <b>@(shown.UnitPrice is null ? "girilmedi" : SalePriceScreen.KeptPriceText(shown.UnitPrice, shown.Currency))</b> (1 @shown.BaseUnitName)
             </MudText>
-            @if (shown is { Sequence: 0, Written.Count: > 1 })
+            @if (SalePriceScreen.SoldAt(shown) is { Count: > 1 } prices)
             {
                 <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
                     Bu satışta ürün farklı fiyatlarla yazıldı:
-                    @string.Join(", ", shown.Written.Select(w => $"{SalePriceScreen.KeptPriceText(w.UnitPrice, w.Currency)} / {w.UnitName}")).
+                    @string.Join(", ", prices.Select(w => $"{SalePriceScreen.KeptPriceText(w.UnitPrice, w.Currency)} / {w.UnitName}")).
                     Yazacağınız fiyat hepsinin yerine geçer.
                 </MudAlert>
             }
@@ -39,8 +40,15 @@
                             <tr>
                                 <td>@CountTexts.Moment(change.CreatedAt)</td>
                                 <td>@(change.CreatedByName ?? MovementTexts.None)</td>
-                                <td>@SalePriceScreen.KeptPriceText(change.PreviousUnitPrice, change.PreviousCurrency)</td>
-                                <td>@SalePriceScreen.KeptPriceText(change.UnitPrice, change.Currency)</td>
+                                @if (change.RateOnly)
+                                {
+                                    <td colspan="2">@SalePriceScreen.RateChangeText(change)</td>
+                                }
+                                else
+                                {
+                                    <td>@SalePriceScreen.PreviousText(change)</td>
+                                    <td>@SalePriceScreen.KeptPriceText(change.UnitPrice, change.Currency, change.Rate)</td>
+                                }
                                 <td>@change.Note</td>
                             </tr>
                         }
@@ -69,19 +77,20 @@
                         </MudItem>
                     }
                     <MudItem xs="6" sm="4">
-                        <MudSelect T="string" @bind-Value="currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense">
-                            @foreach (var choice in OperationTexts.Currencies)
-                            {
-                                <MudSelectItem T="string" Value="@choice">@choice</MudSelectItem>
-                            }
-                        </MudSelect>
+                        <CurrencySelect @bind-Currency="currency" EmptyRate="() => rate = null" />
                     </MudItem>
                     @if (currency != OperationTexts.DefaultCurrency)
                     {
                         <MudItem xs="12" sm="4">
-                            <NumberBox @bind-Value="rate" Label="Kur (isteğe bağlı)" DotIsDecimal="true" Min="0" HideSpinButtons="true"
+                            <NumberBox @key="currency" Value="rate" ValueChanged="RateTyped" Label="Kur (isteğe bağlı)" DotIsDecimal="true" Min="0" HideSpinButtons="true" Immediate="true"
                                        Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(Field("rate") is not null)" ErrorText="@Field("rate")"
                                        Validation="@FieldMessage.Keep(() => Field("rate"))" />
+                            @if (SalePriceScreen.WrittenRatesText(shown, currency, rate) is { } standing)
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block">@standing</MudText>
+                            }
+                            <RateSuggestion Rates="Rates" Currency="@currency" Value="rate" OnUse="value => RateTyped(value)" Disabled="busy" OnPrefill="value => rate = value"
+                                            Prefills="() => !busy && !rateTouched && !shown.Rates.Any(r => r.Rates.Any(each => each is not null)) && !Unread.Any(MudDialog)" />
                         </MudItem>
                     }
                     <MudItem xs="12">
@@ -126,6 +135,8 @@
     [Parameter, EditorRequired]
     public Guid ProductId { get; set; }
 
+    private static readonly DialogOptions opened = new() { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true };
+
     private static readonly string[] boxes = ["unitPrice", "unitId", "rate", "note"];
 
     private SalePriceDetail? detail;
@@ -137,6 +148,10 @@
 
     private string currency = OperationTexts.DefaultCurrency;
     private decimal? rate;
+
+    /// <summary>The user wrote in the rate box, emptied it or tapped "Kullan": the general rate does not come there by itself any more.</summary>
+    private bool rateTouched;
+
     private string? note;
     private ApiResult? failure;
     private bool busy;
@@ -147,7 +162,7 @@
     {
         var dialog = await dialogs.ShowAsync<SalePriceDialog>($"Satış fiyatı · {internalCode}",
             new DialogParameters { [nameof(MovementId)] = movementId, [nameof(ProductId)] = productId },
-            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+            opened);
         return await dialog.Result is { Canceled: false };
     }
 
@@ -172,7 +187,14 @@
             currency = shown.Currency ?? OperationTexts.DefaultCurrency;
             rate = OperationTexts.Plain(shown.Rate);
         }
+        else if (!rateTouched && detail is { } now && SalePriceScreen.WrittenRates(now, currency) is { } written)
+        {
+            // Only the general rate stood in the box: the rate written meanwhile takes its place, or none when there are several.
+            rate = written is [var only] ? OperationTexts.Plain(only) : null;
+        }
     }
+
+    private void RateTyped(decimal? value) => (rate, rateTouched) = (value, true);
 
     /// <summary>A price nobody touched is shown in the unit chosen; a typed one stays as typed.</summary>
     private void UnitChanged(Guid? value)
@@ -197,8 +219,15 @@
             return;
         }
 
+        if (currency != OperationTexts.DefaultCurrency && SalePriceScreen.EmptiesRates(shown, currency, rate, rateTouched))
+        {
+            failure = SalePriceScreen.RateNeeded;
+            return;
+        }
+
         busy = true;
         failure = null;
+        await MudDialog.HoldAsync(held: true, opened);
         var result = await Operations.SetSalePriceAsync(MovementId, ProductId, new SetSalePriceRequest(
             shown.Sequence, unitPrice, unitId, currency, currency == OperationTexts.DefaultCurrency ? null : rate, string.IsNullOrWhiteSpace(note) ? null : note.Trim()));
         busy = false;
@@ -209,6 +238,7 @@
         else
         {
             failure = result;
+            await MudDialog.HoldAsync(held: false, opened);
             if (result.Fields.ContainsKey("sequence"))
             {
                 // Someone wrote the price meanwhile (409): show the price that stands now above, and leave what was typed in the boxes.

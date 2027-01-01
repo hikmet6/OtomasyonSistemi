@@ -34,7 +34,9 @@ internal sealed class DeliveryNote
 
 /// <summary>
 /// One write of a written sale's price (T2-04 K25, owner answer S29), per base unit, for a product of a movement; the
-/// ledger keeps the price it was sold at. The highest <see cref="Sequence"/> is the price that stands. Only added.
+/// ledger keeps the price it was sold at. The highest <see cref="Sequence"/> with a price is the price that stands. One that is
+/// <see cref="RateOnly"/> writes only the exchange rate of a currency and leaves the price, and so every amount, as it was
+/// (<see cref="Operations.SalePriceRules"/>). Only added.
 /// </summary>
 internal sealed class SalePriceCorrection
 {
@@ -49,11 +51,15 @@ internal sealed class SalePriceCorrection
     /// <summary>1 for the first write of the movement's product, then one more each time.</summary>
     public int Sequence { get; set; }
 
-    public decimal UnitPrice { get; set; }
+    /// <summary>Empty when only a rate was written.</summary>
+    public decimal? UnitPrice { get; set; }
 
     public string Currency { get; set; } = "TRY";
 
     public decimal? Rate { get; set; }
+
+    /// <summary>No price: <see cref="Rate"/> goes to the lines whose price stands in <see cref="Currency"/>.</summary>
+    public bool RateOnly { get; set; }
 
     /// <summary>The price this write replaced; empty when there was none or the movement's lines had different ones.</summary>
     public decimal? PreviousUnitPrice { get; set; }

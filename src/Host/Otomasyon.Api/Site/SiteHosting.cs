@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
 using Otomasyon.Infrastructure.Persistence;
 
 namespace Otomasyon.Api.Site;
@@ -64,6 +65,7 @@ internal static partial class SiteHosting
             headers.ContentSecurityPolicy = "frame-ancestors 'none'";
             headers.XFrameOptions = "DENY";
             headers["Referrer-Policy"] = "same-origin";
+            context.Response.OnStarting(KeepWhatNeverChanges, context);
             return next(context);
         });
 
@@ -74,6 +76,25 @@ internal static partial class SiteHosting
 
         // The check on the server itself asks over plain http.
         app.UseWhen(context => !context.Request.Path.Equals(HealthPath, StringComparison.OrdinalIgnoreCase), branch => branch.UseHttpsRedirection());
+    }
+
+    /// <summary>
+    /// The session renews its cookie on every request and then forbids keeping the answer. An endpoint whose address names its very
+    /// bytes says so with <see cref="ResponseCacheAttribute"/>; this step was registered first, so it runs last and has the last word.
+    /// </summary>
+    private static Task KeepWhatNeverChanges(object state)
+    {
+        var context = (HttpContext)state;
+        if (context.Response.StatusCode == StatusCodes.Status200OK
+            && context.GetEndpoint()?.Metadata.GetMetadata<ResponseCacheAttribute>() is { Location: ResponseCacheLocation.Client } kept)
+        {
+            var headers = context.Response.Headers;
+            headers.CacheControl = $"private, max-age={kept.Duration}, immutable";
+            headers.Remove("Pragma");
+            headers.Remove("Expires");
+        }
+
+        return Task.CompletedTask;
     }
 
     /// <summary>

@@ -47,13 +47,14 @@ internal static class SaleModel
             price.ToTable("SalePriceCorrections", t =>
             {
                 t.HasTrigger(PricesTrigger);
-                t.HasCheckConstraint("CK_SalePriceCorrections_Values", "[Sequence] > 0 AND [UnitPrice] >= 0 AND ([EnteredFactor] IS NULL OR [EnteredFactor] > 0)");
+                t.HasCheckConstraint("CK_SalePriceCorrections_Values", "[Sequence] > 0 AND (([RateOnly] = 0 AND [UnitPrice] IS NOT NULL AND [UnitPrice] >= 0) OR ([RateOnly] = 1 AND [UnitPrice] IS NULL)) AND ([EnteredFactor] IS NULL OR [EnteredFactor] > 0)");
             });
             price.HasKey(p => p.Id);
             price.Property(p => p.Id).ValueGeneratedNever();
             price.Property(p => p.UnitPrice).HasPrecision(BasePrice.Precision, BasePrice.Decimals);
             price.Property(p => p.Currency).HasMaxLength(3).IsFixedLength().IsUnicode(false).IsRequired();
             price.Property(p => p.Rate).HasPrecision(18, 6);
+            price.Property(p => p.RateOnly).HasDefaultValue(false).ValueGeneratedNever();
             price.Property(p => p.PreviousUnitPrice).HasPrecision(BasePrice.Precision, BasePrice.Decimals);
             price.Property(p => p.PreviousCurrency).HasMaxLength(3).IsFixedLength().IsUnicode(false);
             price.Property(p => p.PreviousRate).HasPrecision(18, 6);

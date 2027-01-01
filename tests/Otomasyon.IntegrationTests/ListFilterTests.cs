@@ -54,8 +54,8 @@ public sealed class ListFilterTests
     [Fact]
     public void Delivery_slips()
     {
-        var query = new DeliveryNoteQuery(Branch, Party, DeliveryNoteSource.Counter, Typed, From, To, 50, 50);
-        var filters = $"branchId={Branch}&partyId={Party}&source=counter&q={Text}&from=2026-11-03&to=2026-12-31";
+        var query = new DeliveryNoteQuery(Branch, Party, DeliveryNoteSource.Counter, Typed, From, To, 50, 50, MissingRate: true);
+        var filters = $"branchId={Branch}&partyId={Party}&source=counter&q={Text}&from=2026-11-03&to=2026-12-31&missingRate=true";
 
         Assert.Equal("skip=50&take=50&" + filters, query.ToQueryString());
         Assert.Equal(filters, query.Filters());

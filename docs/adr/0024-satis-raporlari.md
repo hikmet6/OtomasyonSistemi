@@ -17,7 +17,7 @@ Geri alma ayının eksisi değildir; asıl satış kendi tarihindeki dönemden �
 
 ## Düzeltilen satır: düzeltme fiyatı × temel miktar
 
-Düzeltme fiyatı temel birim başınadır (ADR 0018). `MovementLines` onu girilen birime çevirip 4 ondalığa yuvarlar; bu küçük birimde yanlış tutar verir (10.000 mm, metresi 1,25 TRY: 12,50 yerine 13,00; 2026-12-30'dan beri fiyat 8 ondalıkla tutulur ve bu örnek doğru çıkar, ADR 0018; `MovementLines` yalnız temel birimden büyük birimin fiyatını 4 ondalığa yuvarlar). Bu yüzden `reporting.SaleLines` `MovementLines`'ın üstünde değildir; Inventory tablolarını doğrudan okur. Düzeltilmemiş satır yazıldığı gibi, girilen birimin fiyatı × girilen miktardır.
+Düzeltme fiyatı temel birim başınadır (ADR 0018). `MovementLines` onu girilen birime çevirip 4 ondalığa yuvarlar; bu küçük birimde yanlış tutar verir (10.000 mm, metresi 1,25 TRY: 12,50 yerine 13,00; 2026-12-30'dan beri fiyat 8 ondalıkla tutulur ve bu örnek doğru çıkar, ADR 0018; `MovementLines` yalnız temel birimden büyük birimin fiyatını 4 ondalığa yuvarlar). Bu yüzden `reporting.SaleLines` `MovementLines`'ın üstünde değildir; Inventory tablolarını doğrudan okur. Düzeltilmemiş satır yazıldığı gibi, girilen birimin fiyatı × girilen miktardır; sonradan yalnız kuru yazılmış satır da düzeltilmemiş sayılır (ADR 0018, 2027-01-01 eki).
 
 ## Her kart tek bir eşdeğerlik kümesindedir
 

@@ -10,7 +10,7 @@
 <A4Page BackHref="@($"/transferler/{TransferId}")" BackText="Transfere dön" Ready="slip is not null" Error="@error">
     @if (slip is { } shown)
     {
-        <div class="slip-company"><b>@shown.CompanyName</b></div>
+        <CompanyHead Name="@shown.CompanyName" />
         <h1>Sevk fişi @shown.Code</h1>
         <div class="a4-facts">
             <div>Transfer: <b>@shown.TransferCode</b></div>

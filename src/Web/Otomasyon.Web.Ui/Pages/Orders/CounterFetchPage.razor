@@ -9,6 +9,7 @@
 @inject NavigationManager Navigation
 @inject ISnackbar Snackbar
 @inject UnreadNumbers Unread
+@inject GeneralRateReader Rates
 @inject LiveUpdates Live
 @implements IDisposable
 
@@ -71,7 +72,7 @@
             @if (canPrice)
             {
                 <MudItem xs="12" sm="6" md="4">
-                    <LinePriceFields Line="line" Changed="StateHasChanged" Failure="failure" Index="sent.IndexOf(line)" Disabled="Held" Label="Fiyat (isteğe bağlı)" />
+                    <LinePriceFields Line="line" Changed="StateHasChanged" Rates="Rates" Failure="failure" Index="sent.IndexOf(line)" Disabled="Held" Label="Fiyat (isteğe bağlı)" />
                 </MudItem>
             }
             @if (lines.Count > 1 && !Held)

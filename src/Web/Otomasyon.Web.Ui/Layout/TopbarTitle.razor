@@ -1,0 +1,24 @@
+@inject CompanyBrand Brand
+@implements IDisposable
+
+@* The left of the top bar: the company's logo, or the program's name when there is none. A phone has room for neither. *@
+@if (Brand.LogoAddress is { } logo)
+{
+    <img class="topbar-title topbar-logo" src="@logo" alt="@Brand.Name" title="@Brand.Name" />
+}
+else
+{
+    <MudText Typo="Typo.h6" Class="topbar-title">Otomasyon</MudText>
+}
+
+@code {
+    protected override Task OnInitializedAsync()
+    {
+        Brand.Changed += Redraw;
+        return Brand.RefreshAsync();
+    }
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Brand.Changed -= Redraw;
+}

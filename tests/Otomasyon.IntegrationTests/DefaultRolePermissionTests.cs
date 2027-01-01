@@ -72,17 +72,20 @@ public sealed class DefaultRolePermissionTests(OtomasyonApiFactory factory) : IC
         Assert.Equal(exports, role.Permissions.Any(g => g.Key == InventoryPermissions.ReceivingExport));
     }
 
-    [Fact]
-    public async Task Managing_locations_is_left_to_the_administrator()
+    [Theory]
+    [InlineData(OrganizationPermissions.BranchesManage)]
+    [InlineData(OrganizationPermissions.RatesManage)]
+    [InlineData(OrganizationPermissions.CompanyManage)]
+    public async Task Managing_locations_the_general_rate_and_the_company_is_left_to_the_administrator(string key)
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
 
         foreach (var name in StartingRoles.NonAdministrators)
         {
-            Assert.DoesNotContain((await RoleAsync(admin, name)).Permissions, g => g.Key == OrganizationPermissions.BranchesManage);
+            Assert.DoesNotContain((await RoleAsync(admin, name)).Permissions, g => g.Key == key);
         }
 
-        Assert.Contains((await RoleAsync(admin, StartingRoles.Administrator)).Permissions, g => g.Key == OrganizationPermissions.BranchesManage);
+        Assert.Contains((await RoleAsync(admin, StartingRoles.Administrator)).Permissions, g => g.Key == key);
     }
 
     [Fact]

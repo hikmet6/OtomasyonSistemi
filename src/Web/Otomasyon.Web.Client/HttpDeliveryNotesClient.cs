@@ -14,4 +14,7 @@ internal sealed class HttpDeliveryNotesClient(HttpClient http) : IDeliveryNotesC
 
     public Task<ApiResult<DeliveryNoteDetail>> GetAsync(Guid id) =>
         api.GetAsync<DeliveryNoteDetail>($"api/delivery-notes/{id}", notFound: "Teslim fişi bulunamadı.");
+
+    public Task<ApiResult<DeliveryNoteDetail>> SetRatesAsync(Guid id, SetSlipRatesRequest request) =>
+        api.SendAsync<DeliveryNoteDetail>(HttpMethod.Post, $"api/delivery-notes/{id}/rates", request);
 }

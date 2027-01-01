@@ -85,6 +85,10 @@ Bir kategorinin **Ana Kod**'larının nasıl yazılıp ayrıştırıldığını 
 
 ## Stok ve yerleşim
 
+**Firma Bilgileri** (Company profile, `CompanyDetails`):
+İşletmenin kendi adı, adresi, iletişim ve vergi bilgileri ile logosu; tektir. Yönetici yazar, giriş yapmış herkes okur. Ad ve logo basılan fişlerin başındadır; `Organization:CompanyName` ayarı yalnız ilk açılışın adını verir (ADR 0033).
+_Avoid_: cari kartı, şirket ayarları
+
 **Lokasyon** (Branch):
 Stok tutulan fiziksel yer; Mağaza (Merkez) veya Depo.
 _Avoid_: şube, warehouse
@@ -138,6 +142,10 @@ _Avoid_: lot
 **Fiyat Düzeltmesi** (Cost correction):
 Bir **Parti**'nin alış fiyatını sonradan yazan, yalnız eklenen kayıt: yeni ve eski değer, kim, ne zaman. Boş fiyat maliyet görme izniyle bir kez doldurulur; yazılmış fiyatı yalnız değiştirme izni olan (başlangıçta yalnız Yönetici) değiştirir. **Parti** ve **Hareket** güncellenmez; raporlar geçerli maliyeti gösterir.
 _Avoid_: fiyat güncelleme
+
+**Genel Kur** (General rate, `GeneralRate`):
+Yöneticinin girdiği, 1 USD ya da 1 EUR'nun kaç TL olduğu; yalnız eklenir, para biriminin son yazılanı geçerlidir. Kur yazılan yerlerde **öneridir**: "Kullan"a basılmadan siparişe ya da satışa yazılmaz, hiçbir tutarı çevirmez. Bugün girilmemişse "bugünün kuru değil" diye uyarır (ADR 0032).
+_Avoid_: günlük kur, sistem kuru, TCMB kuru
 
 **Giriş Tarihi** (Receipt date):
 Malın işletmeye kabul edildiği tarih; ilk giren ilk çıkar (FIFO) bu tarihe göre uygulanır. Açılış stoğu dosyasında hücresi boş satırlara **Açılış Tarihi** yazılır.
@@ -250,7 +258,7 @@ Bir aracın dağıtacağı **Sipariş**'lerin numaralı, yazdırılan listesi (`
 _Avoid_: sevk fişi (o **Transfer** içindir), irsaliye
 
 **Satış Fiyatı Düzeltmesi** (Sale price correction):
-Yazılmış bir satışın ya da **Teslim**'in fiyatını sonradan yazan, yalnız eklenen kayıt; **Hareket** başına ürün için, temel birim fiyatıdır. Geçerli satış fiyatı son düzeltmedir. Boş fiyatı fiyat gören doldurur; yazılmış fiyatı `Inventory.Price.Change` (başlangıçta Şube Sorumlusu ve Yönetici) değiştirir.
+Yazılmış bir satışın ya da **Teslim**'in fiyatını sonradan yazan, yalnız eklenen kayıt; **Hareket** başına ürün için, temel birim fiyatıdır. Geçerli satış fiyatı son fiyat düzeltmesidir. Boş fiyatı fiyat gören doldurur; yazılmış fiyatı `Inventory.Price.Change` (başlangıçta Şube Sorumlusu ve Yönetici) değiştirir. **Kur gir**, bir **Teslim Fişi**'nin dövizli satırlarına fatura günündeki kuru toplu yazar: ürün ve para birimi başına fiyatsız bir **kur kaydı** (`RateOnly`) ekler; fiyat ve tutar hiç değişmez. Geçerli kur, geçerli fiyattan sonra yazılmış son kur kaydıdır, yoksa fiyatla yazılan kurdur. Kursuz dövizli fiyat "Kur yok" görünür.
 _Avoid_: fiyat güncelleme
 
 **Transfer**:

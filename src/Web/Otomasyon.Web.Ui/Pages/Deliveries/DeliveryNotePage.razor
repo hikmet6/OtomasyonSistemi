@@ -32,7 +32,15 @@
             {
                 <MudChip T="string" Size="Size.Small" Color="Color.Error">@DeliveryNoteTexts.Cancelled</MudChip>
             }
+            @if (header.LacksRate)
+            {
+                <NoRateChip />
+            }
             <MudSpacer />
+            @if (shown.Lines.Any(l => l.CanWriteRate))
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.CurrencyExchange" OnClick="RatesAsync">Kur gir</MudButton>
+            }
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Print" Href="@SalePriceScreen.PrintAddress(header.Id)">Fişi yazdır</MudButton>
         </MudStack>
         @if (header.IsCancelled)
@@ -86,6 +94,14 @@
                     <MudTd DataLabel="Birim fiyat">
                         <div class="cell-value">
                             @(context.HasMixedPrices ? "Farklı fiyatlar" : context.UnitPrice is null ? "—" : $"{SalePriceScreen.PriceText(context.UnitPrice, context.Currency)} / {context.BaseUnitName}")
+                            @if (SalePriceScreen.RatesText(context) is { Length: > 0 } rates)
+                            {
+                                <span class="mud-text-secondary"> · @rates</span>
+                            }
+                            @if (context.LacksRate)
+                            {
+                                <NoRateChip />
+                            }
                             @if (SalePriceScreen.ButtonText(context.CanWritePrice, context.IsPriceCorrected) is { } offer)
                             {
                                 <MudButton Variant="Variant.Text" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.PriceChange"
@@ -140,6 +156,25 @@
         {
             (detail, error) = (result.Value, null);
             StateHasChanged();
+        }
+    }
+
+    private async Task RatesAsync()
+    {
+        var write = answers.Ask();
+        if (await SlipRatesDialog.ShowAsync(Dialogs, detail!) is not { } written || written.Header.Id != Id)
+        {
+            return;
+        }
+
+        if (answers.TakesWritten(write, out var readAgain))
+        {
+            (detail, error) = (written, null);
+        }
+
+        if (readAgain)
+        {
+            await ReloadSilentlyAsync();
         }
     }
 

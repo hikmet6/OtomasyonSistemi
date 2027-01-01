@@ -1,0 +1,37 @@
+@* "Para birimi" of a price that has a rate box. The one place that changes such a currency: a rate belongs to one currency, so every
+   change empties the rate box, whether its rate was typed, came by "Kullan" or was read from the record (ADR 0032). *@
+<MudSelect T="string" Value="Currency" ValueChanged="ChangeAsync" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense" Class="@Class" Disabled="Disabled">
+    @foreach (var currency in OperationTexts.Currencies)
+    {
+        <MudSelectItem T="string" Value="currency">@currency</MudSelectItem>
+    }
+</MudSelect>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Currency { get; set; } = OperationTexts.DefaultCurrency;
+
+    [Parameter]
+    public EventCallback<string> CurrencyChanged { get; set; }
+
+    /// <summary>Empties the rate of the price. Called once the page has the new currency.</summary>
+    [Parameter, EditorRequired]
+    public EventCallback EmptyRate { get; set; }
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    private async Task ChangeAsync(string value)
+    {
+        if (value == Currency)
+        {
+            return;
+        }
+
+        await CurrencyChanged.InvokeAsync(value);
+        await EmptyRate.InvokeAsync();
+    }
+}

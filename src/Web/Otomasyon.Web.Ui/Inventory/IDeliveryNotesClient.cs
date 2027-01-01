@@ -23,7 +23,7 @@ public enum DeliveryNoteSource
 /// <summary>One page of Teslim Fişleri.</summary>
 public sealed record DeliveryNoteQuery(
     Guid? BranchId = null, Guid? PartyId = null, DeliveryNoteSource Source = DeliveryNoteSource.All, string? Code = null, DateOnly? From = null, DateOnly? To = null,
-    int Skip = 0, int Take = 50)
+    int Skip = 0, int Take = 50, bool MissingRate = false)
 {
     /// <summary>The API's word for <see cref="Source"/>; null for both.</summary>
     public string? SourceName => Source == DeliveryNoteSource.All ? null : Source.ToString().ToLowerInvariant();
@@ -34,7 +34,8 @@ public sealed record DeliveryNoteQuery(
     public string ToQueryString() => ExcelQuery.Of([("skip", Skip), ("take", Take), .. Conditions])!;
 
     private (string, object?)[] Conditions =>
-        [("branchId", BranchId), ("partyId", PartyId), ("source", SourceName), ("q", Code), ("from", From), ("to", To)];
+        [("branchId", BranchId), ("partyId", PartyId), ("source", SourceName), ("q", Code), ("from", From), ("to", To),
+            ("missingRate", MissingRate ? true : null)];
 }
 
 /// <summary>The delivery slips of T2-04 (Teslim fişi) as the screens read them; a slip is written by the delivery or the sale itself.</summary>
@@ -43,4 +44,7 @@ public interface IDeliveryNotesClient
     Task<ApiResult<DeliveryNoteList>> ListAsync(DeliveryNoteQuery query, CancellationToken cancellationToken = default);
 
     Task<ApiResult<DeliveryNoteDetail>> GetAsync(Guid id);
+
+    /// <summary>"Kur gir": the rates of a slip's foreign prices; answers with the slip as it is then. Sent again it writes nothing more.</summary>
+    Task<ApiResult<DeliveryNoteDetail>> SetRatesAsync(Guid id, SetSlipRatesRequest request);
 }

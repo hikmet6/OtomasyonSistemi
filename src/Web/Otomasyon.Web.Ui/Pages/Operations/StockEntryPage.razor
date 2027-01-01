@@ -4,6 +4,7 @@
 @inject IStockOperationsClient Operations
 @inject LocationPreference Location
 @inject UnreadNumbers Unread
+@inject GeneralRateReader Rates
 
 <PageTitle>Stok Giriş</PageTitle>
 
@@ -121,20 +122,16 @@ else
                                        Validation="@FieldMessage.Keep(() => OperationTexts.LineError(failure, index, "unitPrice"))" />
                         </MudItem>
                         <MudItem xs="6" sm="4" md="2">
-                            <MudSelect T="string" @bind-Value="line.Currency" Label="Para birimi" Variant="Variant.Outlined" Margin="Margin.Dense">
-                                @foreach (var currency in OperationTexts.Currencies)
-                                {
-                                    <MudSelectItem T="string" Value="currency">@currency</MudSelectItem>
-                                }
-                            </MudSelect>
+                            <CurrencySelect @bind-Currency="line.Currency" EmptyRate="() => line.Rate = null" />
                         </MudItem>
                         @if (line.Currency != OperationTexts.DefaultCurrency)
                         {
                             <MudItem xs="6" sm="4" md="2">
-                                <NumberBox @bind-Value="line.Rate" Label="Kur (isteğe bağlı)" DotIsDecimal="true" Min="0" HideSpinButtons="true"
+                                <NumberBox @key="line.Currency" @bind-Value="line.Rate" Label="Kur (isteğe bağlı)" DotIsDecimal="true" Min="0" HideSpinButtons="true"
                                            Variant="Variant.Outlined" Margin="Margin.Dense"
                                            Error="@(OperationTexts.LineError(failure, index, "rate") is not null)" ErrorText="@OperationTexts.LineError(failure, index, "rate")"
                                            Validation="@FieldMessage.Keep(() => OperationTexts.LineError(failure, index, "rate"))" />
+                                <RateSuggestion Rates="Rates" Currency="@line.Currency" Value="line.Rate" OnUse="value => line.Rate = value" />
                             </MudItem>
                         }
                     }
