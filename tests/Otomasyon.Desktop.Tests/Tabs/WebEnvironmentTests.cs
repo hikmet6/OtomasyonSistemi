@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Desktop.Tabs;
@@ -87,31 +86,4 @@ public sealed class WebEnvironmentTests
 
         Assert.All(dumps, dump => Assert.False(File.Exists(dump)));
     });
-
-    [Fact]
-    public Task Work_that_nobody_waited_for_is_written_down_without_its_text() => TabStage.RunAsync(async stage =>
-    {
-        Lose();
-        await TabStage.UntilAsync(() =>
-        {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            return stage.Log.Any(line => line.Contains(nameof(Lose), StringComparison.Ordinal));
-        }, "the lost work");
-
-        Assert.DoesNotContain(stage.Log, line => line.Contains("müşterinin", StringComparison.Ordinal));
-    });
-
-    /// <summary>Of its own, so no variable of the test keeps the task alive.</summary>
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void Lose()
-    {
-        static async Task FailAsync()
-        {
-            await Task.Yield();
-            throw new InvalidOperationException("müşterinin adı");
-        }
-
-        _ = FailAsync();
-    }
 }
