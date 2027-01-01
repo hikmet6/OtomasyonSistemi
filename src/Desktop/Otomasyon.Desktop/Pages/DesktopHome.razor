@@ -1,0 +1,123 @@
+@attribute [Authorize]
+@implements IDisposable
+@inject FavoritesState Favorites
+@inject PendingWork Pending
+@inject IPreferenceStore Preferences
+@inject ISnackbar Snackbar
+
+<PageTitle>@PageTexts.Home</PageTitle>
+
+@* What the web's home view shows, laid out for a desk: every screen the person may see is one press away on one page, without a menu. *@
+<div class="desk-home">
+    <h1 class="unseen">@PageTexts.Home</h1>
+    <div class="desk-search">
+        <GlobalSearch AutoFocus="true" />
+    </div>
+    <div class="desk-groups">
+        @foreach (var (group, entries) in groups)
+        {
+            <section data-group="@group" aria-labelledby="@($"group-{group}")">
+                <h2 id="@($"group-{group}")">@ScreenCatalog.GroupTitle(group)</h2>
+                <ul>
+                    @foreach (var entry in entries)
+                    {
+                        <ScreenCell @key="entry.Key" Entry="entry" Starred="Favorites.IsFavorite(entry)" OnStar="StarAsync" />
+                    }
+                </ul>
+            </section>
+        }
+    </div>
+    @if (folded is { } shut)
+    {
+        <div class="desk-fold">
+            <button type="button" aria-label="@PageTexts.Panels" aria-expanded="@(shut ? "false" : "true")" aria-controls="desk-panels"
+                    title="@(shut ? PageTexts.UnfoldPanels : PageTexts.FoldPanels)" @onclick="FoldAsync">
+                <MudIcon Icon="@(shut ? Icons.Material.Filled.KeyboardDoubleArrowUp : Icons.Material.Filled.KeyboardDoubleArrowDown)" />
+            </button>
+        </div>
+        <div id="desk-panels" class="desk-panels" hidden="@shut">
+            <PendingPanel />
+            <FavoritesPanel Title="@PageTexts.FavoriteScreens" Entries="panels.Screens" Hidden="HiddenOf(FavoriteKind.Screen)" OnTryAgain="LoadFavoritesAsync" />
+            <FavoritesPanel Title="@PageTexts.FavoriteReports" Entries="panels.Reports" Hidden="HiddenOf(FavoriteKind.Report)" OnTryAgain="LoadFavoritesAsync" />
+        </div>
+    }
+</div>
+
+@code {
+    internal const string FoldKey = "otomasyon.anasayfa.paneller";
+
+    private const string Folded = "kapali";
+    private const string Unfolded = "acik";
+
+    private ClaimsPrincipal user = new();
+    private IReadOnlyList<(ScreenGroup Group, IReadOnlyList<ScreenEntry> Entries)> groups = [];
+    private FavoritePanels panels = new([], []);
+    private IReadOnlyList<FavoriteItem> hidden = [];
+    private bool? folded;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Favorites.Changed += Redraw;
+        await MeetAsync();
+        folded = await Preferences.ReadAsync(FoldKey) == Folded;
+
+        // As on the web, opening the home view reads the counts again; the workspace starts the service for the person.
+        if (Pending.Loaded)
+        {
+            _ = Pending.RefreshAsync();
+        }
+
+        await LoadFavoritesAsync();
+    }
+
+    /// <summary>Also after another sign-in: the pages of a tab stay, this view all day, and the person may see other screens by then.</summary>
+    protected override Task OnParametersSetAsync() => MeetAsync();
+
+    private async Task MeetAsync()
+    {
+        user = (await AuthState).User;
+        groups = ScreenCatalog.Groups(user.HasPermission);
+        Resolve();
+    }
+
+    private async Task LoadFavoritesAsync()
+    {
+        if (user.FindFirst(ClaimTypes.NameIdentifier)?.Value is { } id)
+        {
+            await Favorites.EnsureLoadedAsync(id);
+        }
+    }
+
+    private void Resolve()
+    {
+        panels = FavoriteLists.Resolve(Favorites.Items, ScreenCatalog.All, user.HasPermission);
+        hidden = FavoriteLists.Hidden(Favorites.Items, ScreenCatalog.All, user.HasPermission);
+    }
+
+    private IReadOnlyList<FavoriteItem> HiddenOf(FavoriteKind kind) => [.. hidden.Where(favorite => favorite.Kind == kind)];
+
+    private void Redraw() => _ = InvokeAsync(() =>
+    {
+        Resolve();
+        StateHasChanged();
+    });
+
+    private async Task StarAsync(ScreenEntry entry)
+    {
+        if (await Favorites.ToggleAsync(entry) is { } message)
+        {
+            Snackbar.Add(message, Severity.Warning);
+        }
+    }
+
+    private async Task FoldAsync()
+    {
+        folded = folded is false;
+        await Preferences.WriteAsync(FoldKey, folded is true ? Folded : Unfolded);
+    }
+
+    public void Dispose() => Favorites.Changed -= Redraw;
+}

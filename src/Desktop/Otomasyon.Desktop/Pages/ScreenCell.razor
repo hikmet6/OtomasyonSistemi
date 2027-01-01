@@ -1,0 +1,24 @@
+@* One screen of the home view: its icon and its name are the link, and the star on the icon's corner is a button of its own. *@
+<li class="desk-screen">
+    <a href="@Entry.Route">
+        <MudIcon Icon="@DesktopIcons.For(Entry)" Class="desk-icon" />
+        <span>@Entry.Title</span>
+    </a>
+    @* Never switched off while the star is being saved: a button that goes off loses the keyboard. The service passes over a second press. *@
+    <button type="button" class="desk-star" aria-pressed="@(Starred ? "true" : "false")" aria-label="@Label" title="@Label" @onclick="() => OnStar.InvokeAsync(Entry)">
+        <MudIcon Icon="@(Starred ? Icons.Material.Filled.Star : Icons.Material.Outlined.StarOutline)" />
+    </button>
+</li>
+
+@code {
+    [Parameter, EditorRequired]
+    public ScreenEntry Entry { get; set; } = default!;
+
+    [Parameter]
+    public bool Starred { get; set; }
+
+    [Parameter]
+    public EventCallback<ScreenEntry> OnStar { get; set; }
+
+    private string Label => FavoriteLists.StarLabel(Entry, Starred);
+}

@@ -1,0 +1,26 @@
+@inherits LayoutComponentBase
+@inject NavigationManager Navigation
+
+@* What stands around a shared screen in a tab: MudBlazor's providers and a slim bar. The menu, the bell and the person belong to the window. Nothing is started
+   here: the location, the counts and the live connection are the workspace's, which has many tabs. *@
+<div class="no-print">
+    <MudPopoverProvider />
+    <MudDialogProvider />
+    <MudSnackbarProvider />
+</div>
+<header class="page-bar no-print">
+    <div class="page-bar-search">
+        @if (!IsHome)
+        {
+            <GlobalSearch />
+        }
+    </div>
+    <LocationPicker />
+    <LiveStatus />
+</header>
+<main class="app-content">@Body</main>
+
+@code {
+    /// <summary>The home view has a large search box of its own.</summary>
+    private bool IsHome => new Uri(Navigation.Uri).AbsolutePath == "/";
+}

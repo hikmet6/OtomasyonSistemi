@@ -1,0 +1,577 @@
+/* What only the desktop app has. A shared screen gets its look from MudBlazor, from css/app.css, which is the web's, and from the theme
+   (Pages/DesktopTheme.cs). Here are our colours, the parts of a page that are ours, and closer rows and fields: at a desk a mouse points, not a finger. */
+
+/* Pages/DesktopTheme.cs and the window around the tabs have the same ones; tests hold them together. */
+:root {
+    --desk-navy: #17324D;
+    --desk-navy-light: #21456A;
+    --desk-accent: #1F6FB2;
+    --desk-panel-head: #2F5476;
+    --desk-page: #F4F6F9;
+    --desk-line: #D5DCE4;
+    --desk-text: #1B2733;
+    --desk-text-quiet: #51606F;
+    --desk-error: #C0262D;
+    --desk-star: #C27803;
+}
+
+/* The slim bar stays at the top while the page moves under it. It is no box that scrolls by itself: a page that is printed must be able to grow. */
+.page-bar {
+    position: sticky;
+    top: 0;
+    z-index: var(--mud-zindex-appbar);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    height: 40px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--desk-line);
+    background: #fff;
+}
+
+.page-bar-search {
+    flex: 0 1 480px;
+    margin-right: auto;
+}
+
+.page-bar .mud-input > input.mud-input-root-outlined {
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+
+/* What the keyboard or a link brings into view stops below the bar. */
+html {
+    scroll-padding-top: 52px;
+}
+
+.app-content {
+    padding: 12px 16px 24px;
+}
+
+/* What stands above the sheets of labels brings no edge of its own. */
+.desktop .label-settings {
+    padding: 12px 16px 4px;
+}
+
+/* MudBlazor marks the focus with a shade only. */
+.desktop :is(a, button, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):focus-visible {
+    outline: 2px solid var(--desk-accent);
+    outline-offset: -2px;
+}
+
+/* Fields: 32 px. The label stands in the middle of an empty one, and on the edge of a filled one in letters that can still be read (11 px; MudBlazor's
+   three quarters of our 13 px could not). */
+.desktop .mud-input :is(input, textarea, .mud-input-slot) {
+    font-size: 0.8125rem;
+}
+
+.desktop .mud-input > :is(input, textarea).mud-input-root-outlined,
+.desktop div.mud-input-slot.mud-input-root-outlined {
+    padding-top: 8px;
+    padding-bottom: 8px;
+}
+
+.desktop .mud-input.mud-input-outlined {
+    border-radius: var(--mud-default-borderradius);
+    background-color: var(--mud-palette-surface);
+}
+
+/* In MudBlazor's shade, 42 % of the letters' colour, the words of an empty field cannot be read. */
+.desktop .mud-input:not(.mud-disabled) > :is(input, textarea).mud-input-root::placeholder {
+    color: var(--desk-text-quiet);
+    opacity: 1;
+}
+
+/* The product search has no label above its edge; it stands level with the fields beside it that have one. */
+.app-content .search-box {
+    margin: 8px 0 4px;
+}
+
+.app-content .scan-button {
+    margin-top: 0;
+}
+
+.desktop .quote-pick-new.mud-button-root {
+    margin-top: 8px;
+}
+
+.desktop .mud-input-label.mud-input-label-outlined {
+    transform: translate(14px, 7px) scale(1);
+}
+
+.desktop .mud-shrink ~ label.mud-input-label.mud-input-label-inputcontrol.mud-input-label-outlined,
+.desktop .mud-input:focus-within ~ label.mud-input-label.mud-input-label-inputcontrol.mud-input-label-outlined {
+    transform: translate(14px, -7px) scale(0.85);
+    max-width: calc((100% - 14px) / 0.85);
+}
+
+.desktop .mud-input.mud-input-outlined > .mud-input-outlined-border legend {
+    font-size: 0.6875rem;
+}
+
+.desktop .mud-input-control.mud-input-control-margin-normal {
+    margin: 4px 0;
+}
+
+.desktop .mud-input-control.mud-input-control-margin-normal.mud-input-outlined-with-label {
+    margin: 10px 0 4px;
+}
+
+.desktop .mud-input-helper-text {
+    letter-spacing: normal;
+    line-height: 1.4;
+}
+
+.desktop .mud-input-adornment .mud-icon-button {
+    padding: 3px;
+    font-size: 1.25rem;
+}
+
+/* Tables */
+.desktop .mud-table-root .mud-table-row .mud-table-cell,
+.desktop .mud-simple-table table * tr > :is(td, th) {
+    padding: 3px 10px;
+}
+
+.desktop .mud-table-root .mud-table-head .mud-table-cell,
+.desktop .mud-simple-table table * tr > th {
+    background-color: var(--desk-page);
+    color: var(--desk-text-quiet);
+}
+
+.desktop .mud-table-cell .mud-chip {
+    margin-top: 1px;
+    margin-bottom: 1px;
+}
+
+.desktop .mud-table-cell .mud-icon-button {
+    padding: 3px;
+}
+
+.desktop .mud-table-cell .mud-icon-button .mud-icon-root {
+    font-size: 1.25rem;
+}
+
+.desktop .quote-table :is(td, th) {
+    padding-top: 5px;
+    padding-bottom: 5px;
+}
+
+.desktop .mud-list-item .mud-chip {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+/* Small parts */
+.desktop .mud-chip.mud-chip-size-small {
+    height: 20px;
+    padding: 0 8px;
+    font-size: 0.71875rem;
+}
+
+.desktop .mud-chip.mud-chip-size-medium {
+    height: 26px;
+    font-size: 0.78125rem;
+}
+
+.desktop .mud-tabs-tabbar .mud-tabs-tabbar-inner,
+.desktop .mud-tab {
+    min-height: 34px;
+}
+
+.desktop .mud-tab {
+    min-width: 100px;
+    padding: 4px 14px;
+    font-size: 0.8125rem;
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+.desktop :is(.mud-checkbox, .mud-radio) .mud-icon-button {
+    padding: 5px;
+    font-size: 1.25rem;
+}
+
+/* The web keeps these high enough for a finger. */
+.desktop :is(.op-save, .op-action, .op-product, .search-row, .search-stock, .search-facet, .search-more, .binquery-more, .binquery-row, .pick-line-action,
+    .touch-target, .company-file, .notification-link, .pending-row, .quote-pick-new.mud-button-root) {
+    min-height: 32px;
+}
+
+/* For a screen reader only. */
+.unseen {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* The home view: the search, every screen as an icon, and three panels that take the room that is left, so that all of it stands on one page of a large screen. */
+.app-content:has(> .desk-home) {
+    padding-bottom: 12px;
+}
+
+.desk-home {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    /* All of the window but the bar and the edges of the page. */
+    min-height: calc(100vh - 64px);
+}
+
+.desk-home :is(ul, p, h2) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.desk-search {
+    align-self: center;
+    width: min(100%, 560px);
+    margin-bottom: 10px;
+}
+
+.desk-search .search-box {
+    margin: 0;
+}
+
+.desk-search .mud-input > input.mud-input-root-outlined {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    font-size: 0.9375rem;
+}
+
+.desk-groups {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 24px;
+}
+
+.desk-groups h2 {
+    padding-left: 8px;
+    color: var(--desk-text-quiet);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.desk-groups ul {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+/* One colour for each group, in the cells and in the panels; a test looks for every group of the catalogue. */
+[data-group="Stok"] {
+    --group: #1F6FB2;
+}
+
+[data-group="DepoIslemleri"] {
+    --group: #C2570C;
+}
+
+[data-group="Musteri"] {
+    --group: #1E7A3C;
+}
+
+[data-group="Esdegerlik"] {
+    --group: #6D4BAF;
+}
+
+[data-group="Tanimlar"] {
+    --group: #A23B5F;
+}
+
+[data-group="Sistem"] {
+    --group: #56657A;
+}
+
+.desk-icon.mud-icon-root {
+    flex: none;
+    color: var(--group, var(--desk-text-quiet));
+}
+
+.desk-screen {
+    position: relative;
+    width: 96px;
+}
+
+.desk-screen a {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 6px 2px;
+    border-radius: 6px;
+    color: var(--desk-text);
+    font-size: 0.75rem;
+    line-height: 1.25;
+    text-align: center;
+    text-decoration: none;
+    /* "Min Altı /" and "Maks Üstü", not "Min Altı / Maks" and "Üstü". */
+    text-wrap: balance;
+}
+
+.desk-screen a:hover,
+.desk-row:is(a):hover {
+    background: color-mix(in srgb, var(--desk-accent) 10%, transparent);
+}
+
+.desk-screen .desk-icon {
+    font-size: 40px;
+}
+
+/* On the corner of the icon; there for the mouse that is over the cell and for the keyboard, and always when it is set. */
+.desk-star {
+    position: absolute;
+    top: 2px;
+    right: 10px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--desk-text-quiet);
+    cursor: pointer;
+    opacity: 0;
+}
+
+.desk-star .mud-icon-root {
+    font-size: 18px;
+}
+
+.desk-screen:hover .desk-star,
+.desk-screen:has(:focus-visible) .desk-star,
+.desk-star[aria-pressed="true"] {
+    opacity: 1;
+}
+
+.desk-star[aria-pressed="true"] {
+    color: var(--desk-star);
+}
+
+.desk-star:hover {
+    background: #fff;
+}
+
+.desk-fold {
+    display: flex;
+    justify-content: center;
+    margin-top: auto;
+}
+
+.desk-fold button {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--desk-text-quiet);
+    cursor: pointer;
+}
+
+.desk-fold button:hover {
+    color: var(--desk-accent);
+}
+
+.desk-panels {
+    display: grid;
+    flex: 1 0 210px;
+    grid-template: minmax(0, 1fr) / repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    min-height: 0;
+    max-height: 420px;
+}
+
+.desk-panels[hidden] {
+    display: none;
+}
+
+.desk-panel {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--desk-line);
+    border-radius: 6px;
+    background: #fff;
+}
+
+.desk-panel header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    padding: 0 4px 0 10px;
+    background: var(--desk-panel-head);
+    color: #fff;
+}
+
+.desk-panel h2 {
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+.desk-panel-place {
+    margin-left: auto;
+    font-size: 0.75rem;
+}
+
+.desk-panel header button {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+}
+
+.desk-panel header button:hover {
+    background: rgba(255, 255, 255, 0.18);
+}
+
+.desk-panel header button[aria-busy="true"] {
+    opacity: 0.5;
+}
+
+.desktop .desk-panel header button:focus-visible {
+    outline-color: #fff;
+}
+
+.desk-panel header .mud-icon-root {
+    font-size: 18px;
+}
+
+.desk-panel-rows {
+    flex: 1 1 0;
+    overflow: auto;
+}
+
+.desk-panel-rows > p {
+    padding: 6px 10px;
+    color: var(--desk-text-quiet);
+}
+
+.desk-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    min-height: 25px;
+    padding: 2px 10px;
+    color: var(--desk-text);
+    text-decoration: none;
+}
+
+.desk-row .desk-icon {
+    font-size: 18px;
+}
+
+.desk-row-note {
+    margin-left: 4px;
+    color: var(--desk-text-quiet);
+    font-size: 0.75rem;
+}
+
+.desk-row :is(.desk-count, .desk-small) {
+    margin-left: auto;
+}
+
+/* Its words end where the counts do. */
+.desk-row .desk-small {
+    margin-right: -6px;
+}
+
+.desk-count {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.desk-red :is(.desk-row, .desk-row-note) {
+    color: var(--desk-error);
+}
+
+.desk-red {
+    --group: var(--desk-error);
+}
+
+.desk-panel-rows .desk-panel-error {
+    color: var(--desk-error);
+}
+
+.desk-small {
+    flex: none;
+    padding: 2px 6px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--desk-accent);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+/* What is said in place of a page: while it loads, when it threw, and when Blazor itself gave up. MudBlazor's theme may not be there, so these bring their own letters. */
+.page-loading, .page-failed, #blazor-error-ui {
+    color: var(--desk-text);
+    font: 0.8125rem/1.45 "Segoe UI", sans-serif;
+}
+
+/* Most pages are there sooner than these words. */
+.page-loading {
+    margin: 0;
+    padding: 12px 16px;
+    color: var(--desk-text-quiet);
+    animation: page-loading 0.2s 0.5s backwards;
+}
+
+@keyframes page-loading {
+    from {
+        opacity: 0;
+    }
+}
+
+.page-failed, #blazor-error-ui {
+    padding: 12px 16px;
+    border-left: 4px solid var(--desk-error);
+    background: #fff;
+}
+
+.page-failed strong, #blazor-error-ui strong {
+    margin-right: 6px;
+    font-weight: 600;
+}
+
+.page-failed button, #blazor-error-ui .reload {
+    margin-left: 12px;
+    padding: 6px 14px;
+    border: 0;
+    border-radius: 4px;
+    background: var(--desk-accent);
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+/* A shelving list is printed as it stands in its tab; the sheet has its own margins. */
+@media print {
+    .app-content {
+        padding: 0;
+    }
+}

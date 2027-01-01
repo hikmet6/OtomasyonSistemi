@@ -7,6 +7,10 @@
 
   <ItemGroup>
     <Compile Include="..\Otomasyon.IntegrationTests\ManualTimeProvider.cs" Link="Core\ManualTimeProvider.cs" />
+    <!-- How this repository's tests draw a component and stand in for a client. -->
+    <Compile Include="..\Otomasyon.IntegrationTests\ComponentRenderer.cs" Link="Pages\ComponentRenderer.cs" />
+    <Compile Include="..\Otomasyon.IntegrationTests\Fake.cs" Link="Pages\Fake.cs" />
+    <Compile Include="..\Otomasyon.IntegrationTests\RepoFiles.cs" Link="RepoFiles.cs" />
   </ItemGroup>
 
   <ItemGroup>

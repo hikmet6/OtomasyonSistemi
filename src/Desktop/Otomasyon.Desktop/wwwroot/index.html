@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+    <meta charset="utf-8" />
+    <!-- Nothing comes from anywhere but the program. Styles inside the page are allowed because MudBlazor writes its theme and the places of its
+         windows there, and pictures written out in an address (data:) because its style sheet has some. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'none'" />
+    <title>Otomasyon</title>
+    <base href="/" />
+    <!-- None, and the browser does not ask for one. -->
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="_content/MudBlazor/MudBlazor.min.css" />
+    <link rel="stylesheet" href="css/app.css" />
+    <link rel="stylesheet" href="css/desktop.css" />
+</head>
+
+<body class="desktop">
+    <div id="app">
+        <p class="page-loading" role="status">Yükleniyor…</p>
+    </div>
+    <!-- Shown by Blazor when the page is dead: an error no component could catch. The words are those of Pages/PageTexts.cs. -->
+    <div id="blazor-error-ui" role="alert">
+        <strong>Bu sekmede beklenmeyen bir hata oluştu.</strong>
+        <span>Kaydetmediğiniz bilgiler kayboldu.</span>
+        <button type="button" class="reload">Sayfayı yeniden aç</button>
+    </div>
+    <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+    <script src="js/home.js"></script>
+    <script src="_framework/blazor.webview.js"></script>
+</body>
+
+</html>
