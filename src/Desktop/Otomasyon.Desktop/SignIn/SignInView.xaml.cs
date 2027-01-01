@@ -42,6 +42,15 @@ internal sealed partial class SignInView : UserControl
     /// <summary>Something went wrong that nobody thought of.</summary>
     public void Say(string text) => step.Say(text);
 
+    /// <summary>Names may have gone from the list, in the settings.</summary>
+    public void PeopleChanged()
+    {
+        if (step is PeopleCard)
+        {
+            ShowPeople();
+        }
+    }
+
     private void Begin()
     {
         if (core.Workspaces.Front is { Locked: LockReason.SessionEnded } ended)

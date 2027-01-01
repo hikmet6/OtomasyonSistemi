@@ -1,4 +1,16 @@
-<Window x:Class="Otomasyon.Desktop.MainWindow"
+<Window x:Class="Otomasyon.Desktop.MainWindow" x:ClassModifier="internal"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Otomasyon" />
+        xmlns:app="clr-namespace:Otomasyon.Desktop"
+        Title="{x:Static app:ProgramTexts.Name}"
+        Width="1280" Height="800" WindowState="Maximized"
+        Style="{DynamicResource Ground}">
+
+    <Grid>
+        <!-- One for each workspace; only the one of the person at work is not collapsed, and what is collapsed neither Tab nor a screen reader finds. -->
+        <Grid x:Name="Views" />
+        <!-- Everything that is shown while nobody is at work. -->
+        <Border x:Name="Place" />
+    </Grid>
+
+</Window>

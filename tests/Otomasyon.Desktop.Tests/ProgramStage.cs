@@ -2,10 +2,12 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Otomasyon.Desktop.Core;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Core.Sessions;
 using Otomasyon.Desktop.Start;
+using Otomasyon.Desktop.Tabs;
 using Otomasyon.Desktop.Tests.Core;
 using Otomasyon.Desktop.Tests.Look;
 using Otomasyon.Desktop.Windows;
@@ -75,6 +77,18 @@ internal sealed class ProgramStage : IDisposable
     /// <summary>The button the person presses in each of them; null presses none, as the cross of the window does.</summary>
     public string? Reply { get; set; }
 
+    /// <summary>What the person does in such a window instead of pressing one button.</summary>
+    public Action<Window>? InOver { get; set; }
+
+    /// <summary>What comes of making the browser behind the tabs ready; it is there unless the test says otherwise.</summary>
+    public Func<Task> Browser { get; set; } = () => Task.CompletedTask;
+
+    /// <summary>What was opened in other programs.</summary>
+    public List<string> OpenedOutside { get; } = [];
+
+    /// <summary>How often the main window gave its place to be kept.</summary>
+    public int PlacesKept { get; private set; }
+
     public static Task RunAsync(Func<ProgramStage, Task> test) => LookThread.RunAsync(async () =>
     {
         using var stage = new ProgramStage();
@@ -117,6 +131,21 @@ internal sealed class ProgramStage : IDisposable
         await UntilAsync(() => workspace.Locked == LockReason.SessionEnded, "the end of the session");
     }
 
+    /// <summary>The main window, which is not opened.</summary>
+    public MainWindow MakeWindow() => new(new ProgramParts
+    {
+        Core = Core,
+        Browser = new WebEnvironment(Folder.Of("WebView2"), Logs.CreateLogger<WebEnvironment>()),
+        MakeBrowser = () => Browser(),
+        Outside = new OutsideList(OpenedOutside),
+        Folder = new DataFolder(Folder.Path),
+        Version = "1.2.3",
+        Clock = Clock,
+        Log = Logs.CreateLogger<MainWindow>(),
+        ShowOver = (window, _) => Answer(window),
+        SavePlace = _ => PlacesKept++,
+    });
+
     public void Dispose()
     {
         Core.Dispose();
@@ -128,9 +157,18 @@ internal sealed class ProgramStage : IDisposable
     {
         var seen = Seen.In(window);
         Asked.Add([window.Title, .. seen.Texts]);
-        if (Reply is { } word)
+        if (InOver is { } act)
+        {
+            act(window);
+        }
+        else if (Reply is { } word)
         {
             seen.Press(word);
         }
+    }
+
+    private sealed class OutsideList(List<string> opened) : IOutsidePrograms
+    {
+        public void Open(string address) => opened.Add(address);
     }
 }
