@@ -158,6 +158,17 @@ public sealed class UnhandledErrorsTests : IDisposable
         Assert.Equal("    System.InvalidOperationException: ölümcül", lines[last + 1]);
     }
 
+    /// <summary>It is full exactly when something else goes wrong again and again, and that one line is what the log is opened for afterwards.</summary>
+    [Fact]
+    public async Task The_error_that_ends_the_program_stands_in_the_log_also_when_that_is_full()
+    {
+        using var temp = new TempFolder();
+        using var program = new ChildProgram(LogProgram.Dies_while_its_log_is_full, temp.Path);
+        await program.EndAsync();
+
+        Assert.Contains("    System.InvalidOperationException: ölümcül", LogReader.Lines(Directory.GetFiles(temp.Path, "*.log").Single()));
+    }
+
     [Fact]
     public void After_its_end_it_hears_nothing()
     {

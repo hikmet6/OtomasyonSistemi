@@ -14,6 +14,10 @@ internal sealed record LogEntry(DateTimeOffset Time, LogLevel Level, string Cate
 internal sealed class LogWriter : IDisposable
 {
     private const int MostWaiting = 10_000;
+
+    /// <summary>Room that only the error gets that ends the program: the log is full exactly when something else goes wrong again and again.</summary>
+    private const int ForTheEnd = 100;
+
     private const int MostAtOnce = 64 * 1024;
     private const int MostOfOne = 200_000;
     private static readonly TimeSpan CountSaidAfter = TimeSpan.FromMinutes(1);
@@ -23,7 +27,7 @@ internal sealed class LogWriter : IDisposable
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(2);
 
     /// <summary>Entries, and between them marks of those who want everything before them written.</summary>
-    private readonly BlockingCollection<object> waiting = new(MostWaiting);
+    private readonly BlockingCollection<object> waiting = [];
 
     private readonly LogFolder files;
     private readonly TimeProvider clock;
@@ -42,14 +46,18 @@ internal sealed class LogWriter : IDisposable
     {
         files = new LogFolder(folder);
         this.clock = clock;
-        countIsDue = clock.CreateTimer(_ => Offer(new TaskCompletionSource(), TimeSpan.Zero), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        countIsDue = clock.CreateTimer(_ => Offer(new TaskCompletionSource()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         thread = new Thread(Run) { IsBackground = true, Name = "Log" };
         thread.Start();
     }
 
     public void Add(LogEntry entry)
     {
-        if (!Offer(entry, TimeSpan.Zero))
+        if (waiting.Count < (entry.Level == LogLevel.Critical ? MostWaiting + ForTheEnd : MostWaiting))
+        {
+            Offer(entry);
+        }
+        else
         {
             Interlocked.Increment(ref missing);
         }
@@ -59,7 +67,7 @@ internal sealed class LogWriter : IDisposable
     public void WriteOut()
     {
         var written = new TaskCompletionSource();
-        if (Offer(written, Patience))
+        if (Offer(written))
         {
             written.Task.Wait(Patience);
         }
@@ -72,11 +80,12 @@ internal sealed class LogWriter : IDisposable
         countIsDue.Dispose();
     }
 
-    private bool Offer(object next, TimeSpan patience)
+    private bool Offer(object next)
     {
         try
         {
-            return waiting.TryAdd(next, patience);
+            waiting.Add(next);
+            return true;
         }
         catch (InvalidOperationException)
         {
