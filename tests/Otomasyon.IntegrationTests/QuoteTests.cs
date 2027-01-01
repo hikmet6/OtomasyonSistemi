@@ -167,7 +167,8 @@ public sealed class QuoteTests(OtomasyonApiFactory factory) : IClassFixture<Otom
         var won = Assert.Single(answers, a => a.StatusCode == HttpStatusCode.OK);
         foreach (var lost in answers.Where(a => a != won))
         {
-            await StaleEditTests.AssertStaleAsync(lost, "Teklif");
+            Assert.Equal(HttpStatusCode.Conflict, lost.StatusCode);
+            Assert.Contains("son halini okuyun", System.Text.Json.JsonDocument.Parse(await lost.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("detail").GetString()!, StringComparison.Ordinal);
         }
 
         var stands = (await admin.QuoteAsync(made.Id)).Current;

@@ -43,6 +43,12 @@ public sealed record QuoteLineInfo(
 
     /// <summary>The internal code of <see cref="OrderProductId"/> today.</summary>
     public string? OrderProductCode { get; init; }
+
+    /// <summary>Where the discount came from when the line was written; never printed.</summary>
+    public DiscountSource DiscountSource { get; init; }
+
+    /// <summary>"Marka: SKF", as it was called then; null without a rule.</summary>
+    public string? DiscountSourceText { get; init; }
 }
 
 /// <summary>One revision (R1, R2…) with its lines. A sent one never changes.</summary>
@@ -139,7 +145,8 @@ public sealed record QuoteDetail(
 /// </summary>
 /// <remarks>
 /// <see cref="OrderProductId"/> is the card a free-text line is ordered as; send back what was read, or the line is untied. It is
-/// ignored on a card's line.
+/// ignored on a card's line. <see cref="DiscountSource"/> and its text are kept as sent beside a list price: the server works out no
+/// discount when it saves.
 /// </remarks>
 public sealed record SaveQuoteLine(
     Guid? ProductId,
@@ -155,7 +162,9 @@ public sealed record SaveQuoteLine(
     string? Code = null,
     string? BrandName = null,
     IReadOnlyList<SaveQuoteAlternative>? Alternatives = null,
-    Guid? OrderProductId = null);
+    Guid? OrderProductId = null,
+    DiscountSource DiscountSource = DiscountSource.None,
+    string? DiscountSourceText = null);
 
 /// <summary>What is offered instead of its main line (Alternatif Kalem), in that line's quantity and unit.</summary>
 /// <param name="Alternatives">Always refused when filled: an alternative has none of its own.</param>
@@ -171,7 +180,9 @@ public sealed record SaveQuoteAlternative(
     string? Code = null,
     string? BrandName = null,
     IReadOnlyList<SaveQuoteAlternative>? Alternatives = null,
-    Guid? OrderProductId = null);
+    Guid? OrderProductId = null,
+    DiscountSource DiscountSource = DiscountSource.None,
+    string? DiscountSourceText = null);
 
 /// <summary>The whole of a quote's draft: creates the quote, or replaces what its open draft says.</summary>
 /// <remarks>

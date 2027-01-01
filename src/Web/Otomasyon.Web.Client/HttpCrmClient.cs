@@ -86,6 +86,15 @@ internal sealed class HttpCrmClient(HttpClient http) : ICrmClient
     public Task<ApiResult<QuoteRevisionInfo>> GetQuoteRevisionAsync(Guid quoteId, int no) =>
         api.GetAsync<QuoteRevisionInfo>($"api/quotes/{quoteId}/revisions/{no}", notFound: "Revizyon bulunamadı.");
 
+    public Task<ApiResult<CustomerDiscountsInfo>> GetCustomerDiscountsAsync(Guid partyId) =>
+        api.GetAsync<CustomerDiscountsInfo>($"api/crm/parties/{partyId}/discounts", notFound: "Cari kartı bulunamadı.");
+
+    public Task<ApiResult<CustomerDiscountsInfo>> SaveCustomerDiscountsAsync(Guid partyId, SaveCustomerDiscountsRequest request) =>
+        api.SendAsync<CustomerDiscountsInfo>(HttpMethod.Put, $"api/crm/parties/{partyId}/discounts", request);
+
+    public Task<ApiResult<IReadOnlyList<QuoteCardDiscount>>> GetQuoteDiscountsAsync(QuoteDiscountsRequest request) =>
+        api.SendAsync<IReadOnlyList<QuoteCardDiscount>>(HttpMethod.Post, "api/quotes/discounts", request);
+
     public Task<ApiResult<QuoteListPage>> ListQuotesAsync(QuoteListQuery query) => api.GetAsync<QuoteListPage>($"api/quotes?{query.ToQueryString()}");
 
     public Task<ApiResult<IReadOnlyList<QuoteStatusCount>>> CountQuotesAsync(Guid partyId) => api.GetListAsync<QuoteStatusCount>($"api/quotes/counts?partyId={partyId}");

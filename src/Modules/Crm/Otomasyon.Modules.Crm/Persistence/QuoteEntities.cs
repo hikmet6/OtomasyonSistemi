@@ -142,6 +142,11 @@ internal sealed class QuoteLine
     /// <summary>The card a free-text line is tied to for an order.</summary>
     public Guid? OrderProductId { get; set; }
 
+    /// <summary>Where the discount came from, and what that was called then; never printed.</summary>
+    public DiscountSource DiscountSource { get; set; }
+
+    public string? DiscountSourceText { get; set; }
+
     /// <summary>The line as it is, for a new revision.</summary>
     public QuoteLine Copy() => (QuoteLine)MemberwiseClone();
 }

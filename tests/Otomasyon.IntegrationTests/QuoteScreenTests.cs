@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,10 +25,11 @@ using Otomasyon.Web.Ui.Search;
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>The quote editor and the quote, drawn whole (CRM-04).</summary>
-public sealed class QuoteScreenTests
+public sealed partial class QuoteScreenTests
 {
-    private const string Stale = "Teklif siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+    private const string Stale = "Teklif siz düzenlerken başka biri tarafından değiştirildi; son halini okuyun.";
     private const string Changed = "Teklif bu arada değişti; son haline bakıp yeniden deneyin.";
+    private const string ReadAgain = "Son halini oku";
     private static readonly Guid Id = Guid.NewGuid();
     private static readonly Guid Party = Guid.NewGuid();
     private static readonly Guid Piece = Guid.NewGuid();
@@ -38,8 +40,11 @@ public sealed class QuoteScreenTests
     private static readonly byte[] Newer = [2, 2, 3, 4, 5, 6, 7, 8];
     private static readonly DateTimeOffset Now = new(2027, 1, 1, 11, 30, 0, TimeSpan.Zero);
     private static readonly ContactInfo Ali = new(Guid.NewGuid(), Party, "Ali Veli", "Satın alma", null, null, null, null, true, Opened);
+    private static readonly ContactInfo Ece = Ali with { Id = Guid.NewGuid(), FullName = "Ece Yeni", Role = null };
     private static readonly ProductSummary Bearing = Card("RLM-1", "6204 2RS", 100m, "USD");
     private static readonly ProductSummary Other = Card("RLM-2", "6204 ZZ", null, null);
+
+    private static readonly ProductSummary Priced = Card("RLM-3", "6205", 40m, "USD");
 
     private static readonly string[] Everything =
     [
@@ -181,15 +186,8 @@ public sealed class QuoteScreenTests
         await using var place = new Place(Everything);
         await place.EditAsync(null, Party);
         await place.AddAsync(Bearing.Id);
-        await place.Screen.RunAsync(() => place.Screen.Parts<MudMenu>()[^1].OpenMenuAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs()));
-        var adding = place.Screen.RunAsync(() => place.Screen.Parts<MudMenuItem>().First(i => i.Icon == Icons.Material.Filled.CompareArrows).OnClick.InvokeAsync(new()));
-        await place.Screen.RunAsync(() => place.Screen.Parts<ProductPicker>()[^1].Picked.InvokeAsync(Other.Id));
-        await adding;
-        for (var i = 0; i < 200 && place.Screen.Parts<QuoteLineRow>().Count < 2; i++)
-        {
-            await Task.Delay(20, TestContext.Current.CancellationToken);
-        }
-
+        await place.AddAlternativeAsync(Other.Id);
+        await place.UntilAsync(() => place.Screen.Parts<QuoteLineRow>().Count == 2);
         await place.Screen.TypeAsync("Net fiyat", "7", nth: 1);
         var unit = place.Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Birim");
         await place.Screen.RunAsync(() => unit.ValueChanged.InvokeAsync(Box));
@@ -312,7 +310,7 @@ public sealed class QuoteScreenTests
         Assert.Equal("Fiyat yanlış.", place.Screen.Parts<QuoteLineRow>()[1].Offer.ErrorOf("netPrice"));
         Assert.True(place.Screen.Parts<MudCollapse>().Single().Expanded);
         Assert.Contains("Ödeme uzun.", await place.HtmlAsync(), StringComparison.Ordinal);
-        Assert.Empty(place.Screen.Buttons("Teklifi yeniden aç"));
+        Assert.Empty(place.Screen.Buttons(ReadAgain));
     }
 
     [Fact]
@@ -326,7 +324,8 @@ public sealed class QuoteScreenTests
         var html = await place.HtmlAsync();
         Assert.All([Stale, "Benim yazdığım"], text => Assert.Contains(text, html, StringComparison.Ordinal));
 
-        await place.AnswerAsync("Teklifi yeniden aç", "Yeniden aç");
+        Assert.Empty(place.Screen.Buttons("Teklifi yeniden aç")); // that is what the page of a closed quote offers
+        await place.AnswerAsync(ReadAgain, ReadAgain);
         Assert.DoesNotContain("Benim yazdığım", await place.HtmlAsync(), StringComparison.Ordinal);
     }
 
@@ -340,7 +339,7 @@ public sealed class QuoteScreenTests
         await place.Screen.ClickAsync("Kaydet");
         await place.Screen.TypeAsync("USD kuru", "4o");
         var reading = place.Hold(nameof(ICrmClient.GetQuoteAsync));
-        var opening = place.AnswerAsync("Teklifi yeniden aç", "Yeniden aç");
+        var opening = place.AnswerAsync(ReadAgain, ReadAgain);
         for (var i = 0; i < 200 && place.Calls.Count(c => c == nameof(ICrmClient.GetQuoteAsync)) < 2; i++)
         {
             await Task.Delay(20, TestContext.Current.CancellationToken);
@@ -392,7 +391,7 @@ public sealed class QuoteScreenTests
 
         Assert.Equal(2, place.Saved.Count);
         Assert.Equal(mine, place.Address.EndsWith($"/teklifler/{Id}", StringComparison.Ordinal));
-        Assert.Equal(mine ? 0 : 1, place.Screen.Buttons("Teklifi yeniden aç").Count);
+        Assert.Equal(mine ? 0 : 1, place.Screen.Buttons(ReadAgain).Count);
     }
 
     [Theory]
@@ -427,6 +426,90 @@ public sealed class QuoteScreenTests
 
         Assert.Null(Assert.Single(place.Saved).ContactId);
         Assert.DoesNotContain(nameof(ICrmClient.GetContactsAsync), place.Calls);
+    }
+
+    [Fact]
+    public async Task A_new_person_is_written_and_chosen()
+    {
+        await using var place = new Place(Everything);
+        await place.EditAsync(null, Party);
+        var adding = place.Screen.ClickAsync("Yeni kişi");
+        await place.WindowAsync();
+        await place.Screen.TypeAsync("Ad soyad", "Ece Yeni");
+        await place.PressInWindowAsync("Kaydet");
+        await adding;
+
+        Assert.Contains("Ece Yeni", await place.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Equal(2, place.Calls.Count(c => c == nameof(ICrmClient.GetContactsAsync)));
+        await place.Screen.ClickAsync("Kaydet");
+        Assert.Equal(Ece.Id, Assert.Single(place.Created).ContactId);
+    }
+
+    /// <summary>Without Price.View the card comes without its list price: the user writes the price, and no discount is put on nothing.</summary>
+    [Fact]
+    public async Task Who_may_not_see_prices_gets_a_line_without_one_and_writes_it()
+    {
+        await using var place = Discounting();
+        await place.EditAsync(null, Party);
+        await place.AddAsync(Other.Id);
+        Assert.Equal((null, null, null, DiscountSource.None), place.Screen.Parts<QuoteLineRow>().Single().Offer is var offer
+            ? (offer.ListPrice, offer.DiscountPercent, offer.NetPrice, offer.DiscountSource) : default);
+        await place.Screen.TypeAsync("Miktar", "1");
+        await place.Screen.TypeAsync("Net fiyat", "70");
+        await place.Screen.ClickAsync("Kaydet");
+        var line = Assert.Single(Assert.Single(place.Created).Lines!);
+        Assert.Equal((null, null, 70m, DiscountSource.None), (line.ListPrice, line.DiscountPercent, line.NetPrice, line.DiscountSource));
+    }
+
+    /// <summary>A revision of a quote that was ordered whole begins without a line.</summary>
+    [Fact]
+    public async Task The_editor_opened_to_send_says_that_there_is_no_line()
+    {
+        await using var place = new Place(Everything);
+        place.Stored = place.Stored with { Current = place.Stored.Current with { Lines = [] } };
+        await place.EditAsync(Id, query: "?gonder=true");
+        Assert.Contains("Göndermek için düzeltilecek yer: Kalemler (en az bir satır gerekli).", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, "Cari kartı")]
+    [InlineData(false, "Teklifler")]
+    public async Task The_way_back_goes_where_the_user_came_from(bool fromCard, string text)
+    {
+        await using var place = new Place(Everything);
+        await place.EditAsync(null, fromCard ? Party : null);
+        var back = place.Screen.Button(text);
+        Assert.Equal(fromCard ? CrmTexts.CardAddress(Party) : "/teklifler", back.Href);
+    }
+
+    /// <summary>The menu does not wait for the window, so nobody else would hear of a failure.</summary>
+    [Fact]
+    public async Task A_failure_in_adding_an_alternative_is_not_swallowed()
+    {
+        await using var place = new Place(Everything) { WindowsFail = true };
+        await place.EditAsync(null, Party, guarded: true);
+        await place.AddAsync(Bearing.Id);
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudMenu>()[^1].OpenMenuAsync(new()));
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudMenuItem>().First(i => i.Icon == Icons.Material.Filled.CompareArrows).OnClick.InvokeAsync(new()));
+        await place.UntilAsync(() => place.Screen.Parts<QuoteEditorPage>().Count == 0);
+    }
+
+    [Fact]
+    public async Task A_quote_that_became_full_says_what_was_not_added()
+    {
+        await using var place = new Place(Everything);
+        await place.EditAsync(null, Party);
+        await place.AddAsync(Bearing.Id);
+        var adding = place.AddAlternativeAsync(Other.Id, () =>
+        {
+            var line = place.Screen.Parts<QuoteLineRow>()[0].Line;
+            while (line.Alternatives.Count < QuoteLimits.Lines - 1)
+            {
+                line.AddAlternative("Muadil");
+            }
+        });
+        await adding;
+        await place.UntilAsync(() => place.HtmlAsync().GetAwaiter().GetResult().Contains("teklifte yer kalmadı", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -1018,21 +1101,28 @@ public sealed class QuoteScreenTests
 
     private sealed class Place : IAsyncDisposable
     {
+        private readonly Standing clock = new();
         private HtmlRootComponent page;
         private HtmlRootComponent windows;
 
-        public Place(params string[] permissions) => Screen = ComponentRenderer.CreateFor(permissions, services =>
+        public Place(params string[] permissions) => made = new(() => ComponentRenderer.CreateFor(permissions, services =>
         {
             services.AddCascadingValue(_ => Breakpoint.Lg);
             services.AddSupplyValueFromQueryProvider();
             services.AddSingleton<NavigationManager>(new Navigation());
-            services.AddSingleton<TimeProvider>(new Standing());
+            services.AddSingleton<TimeProvider>(clock);
+            if (WindowsFail)
+            {
+                services.AddSingleton(sp => Breaking.Around(ActivatorUtilities.CreateInstance<DialogService>(sp)));
+                services.AddSingleton<Microsoft.AspNetCore.Components.Web.IErrorBoundaryLogger>(new Silent());
+            }
+
             services.AddSingleton<ILiveTransport>(Live);
             services.AddSingleton(Fake.Of<IPartiesClient>((name, args) => Task.FromResult<object>(ApiResult<PartySummary>.Success(
                 name == nameof(IPartiesClient.CreateAsync) ? NewParty! : Firm((Guid)args[0]!, "Çelik Rulman")))));
             services.AddSingleton(Fake.Of<IGeneralRatesClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<GeneralRateInfo>>.Success(Rates))));
             services.AddSingleton(Fake.Of<ISearchClient>((name, args) => name == nameof(ISearchClient.GetProductAsync)
-                ? AfterAsync(args[0]!, ApiResult<ProductSummary>.Success((Guid)args[0]! == Other.Id ? Other : Bearing)) : throw new NotSupportedException(name)));
+                ? AfterAsync(args[0]!, ApiResult<ProductSummary>.Success(new[] { Other, Priced }.FirstOrDefault(p => p.Id == (Guid)args[0]!) ?? Bearing)) : throw new NotSupportedException(name)));
             services.AddSingleton(Fake.Of<ICatalogClient>((name, _) => Task.FromResult<object>(name switch
             {
                 nameof(ICatalogClient.GetUnitsAsync) => ApiResult<IReadOnlyList<UnitSummary>>.Success([new(Piece, "Adet", "ad"), new(Box, "Kutu", "kt")]),
@@ -1048,9 +1138,14 @@ public sealed class QuoteScreenTests
                 Calls.Add(name);
                 return AfterAsync(name, Answer(name, args));
             }));
-        });
+        }));
 
-        public ComponentRenderer Screen { get; }
+        private readonly Lazy<ComponentRenderer> made;
+
+        public ComponentRenderer Screen => made.Value;
+
+        /// <summary>No window can be opened.</summary>
+        public bool WindowsFail { get; init; }
 
         public FakeLiveTransport Live { get; } = new();
 
@@ -1079,6 +1174,10 @@ public sealed class QuoteScreenTests
 
         /// <summary>What a read answers when it is not the stored quote: it began before the write beside it.</summary>
         public QuoteDetail? Seen { get; set; }
+
+        /// <summary>What the customer gets on the cards asked for; read when it is asked.</summary>
+        public Func<QuoteDiscountsRequest, ApiResult<IReadOnlyList<QuoteCardDiscount>>> Discounts { get; set; } =
+            _ => ApiResult<IReadOnlyList<QuoteCardDiscount>>.Success([]);
 
         /// <summary>The card "Yeni aday" comes back with.</summary>
         public PartySummary? NewParty { get; init; }
@@ -1123,7 +1222,11 @@ public sealed class QuoteScreenTests
                 case nameof(ICrmClient.GetQuoteDefaultsAsync):
                     return ApiResult<QuoteDefaults>.Success(new(30, 20m, null, null));
                 case nameof(ICrmClient.GetContactsAsync):
-                    return ApiResult<IReadOnlyList<ContactInfo>>.Success([Ali]);
+                    return ApiResult<IReadOnlyList<ContactInfo>>.Success([Ali, .. Calls.Contains(nameof(ICrmClient.CreateContactAsync)) ? [Ece] : Array.Empty<ContactInfo>()]);
+                case nameof(ICrmClient.CreateContactAsync):
+                    return ApiResult<ContactInfo>.Success(Ece);
+                case nameof(ICrmClient.GetQuoteDiscountsAsync):
+                    return Discounts((QuoteDiscountsRequest)args[0]!);
                 case nameof(ICrmClient.CreateQuoteAsync) or nameof(ICrmClient.SaveQuoteDraftAsync):
                     (name == nameof(ICrmClient.CreateQuoteAsync) ? Created : Saved).Add((SaveQuoteRequest)args[^1]!);
                     return Answers.TryDequeue(out var answer) ? answer : ApiResult<QuoteDetail>.Success(Stored);
@@ -1144,15 +1247,45 @@ public sealed class QuoteScreenTests
             Assert.True(shown(await HtmlAsync()));
         }
 
-        public async Task EditAsync(Guid? id, Guid? party = null, string? query = null)
+        /// <summary>The time a read is waited for is over.</summary>
+        public Task ElapseAsync() => Screen.RunAsync(() =>
+        {
+            clock.Elapse();
+            return Task.CompletedTask;
+        });
+
+        /// <summary>The page itself offers to give up waiting, and no window is open any more.</summary>
+        public Task UntilWaitingAsync() => UntilAsync(() => HtmlAsync().GetAwaiter().GetResult().Contains("Vazgeç", StringComparison.Ordinal) && Screen.Parts<MudDialogContainer>().Count == 0);
+
+        public async Task UntilAsync(Func<bool> done)
+        {
+            for (var i = 0; i < 200 && !done(); i++)
+            {
+                await Task.Delay(20, TestContext.Current.CancellationToken);
+            }
+
+            Assert.True(done());
+        }
+
+        /// <summary>Chooses the card in "Alternatif ekle" of the first line.</summary>
+        public async Task AddAlternativeAsync(Guid product, Action? meanwhile = null)
+        {
+            await Screen.RunAsync(() => Screen.Parts<MudMenu>()[^1].OpenMenuAsync(new()));
+            await Screen.RunAsync(() => Screen.Parts<MudMenuItem>().First(i => i.Icon == Icons.Material.Filled.CompareArrows).OnClick.InvokeAsync(new()));
+            await UntilAsync(() => Screen.Parts<ProductPicker>().Count == 2);
+            meanwhile?.Invoke();
+            await Screen.RunAsync(() => Screen.Parts<ProductPicker>()[^1].Picked.InvokeAsync(product));
+        }
+
+        public async Task EditAsync(Guid? id, Guid? party = null, string? query = null, bool guarded = false)
         {
             await ProvidersAsync();
             await Screen.RunAsync(() =>
             {
-                Screen.Service<NavigationManager>().NavigateTo(id is null ? $"/teklifler/yeni?cari={party}" : $"/teklifler/{id}/duzenle{query}");
+                Screen.Service<NavigationManager>().NavigateTo(id is null ? party is null ? "/teklifler/yeni" : $"/teklifler/yeni?cari={party}" : $"/teklifler/{id}/duzenle{query}");
                 return Task.CompletedTask;
             });
-            page = await Screen.ShowAsync<QuoteEditorPage>(new() { [nameof(QuoteEditorPage.Id)] = id });
+            page = guarded ? await Screen.ShowAsync<Guarded>([]) : await Screen.ShowAsync<QuoteEditorPage>(new() { [nameof(QuoteEditorPage.Id)] = id });
         }
 
         public async Task<string> ShowAsync()
@@ -1209,9 +1342,86 @@ public sealed class QuoteScreenTests
             }
         }
 
+        /// <summary>The clock stands; what waits ten seconds waits until the test lets them pass.</summary>
         private sealed class Standing : TimeProvider
         {
+            private readonly List<Waiting> waits = [];
+
             public override DateTimeOffset GetUtcNow() => Now;
+
+            public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+            {
+                if (dueTime != TimeSpan.FromSeconds(10))
+                {
+                    return base.CreateTimer(callback, state, dueTime, period);
+                }
+
+                var wait = new Waiting(() => callback(state));
+                waits.Add(wait);
+                return wait;
+            }
+
+            public void Elapse() => waits.ToList().ForEach(w => w.Ring());
+
+            private sealed class Waiting(Action ring) : ITimer
+            {
+                private bool over;
+
+                public void Ring()
+                {
+                    if (!over)
+                    {
+                        over = true;
+                        ring();
+                    }
+                }
+
+                public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+                public void Dispose() => over = true;
+
+                public ValueTask DisposeAsync()
+                {
+                    over = true;
+                    return ValueTask.CompletedTask;
+                }
+            }
         }
+    }
+
+    /// <summary>A new quote inside what catches a failure of a page, as the layout would.</summary>
+    private sealed class Guarded : ComponentBase
+    {
+        protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<Microsoft.AspNetCore.Components.Web.ErrorBoundary>(0);
+            builder.AddComponentParameter(1, "ChildContent", (RenderFragment)(inner =>
+            {
+                inner.OpenComponent<QuoteEditorPage>(0);
+                inner.CloseComponent();
+            }));
+            builder.CloseComponent();
+        }
+    }
+
+    private sealed class Silent : Microsoft.AspNetCore.Components.Web.IErrorBoundaryLogger
+    {
+        public ValueTask LogErrorAsync(Exception exception) => ValueTask.CompletedTask;
+    }
+
+    /// <summary>A dialog service that opens nothing.</summary>
+    public class Breaking : DispatchProxy
+    {
+        private IDialogService inner = null!;
+
+        public static IDialogService Around(IDialogService inner)
+        {
+            var proxy = Create<IDialogService, Breaking>();
+            ((Breaking)proxy).inner = inner;
+            return proxy;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
+            targetMethod!.Name == nameof(IDialogService.ShowAsync) ? throw new InvalidOperationException("No window.") : targetMethod.Invoke(inner, args);
     }
 }

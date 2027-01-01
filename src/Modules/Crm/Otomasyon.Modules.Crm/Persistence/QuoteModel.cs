@@ -73,6 +73,7 @@ internal static class QuoteModel
             line.Property(l => l.Currency).HasMaxLength(3).IsFixedLength().IsUnicode(false).IsRequired();
             line.Property(l => l.VatRate).HasPrecision(5, QuoteMath.PercentDecimals);
             line.Property(l => l.DeliveryNote).HasMaxLength(QuoteLimits.DeliveryNote);
+            line.Property(l => l.DiscountSourceText).HasMaxLength(DiscountLimits.SourceText);
             line.HasOne<QuoteRevision>().WithMany().HasForeignKey(l => l.RevisionId).OnDelete(DeleteBehavior.NoAction);
             line.HasOne<QuoteLine>().WithMany().HasForeignKey(l => l.MainLineId).OnDelete(DeleteBehavior.NoAction);
             line.HasIndex(l => new { l.RevisionId, l.LineNo }).IsUnique();

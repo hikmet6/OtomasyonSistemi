@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Infrastructure.Auditing;
 using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Crm.Contracts;
+using Otomasyon.Modules.Crm.Discounts;
 using Otomasyon.Modules.Crm.Persistence;
 using Otomasyon.Modules.Crm.Quotes;
 using Otomasyon.Modules.Crm.Quotes.Pdf;
@@ -30,6 +31,7 @@ public static class CrmModule
         services.AddScoped<QuoteOrdering>();
         services.AddScoped<QuoteSettingsStore>();
         services.AddScoped<QuotePdfs>();
+        services.AddScoped<CustomerDiscountStore>();
         services.AddSingleton<IQuotePdf, QuotePdf>();
         services.AddQuoteList();
 
@@ -56,6 +58,9 @@ public static class CrmModule
             CrmPermissions.QuotesManage, "CRM", "Teklifler", "Yönet",
             "Teklif yazar, gönderir, revize eder, kapatır; teklifleri de görür. Yazmak için ürün ve cari görme; siparişe çevirmek için sipariş oluşturma, fiyat, raf ve ürün görme de gerekir.", sales));
         services.AddSingleton(new PermissionDefinition(
+            CrmPermissions.DiscountsManage, "CRM", "Müşteri İskontoları", "Yönet",
+            "Müşterinin genel iskontosunu, marka ve kategori istisnalarını görür ve değiştirir; teklif yazmak için gerekmez", [StartingRoles.BranchManager]));
+        services.AddSingleton(new PermissionDefinition(
             CrmPermissions.QuoteSettingsManage, "CRM", "Teklif Ayarları", "Yönet",
             "Yeni tekliflerin varsayılanlarını, PDF'e basılan genel koşulları ve banka bilgilerini değiştirir", [StartingRoles.BranchManager]));
 
@@ -69,6 +74,7 @@ public static class CrmModule
         ActivityEndpoints.Map(api);
         QuoteEndpoints.Map(api);
         QuotePdfEndpoints.Map(api);
+        DiscountEndpoints.Map(api);
         QuoteListEndpoints.Map(api);
         return api;
     }

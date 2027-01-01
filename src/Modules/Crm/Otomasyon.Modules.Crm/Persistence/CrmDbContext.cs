@@ -28,6 +28,10 @@ internal sealed class CrmDbContext(DbContextOptions<CrmDbContext> options) : DbC
 
     public DbSet<QuoteSettings> QuoteSettings => Set<QuoteSettings>();
 
+    public DbSet<CustomerDiscount> CustomerDiscounts => Set<CustomerDiscount>();
+
+    public DbSet<CustomerDiscountRule> CustomerDiscountExceptions => Set<CustomerDiscountRule>();
+
     /// <summary>The next quote number. A database sequence never hands the same number out twice, however many requests race.</summary>
     public async Task<long> NextQuoteNumberAsync(CancellationToken cancellationToken)
     {
@@ -70,6 +74,7 @@ internal sealed class CrmDbContext(DbContextOptions<CrmDbContext> options) : DbC
         builder.HasDefaultSchema(Schema);
         QuoteModel.Build(builder);
         QuoteOrderModel.Build(builder);
+        DiscountModel.Build(builder);
 
         builder.Entity<Contact>(contact =>
         {

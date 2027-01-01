@@ -77,6 +77,10 @@
         <NumberBox Value="Offer.DiscountPercent" ValueChanged="percent => SetAsync(() => Offer.SetDiscount(percent))" Label="İsk. %" HideSpinButtons="true" Format="0.######" DotIsDecimal="true" ShrinkLabel="true"
                    Variant="Variant.Outlined" Margin="Margin.Dense"
                    Error="@Wrong("discountPercent")" ErrorText="@Offer.ErrorOf("discountPercent")" Validation="@FieldMessage.Keep(() => Offer.ErrorOf("discountPercent"))" />
+        @if (CrmTexts.DiscountSourceOf(Offer.DiscountSource, Offer.DiscountSourceText) is { } source)
+        {
+            <span class="quote-source" title="@source">@source</span>
+        }
     </div>
     <div class="quote-net">
         <NumberBox Value="Offer.NetPrice" ValueChanged="price => SetAsync(() => Offer.SetNetPrice(price))" Label="Net fiyat" Min="0" HideSpinButtons="true" Format="@PriceFormat" ShrinkLabel="true"

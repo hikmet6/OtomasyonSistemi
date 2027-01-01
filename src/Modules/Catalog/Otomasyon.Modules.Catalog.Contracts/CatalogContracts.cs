@@ -374,6 +374,9 @@ public sealed record ProductInfo(
     bool BaseUnitAllowsFraction = false,
     bool AllowsLotNumber = false);
 
+/// <summary>A category by its name and the one above it; null at the top.</summary>
+public sealed record CategoryReference(string Name, Guid? ParentId);
+
 /// <summary>
 /// The read side other modules use. A passive card (<see cref="ProductInfo.IsActive"/> false) is still found,
 /// but stock entries must refuse it.
@@ -415,6 +418,9 @@ public interface IProductCatalog
 
     /// <summary>The names of these brands in one read (a report names the brand of each line, issue 15); unknown ids are left out.</summary>
     Task<IReadOnlyDictionary<Guid, string>> GetBrandNamesAsync(IReadOnlyCollection<Guid> brandIds, CancellationToken cancellationToken = default);
+
+    /// <summary>Every category in one read: what is said of one goes for those below it (the discounts of a customer, CRM-11).</summary>
+    Task<IReadOnlyDictionary<Guid, CategoryReference>> GetCategoriesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>The names of these equivalence groups in one read (the sales by equivalent group, T2-11); unknown ids are left out.</summary>
     Task<IReadOnlyDictionary<Guid, string>> GetEquivalenceGroupNamesAsync(IReadOnlyCollection<Guid> groupIds, CancellationToken cancellationToken = default);

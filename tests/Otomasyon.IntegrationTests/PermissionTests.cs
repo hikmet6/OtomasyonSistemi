@@ -175,6 +175,7 @@ public sealed class PermissionTests(OtomasyonApiFactory factory) : IClassFixture
              CrmPermissions.ContactsView, CrmPermissions.ContactsDetails, CrmPermissions.ContactsManage,
              CrmPermissions.ActivitiesView, CrmPermissions.ActivitiesManage,
              CrmPermissions.QuotesView, CrmPermissions.QuotesManage, CrmPermissions.QuoteSettingsManage, CrmPermissions.QuotesExport,
+             CrmPermissions.DiscountsManage,
              JobsPermissions.Manage];
         Assert.Equal(expected.Order(StringComparer.Ordinal), catalog!.Select(p => p.Key).Order(StringComparer.Ordinal));
     }

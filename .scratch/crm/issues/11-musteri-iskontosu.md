@@ -11,11 +11,11 @@ Blocked by: 04
 
 ## Kabul ölçütleri
 
-- [ ] Genel %10, SKF %5 iken SKF kartı %5, öbürleri %10 alır; marka ile kategori çakışınca marka kazanır.
-- [ ] Alt kategori kendi istisnasını, yoksa en yakın üst kategorininkini alır; %0 istisna iskontosuz demektir.
-- [ ] Elle değiştirilen yüzde, müşteri ya da kural değişince korunur.
-- [ ] Liste fiyatı olmayan karta iskonto gelmez.
-- [ ] Kuralı yalnız `Crm.Discounts.Manage` izni olan görür ve değiştirir.
+- [x] Genel %10, SKF %5 iken SKF kartı %5, öbürleri %10 alır; marka ile kategori çakışınca marka kazanır.
+- [x] Alt kategori kendi istisnasını, yoksa en yakın üst kategorininkini alır; %0 istisna iskontosuz demektir.
+- [x] Elle değiştirilen yüzde, müşteri ya da kural değişince korunur.
+- [x] Liste fiyatı olmayan karta iskonto gelmez.
+- [x] Kuralı yalnız `Crm.Discounts.Manage` izni olan görür ve değiştirir.
 
 ## Kararlar
 

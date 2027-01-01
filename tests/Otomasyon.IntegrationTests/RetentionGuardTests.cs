@@ -47,6 +47,7 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         "inventory.Bins", "inventory.StockReasons", "inventory.StorageConditions", "org.Branches", "org.Companies", "org.CompanyLogos", "org.CompanyProfiles",
         "jobs.JobRuns", "jobs.JobSchedules",
         "crm.QuoteSettings",
+        "crm.CustomerDiscounts", "crm.CustomerDiscountExceptions",
         "catalog.__EFMigrationsHistory", "crm.__EFMigrationsHistory", "identity.__EFMigrationsHistory", "inventory.__EFMigrationsHistory", "jobs.__EFMigrationsHistory",
         "org.__EFMigrationsHistory", "parties.__EFMigrationsHistory", "reporting.__EFMigrationsHistory",
     ];
@@ -202,6 +203,9 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         var person = await world.Admin.PostAsync<ContactInfo>($"/api/crm/parties/{customer.Id}/contacts", new SaveContactRequest("Ali Veli", IdempotencyKey: Key));
         await world.Admin.PostAsync<ActivityInfo>(
             $"/api/crm/parties/{customer.Id}/activities", new SaveActivityRequest(ActivityKind.Visit, DateTimeOffset.UtcNow, "Ziyaret", person.Id, IdempotencyKey: Key));
+        using var discounts = await world.Admin.PutAsJsonAsync(
+            $"/api/crm/parties/{customer.Id}/discounts", new SaveCustomerDiscountsRequest(10, [new((await world.Admin.CreateBrandAsync()).Id, null, 5)]), Ct);
+        discounts.EnsureSuccessStatusCode();
         var quote = await world.Admin.SentAsync(await world.Admin.CreateQuoteAsync(QuoteTestData.Form(
             customer.Id, new SaveQuoteLine((await world.BearingAsync()).Id, "Rulman", 2, world.Piece.Id, "TRY", 20, NetPrice: 5))));
         using var ordered = await world.Admin.PostAsJsonAsync(

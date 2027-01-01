@@ -147,6 +147,77 @@ namespace Otomasyon.Modules.Crm.Persistence.Migrations
                     b.ToTable("Contacts", "crm");
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.CustomerDiscount", b =>
+                {
+                    b.Property<Guid>("PartyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal?>("GeneralPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("PartyId");
+
+                    b.ToTable("CustomerDiscounts", "crm", t =>
+                        {
+                            t.HasCheckConstraint("CK_CustomerDiscounts_Percent", "[GeneralPercent] BETWEEN 0 AND 100");
+                        });
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.CustomerDiscountRule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("BrandId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CategoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PartyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Percent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("decimal(5,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PartyId", "BrandId")
+                        .IsUnique()
+                        .HasFilter("[BrandId] IS NOT NULL");
+
+                    b.HasIndex("PartyId", "CategoryId")
+                        .IsUnique()
+                        .HasFilter("[CategoryId] IS NOT NULL");
+
+                    b.ToTable("CustomerDiscountExceptions", "crm", t =>
+                        {
+                            t.HasCheckConstraint("CK_CustomerDiscountExceptions_OneOf", "([BrandId] IS NULL AND [CategoryId] IS NOT NULL) OR ([BrandId] IS NOT NULL AND [CategoryId] IS NULL)");
+
+                            t.HasCheckConstraint("CK_CustomerDiscountExceptions_Percent", "[Percent] BETWEEN 0 AND 100");
+                        });
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.Quote", b =>
                 {
                     b.Property<Guid>("Id")
@@ -319,6 +390,13 @@ namespace Otomasyon.Modules.Crm.Persistence.Migrations
                     b.Property<decimal?>("DiscountPercent")
                         .HasPrecision(5, 2)
                         .HasColumnType("decimal(5,2)");
+
+                    b.Property<int>("DiscountSource")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DiscountSourceText")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
 
                     b.Property<int>("LineNo")
                         .HasColumnType("int");
@@ -642,6 +720,15 @@ namespace Otomasyon.Modules.Crm.Persistence.Migrations
                         .OnDelete(DeleteBehavior.NoAction);
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.CustomerDiscountRule", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Crm.Persistence.CustomerDiscount", null)
+                        .WithMany("Exceptions")
+                        .HasForeignKey("PartyId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.QuoteEvent", b =>
                 {
                     b.HasOne("Otomasyon.Modules.Crm.Persistence.Quote", null)
@@ -716,6 +803,11 @@ namespace Otomasyon.Modules.Crm.Persistence.Migrations
                         .HasForeignKey("QuoteId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.CustomerDiscount", b =>
+                {
+                    b.Navigation("Exceptions");
                 });
 #pragma warning restore 612, 618
         }

@@ -22,11 +22,13 @@ internal sealed record QuoteOutcome(int Status, Guid Id = default, CrmProblem? P
 internal sealed class QuoteWriter(
     CrmDbContext db, ICompanyDirectory company, IPartyDirectory parties, IProductCatalog catalog, CrmAccess access, ICurrentUser user, TimeProvider clock)
 {
-    public const string StaleMessage = "Teklif siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+    /// <summary>A save of an older version: the editor offers "Son halini oku".</summary>
+    public const string DraftStaleMessage = "Teklif siz düzenlerken başka biri tarafından değiştirildi; son halini okuyun.";
     public const string KeyReusedMessage = "Bu işlem anahtarı başka bir işlem için kullanıldı.";
     public const string SentMessage = "Gönderilen teklif değiştirilemez; revize edin.";
+
     /// <summary>Closing and reopening leave the version of the draft as it is, so the refused form can still be saved.</summary>
-    public const string ClosedMessage = "Teklif kapatılmış; yazdıklarınız duruyor. Başka bir sekmede teklifi yeniden açıp burada Kaydet'e basın.";
+    public const string ClosedMessage = "Teklif kapatıldı. Başka bir sekmede yeniden açıp burada Kaydet'e basabilirsiniz; yazdıklarınız duruyor.";
 
     /// <summary>A new quote with its first revision (201); the same form with the same key answers the one it made (200).</summary>
     public async Task<QuoteOutcome> CreateAsync(SaveQuoteRequest request, CancellationToken cancellationToken)
@@ -116,7 +118,7 @@ internal sealed class QuoteWriter(
 
         if (RowVersions.IsStale(request.RowVersion, revision.RowVersion))
         {
-            return QuoteOutcome.Conflict(StaleMessage);
+            return QuoteOutcome.Conflict(DraftStaleMessage);
         }
 
         if (QuoteRules.CheckShape(request) is { } unreadable)
@@ -290,6 +292,7 @@ internal sealed class QuoteWriter(
             var main = Row(line.ProductId, line.OrderProductId, card, line.Code, line.BrandName, line.Description, line.DeliveryNote, line.Currency);
             (main.ListPrice, main.DiscountPercent, main.NetPrice, main.VatRate) =
                 (line.ListPrice, QuoteMath.StoredDiscount(line.ListPrice, line.DiscountPercent, line.NetPrice), line.NetPrice, line.VatRate);
+            (main.DiscountSource, main.DiscountSourceText) = (line.DiscountSource, line.DiscountSourceText);
 
             for (var j = 0; j < line.Alternatives!.Count; j++)
             {
@@ -321,6 +324,7 @@ internal sealed class QuoteWriter(
                 var row = Row(other.ProductId, other.OrderProductId, otherCard, other.Code, other.BrandName, other.Description, other.DeliveryNote, other.Currency);
                 (row.ListPrice, row.DiscountPercent, row.NetPrice, row.VatRate) =
                     (other.ListPrice, QuoteMath.StoredDiscount(other.ListPrice, other.DiscountPercent, other.NetPrice), other.NetPrice, other.VatRate);
+                (row.DiscountSource, row.DiscountSourceText) = (other.DiscountSource, other.DiscountSourceText);
                 row.MainLineId = main.Id;
             }
 

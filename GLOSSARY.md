@@ -339,6 +339,13 @@ _Avoid_: proforma
 **Teklif Satırı** (Quote line):
 **Teklif**'in bir kalemi: **Stok Kartı** ya da serbest metin; açıklama, miktar, birim, liste fiyatı, iskonto yüzdesi, net fiyat, para birimi, KDV oranı ve teslim bilgisi. Serbest satır siparişe giderken bir karta bağlanır.
 
+**Müşteri İskontosu** (Customer discount, `CustomerDiscount`):
+Bir müşterinin ya da **Aday**'ın teklif satırına kendiliğinden gelen yüzdesi: bir genel yüzde, isteğe bağlı marka ve kategori istisnaları. Önce marka, sonra en yakın kategori, sonra genel yüzde geçerlidir; %0 istisna "iskonto yok" demektir. Yalnız liste fiyatı olan karta gelir.
+_Avoid_: kampanya, fiyat listesi
+
+**İskonto Kaynağı** (Discount source):
+**Teklif Satırı**'ndaki yüzdenin nereden geldiği: Genel iskonto, Marka, Kategori ya da Elle. Elle yazılana program dokunmaz. Müşteriye gösterilmez.
+
 **Alternatif Kalem** (Alternative line):
 Bir **Teklif Satırı**'nın yerine sunulan satır; miktarı ve birimi ana satırınkidir, toplama girmez. **Eşdeğer** olması gerekmez.
 _Avoid_: muadil

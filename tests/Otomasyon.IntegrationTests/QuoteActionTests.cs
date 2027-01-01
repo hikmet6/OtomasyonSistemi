@@ -159,7 +159,7 @@ public sealed class QuoteActionTests(OtomasyonApiFactory factory) : IClassFixtur
         await RefusedAsync(await admin.DiscardAsync(lost), QuoteActions.ClosedMessage);
         await RefusedAsync(await admin.CloseAsync(lost, new(QuoteCloseKind.Closed)), QuoteActions.ClosedMessage);
         using var saved = await admin.SaveDraftAsync(lost, form);
-        await RefusedAsync(saved, "Teklif kapatılmış; yazdıklarınız duruyor. Başka bir sekmede teklifi yeniden açıp burada Kaydet'e basın.");
+        await RefusedAsync(saved, "Teklif kapatıldı. Başka bir sekmede yeniden açıp burada Kaydet'e basabilirsiniz; yazdıklarınız duruyor.");
 
         var reopened = await admin.DoneAsync(lost, Reopen, lost.RowVersion);
         Assert.Equal((QuoteStatus.Sent, 2, null, null), (reopened.Status, reopened.DraftRevisionNo, reopened.CloseKind, reopened.LossReason));
@@ -401,6 +401,8 @@ public sealed class QuoteActionTests(OtomasyonApiFactory factory) : IClassFixtur
             // Every collation passes over spaces at the end, and over the case of a currency.
             $"UPDATE crm.QuoteLines SET Description = Description + N'  ' WHERE Id = '{line}'",
             $"UPDATE crm.QuoteLines SET Currency = 'try' WHERE Id = '{line}'",
+            $"UPDATE crm.QuoteLines SET DiscountSource = 3 WHERE Id = '{line}'",
+            $"UPDATE crm.QuoteLines SET DiscountSourceText = 'x' WHERE Id = '{line}'",
             $"""
             INSERT crm.QuoteLines (Id, RevisionId, [LineNo], Description, Quantity, UnitId, UnitName, Currency, VatRate)
             SELECT NEWID(), RevisionId, 9, Description, Quantity, UnitId, UnitName, Currency, VatRate FROM crm.QuoteLines WHERE Id = '{line}'

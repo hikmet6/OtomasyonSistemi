@@ -35,6 +35,7 @@ public sealed class VersionedRecordTests
             Id, Id, ActivityKind.Phone, DateTimeOffset.UnixEpoch, null, null, "Arandı", DateTimeOffset.UnixEpoch, null, null, null, v),
         [nameof(QuoteRevisionInfo)] = v => Revision(v),
         [nameof(QuoteSettingsInfo)] = v => new QuoteSettingsInfo(15, 20, null, null, "Koşul", null, RowVersion: v),
+        [nameof(CustomerDiscountsInfo)] = v => new CustomerDiscountsInfo(10, [new(Id, null, "SKF", 5)], DateTimeOffset.UnixEpoch, "Ayşe", v),
         [nameof(QuoteDetail)] = v => new QuoteDetail(
             Id, "TK-000001", Id, "Çelik", QuoteStatus.Draft, false, null, true, null, null, null, null, null, DateTimeOffset.UnixEpoch, null,
             Revision([9]), [new(1, Day, Day, null, null)], [new(QuoteEventKind.Created, DateTimeOffset.UnixEpoch, null, 1, null)], v),

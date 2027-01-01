@@ -79,7 +79,7 @@ public static class QuoteMath
             return new("listPrice", PriceMessage);
         }
 
-        if (discountPercent is { } wrongDiscount && (wrongDiscount is < 0m or > 100m || !HasAtMost(wrongDiscount, PercentDecimals)))
+        if (discountPercent is { } wrongDiscount && !IsPercent(wrongDiscount))
         {
             return new("discountPercent", "İskonto 0 ile 100 arasında, en çok iki ondalıklı bir sayı olmalı.");
         }
@@ -115,6 +115,9 @@ public static class QuoteMath
         netPrice is { } net && LineAmount(quantity, net) > MaxAmount ? new("netPrice", AmountMessage)
         : listPrice is { } list && LineAmount(quantity, list) > MaxAmount ? new("listPrice", AmountMessage)
         : null;
+
+    /// <summary>Whether it is a discount: 0 to 100 with at most two decimals.</summary>
+    public static bool IsPercent(decimal percent) => percent is >= 0m and <= 100m && HasAtMost(percent, PercentDecimals);
 
     public static bool IsVatRate(decimal rate) => rate is >= 0m and <= MaxVatRate && HasAtMost(rate, PercentDecimals);
 

@@ -81,6 +81,15 @@ public interface ICrmClient
     /// <summary>One revision of a quote by its number, to read an old one.</summary>
     Task<ApiResult<QuoteRevisionInfo>> GetQuoteRevisionAsync(Guid quoteId, int no);
 
+    // ---- The discounts of a customer (CRM-11)
+
+    Task<ApiResult<CustomerDiscountsInfo>> GetCustomerDiscountsAsync(Guid partyId);
+
+    Task<ApiResult<CustomerDiscountsInfo>> SaveCustomerDiscountsAsync(Guid partyId, SaveCustomerDiscountsRequest request);
+
+    /// <summary>What these cards start with on a quote of the customer; a card without a discount is not in the answer.</summary>
+    Task<ApiResult<IReadOnlyList<QuoteCardDiscount>>> GetQuoteDiscountsAsync(QuoteDiscountsRequest request);
+
     /// <summary>One page of the quotes under the filters, the newest first.</summary>
     Task<ApiResult<QuoteListPage>> ListQuotesAsync(QuoteListQuery query);
 

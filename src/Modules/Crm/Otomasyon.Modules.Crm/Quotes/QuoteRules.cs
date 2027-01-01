@@ -83,6 +83,18 @@ internal static class QuoteRules
             }
         }
 
+        foreach (var (line, i) in (request.Lines ?? []).Select((l, i) => (l, i)))
+        {
+            foreach (var ((source, said), j) in (line.Alternatives ?? [])
+                .Select(a => (a.DiscountSource, a.DiscountSourceText)).Prepend((line.DiscountSource, line.DiscountSourceText)).Select((s, j) => (s, j)))
+            {
+                if (source != DiscountSource.None)
+                {
+                    Add(text, "discount-source", i, j, (int)source, said);
+                }
+            }
+        }
+
         return SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()));
     }
 
@@ -225,6 +237,11 @@ internal static class QuoteRules
                 return new(Line(i, problem.Field), problem.Message);
             }
 
+            if (CheckSource(line.DiscountSource, line.DiscountSourceText) is { } wrongSource)
+            {
+                return new(Line(i, "discountSource"), wrongSource);
+            }
+
             for (var j = 0; j < line.Alternatives!.Count; j++)
             {
                 var other = line.Alternatives[j];
@@ -233,6 +250,11 @@ internal static class QuoteRules
                     other.Currency, other.VatRate) is { } wrongOther)
                 {
                     return new(Alternative(i, j, wrongOther.Field), wrongOther.Message);
+                }
+
+                if (CheckSource(other.DiscountSource, other.DiscountSourceText) is { } wrongOtherSource)
+                {
+                    return new(Alternative(i, j, "discountSource"), wrongOtherSource);
                 }
             }
         }
@@ -273,6 +295,15 @@ internal static class QuoteRules
             : null;
     }
 
+    private static string? CheckSource(DiscountSource source, string? text) =>
+        !Enum.IsDefined(source) ? "İskontonun kaynağı bilinmiyor."
+        : text?.Length > DiscountLimits.SourceText ? $"İskontonun kaynağı en fazla {DiscountLimits.SourceText} karakter olabilir."
+        : null;
+
+    /// <summary>Without a list price there is no discount, and only a rule has a name.</summary>
+    private static (DiscountSource Source, string? Text) SourceOf(decimal? listPrice, DiscountSource source, string? text) =>
+        listPrice is null ? (DiscountSource.None, null) : (source, source is DiscountSource.None or DiscountSource.Manual ? null : CrmRules.Clean(text));
+
     private static CrmProblem? CheckRate(string field, decimal? rate) =>
         rate is { } typed && !QuoteMath.IsRate(typed) ? new(field, "Kur sıfırdan büyük, en çok altı ondalıklı bir sayı olmalı.") : null;
 
@@ -285,6 +316,8 @@ internal static class QuoteRules
         DeliveryNote = CrmRules.Clean(line.DeliveryNote),
         Code = CrmRules.Clean(line.Code),
         BrandName = CrmRules.Clean(line.BrandName),
+        DiscountSource = SourceOf(line.ListPrice, line.DiscountSource, line.DiscountSourceText).Source,
+        DiscountSourceText = SourceOf(line.ListPrice, line.DiscountSource, line.DiscountSourceText).Text,
         Alternatives =
         [
             .. (line.Alternatives ?? []).Select(other => other with
@@ -293,6 +326,8 @@ internal static class QuoteRules
                 DeliveryNote = CrmRules.Clean(other.DeliveryNote),
                 Code = CrmRules.Clean(other.Code),
                 BrandName = CrmRules.Clean(other.BrandName),
+                DiscountSource = SourceOf(other.ListPrice, other.DiscountSource, other.DiscountSourceText).Source,
+                DiscountSourceText = SourceOf(other.ListPrice, other.DiscountSource, other.DiscountSourceText).Text,
             }),
         ],
     };

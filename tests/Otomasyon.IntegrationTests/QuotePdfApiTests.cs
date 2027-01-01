@@ -28,7 +28,7 @@ public sealed class QuotePdfApiFactory : OtomasyonApiFactory
 
     private sealed class Breakable(QuotePdfApiFactory factory) : IQuotePdf
     {
-        private readonly QuotePdf pdf = new();
+        private readonly QuotePdf pdf = new(Microsoft.Extensions.Logging.Abstractions.NullLogger<QuotePdf>.Instance);
 
         public Task<byte[]> RenderAsync(QuotePdfModel quote, CancellationToken cancellationToken) =>
             factory.Broken ? throw new InvalidOperationException("The test breaks it.") : pdf.RenderAsync(quote, cancellationToken);

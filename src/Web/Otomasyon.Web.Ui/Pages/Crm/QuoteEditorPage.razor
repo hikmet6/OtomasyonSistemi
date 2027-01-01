@@ -131,8 +131,26 @@ else if (draft is null)
             </MudCollapse>
         </MudPaper>
 
-        <MudText Typo="Typo.h6" Class="mb-1">Kalemler</MudText>
-        <div class="quote-lines">
+        <div class="quote-lines-head">
+            <MudText Typo="Typo.h6">Kalemler</MudText>
+            @if (form.Offers.Any(o => o.ProductId is not null))
+            {
+                <div class="d-flex flex-wrap" style="gap: 0 8px">
+                    @if (applying.Any)
+                    {
+                        <MudButton Variant="Variant.Text" Class="quote-pick-new" OnClick="GiveUpApplying">Vazgeç</MudButton>
+                    }
+                    <MudButton Variant="Variant.Outlined" Class="quote-pick-new" StartIcon="@Icons.Material.Filled.Percent" Disabled="form.Party is null || applying.Any" OnClick="ApplyDiscountsAsync"
+                               title="Satırlara müşterinin bugünkü iskontosunu yazar. “Elle” yazan satıra dokunmaz; onun için satırı silip ürünü yeniden ekleyin.">@(applying.Any ? "İskonto okunuyor…" : "Müşteri iskontosunu uygula")</MudButton>
+                </div>
+            }
+        </div>
+        @if (discountsStayed)
+        {
+            <MudText Typo="Typo.body2" Class="mb-2" role="status">Müşteri seçimi değişti; satırlardaki iskontolar olduğu gibi kaldı.</MudText>
+        }
+        @* While the discounts are on their way no line can be changed: they never land on what was typed meanwhile. *@
+        <div class="quote-lines" inert="@applying.Any">
             @if (form.Lines.Count > 0)
             {
                 <div class="quote-row quote-head" aria-hidden="true">
@@ -176,18 +194,25 @@ else if (draft is null)
             <div class="quote-add">
                 <div class="quote-add-box">
                     <ProductPicker @key="pickers" @ref="picker" Picked="AddCardAsync" Placeholder="Ürün ekle: kod, ad ya da barkod" />
-                    @if (reads > 0)
-                    {
-                        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
-                    }
-                    @if (notAdded is not null)
-                    {
-                        <MudText Typo="Typo.caption" Color="Color.Error">@notAdded</MudText>
-                    }
                 </div>
                 <MudButton Variant="Variant.Outlined" Class="quote-pick-new" StartIcon="@Icons.Material.Filled.Add" OnClick="AddText"
                            title="Kartı olmayan bir ürün için; kutuda yazan ad satıra geçer.">Serbest satır</MudButton>
             </div>
+        }
+        @if (picks.Any)
+        {
+            <div class="quote-waits">
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+                <MudButton Variant="Variant.Text" Class="touch-target" OnClick="GiveUpPicks">Vazgeç</MudButton>
+            </div>
+        }
+        @if (notAdded is not null)
+        {
+            <MudText Typo="Typo.body2" Color="Color.Error" Class="mb-2" role="status">@notAdded</MudText>
+        }
+        @if (discountNotRead)
+        {
+            <MudText Typo="Typo.body2" Color="Color.Warning" Class="mb-2" role="status">Müşteri iskontosu okunamadı; ürün iskontosuz eklendi. “Müşteri iskontosunu uygula” ile yeniden deneyin.</MudText>
         }
 
         <QuoteTotals Totals="form.Totals" InfoRateUsd="form.InfoRateUsd" InfoRateEur="form.InfoRateEur" Uncounted="form.Uncounted" />
@@ -204,9 +229,9 @@ else if (draft is null)
             <span class="mud-text-secondary">Genel toplam</span>
             <b>@(form.Totals.Count == 0 ? "—" : string.Join(" + ", form.Totals.Select(t => CrmTexts.Money(t.Grand, t.Currency))))</b>
         </div>
-        @if (mayReopen)
+        @if (mayReadAgain)
         {
-            <MudButton Variant="Variant.Outlined" Class="op-action" Disabled="busy" OnClick="ReopenAsync">Teklifi yeniden aç</MudButton>
+            <MudButton Variant="Variant.Outlined" Class="op-action" Disabled="busy" OnClick="ReadAgainAsync">@ReadAgain</MudButton>
         }
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" Disabled="busy" OnClick="SaveAsync">@(busy ? "Kaydediliyor…" : "Kaydet")</MudButton>
     </div>
@@ -217,7 +242,11 @@ else if (draft is null)
     private static readonly string[] headBoxes =
         ["partyId", "contactId", "quoteDate", "validUntil", "subject", "paymentTerms", "deliveryTerms", "notes", "internalNote", "infoRateUsd", "infoRateEur"];
 
-    private const string StillReading = "Seçilen ürün okunuyor; satırı gelince yeniden Kaydet'e basın.";
+    private const string StillReading = "Seçilen ürün okunuyor; satırı gelince yeniden Kaydet'e basın ya da okumaktan vazgeçin.";
+
+    private const string StillApplying = "Müşteri iskontosu okunuyor; satırlara yazılınca yeniden Kaydet'e basın ya da okumaktan vazgeçin.";
+
+    private const string ReadAgain = "Son halini oku";
 
     /// <summary>Another form goes under another key, and a quote is never deleted.</summary>
     private const string MayExist = "Teklif kaydedilmiş olabilir. Bir şey değiştirmeden yeniden Kaydet'e basın; değiştirirseniz ikinci bir teklif yazılabilir.";
@@ -251,9 +280,16 @@ else if (draft is null)
     /// <summary>The line a box of which just changed: the page is drawn for its totals, and the rows of the other lines stay as they are.</summary>
     private QuoteLineModel? edited;
 
-    /// <summary>The products chosen and not yet read, and the end of the last one: the lines come in the order they were chosen.</summary>
-    private int reads;
+    /// <summary>The products chosen and not yet on their line, and the end of the last one: the lines come in the order they were chosen.</summary>
+    private WaitedReads picks = null!;
     private Task chosenBefore = Task.CompletedTask;
+
+    /// <summary>The discounts of the customer are on their way to the lines that are there.</summary>
+    private WaitedReads applying = null!;
+
+    /// <summary>The customer changed under lines with a price: their discounts are still those from before.</summary>
+    private bool discountsStayed;
+    private bool discountNotRead;
 
     /// <summary>The form as it was opened, to know what nobody saved yet.</summary>
     private string opened = string.Empty;
@@ -272,7 +308,7 @@ else if (draft is null)
     private bool mayAddContact;
     private bool mayAddParty;
     private bool mayChangeParty = true;
-    private bool mayReopen;
+    private bool mayReadAgain;
     private bool termsOpen;
     private bool busy;
     private bool saved;
@@ -280,9 +316,9 @@ else if (draft is null)
 
     private string Title => Id is null ? "Yeni teklif" : code is null ? "Teklifi düzenle" : $"{code} · Düzenle";
 
-    private string BackAddress => Id is { } quote ? CrmTexts.QuoteAddress(quote) : Cari is { } party ? CrmTexts.CardAddress(party) : "/cari-kartlar";
+    private string BackAddress => Id is { } quote ? CrmTexts.QuoteAddress(quote) : Cari is { } party ? CrmTexts.CardAddress(party) : "/teklifler";
 
-    private string BackText => Id is not null ? code ?? "Teklif" : Cari is not null ? "Cari kartı" : "Cari Kartlar";
+    private string BackText => Id is not null ? code ?? "Teklif" : Cari is not null ? "Cari kartı" : "Teklifler";
 
     private bool IsStill(QuoteLineModel line) => edited is not null && !ReferenceEquals(edited, line);
 
@@ -290,7 +326,14 @@ else if (draft is null)
 
     private string Fingerprint(QuoteDraftModel form) => IdempotencyKeyHolder.Fingerprint(form.ToRequest(seesContacts));
 
-    public void Dispose() => disposed = true;
+    public void Dispose()
+    {
+        disposed = true;
+        picks.GiveUp();
+        applying.GiveUp();
+    }
+
+    protected override void OnInitialized() => (picks, applying) = (new(Clock), new(Clock));
 
     protected override async Task OnParametersSetAsync()
     {
@@ -308,11 +351,14 @@ else if (draft is null)
     {
         var turn = opens.Start();
         contactReads.Start();
+        picks.GiveUp();
+        applying.GiveUp();
         var user = (await AuthState).User;
         (seesContacts, mayAddContact, mayAddParty) = (user.HasPermission(CrmPermissions.ContactsView),
             user.HasPermission(CrmPermissions.ContactsManage) && user.HasPermission(CrmPermissions.ContactsView), user.HasPermission(PartiesPermissions.PartiesManage));
         (draft, error, version, code, contacts, contactsNotRead, notAdded, added, unpriced) = (null, null, null, null, [], null, null, null, null);
-        (refusals, mayReopen, saved, busy, reads, chosenBefore, mayChangeParty) = ([], false, false, false, 0, Task.CompletedTask, true);
+        (refusals, mayReadAgain, saved, busy, chosenBefore, mayChangeParty) = ([], false, false, false, Task.CompletedTask, true);
+        (discountsStayed, discountNotRead) = (false, false);
         lost.Clear();
         pickers++;
         StateHasChanged(); // the old form goes now, with every text in its boxes
@@ -379,8 +425,80 @@ else if (draft is null)
 
     private Task PartyChosenAsync(PartyListItem? party)
     {
+        if (party is not null && party.Id != draft!.Party?.Id)
+        {
+            discountsStayed = draft.Offers.Any(o => o.ProductId is not null && o.ListPrice is not null);
+        }
+
         draft!.SetParty(party);
         return ReadContactsAsync();
+    }
+
+    /// <summary>What the customer chosen now gets on the card. Another customer chosen meanwhile is asked for in its place.</summary>
+    private async Task<StartingDiscount> ReadDiscountAsync(Guid product, CancellationToken wait)
+    {
+        while (!wait.IsCancellationRequested && draft!.Party is { } party)
+        {
+            var answer = await picks.ReadAsync(() => Crm.GetQuoteDiscountsAsync(new(party.Id, [product])), wait);
+            if (wait.IsCancellationRequested || draft.Party?.Id == party.Id)
+            {
+                return new(party.Id, answer.Value?.FirstOrDefault(d => d.ProductId == product), !answer.Succeeded);
+            }
+        }
+
+        return default;
+    }
+
+    private readonly record struct StartingDiscount(Guid? Party, QuoteCardDiscount? Discount, bool Failed);
+
+    /// <summary>
+    /// "Müşteri iskontosunu uygula": the lines of a card that nobody wrote a discount on by hand get what the customer has today, or
+    /// none. Whether one was written by hand is asked when the answer is here.
+    /// </summary>
+    private async Task ApplyDiscountsAsync()
+    {
+        if (busy || applying.Any || draft is not { Party: { } party } form)
+        {
+            return;
+        }
+
+        var asked = form.Offers.Select(o => o.ProductId).OfType<Guid>().ToHashSet();
+        var wait = applying.Start();
+        var answer = await applying.ReadAsync(() => Crm.GetQuoteDiscountsAsync(new(party.Id, [.. asked])), wait);
+        if (wait.IsCancellationRequested)
+        {
+            return;
+        }
+
+        applying.End(wait);
+        WaitingOver();
+        if (form.Party?.Id != party.Id)
+        {
+            Snackbar.Add("Müşteri değişti; iskonto uygulanmadı. Düğmeye yeniden basın.", Severity.Warning);
+            return;
+        }
+
+        if (answer.Value is not { } discounts)
+        {
+            Snackbar.Add($"Müşteri iskontosu okunamadı: {answer.ErrorText}", Severity.Error);
+            return;
+        }
+
+        var found = discounts.ToDictionary(d => d.ProductId);
+        var (changed, later) = (0, 0);
+        foreach (var offer in form.Offers.Where(o => o.ProductId is { } product && asked.Contains(product)))
+        {
+            changed += offer.Apply(found.GetValueOrDefault(offer.ProductId!.Value)) ? 1 : 0;
+            later += offer.DiscountWaits ? 1 : 0;
+        }
+
+        (discountsStayed, discountNotRead) = (false, false);
+        var byHand = form.Offers.Count(o => o.ProductId is not null && o.DiscountSource == DiscountSource.Manual);
+        Snackbar.Add(
+            (changed == 0 ? "Müşteri iskontosu uygulandı; değişen satır yok." : $"Müşteri iskontosu uygulandı; {changed} satır değişti.")
+                + (later == 0 ? string.Empty : $" Liste fiyatı olmayan {later} satırın iskontosu, fiyatı yazılınca gelir.")
+                + (byHand == 0 ? string.Empty : $" Elle yazılan {byHand} satıra dokunulmadı."),
+            Severity.Success);
     }
 
     private async Task ReadContactsAsync()
@@ -454,23 +572,51 @@ else if (draft is null)
             return;
         }
 
-        var (turn, before, done) = (opens.Current, chosenBefore, new TaskCompletionSource());
-        (reads, notAdded, chosenBefore) = (reads + 1, null, done.Task);
-        var card = await cards.ReadAsync(product);
-        await before;
-        TakeCard(card, turn);
-        done.SetResult(); // the one chosen after it goes on from here
+        var (wait, before, done) = (picks.Start(), chosenBefore, new TaskCompletionSource());
+        (notAdded, chosenBefore) = (null, done.Task);
+        try
+        {
+            var reading = ReadDiscountAsync(product, wait);
+            var card = await picks.ReadAsync(() => cards.ReadAsync(product), wait);
+            var start = await reading;
+            await before;
+            while (!wait.IsCancellationRequested && draft!.Party?.Id != start.Party)
+            {
+                start = await ReadDiscountAsync(product, wait);
+            }
+
+            if (!wait.IsCancellationRequested)
+            {
+                TakeCard(card, start);
+            }
+        }
+        finally
+        {
+            done.SetResult(); // the one chosen after it goes on from here
+            picks.End(wait);
+            WaitingOver();
+        }
     }
 
-    private void TakeCard(ApiResult<QuoteCard> card, int turn)
-    {
-        if (Left(turn))
-        {
-            return;
-        }
+    /// <summary>A save that was refused for the waiting alone is not refused any more.</summary>
+    private void WaitingOver() =>
+        refusals = (refusals is [StillReading] && !picks.Any) || (refusals is [StillApplying] && !applying.Any) ? [] : refusals;
 
-        reads--;
-        refusals = reads == 0 && refusals is [StillReading] ? [] : refusals;
+    private void GiveUpPicks()
+    {
+        picks.GiveUp();
+        notAdded = "Seçilen ürün eklenmedi.";
+        WaitingOver();
+    }
+
+    private void GiveUpApplying()
+    {
+        applying.GiveUp();
+        WaitingOver();
+    }
+
+    private void TakeCard(ApiResult<QuoteCard> card, StartingDiscount start)
+    {
         if (card.Value is not { } read)
         {
             notAdded = $"Ürün eklenemedi: {card.ErrorText}";
@@ -481,7 +627,8 @@ else if (draft is null)
         }
         else
         {
-            added = draft.Add(read);
+            added = draft.Add(read, start.Discount);
+            discountNotRead |= start.Failed;
         }
     }
 
@@ -496,8 +643,15 @@ else if (draft is null)
     /// <summary>Not awaited: the menu it is chosen in closes only when its work is done, and would stand open behind the window.</summary>
     private void OpenAlternatives(QuoteLineModel line) => _ = InvokeAsync(async () =>
     {
-        await AddAlternativeAsync(line);
-        StateHasChanged();
+        try
+        {
+            await AddAlternativeAsync(line);
+            StateHasChanged();
+        }
+        catch (Exception failure)
+        {
+            await DispatchExceptionAsync(failure);
+        }
     });
 
     private async Task AddAlternativeAsync(QuoteLineModel line)
@@ -507,14 +661,44 @@ else if (draft is null)
             "Alternatif ekle", new DialogParameters { [nameof(QuoteAlternativeDialog.Line)] = line, [nameof(QuoteAlternativeDialog.Cards)] = cards },
             new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
         var answer = await dialog.Result;
-        if (Left(turn) || answer is not { Canceled: false } || draft!.IsFull)
+        if (Left(turn) || answer is not { Canceled: false })
         {
             return;
         }
 
-        if (answer.Data is QuoteCard card)
+        notAdded = null;
+        if (draft!.IsFull)
         {
-            line.AddAlternative(card);
+            notAdded = $"{(answer.Data as QuoteCard)?.Code ?? answer.Data as string} eklenemedi: teklifte yer kalmadı.";
+        }
+        else if (answer.Data is QuoteCard card)
+        {
+            // Counted like a product that is read: nothing is saved before its line is there.
+            var wait = picks.Start();
+            StateHasChanged();
+            try
+            {
+                var start = await ReadDiscountAsync(card.Id, wait);
+                if (wait.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                if (draft.IsFull)
+                {
+                    notAdded = $"{card.Code} eklenemedi: teklifte yer kalmadı.";
+                }
+                else if (draft.Lines.Contains(line))
+                {
+                    line.AddAlternative(card, start.Discount);
+                    discountNotRead |= start.Failed;
+                }
+            }
+            finally
+            {
+                picks.End(wait);
+                WaitingOver();
+            }
         }
         else if (answer.Data is string text)
         {
@@ -549,10 +733,16 @@ else if (draft is null)
             return;
         }
 
-        (refusals, mayReopen) = ([], false);
-        if (reads > 0)
+        (refusals, mayReadAgain) = ([], false);
+        if (picks.Any)
         {
             refusals = [StillReading];
+            return;
+        }
+
+        if (applying.Any)
+        {
+            refusals = [StillApplying];
             return;
         }
 
@@ -607,18 +797,18 @@ else if (draft is null)
             lost.Add(IdempotencyKeyHolder.Fingerprint(request));
         }
 
-        mayReopen = Id is not null && !result.NoAnswer && result.Fields.Count == 0;
+        mayReadAgain = Id is not null && !result.NoAnswer && result.Fields.Count == 0;
         var others = form.Place(result, headBoxes);
         termsOpen |= form.HasErrorInTerms;
         refusals = [.. others.Count > 0 ? others : [$"Kaydedilmedi; düzeltilecek yer: {Places(form)}."], .. Id is null && result.NoAnswer ? [MayExist] : Array.Empty<string>()];
     }
 
     /// <summary>The draft as somebody else left it: what was typed here goes, so it is asked first.</summary>
-    private async Task ReopenAsync()
+    private async Task ReadAgainAsync()
     {
         var turn = opens.Current;
         if (await Dialogs.ShowMessageBoxAsync(
-                "Teklifi yeniden aç", "Teklifin son hali açılır; burada yazdıklarınız silinir.", yesText: "Yeniden aç", cancelText: "Vazgeç") == true && !Left(turn))
+                ReadAgain, "Teklifin son hali okunur; burada yazdıklarınız silinir.", yesText: ReadAgain, cancelText: "Vazgeç") == true && !Left(turn))
         {
             await OpenAsync();
         }

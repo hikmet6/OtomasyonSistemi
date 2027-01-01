@@ -100,7 +100,13 @@
         @if (anyList)
         {
             <td class="@(line.ListPrice is null ? "quote-t-list quote-right quote-t-none" : "quote-t-list quote-right")" data-label="Liste">@Price(line.ListPrice, line.Currency)</td>
-            <td class="@(line.DiscountPercent is null or 0m ? "quote-t-discount quote-right quote-t-none" : "quote-t-discount quote-right")" data-label="İsk. %">@(line.DiscountPercent is { } percent and not 0m ? percent.ToString("0.##", OperationTexts.Turkish) : "—")</td>
+            var source = CrmTexts.DiscountSourceOf(line.DiscountSource, line.DiscountSourceText);
+            var percent = line.DiscountPercent is { } given && (given != 0m || source is not null) ? given.ToString("0.##", OperationTexts.Turkish) : null;
+            <td class="@(percent is null ? "quote-t-discount quote-right quote-t-none" : "quote-t-discount quote-right")" data-label="İsk. %">@(percent ?? "—")@if (source is not null)
+                {
+                    <span class="quote-source" title="@source">@source</span>
+                }
+            </td>
         }
         <td class="quote-t-net quote-right" data-label="Net">@Price(line.NetPrice, line.Currency)</td>
         <td class="quote-t-vat quote-right" data-label="KDV %">@line.VatRate.ToString("0.##", OperationTexts.Turkish)</td>

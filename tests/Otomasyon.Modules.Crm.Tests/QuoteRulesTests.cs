@@ -111,6 +111,10 @@ public sealed class QuoteRulesTests
             Second(Line with { UnitId = Good.PartyId }), Second(Line with { ListPrice = 1 }), Second(Line with { DiscountPercent = 1 }), Second(Line with { NetPrice = 1 }),
             Second(Line with { Currency = "USD" }), Second(Line with { VatRate = 1 }), Second(Line with { DeliveryNote = "a" }), Second(Line with { Code = "a" }),
             Second(Line with { BrandName = "a" }), Second(Line with { Alternatives = [Other with { NetPrice = 4 }] }),
+            Second(Line with { DiscountSource = DiscountSource.Manual }), Second(Line with { DiscountSource = DiscountSource.Brand, DiscountSourceText = "Marka: SKF" }),
+            Second(Line with { DiscountSource = DiscountSource.Brand, DiscountSourceText = "Marka: FAG" }),
+            Second(Line with { Alternatives = [Other with { DiscountSource = DiscountSource.Manual }] }),
+            Good with { Lines = [Line with { DiscountSource = DiscountSource.Manual }, Line] },
         ];
         Assert.Equal(others.Length + 1, others.Select(Hex).Append(hash).Distinct().Count());
     }
@@ -118,6 +122,11 @@ public sealed class QuoteRulesTests
     /// <summary>The digests are stored: a change of their format would refuse a form that is sent again.</summary>
     [Fact]
     public void The_digest_of_a_form_never_changes() => Assert.StartsWith("6FA87C0C89F5F40AF138F09BC0827F91", Hex(Good), StringComparison.Ordinal);
+
+    /// <summary>A source is a part of the digest only where there is one, so the forms from before it still match.</summary>
+    [Fact]
+    public void A_line_without_a_source_has_the_digest_it_always_had() =>
+        Assert.Equal(Hex(Good), Hex(Good with { Lines = [.. Good.Lines!.Select(l => l with { DiscountSource = DiscountSource.None, DiscountSourceText = null })] }));
 
     private static SaveQuoteRequest Second(SaveQuoteLine line) => Good with { Lines = [Line, line] };
 

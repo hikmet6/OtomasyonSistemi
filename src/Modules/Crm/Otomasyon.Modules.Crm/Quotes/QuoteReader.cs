@@ -125,6 +125,8 @@ internal sealed class QuoteReader(
         {
             OpenQuantity = valid && line.MainLineId is null ? open[line.Id] : null,
             OrderProductCode = line.OrderProductId is { } tied ? cards.GetValueOrDefault(tied)?.InternalCode : null,
+            DiscountSource = line.DiscountSource,
+            DiscountSourceText = line.DiscountSourceText,
         };
 
         return new QuoteRevisionInfo(
