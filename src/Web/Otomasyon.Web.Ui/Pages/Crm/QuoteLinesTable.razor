@@ -27,10 +27,10 @@
             @for (var i = 0; i < Lines.Count; i++)
             {
                 var (line, number) = (Lines[i], i + 1);
-                @Row(line, number.ToString(OperationTexts.Turkish), false)
-                @foreach (var other in line.Alternatives)
+                @Row(line, number.ToString(OperationTexts.Turkish), false, IsWrong(i, null))
+                @for (var j = 0; j < line.Alternatives.Count; j++)
                 {
-                    @Row(other, "Alt.", true)
+                    @Row(line.Alternatives[j], "Alt.", true, IsWrong(i, j))
                 }
             }
         </tbody>
@@ -40,6 +40,13 @@
 @code {
     [Parameter, EditorRequired]
     public IReadOnlyList<QuoteLineInfo> Lines { get; set; } = [];
+
+    /// <summary>The line that kept the quote from being sent, and why.</summary>
+    [Parameter]
+    public QuoteLinePath? Wrong { get; set; }
+
+    [Parameter]
+    public string? WrongText { get; set; }
 
     private bool anyList;
     private bool anyDelivery;
@@ -52,7 +59,9 @@
 
     private static string Price(decimal? price, string currency) => price is { } known ? $"{OperationTexts.Price(known)} {OperationTexts.CurrencySymbol(currency)}" : "—";
 
-    private RenderFragment Row(QuoteLineInfo line, string number, bool alternative) => @<tr class="@(alternative ? "quote-other" : null)">
+    private bool IsWrong(int line, int? alternative) => Wrong is { } wrong && wrong.Line == line && wrong.Alternative == alternative;
+
+    private RenderFragment Row(QuoteLineInfo line, string number, bool alternative, bool wrong) => @<tr class="@((alternative, wrong) switch { (true, true) => "quote-other quote-wrong", (true, false) => "quote-other", (false, true) => "quote-wrong", _ => null })">
         <td class="quote-t-no">@number</td>
         <td class="quote-t-code">
             <span class="doc-code">@line.Code</span>
@@ -61,7 +70,13 @@
                 <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined" title="Bu stok kartı pasif.">Pasif</MudChip>
             }
         </td>
-        <td class="quote-t-text crm-text">@line.Description</td>
+        <td class="quote-t-text crm-text">
+            @line.Description
+            @if (wrong)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@WrongText</MudText>
+            }
+        </td>
         <td class="quote-t-brand">@line.BrandName</td>
         <td class="quote-t-quantity quote-right">@SearchNames.Number(line.Quantity) @line.UnitName</td>
         @if (anyList)

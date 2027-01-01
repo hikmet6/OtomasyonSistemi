@@ -12,6 +12,7 @@ using Otomasyon.Web.Ui.Catalog;
 using Otomasyon.Web.Ui.Crm;
 using Otomasyon.Web.Ui.Equivalence;
 using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Navigation;
 using Otomasyon.Web.Ui.Operations;
@@ -32,6 +33,7 @@ public sealed class QuoteScreenTests
     private static readonly Guid Box = Guid.NewGuid();
     private static readonly Guid Brand = Guid.NewGuid();
     private static readonly byte[] Opened = [1, 2, 3, 4, 5, 6, 7, 8];
+    private static readonly byte[] OfQuote = [9, 2, 3, 4, 5, 6, 7, 8];
     private static readonly byte[] Newer = [2, 2, 3, 4, 5, 6, 7, 8];
     private static readonly DateTimeOffset Now = new(2027, 1, 1, 11, 30, 0, TimeSpan.Zero);
     private static readonly ContactInfo Ali = new(Guid.NewGuid(), Party, "Ali Veli", "Satın alma", null, null, null, null, true, Opened);
@@ -471,7 +473,246 @@ public sealed class QuoteScreenTests
             text => Assert.Contains(text, html, StringComparison.Ordinal));
         Assert.Contains("data-label=\"Net\"", html, StringComparison.Ordinal); // a phone's card names its numbers
         Assert.Equal(edits, place.Screen.Buttons("Düzenle").Count);
-        Assert.All(["PDF", "Gönder<", "Revize"], text => Assert.DoesNotContain(text, html, StringComparison.Ordinal));
+    }
+
+    /// <summary>The actions follow the right, the status and the order that is cut; an old revision is only read.</summary>
+    [Theory]
+    [InlineData("draft", "Düzenle", "Gönderildi olarak işaretle", "Kapat")]
+    [InlineData("sent", "Revize et", "Kapat")]
+    [InlineData("revised", "Düzenle", "Gönderildi olarak işaretle", "Taslağı sil", "Kapat")]
+    [InlineData("closed", "Yeniden aç")]
+    [InlineData("pending")]
+    [InlineData("sent, seen only")]
+    public async Task The_buttons_follow_the_status_and_the_rights(string state, params string[] offered)
+    {
+        await using var place = new Place(state.EndsWith("only", StringComparison.Ordinal) ? [CrmPermissions.QuotesView] : [CrmPermissions.QuotesView, CrmPermissions.QuotesManage]);
+        place.Stored = state switch
+        {
+            "draft" => Quote(),
+            "revised" => Revised(),
+            "closed" => Sent() with { CloseKind = QuoteCloseKind.Lost, LossReason = QuoteLossReason.Price, CloseNote = "Pahalı bulundu", Status = QuoteStatus.Lost },
+            "pending" => Sent() with { Orders = [new(Guid.NewGuid(), 1, QuoteOrderState.Pending, null, null, Guid.NewGuid(), null, false, null, Now, null, [])] },
+            _ => Sent(),
+        };
+        var html = await place.ShowAsync();
+        string[] all = ["Düzenle", "Gönderildi olarak işaretle", "Revize et", "Taslağı sil", "Kapat", "Yeniden aç"];
+        Assert.Equal(offered, all.Where(b => place.Screen.Buttons(b).Count > 0));
+        Assert.Equal(state == "revised", html.Contains("R2 taslağı var", StringComparison.Ordinal));
+        Assert.Equal(state == "closed", html.Contains("Kaybedildi · neden: Fiyat", StringComparison.Ordinal) && html.Contains("Pahalı bulundu", StringComparison.Ordinal));
+        Assert.Equal(state == "pending", html.Contains("Yarım kalan bir sipariş var", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sending_says_what_it_does_and_goes_with_the_version_of_the_revision(bool sure)
+    {
+        await using var place = new Place(Everything) { Acted = Sent() };
+        await place.ShowAsync();
+        var pressed = place.Screen.ClickAsync("Gönderildi olarak işaretle");
+        await place.WindowAsync();
+        var window = await place.WindowsAsync();
+        Assert.All(["kilitlenir", "Program e-posta göndermez"], text => Assert.Contains(text, window, StringComparison.Ordinal));
+        await place.PressInWindowAsync(sure ? "Gönderildi olarak işaretle" : "Vazgeç");
+        await pressed;
+
+        Assert.Equal(sure ? [(nameof(ICrmClient.SendQuoteAsync), Opened)] : [], place.Actions.Select(a => (a.Name, ((QuoteActionRequest)a.Request).RowVersion!)));
+        Assert.Equal(sure ? 1 : 0, place.Screen.Buttons("Revize et").Count);
+        Assert.Equal(sure ? ["R1 gönderildi olarak işaretlendi."] : [], place.Toasts);
+        Assert.False(place.Screen.Button(sure ? "Revize et" : "Kapat").Disabled);
+    }
+
+    /// <summary>The refusal names the line, the quote is read again and the way goes to the draft.</summary>
+    [Fact]
+    public async Task A_line_that_keeps_the_quote_from_being_sent_is_marked()
+    {
+        await using var place = new Place(Everything);
+        place.Answers.Enqueue(Refused("lines[1].netPrice", "Göndermek için net fiyat gerekli."));
+        await place.ShowAsync();
+        await place.AnswerAsync("Gönderildi olarak işaretle", "Gönderildi olarak işaretle");
+
+        var html = await place.HtmlAsync();
+        Assert.Contains("Satır 2: Göndermek için net fiyat gerekli.", html, StringComparison.Ordinal);
+        Assert.Contains("<tr class=\"quote-wrong\"", html, StringComparison.Ordinal);
+        Assert.Equal(2, place.Calls.Count(c => c == nameof(ICrmClient.GetQuoteAsync)));
+        Assert.Equal($"/teklifler/{Id}/duzenle?gonder=true", place.Screen.Button("Düzelt").Href);
+
+        // Somebody saves the draft: the mark was about the lines before.
+        place.Stored = place.Stored with { Current = place.Stored.Current with { RowVersion = Newer } };
+        await place.SignalAsync(html => !html.Contains("quote-wrong", StringComparison.Ordinal));
+    }
+
+    /// <summary>The server names one line; the editor marks every one and takes the user to the first.</summary>
+    [Fact]
+    public async Task The_editor_opened_to_send_says_everything_that_is_missing()
+    {
+        await using var place = new Place(Everything);
+        place.Stored = place.Stored with { Current = place.Stored.Current with { ValidUntil = new(2026, 12, 31) } };
+        await place.EditAsync(Id, query: "?gonder=true");
+        Assert.Contains("Göndermek için düzeltilecek yer: Geçerlilik, Satır 2.", await place.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Equal([false, false, true], place.Screen.Parts<QuoteLineRow>().Select(r => r.FocusPrice));
+        Assert.False(place.Screen.Parts<UnsavedLock>().Single().Unsaved);
+    }
+
+    [Theory]
+    [InlineData("Revize et", "Taslağı aç", nameof(ICrmClient.ReviseQuoteAsync), false)]
+    [InlineData("Taslağı sil", "Taslağı sil", nameof(ICrmClient.DiscardQuoteDraftAsync), true)]
+    [InlineData("Yeniden aç", "Yeniden aç", nameof(ICrmClient.ReopenQuoteAsync), false)]
+    public async Task The_other_actions_go_with_their_version_and_show_the_answered_quote(string button, string yes, string method, bool ofRevision)
+    {
+        var closed = Sent() with { CloseKind = QuoteCloseKind.Closed, Status = QuoteStatus.Closed };
+        await using var place = new Place(Everything) { Acted = button == "Revize et" ? Revised() : Sent() };
+        place.Stored = button switch { "Revize et" => Sent(), "Taslağı sil" => Revised(), _ => closed };
+        await place.ShowAsync();
+        await place.AnswerAsync(button, yes);
+
+        var (name, request) = Assert.Single(place.Actions);
+        Assert.Equal((method, ofRevision ? Opened : OfQuote), (name, ((QuoteActionRequest)request).RowVersion));
+        Assert.Single(place.Toasts);
+        Assert.Equal(button == "Revize et", place.Address.EndsWith($"/teklifler/{Id}/duzenle", StringComparison.Ordinal));
+    }
+
+    /// <summary>A repeated request is answered with 200 and the quote as it stands by now (ADR 0030): that is what counts.</summary>
+    [Theory]
+    [InlineData("revise")]
+    [InlineData("reopen")]
+    [InlineData("discard")]
+    public async Task An_answer_that_shows_another_state_is_no_success(string action)
+    {
+        var closed = Sent() with { CloseKind = QuoteCloseKind.Lost, Status = QuoteStatus.Lost };
+        await using var place = new Place(Everything) { Acted = action switch { "revise" => Sent(), "reopen" => closed, _ => Revised() } };
+        place.Stored = action switch { "revise" => Sent(), "reopen" => closed, _ => Revised() };
+        await place.ShowAsync();
+        var (button, yes) = action switch { "revise" => ("Revize et", "Taslağı aç"), "reopen" => ("Yeniden aç", "Yeniden aç"), _ => ("Taslağı sil", "Taslağı sil") };
+        await place.AnswerAsync(button, yes);
+        Assert.Empty(place.Toasts);
+        Assert.Contains("son hali gösteriliyor", await place.HtmlAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("/duzenle", place.Address, StringComparison.Ordinal);
+    }
+
+    /// <summary>The answer is lost, but the quote that is read again was sent.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task After_a_lost_answer_the_quote_itself_says_what_was_done(bool arrived)
+    {
+        await using var place = new Place(Everything);
+        place.Answers.Enqueue(Lost());
+        await place.ShowAsync();
+        place.Stored = arrived ? Sent() : place.Stored;
+        await place.AnswerAsync("Gönderildi olarak işaretle", "Gönderildi olarak işaretle");
+        Assert.Equal(arrived ? 1 : 0, place.Toasts.Count);
+        Assert.Equal(!arrived, (await place.HtmlAsync()).Contains("Sunucuya ulaşılamadı.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task An_action_answered_after_the_page_was_left_says_nothing()
+    {
+        await using var place = new Place(Everything) { Acted = Revised() };
+        place.Stored = Sent();
+        await place.ShowAsync();
+        var held = place.Hold(nameof(ICrmClient.ReviseQuoteAsync));
+        var acting = place.AnswerAsync("Revize et", "Taslağı aç");
+        for (var i = 0; i < 200 && place.Actions.Count == 0; i++)
+        {
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        await place.Screen.LeaveAsync<QuoteDetailPage>();
+        held.SetResult();
+        await acting;
+        Assert.Empty(place.Toasts);
+        Assert.DoesNotContain("/duzenle", place.Address, StringComparison.Ordinal);
+    }
+
+    /// <summary>What was typed stays through what others save and through a refusal, and goes with the newest version then.</summary>
+    [Fact]
+    public async Task The_window_that_closes_a_quote_keeps_what_was_typed()
+    {
+        var closed = Sent() with { CloseKind = QuoteCloseKind.Lost, LossReason = QuoteLossReason.Price, Status = QuoteStatus.Lost };
+        await using var place = new Place(Everything) { Acted = closed };
+        place.Answers.Enqueue(ApiResult<QuoteDetail>.Failed([Stale]));
+        place.Stored = Sent();
+        await place.ShowAsync();
+        var closing = place.Screen.ClickAsync("Kapat");
+        await place.WindowAsync();
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudSelect<QuoteLossReason?>>().Single().ValueChanged.InvokeAsync(QuoteLossReason.Price));
+        await place.Screen.TypeAsync("Not (", "Rakip ucuz");
+        place.Stored = place.Stored with { RowVersion = Newer, Current = place.Stored.Current with { Subject = "Yeni konu" } };
+        await place.SignalAsync(html => html.Contains("Yeni konu", StringComparison.Ordinal));
+
+        await place.Screen.ClickAsync("Teklifi kapat");
+        Assert.Contains("yazdıklarınız duruyor", await place.WindowsAsync(), StringComparison.Ordinal);
+        await place.Screen.ClickAsync("Teklifi kapat");
+        await closing;
+
+        var sent = place.Actions.Select(a => (CloseQuoteRequest)a.Request).ToList();
+        Assert.Equal([OfQuote, Newer], sent.Select(s => s.RowVersion!));
+        Assert.All(sent, s => Assert.Equal((QuoteCloseKind.Lost, QuoteLossReason.Price, "Rakip ucuz"), (s.Kind, s.LossReason!.Value, s.Note)));
+        Assert.Equal(["TKL-000001 kapatıldı (Kaybedildi)."], place.Toasts);
+        Assert.Single(place.Screen.Buttons("Yeniden aç"));
+    }
+
+    /// <summary>After a lost answer the same version goes again, so that the server knows the request.</summary>
+    [Fact]
+    public async Task Closing_without_a_reason_is_repeated_as_it_was()
+    {
+        await using var place = new Place(Everything) { Acted = Sent() with { CloseKind = QuoteCloseKind.Closed, Status = QuoteStatus.Closed } };
+        place.Answers.Enqueue(Lost());
+        place.Stored = Sent();
+        await place.ShowAsync();
+        var closing = place.Screen.ClickAsync("Kapat");
+        await place.WindowAsync();
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudSelect<QuoteLossReason?>>().Single().ValueChanged.InvokeAsync(QuoteLossReason.Price));
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudRadioGroup<QuoteCloseKind>>().Single().ValueChanged.InvokeAsync(QuoteCloseKind.Closed));
+        place.Stored = place.Stored with { RowVersion = Newer };
+        await place.Screen.ClickAsync("Teklifi kapat");
+        await place.Screen.ClickAsync("Teklifi kapat");
+        await closing;
+        Assert.Equal(2, place.Actions.Count);
+        Assert.All(place.Actions, a => Assert.Equal(new CloseQuoteRequest(QuoteCloseKind.Closed, null, null, OfQuote), (CloseQuoteRequest)a.Request with { RowVersion = OfQuote }));
+        Assert.All(place.Actions, a => Assert.Equal(OfQuote, ((CloseQuoteRequest)a.Request).RowVersion));
+    }
+
+    [Fact]
+    public async Task An_old_revision_is_read_and_left_again()
+    {
+        await using var place = new Place(Everything);
+        place.Stored = Revised();
+        place.Old = Sent().Current with { Subject = "İlk hali" };
+        await place.ShowAsync();
+        var chips = place.Screen.Parts<FacetChips<int>>().Single();
+        await place.Screen.RunAsync(() => chips.SelectedChanged.InvokeAsync(1));
+        var html = await place.HtmlAsync();
+        Assert.All(["İlk hali", "Eski revizyon R1 gösteriliyor; son revizyon R2."], text => Assert.Contains(text, html, StringComparison.Ordinal));
+        Assert.Empty(place.Screen.Buttons("Gönderildi olarak işaretle")); // it would lock what is not on the screen
+        Assert.Empty(place.Screen.Buttons("Düzenle"));
+
+        // Somebody deletes the draft: R1 is the last one now.
+        place.Stored = Sent();
+        await place.SignalAsync(html => !html.Contains("Eski revizyon", StringComparison.Ordinal));
+        Assert.Empty(place.Screen.Parts<FacetChips<int>>());
+        Assert.DoesNotContain("İlk hali", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_history_says_which_revision_and_how_it_was_closed_and_the_orders_are_listed()
+    {
+        await using var place = new Place(CrmPermissions.QuotesView);
+        place.Stored = Sent() with
+        {
+            Events =
+            [
+                new(QuoteEventKind.Created, Now, "Ayşe", 1, null), new(QuoteEventKind.Sent, Now, "Ayşe", 1, null), new(QuoteEventKind.RevisionDiscarded, Now, "Ayşe", 2, null),
+                new(QuoteEventKind.Closed, Now, "Ayşe", 1, "Vazgeçti", QuoteCloseKind.Lost, QuoteLossReason.OutOfStock), new(QuoteEventKind.Reopened, Now, "Ayşe", 1, null),
+            ],
+            Orders = [new(Guid.NewGuid(), 1, QuoteOrderState.Open, Guid.NewGuid(), "MS-000012", Guid.NewGuid(), null, false, null, Now, null, [])],
+        };
+        var html = await place.ShowAsync();
+        Assert.All(
+            ["Oluşturuldu · Ayşe", "R1: Gönderildi · Ayşe", "R2: Revizyon taslağı silindi", "Kaybedildi · neden: Stok yok · Ayşe", "Vazgeçti", "Yeniden açıldı · Ayşe", "MS-000012"],
+            text => Assert.Contains(text, html, StringComparison.Ordinal));
+        Assert.DoesNotContain("/siparisler/", html, StringComparison.Ordinal); // may not see the orders
     }
 
     [Fact]
@@ -480,15 +721,25 @@ public sealed class QuoteScreenTests
         await using var place = new Place(CrmPermissions.QuotesView);
         await place.ShowAsync();
         place.Stored = place.Stored with { Current = place.Stored.Current with { Subject = "Yeni konu" } };
-        place.Live.Send(new LiveSignal(LiveTopic.Quotes, [], [], [], Id));
-
-        for (var i = 0; i < 200 && !(await place.HtmlAsync()).Contains("Yeni konu", StringComparison.Ordinal); i++)
-        {
-            await Task.Delay(20, TestContext.Current.CancellationToken);
-        }
-
-        Assert.Contains("Yeni konu", await place.HtmlAsync(), StringComparison.Ordinal);
+        await place.SignalAsync(html => html.Contains("Yeni konu", StringComparison.Ordinal));
     }
+
+    private static ApiResult<QuoteDetail> Refused(string field, string message) => ApiResult<QuoteDetail>.Failed(new ApiResult
+    {
+        Errors = [message], Fields = new Dictionary<string, IReadOnlyList<string>> { [field] = [message] },
+    });
+
+    private static QuoteDetail Sent() => Quote() is var draft ? draft with
+    {
+        Status = QuoteStatus.Sent, CanChangeParty = false, Current = draft.Current with { SentAt = Now, SentByName = "Ayşe Kaya" },
+        Revisions = [draft.Revisions[0] with { SentAt = Now }],
+    } : null!;
+
+    /// <summary>R2 is a draft beside R1, which was sent.</summary>
+    private static QuoteDetail Revised() => Sent() is var sent ? sent with
+    {
+        DraftRevisionNo = 2, Current = Quote().Current with { No = 2 }, Revisions = [.. sent.Revisions, new(2, new(2027, 1, 1), new(2027, 1, 31), null, null)],
+    } : null!;
 
     private static ApiResult<QuoteDetail> Lost() => ApiResult<QuoteDetail>.Failed(new ApiResult { Errors = ["Sunucuya ulaşılamadı."], NoAnswer = true });
 
@@ -507,7 +758,7 @@ public sealed class QuoteScreenTests
                 new(Guid.NewGuid(), Bearing.Id, "RLM-1", "6204 2RS", "SKF", 2m, Piece, "Adet", 3m, 66.67m, 1m, "USD", 20m, null, null, false, [other]),
                 new(Guid.NewGuid(), null, null, "Kargo", null, 1m, Piece, "Adet", null, null, null, "TRY", 20m, null, null, false, []),
             ], Opened),
-            [new(1, new(2027, 1, 1), new(2027, 1, 31), null, null)], [new(QuoteEventKind.Created, Now, "Ayşe Kaya", 1, null)], Opened);
+            [new(1, new(2027, 1, 1), new(2027, 1, 31), null, null)], [new(QuoteEventKind.Created, Now, "Ayşe Kaya", 1, null)], OfQuote);
     }
 
     private sealed class Place : IAsyncDisposable
@@ -553,7 +804,16 @@ public sealed class QuoteScreenTests
 
         public List<SaveQuoteRequest> Saved { get; } = [];
 
-        /// <summary>What the next saves are answered with; then they work.</summary>
+        public List<(string Name, object Request)> Actions { get; } = [];
+
+        /// <summary>The quote an action answers.</summary>
+        public QuoteDetail? Acted { get; init; }
+
+        public QuoteRevisionInfo? Old { get; set; }
+
+        public IReadOnlyList<string> Toasts => [.. Screen.Service<ISnackbar>().ShownSnackbars.Select(s => s.Message ?? string.Empty)];
+
+        /// <summary>What the next saves and actions are answered with; then they work.</summary>
         public Queue<ApiResult<QuoteDetail>> Answers { get; } = [];
 
         public QuoteDetail Stored { get; set; } = Quote();
@@ -586,6 +846,18 @@ public sealed class QuoteScreenTests
             {
                 case nameof(ICrmClient.GetQuoteAsync):
                     return ApiResult<QuoteDetail>.Success(Stored);
+                case nameof(ICrmClient.GetQuoteRevisionAsync):
+                    return ApiResult<QuoteRevisionInfo>.Success(Old!);
+                case nameof(ICrmClient.SendQuoteAsync) or nameof(ICrmClient.ReviseQuoteAsync) or nameof(ICrmClient.DiscardQuoteDraftAsync)
+                    or nameof(ICrmClient.CloseQuoteAsync) or nameof(ICrmClient.ReopenQuoteAsync):
+                    Actions.Add((name, args[1]!));
+                    if (Answers.TryDequeue(out var acted))
+                    {
+                        return acted;
+                    }
+
+                    Stored = Acted!;
+                    return ApiResult<QuoteDetail>.Success(Stored);
                 case nameof(ICrmClient.GetQuoteDefaultsAsync):
                     return ApiResult<QuoteDefaults>.Success(new(30, 20m, null, null));
                 case nameof(ICrmClient.GetContactsAsync):
@@ -598,12 +870,24 @@ public sealed class QuoteScreenTests
             }
         }
 
-        public async Task EditAsync(Guid? id, Guid? party = null)
+        /// <summary>Somebody else changed the quote: waits until the page shows it.</summary>
+        public async Task SignalAsync(Func<string, bool> shown)
+        {
+            Live.Send(new LiveSignal(LiveTopic.Quotes, [], [], [], Id));
+            for (var i = 0; i < 200 && !shown(await HtmlAsync()); i++)
+            {
+                await Task.Delay(20, TestContext.Current.CancellationToken);
+            }
+
+            Assert.True(shown(await HtmlAsync()));
+        }
+
+        public async Task EditAsync(Guid? id, Guid? party = null, string? query = null)
         {
             await ProvidersAsync();
             await Screen.RunAsync(() =>
             {
-                Screen.Service<NavigationManager>().NavigateTo(id is null ? $"/teklifler/yeni?cari={party}" : $"/teklifler/{id}/duzenle");
+                Screen.Service<NavigationManager>().NavigateTo(id is null ? $"/teklifler/yeni?cari={party}" : $"/teklifler/{id}/duzenle{query}");
                 return Task.CompletedTask;
             });
             page = await Screen.ShowAsync<QuoteEditorPage>(new() { [nameof(QuoteEditorPage.Id)] = id });
@@ -637,12 +921,17 @@ public sealed class QuoteScreenTests
 
         public async Task PressInWindowAsync(string answer)
         {
+            await WindowAsync();
+            await Screen.RunAsync(() => Screen.Button(answer, first: false).OnClick.InvokeAsync(new()));
+        }
+
+        /// <summary>Waits for the window.</summary>
+        public async Task WindowAsync()
+        {
             for (var i = 0; i < 200 && Screen.Parts<MudDialogContainer>().Count == 0; i++)
             {
                 await Task.Delay(20, TestContext.Current.CancellationToken);
             }
-
-            await Screen.RunAsync(() => Screen.Button(answer, first: false).OnClick.InvokeAsync(new()));
         }
 
         public ValueTask DisposeAsync() => Screen.DisposeAsync();

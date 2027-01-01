@@ -1,6 +1,9 @@
 @page "/teklifler/{Id:guid}"
 @attribute [Authorize(Policy = PermissionPolicy.Prefix + CrmPermissions.QuotesView)]
 @inject ICrmClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
 @inject LiveUpdates Live
 @implements IDisposable
 
@@ -24,7 +27,8 @@
 
     @if (detail is { } quote)
     {
-        var revision = quote.Current;
+        var revision = old ?? quote.Current;
+        var (draft, closed, pending) = (quote.Current.SentAt is null, quote.CloseKind is not null, quote.PendingOrder is not null);
         <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
             <MudText Typo="Typo.h4" Class="doc-code">@quote.Code</MudText>
             <MudChip T="string" Size="Size.Small" Color="@CrmTexts.ColorOf(quote.Status)">@CrmTexts.StatusOf(quote.Status)</MudChip>
@@ -32,12 +36,89 @@
             {
                 <MudChip T="string" Size="Size.Small" Color="Color.Error">@CrmTexts.StatusOf(QuoteStatus.Expired)</MudChip>
             }
-            <MudSpacer />
-            @if (revision.SentAt is null && quote.CloseKind is null && auth.User.HasPermission(CrmPermissions.QuotesManage))
+            @if (quote.DraftRevisionNo is { } beside)
             {
-                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.Edit" Href="@CrmTexts.QuoteEditAddress(quote.Id)">Düzenle</MudButton>
+                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">R@(beside) taslağı var</MudChip>
             }
+            <MudSpacer />
+            <div class="quote-actions">
+                @* The PDF buttons of CRM-06 stand here, for whoever sees the quote: they are given quote and revision, the one on the screen. *@
+                @if (auth.User.HasPermission(CrmPermissions.QuotesManage))
+                {
+                    @if (draft && !closed && old is null)
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.Edit" Href="@CrmTexts.QuoteEditAddress(quote.Id)" Disabled="busy">Düzenle</MudButton>
+                    }
+                    @if (draft && !closed && !pending && old is null)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.MarkEmailRead" Disabled="busy" OnClick="SendAsync">Gönderildi olarak işaretle</MudButton>
+                    }
+                    @* "Siparişe çevir" of CRM-07 stands here: !draft && !closed && !pending, with Reservations.Create and Price.View as well. *@
+                    @if (!draft && !closed && !pending)
+                    {
+                        <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.EditNote" Disabled="busy" OnClick="ReviseAsync">Revize et</MudButton>
+                    }
+                    @if (quote.DraftRevisionNo is not null && !closed && !pending)
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="op-action" StartIcon="@Icons.Material.Filled.Delete" Disabled="busy" OnClick="DiscardAsync">Taslağı sil</MudButton>
+                    }
+                    @if (!closed && !pending)
+                    {
+                        <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.Block" Disabled="busy" OnClick="CloseAsync">Kapat</MudButton>
+                    }
+                    @if (closed)
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.LockOpen" Disabled="busy" OnClick="ReopenAsync">Yeniden aç</MudButton>
+                    }
+                }
+            </div>
         </MudStack>
+
+        @if (said is { } message)
+        {
+            <MudAlert Severity="message.Severity" Class="mb-2">
+                <div class="d-flex flex-wrap align-center" style="gap: 8px">
+                    <span>@message.Text</span>
+                    @if (message.InDraft && draft && !closed)
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Class="touch-target" Href="@($"{CrmTexts.QuoteEditAddress(quote.Id)}?{CrmTexts.ForSending}=true")">Düzelt</MudButton>
+                    }
+                </div>
+            </MudAlert>
+        }
+        @if (pending)
+        {
+            @* "Tamamla" of CRM-07 stands here. *@
+            <MudAlert Severity="Severity.Warning" Class="mb-2">Yarım kalan bir sipariş var; o tamamlanmadan teklif değiştirilemez.</MudAlert>
+        }
+        @if (quote.CloseKind is { } kind)
+        {
+            <MudAlert Severity="Severity.Normal" Class="mb-2">
+                <div>@CrmTexts.ClosingOf(kind, quote.LossReason)@(quote.ClosedAt is { } at ? $" · {OperationTexts.Time(at)}" : null)@(quote.ClosedByName is { } closer ? $" · {closer}" : null)</div>
+                @if (quote.CloseNote is { } why)
+                {
+                    <div class="crm-text crm-lines">@why</div>
+                }
+            </MudAlert>
+        }
+
+        @if (quote.Revisions.Count > 1)
+        {
+            <FacetChips T="int" Selected="viewing ?? quote.Current.No" SelectedChanged="ViewAsync" Class="mb-2">
+                @foreach (var head in quote.Revisions.Reverse())
+                {
+                    <FacetChip @key="head.No" T="int" Value="head.No">R@(head.No) · @(head.SentAt is null ? "taslak" : OperationTexts.Date(head.QuoteDate))</FacetChip>
+                }
+            </FacetChips>
+            @if (oldNotRead is not null)
+            {
+                <MudAlert Severity="Severity.Error" Class="mb-2">@oldNotRead</MudAlert>
+            }
+            @if (old is not null)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Eski revizyon R@(old.No) gösteriliyor; son revizyon R@(quote.Current.No).</MudAlert>
+            }
+        }
 
         <MudPaper Outlined="true" Class="pa-3 mb-4">
             <MudGrid Spacing="2">
@@ -45,6 +126,10 @@
                 <MudItem xs="12" sm="4" md="3"><MudText Typo="Typo.caption">İlgili kişi</MudText><MudText Class="crm-text">@(revision.ContactName ?? "—")</MudText></MudItem>
                 <MudItem xs="6" sm="4" md="2"><MudText Typo="Typo.caption">Tarih</MudText><MudText>@OperationTexts.Date(revision.QuoteDate)</MudText></MudItem>
                 <MudItem xs="6" sm="4" md="2"><MudText Typo="Typo.caption">Geçerlilik</MudText><MudText>@OperationTexts.Date(revision.ValidUntil)</MudText></MudItem>
+                @if (revision.SentAt is { } sentAt)
+                {
+                    <MudItem xs="12"><MudText Typo="Typo.caption">Gönderildi olarak işaretlendi</MudText><MudText>@OperationTexts.Time(sentAt)@(revision.SentByName is { } sender ? $" · {sender}" : null)</MudText></MudItem>
+                }
                 @if (revision.Subject is { } subject)
                 {
                     <MudItem xs="12"><MudText Typo="Typo.caption">Konu</MudText><MudText Class="crm-text">@subject</MudText></MudItem>
@@ -55,11 +140,11 @@
         <MudText Typo="Typo.h6" Class="mb-1">Kalemler</MudText>
         @if (revision.Lines.Count == 0)
         {
-            <MudText Class="mb-4">Bu teklifte henüz satır yok.</MudText>
+            <MudText Class="mb-4">Bu revizyonda satır yok.</MudText>
         }
         else
         {
-            <QuoteLinesTable Lines="revision.Lines" />
+            <QuoteLinesTable Lines="revision.Lines" Wrong="@(said is { } about && SameVersion(about.Version, revision.RowVersion) ? about.Line : null)" WrongText="@said?.Reason" />
             <QuoteTotals Totals="QuoteMath.TotalsOf(revision.Lines)" InfoRateUsd="revision.InfoRateUsd" InfoRateEur="revision.InfoRateEur"
                          Uncounted="revision.Lines.Count(l => l.NetPrice is null)" />
         }
@@ -77,12 +162,37 @@
             </MudPaper>
         }
 
+        @if (quote.Orders.Count > 0)
+        {
+            <MudText Typo="Typo.h6" Class="mt-4 mb-1">Siparişler</MudText>
+            <ul class="quote-history">
+                @foreach (var order in quote.Orders)
+                {
+                    <li>
+                        @if (order is { OrderId: { } orderId, OrderCode: { } orderCode })
+                        {
+                            @if (auth.User.HasPermission(InventoryPermissions.ReservationsView))
+                            {
+                                <MudLink Href="@($"/siparisler/{orderId}")" Class="doc-code">@orderCode</MudLink>
+                            }
+                            else
+                            {
+                                <span class="doc-code">@orderCode</span>
+                            }
+                            @(" · ")
+                        }
+                        @CrmTexts.OrderStateOf(order.State) · R@(order.RevisionNo) · <span class="mud-text-secondary">@OperationTexts.Time(order.CreatedAt)</span>
+                    </li>
+                }
+            </ul>
+        }
+
         <MudText Typo="Typo.h6" Class="mt-4 mb-1">Geçmiş</MudText>
         <ul class="quote-history">
             @foreach (var happened in quote.Events.OrderByDescending(e => e.At))
             {
                 <li>
-                    <span class="mud-text-secondary">@OperationTexts.Time(happened.At)</span> @CrmTexts.EventOf(happened.Kind)@(happened.ByName is { } who ? $" · {who}" : string.Empty)
+                    <span class="mud-text-secondary">@OperationTexts.Time(happened.At)</span> @CrmTexts.EventOf(happened)@(happened.ByName is { } who ? $" · {who}" : string.Empty)
                     @if (happened.Note is { Length: > 0 } note)
                     {
                         <div class="crm-text crm-lines">@note</div>
@@ -97,8 +207,21 @@
     [Parameter]
     public Guid Id { get; set; }
 
+    /// <summary>What the last action came to, when it is not simply done.</summary>
+    /// <param name="Line">The line of the draft in <paramref name="Version"/> that is marked with <paramref name="Reason"/>.</param>
+    /// <param name="InDraft">It can be mended in the draft.</param>
+    private sealed record Said(Severity Severity, string Text, bool InDraft = false, QuoteLinePath? Line = null, string? Reason = null, byte[]? Version = null);
+
     private readonly DocumentAnswers answers = new();
+    private readonly LatestRead oldReads = new();
     private QuoteDetail? detail;
+
+    /// <summary>The old revision the user reads, by its number; null shows the last one, whichever that is by then.</summary>
+    private int? viewing;
+    private QuoteRevisionInfo? old;
+    private string? oldNotRead;
+    private Said? said;
+    private bool busy;
     private Guid? asked;
     private string? error;
     private LiveRefresher? live;
@@ -121,7 +244,8 @@
     {
         if (asked != Id)
         {
-            (asked, detail, error) = (Id, null, null);
+            (asked, detail, error, viewing, old, oldNotRead, said, busy) = (Id, null, null, null, null, null, null, false);
+            oldReads.Start();
             await LoadAsync();
         }
     }
@@ -137,5 +261,209 @@
         }
 
         (detail, error) = (result.Value ?? detail, result.Succeeded ? null : result.ErrorText);
+        await FollowAsync();
+    }
+
+    private bool Left(Guid quote) => disposed || quote != Id;
+
+    private static bool SameVersion(byte[]? one, byte[]? other) => one is not null && other is not null && one.SequenceEqual(other);
+
+    private Task ViewAsync(int no)
+    {
+        viewing = no;
+        return FollowAsync();
+    }
+
+    /// <summary>The old revision belongs to the quote as it is shown: read with it, and left when it is the last one or gone.</summary>
+    private async Task FollowAsync()
+    {
+        var turn = oldReads.Start();
+        if (viewing is not { } no || detail is not { } quote || no == quote.Current.No || quote.Revisions.All(r => r.No != no))
+        {
+            (viewing, old, oldNotRead) = (null, null, null);
+            return;
+        }
+
+        var result = await Client.GetQuoteRevisionAsync(quote.Id, no);
+        if (disposed || !oldReads.IsLatest(turn))
+        {
+            return;
+        }
+
+        if (result.Value is { } read)
+        {
+            (old, oldNotRead) = (read, null);
+        }
+        else if (old?.No != no)
+        {
+            // The last revision stays on the screen, and its chip is the chosen one.
+            (viewing, old, oldNotRead) = (null, null, $"R{no} okunamadı: {result.ErrorText}");
+        }
+    }
+
+    private Task SendAsync() => detail is not { Current: { } draft } ? Task.CompletedTask : ActAsync(
+        "Gönderildi olarak işaretle",
+        $"R{draft.No} müşteriye gönderilmiş sayılır ve kilitlenir: bir daha değiştirilemez, değişiklik için revize edilir. Program e-posta göndermez; teklifi müşteriye siz iletirsiniz."
+            + (draft.No > 1 ? " Önceki revizyonda siparişe dönmeden kalanlar sona erer." : null),
+        "Gönderildi olarak işaretle", $"R{draft.No} gönderildi olarak işaretlendi.",
+        draft.RowVersion, Client.SendQuoteAsync, quote => quote.Revisions.Any(r => r.No == draft.No && r.SentAt is not null));
+
+    private async Task ReviseAsync()
+    {
+        if (detail is not { Current: { } from } quote)
+        {
+            return;
+        }
+
+        var id = Id;
+        var opened = await ActAsync(
+            "Revize et",
+            $"R{from.No} olduğu gibi kalır; siparişe dönmemiş kalemleriyle R{from.No + 1} taslağı açılır. Taslak gönderilene ya da silinene kadar teklif siparişe çevrilemez.",
+            "Taslağı aç", $"R{from.No + 1} taslağı açıldı.", quote.RowVersion, Client.ReviseQuoteAsync, IsDraftOpen);
+        if (opened && !Left(id))
+        {
+            Navigation.NavigateTo(CrmTexts.QuoteEditAddress(id));
+        }
+    }
+
+    private static bool IsDraftOpen(QuoteDetail quote) => quote is { DraftRevisionNo: not null, Current.SentAt: null, CloseKind: null };
+
+    private Task DiscardAsync() => detail is not { DraftRevisionNo: { } no } quote ? Task.CompletedTask : ActAsync(
+        "Taslağı sil", $"R{no} taslağı silinir ve geri getirilemez. R{no - 1} olduğu gibi kalır.", "Taslağı sil", $"R{no} taslağı silindi.",
+        quote.Current.RowVersion, Client.DiscardQuoteDraftAsync, after => after.DraftRevisionNo is null);
+
+    private Task ReopenAsync() => detail is not { } quote ? Task.CompletedTask : ActAsync(
+        "Teklifi yeniden aç", "Teklif yeniden açılır; kapatma bilgisi geçmişte kalır.", "Yeniden aç", "Teklif yeniden açıldı.",
+        quote.RowVersion, Client.ReopenQuoteAsync, after => after.CloseKind is null);
+
+    /// <summary>
+    /// Asks, sends and shows the quote as it is then. A repeated request is answered with the quote as it stands by now (ADR 0030), so
+    /// <paramref name="isDone"/> looks at the quote; that an answer came says nothing.
+    /// </summary>
+    /// <param name="version">Of the quote or the revision the user saw when the button was pressed: what changed behind the window is refused.</param>
+    /// <returns>Whether the quote stands as the user wanted it.</returns>
+    private async Task<bool> ActAsync(
+        string title, string question, string yes, string done, byte[]? version,
+        Func<Guid, QuoteActionRequest, Task<ApiResult<QuoteDetail>>> send, Func<QuoteDetail, bool> isDone)
+    {
+        if (busy)
+        {
+            return false;
+        }
+
+        var id = Id;
+        (busy, said) = (true, null);
+        var sure = await Dialogs.ShowMessageBoxAsync(title, question, yesText: yes, cancelText: "Vazgeç") == true;
+        if (Left(id))
+        {
+            return false;
+        }
+
+        if (!sure)
+        {
+            busy = false;
+            return false;
+        }
+
+        var write = answers.Ask();
+        var result = await send(id, new(version));
+        if (Left(id))
+        {
+            return false;
+        }
+
+        if (result.Value is { } written)
+        {
+            await ShowWrittenAsync(write, written);
+        }
+        else
+        {
+            await LoadAsync(quiet: true);
+        }
+
+        if (Left(id))
+        {
+            return false;
+        }
+
+        busy = false;
+        var stands = detail is { } now && (result.Succeeded || result.NoAnswer) && isDone(now);
+        if (stands)
+        {
+            Snackbar.Add(done, Severity.Success);
+        }
+        else
+        {
+            said = result.Succeeded ? new(Severity.Warning, "Teklif bu arada başka biri tarafından değiştirildi; son hali gösteriliyor.") : Refused(result);
+        }
+
+        return stands;
+    }
+
+    private Said Refused(ApiResult result)
+    {
+        if (result.Fields.FirstOrDefault(f => f.Value.Count > 0) is not { Key: { } field, Value: { } messages })
+        {
+            return new(Severity.Error, result.ErrorText);
+        }
+
+        var line = QuoteLinePath.Read(field);
+        return new(
+            Severity.Error, line is null ? messages[0] : $"{line.Name}: {messages[0]}", InDraft: true, line, messages[0], detail?.Current.RowVersion);
+    }
+
+    private async Task ShowWrittenAsync(int write, QuoteDetail written)
+    {
+        if (answers.TakesWritten(write, out var readAgain))
+        {
+            (detail, error) = (written, null);
+            await FollowAsync();
+        }
+
+        if (readAgain)
+        {
+            await LoadAsync(quiet: true);
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        if (busy || detail is not { } quote)
+        {
+            return;
+        }
+
+        var (id, write) = (Id, answers.Ask());
+        (busy, said) = (true, null);
+        var dialog = await Dialogs.ShowAsync<CloseQuoteDialog>(
+            "Teklifi kapat", new DialogParameters { [nameof(CloseQuoteDialog.Quote)] = quote }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var answer = await dialog.Result;
+        if (Left(id))
+        {
+            return;
+        }
+
+        busy = false;
+        if (answer is not { Canceled: false, Data: QuoteDetail written })
+        {
+            // A refusal in the window may have come from a change somebody else made meanwhile.
+            await LoadAsync(quiet: true);
+            return;
+        }
+
+        await ShowWrittenAsync(write, written);
+        if (Left(id) || detail is not { } now)
+        {
+            return;
+        }
+
+        if (now.CloseKind is { } kind)
+        {
+            Snackbar.Add($"{now.Code} kapatıldı ({CrmTexts.ClosingOf(kind, null)}).", Severity.Success);
+        }
+        else
+        {
+            said = new(Severity.Warning, "Teklif bu arada başka biri tarafından yeniden açıldı; son hali gösteriliyor.");
+        }
     }
 }

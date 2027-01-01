@@ -63,4 +63,7 @@ public interface ICrmClient
 
     /// <summary>Ties a free-text line of the sent revision to a card, or unties it; the version is the quote's.</summary>
     Task<ApiResult<QuoteDetail>> TieQuoteLineAsync(Guid quoteId, Guid lineId, TieQuoteLineRequest request);
+
+    /// <summary>One revision of a quote by its number, to read an old one.</summary>
+    Task<ApiResult<QuoteRevisionInfo>> GetQuoteRevisionAsync(Guid quoteId, int no);
 }

@@ -95,4 +95,34 @@ public static class CrmTexts
 
         return $"{written} · düzenlendi: {(activity.UpdatedByName is { } who ? who + ", " : string.Empty)}{OperationTexts.Time(at)}";
     }
+
+    public static string LossReasonOf(QuoteLossReason reason) => reason switch
+    {
+        QuoteLossReason.Price => "Fiyat",
+        QuoteLossReason.DeliveryTime => "Teslim süresi",
+        QuoteLossReason.OutOfStock => "Stok yok",
+        QuoteLossReason.Other => "Diğer",
+        _ => string.Empty,
+    };
+
+    /// <summary>"Kaybedildi · neden: Fiyat": how a quote was closed.</summary>
+    public static string ClosingOf(QuoteCloseKind kind, QuoteLossReason? reason) =>
+        $"{StatusOf(kind == QuoteCloseKind.Lost ? QuoteStatus.Lost : QuoteStatus.Closed)}{(reason is { } why ? $" · neden: {LossReasonOf(why)}" : null)}";
+
+    /// <summary>A line of the history with the revision it was about: "R2: Gönderildi".</summary>
+    public static string EventOf(QuoteEventInfo happened) => happened switch
+    {
+        { Kind: QuoteEventKind.Closed, CloseKind: { } kind } => ClosingOf(kind, happened.LossReason),
+        { Kind: QuoteEventKind.Created or QuoteEventKind.Closed or QuoteEventKind.Reopened } or { RevisionNo: null } => EventOf(happened.Kind),
+        _ => $"R{happened.RevisionNo}: {EventOf(happened.Kind)}",
+    };
+
+    public static string OrderStateOf(QuoteOrderState state) => state switch
+    {
+        QuoteOrderState.Pending => "Yarım kalan sipariş",
+        QuoteOrderState.Open => "Açık",
+        QuoteOrderState.Closed => "Teslim edildi",
+        QuoteOrderState.Cancelled => "İptal edildi",
+        _ => string.Empty,
+    };
 }

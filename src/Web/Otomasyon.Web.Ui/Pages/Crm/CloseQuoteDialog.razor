@@ -1,0 +1,80 @@
+@inject ICrmClient Client
+
+@* "Kapat": lost, with a reason if the user gives one, or simply closed. A refusal keeps the window and what was typed; the quote is
+   read again, so that the next press goes with its newest version. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">@Quote.Code kapanır: revize edilemez ve siparişe çevrilemez. Gerekirse yeniden açılır.</MudText>
+        <MudRadioGroup T="QuoteCloseKind" @bind-Value="kind" Disabled="busy" aria-label="Nasıl kapandı">
+            <MudRadio T="QuoteCloseKind" Value="QuoteCloseKind.Lost" Color="Color.Primary" Class="touch-target">Kaybedildi</MudRadio>
+            <MudRadio T="QuoteCloseKind" Value="QuoteCloseKind.Closed" Color="Color.Primary" Class="touch-target">Kapatıldı</MudRadio>
+        </MudRadioGroup>
+        @if (kind == QuoteCloseKind.Lost)
+        {
+            <MudSelect T="QuoteLossReason?" @bind-Value="reason" Label="Neden (isteğe bağlı)" ShrinkLabel="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" Disabled="busy">
+                <MudSelectItem T="QuoteLossReason?" Value="@((QuoteLossReason?)null)">Belirtilmedi</MudSelectItem>
+                @foreach (var option in Enum.GetValues<QuoteLossReason>())
+                {
+                    <MudSelectItem T="QuoteLossReason?" Value="@((QuoteLossReason?)option)">@CrmTexts.LossReasonOf(option)</MudSelectItem>
+                }
+            </MudSelect>
+        }
+        <MudTextField T="string" @bind-Value="note" Label="Not (isteğe bağlı)" Lines="3" Sizing="InputSizing.Auto" MaxLength="QuoteLimits.Notes" HelperText="Müşteri görmez."
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" Disabled="busy" />
+    </DialogContent>
+    <DialogActions>
+        @if (error is not null)
+        {
+            <DialogRefusal><MudAlert Severity="Severity.Error">@error</MudAlert></DialogRefusal>
+        }
+        <MudButton Class="touch-target" Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SendAsync">Teklifi kapat</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public QuoteDetail Quote { get; set; } = null!;
+
+    private DialogOptions options = new();
+    private QuoteCloseKind kind = QuoteCloseKind.Lost;
+    private QuoteLossReason? reason;
+    private string? note;
+    private byte[]? version;
+    private string? error;
+    private bool busy;
+
+    protected override void OnInitialized() => (options, version) = (MudDialog.Options, Quote.RowVersion);
+
+    private async Task SendAsync()
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        (busy, error) = (true, null);
+        await MudDialog.HoldAsync(true, options);
+        var result = await Client.CloseQuoteAsync(
+            Quote.Id, new(kind, kind == QuoteCloseKind.Lost ? reason : null, string.IsNullOrWhiteSpace(note) ? null : note.Trim(), version));
+        if (result.Value is { } closed)
+        {
+            MudDialog.Close(DialogResult.Ok(closed));
+            return;
+        }
+
+        error = result.ErrorText;
+        // After a lost answer the same version goes again: what was done already is not done twice.
+        if (!result.NoAnswer && await Client.GetQuoteAsync(Quote.Id) is { Value: { CloseKind: null, RowVersion: { } newest } } && version?.SequenceEqual(newest) != true)
+        {
+            version = newest;
+            error += " Teklifin son hali okundu; yazdıklarınız duruyor. Yine de kapatmak için yeniden basın.";
+        }
+
+        busy = false;
+        await MudDialog.HoldAsync(false, options);
+    }
+}

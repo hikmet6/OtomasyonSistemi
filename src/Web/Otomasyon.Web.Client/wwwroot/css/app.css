@@ -1264,6 +1264,28 @@ code {
     }
 }
 
+/* Teklif: its actions, side by side on a phone too, and the line that keeps it from being sent. */
+.quote-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+@media (max-width: 600px) {
+    .quote-actions {
+        width: 100%;
+    }
+
+    .quote-actions .op-action {
+        flex: 1 1 140px;
+        width: auto;
+    }
+}
+
+.quote-table tr.quote-wrong {
+    background-color: var(--mud-palette-error-hover);
+}
+
 /* The quote to read. */
 .quote-table {
     width: 100%;
