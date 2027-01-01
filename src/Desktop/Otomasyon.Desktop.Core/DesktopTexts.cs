@@ -1,0 +1,28 @@
+namespace Otomasyon.Desktop.Core;
+
+/// <summary>What the core of the desktop app tells people. The refusals of a sign-in are the web's (<see cref="Web.Ui.Auth.LoginTexts"/>).</summary>
+public static class DesktopTexts
+{
+    /// <summary>The tab of the home view, and every other tab while it shows that view.</summary>
+    public const string Home = "Ana Sayfa";
+
+    /// <summary>A tab at a page that is no screen of the menu and has not told its title yet.</summary>
+    public const string SomePage = "Sayfa";
+
+    public const string AddressMissing = "Sunucu adresini yazın.";
+
+    public const string NoAddress = "Bu bir sunucu adresi değil. Örnek: sunucu.ornek.com";
+
+    public const string OtherScheme = "Sunucu adresi https:// ile başlar.";
+
+    public const string HttpElsewhere = "http:// yalnız bu bilgisayardaki bir sunucu içindir. Adresi https:// ile yazın.";
+
+    public const string MoreThanAddress = "Yalnız sunucunun adresini yazın; sayfa adresi ve kullanıcı adı olmadan. Örnek: sunucu.ornek.com";
+
+    public const string ServerNotReached = "Sunucuya ulaşılamadı. Bağlantınızı ve sunucu adresini kontrol edip yeniden deneyin.";
+
+    public const string NoAnswer = "Sunucu cevap vermedi. Biraz sonra yeniden deneyin.";
+
+    /// <summary>Beside the outcome of a sign-in, whatever it is.</summary>
+    public const string ComputerNotKept = "Bu bilgisayarın kaydı diske yazılamadı. Bir sonraki girişte yeniden yönetici onayı gerekebilir.";
+}
