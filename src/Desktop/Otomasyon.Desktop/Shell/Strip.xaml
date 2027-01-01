@@ -1,0 +1,14 @@
+<UserControl x:Class="Otomasyon.Desktop.Shell.Strip"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:icons="clr-namespace:MudBlazor;assembly=MudBlazor"
+             xmlns:look="clr-namespace:Otomasyon.Desktop.Look"
+             xmlns:shell="clr-namespace:Otomasyon.Desktop.Shell">
+
+    <look:TabStripPanel x:Name="Row">
+        <Button x:Name="Plus" Margin="0,6,0,0" Click="OnPlus" Content="{x:Static icons:Icons+Material+Filled.Add}" Style="{DynamicResource IconButtonOnNavy}"
+                ToolTip="{x:Static shell:FrameTexts.NewTab}" />
+    </look:TabStripPanel>
+
+</UserControl>

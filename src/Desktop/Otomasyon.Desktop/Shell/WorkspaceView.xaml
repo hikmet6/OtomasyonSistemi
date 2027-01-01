@@ -1,0 +1,29 @@
+<UserControl x:Class="Otomasyon.Desktop.Shell.WorkspaceView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:shell="clr-namespace:Otomasyon.Desktop.Shell">
+
+    <!-- In the order in which the keyboard goes through it. -->
+    <Grid x:Name="Whole" Background="{DynamicResource PageBrush}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <shell:Rail x:Name="Rail" Grid.RowSpan="2" />
+
+        <DockPanel Grid.Column="1">
+            <Grid DockPanel.Dock="Top" Height="36" Background="{DynamicResource NavyBrush}">
+                <shell:Strip x:Name="Strip" />
+            </Grid>
+            <shell:PageStack x:Name="Pages" />
+        </DockPanel>
+
+        <shell:BottomBar x:Name="Bottom" Grid.Row="1" Grid.Column="1" />
+    </Grid>
+
+</UserControl>
