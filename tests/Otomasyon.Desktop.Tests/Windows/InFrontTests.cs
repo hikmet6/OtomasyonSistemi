@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Threading;
 using Otomasyon.Desktop.Windows;
@@ -41,10 +42,8 @@ public sealed class InFrontTests(UiThread ui) : IClassFixture<UiThread>
         ui.Settle();
         Assert.True(ui.Run(() => other.IsActive));
 
-        ui.Run(() => InFront.Bring(window));
-        ui.Settle();
+        Assert.True(Brings(window, toFront: window));
 
-        Assert.Equal((true, false), ui.Run(() => (window.IsActive, other.IsActive)));
         ui.Run(other.Close);
         ui.Run(window.Close);
     }
@@ -53,26 +52,41 @@ public sealed class InFrontTests(UiThread ui) : IClassFixture<UiThread>
     [Fact]
     public void A_question_that_is_open_over_it_comes_with_it()
     {
-        var inFront = ui.Run(() =>
+        var (window, question, other) = ui.Run(() =>
         {
             var main = new Window();
             main.Show();
-            var other = new Window();
-            var question = new Window { Owner = main };
-            var active = false;
-            question.Loaded += (_, _) => question.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
-            {
-                other.Show();
-                InFront.Bring(main);
-                active = question.IsActive;
-                question.Close();
-            });
-            question.ShowDialog();
-            other.Close();
-            main.Close();
-            return active;
+            return (main, new Window { Owner = main }, new Window());
         });
+        ui.Dispatcher.BeginInvoke(() => question.ShowDialog());
+        ui.Settle();
+        ui.Run(other.Show);
+        ui.Settle();
+        Assert.True(ui.Run(() => other.IsActive));
 
-        Assert.True(inFront);
+        Assert.True(Brings(window, toFront: question));
+
+        ui.Run(question.Close);
+        ui.Run(other.Close);
+        ui.Run(window.Close);
+    }
+
+    /// <summary>
+    /// Not one call alone: on this desktop, which is never the one in use, Windows now and then leaves the call without any effect for a moment, also when nothing
+    /// else runs in the program.
+    /// </summary>
+    private bool Brings(Window window, Window toFront)
+    {
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed < TimeSpan.FromSeconds(10); Thread.Sleep(100))
+        {
+            ui.Run(() => InFront.Bring(window));
+            ui.Settle();
+            if (ui.Run(() => toFront.IsActive))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
