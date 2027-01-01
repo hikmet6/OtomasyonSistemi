@@ -239,18 +239,20 @@ internal sealed class QuoteWriter(
     private async Task<(List<QuoteLine>? Lines, CrmProblem? Problem)> ResolveLinesAsync(
         Guid revisionId, IReadOnlyList<SaveQuoteLine> lines, CancellationToken cancellationToken)
     {
-        List<Guid> productIds = [.. lines.SelectMany(l => l.Alternatives!.Select(a => a.ProductId).Prepend(l.ProductId)).OfType<Guid>().Distinct()];
+        List<Guid> productIds =
+        [
+            .. lines.SelectMany(l => l.Alternatives!.SelectMany(a => new[] { a.ProductId, a.OrderProductId }).Prepend(l.OrderProductId).Prepend(l.ProductId))
+                .OfType<Guid>().Distinct(),
+        ];
         var products = await catalog.FindManyAsync(productIds, cancellationToken);
         var factors = await catalog.GetUnitFactorsAsync(productIds, cancellationToken);
         var brands = await catalog.GetBrandNamesAsync([.. products.Values.Select(p => p.BrandId).Distinct()], cancellationToken);
         var units = await catalog.GetUnitNamesAsync([.. lines.Select(l => l.UnitId).Distinct()], cancellationToken);
         var rows = new List<QuoteLine>();
 
-        // The base units one of this unit is; null when it is not the card's.
-        decimal? FactorOf(ProductInfo product, Guid unit) =>
-            unit == product.BaseUnitId ? 1m
-            : factors.GetValueOrDefault(product.Id)?.TryGetValue(unit, out var factor) == true ? factor
-            : null;
+        // Only a free-text line has one: on a card's line it is ignored.
+        string? WrongOrderCard(Guid? product, Guid? orderProduct, SaveQuoteLine line) =>
+            product is null && orderProduct is { } tied ? QuoteRules.CheckOrderCard(products.GetValueOrDefault(tied), line.UnitId, line.Quantity, factors) : null;
 
         for (var i = 0; i < lines.Count; i++)
         {
@@ -263,7 +265,7 @@ internal sealed class QuoteWriter(
 
             if (card is not null)
             {
-                if (FactorOf(card, line.UnitId) is not { } factor)
+                if (QuoteRules.FactorOf(card, line.UnitId, factors) is not { } factor)
                 {
                     return (null, new(QuoteRules.Line(i, "unitId"), "Bu ürün bu birimi kullanmıyor."));
                 }
@@ -279,7 +281,12 @@ internal sealed class QuoteWriter(
                 return (null, new(QuoteRules.Line(i, "unitId"), line.UnitId == Guid.Empty ? "Birimi seçin." : "Birim bulunamadı."));
             }
 
-            var main = Row(line.ProductId, card, line.Code, line.BrandName, line.Description, line.DeliveryNote, line.Currency);
+            if (WrongOrderCard(line.ProductId, line.OrderProductId, line) is { } wrongTie)
+            {
+                return (null, new(QuoteRules.Line(i, "orderProductId"), wrongTie));
+            }
+
+            var main = Row(line.ProductId, line.OrderProductId, card, line.Code, line.BrandName, line.Description, line.DeliveryNote, line.Currency);
             (main.ListPrice, main.DiscountPercent, main.NetPrice, main.VatRate) =
                 (line.ListPrice, QuoteMath.StoredDiscount(line.ListPrice, line.DiscountPercent, line.NetPrice), line.NetPrice, line.VatRate);
 
@@ -294,7 +301,7 @@ internal sealed class QuoteWriter(
 
                 if (otherCard is not null)
                 {
-                    if (FactorOf(otherCard, line.UnitId) is not { } otherFactor)
+                    if (QuoteRules.FactorOf(otherCard, line.UnitId, factors) is not { } otherFactor)
                     {
                         return (null, new(QuoteRules.Alternative(i, j, "productId"), "Bu kart ana satırın birimini kullanmıyor."));
                     }
@@ -305,13 +312,18 @@ internal sealed class QuoteWriter(
                     }
                 }
 
-                var row = Row(other.ProductId, otherCard, other.Code, other.BrandName, other.Description, other.DeliveryNote, other.Currency);
+                if (WrongOrderCard(other.ProductId, other.OrderProductId, line) is { } wrongOtherTie)
+                {
+                    return (null, new(QuoteRules.Alternative(i, j, "orderProductId"), wrongOtherTie));
+                }
+
+                var row = Row(other.ProductId, other.OrderProductId, otherCard, other.Code, other.BrandName, other.Description, other.DeliveryNote, other.Currency);
                 (row.ListPrice, row.DiscountPercent, row.NetPrice, row.VatRate) =
                     (other.ListPrice, QuoteMath.StoredDiscount(other.ListPrice, other.DiscountPercent, other.NetPrice), other.NetPrice, other.VatRate);
                 row.MainLineId = main.Id;
             }
 
-            QuoteLine Row(Guid? product, ProductInfo? info, string? code, string? brand, string description, string? deliveryNote, string currency)
+            QuoteLine Row(Guid? product, Guid? orderProduct, ProductInfo? info, string? code, string? brand, string description, string? deliveryNote, string currency)
             {
                 var row = new QuoteLine
                 {
@@ -319,6 +331,7 @@ internal sealed class QuoteWriter(
                     RevisionId = revisionId,
                     LineNo = rows.Count + 1,
                     ProductId = product,
+                    OrderProductId = product is null ? orderProduct : null,
                     Code = info is null ? code : info.InternalCode,
                     BrandName = info is null ? brand : brands.GetValueOrDefault(info.BrandId),
                     Description = description,

@@ -12,6 +12,9 @@ internal static class QuoteModel
     public const string RevisionTrigger = "TR_QuoteRevisions_Sent";
     public const string LineTrigger = "TR_QuoteLines_Sent";
 
+    /// <summary>It refuses every change of the history.</summary>
+    public const string EventTrigger = "TR_QuoteEvents_Immutable";
+
     private const int LongText = 2000;
 
     public static void Build(ModelBuilder builder)
@@ -74,6 +77,7 @@ internal static class QuoteModel
 
         builder.Entity<QuoteEvent>(entry =>
         {
+            entry.ToTable(t => t.HasTrigger(EventTrigger));
             entry.HasKey(e => e.Id);
             entry.Property(e => e.Note).HasMaxLength(LongText);
             entry.Property(e => e.RequestHash).HasMaxLength(32).IsFixedLength();

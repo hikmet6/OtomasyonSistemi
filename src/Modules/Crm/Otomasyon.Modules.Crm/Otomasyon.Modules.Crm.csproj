@@ -8,6 +8,7 @@
     <ProjectReference Include="..\..\Catalog\Otomasyon.Modules.Catalog.Contracts\Otomasyon.Modules.Catalog.Contracts.csproj" />
     <ProjectReference Include="..\..\Parties\Otomasyon.Modules.Parties.Contracts\Otomasyon.Modules.Parties.Contracts.csproj" />
     <ProjectReference Include="..\..\Identity\Otomasyon.Modules.Identity.Contracts\Otomasyon.Modules.Identity.Contracts.csproj" />
+    <ProjectReference Include="..\..\Inventory\Otomasyon.Modules.Inventory.Contracts\Otomasyon.Modules.Inventory.Contracts.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -72,6 +72,17 @@ internal static class QuoteRules
             }
         }
 
+        foreach (var (line, i) in (request.Lines ?? []).Select((l, i) => (l, i)))
+        {
+            foreach (var (card, j) in (line.Alternatives ?? []).Select(a => a.OrderProductId).Prepend(line.OrderProductId).Select((c, j) => (c, j)))
+            {
+                if (card is not null)
+                {
+                    Add(text, "order-card", i, j, card);
+                }
+            }
+        }
+
         return SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()));
     }
 
@@ -79,10 +90,16 @@ internal static class QuoteRules
     /// The digest of an action, with whose it is and the version it was made on: a version is never given twice, so only the same
     /// request sent again has the same one. It is stored: what goes in may never change.
     /// </summary>
-    public static byte[] HashOf(QuoteEventKind kind, Guid? userId, byte[] version, CloseQuoteRequest? closing = null)
+    /// <param name="kind">The action.</param>
+    /// <param name="userId">Whose request it is.</param>
+    /// <param name="version">The version it was made on.</param>
+    /// <param name="closing">How a quote is closed.</param>
+    /// <param name="more">What another action needs besides, behind the rest.</param>
+    public static byte[] HashOf(QuoteEventKind kind, Guid? userId, byte[] version, CloseQuoteRequest? closing = null, params ReadOnlySpan<object?> more)
     {
         var text = new StringBuilder("quote-action");
         Add(text, (int)kind, userId, Convert.ToHexString(version), (int?)closing?.Kind, (int?)closing?.LossReason, closing?.Note);
+        Add(text, more);
         return SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()));
     }
 
@@ -111,6 +128,22 @@ internal static class QuoteRules
 
         return null;
     }
+
+    /// <summary>The base units one <paramref name="unit"/> of the card is; null when it is not the card's.</summary>
+    /// <param name="card">The card.</param>
+    /// <param name="unit">The unit of the line.</param>
+    /// <param name="factors">The additional units of the cards.</param>
+    public static decimal? FactorOf(ProductInfo card, Guid unit, IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, decimal>> factors) =>
+        unit == card.BaseUnitId ? 1m
+        : factors.GetValueOrDefault(card.Id)?.TryGetValue(unit, out var factor) == true ? factor
+        : null;
+
+    /// <summary>Why a free-text line cannot be ordered as this card; null when it can.</summary>
+    public static string? CheckOrderCard(ProductInfo? card, Guid unit, decimal quantity, IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, decimal>> factors) =>
+        card is null ? "Stok kartı bulunamadı."
+        : FactorOf(card, unit, factors) is not { } factor ? "Bu kart satırın birimini kullanmıyor."
+        : StockQuantityRules.ToBase(quantity, factor, card.BaseUnitAllowsFraction).Problem is { } wrong ? $"Satırın miktarı bu karta uymuyor: {wrong}"
+        : null;
 
     public static CrmProblem? CheckClose(CloseQuoteRequest request) =>
         !Enum.IsDefined(request.Kind) ? new("kind", "Kaybedildi ya da Kapatıldı seçin.")
@@ -265,7 +298,7 @@ internal static class QuoteRules
     };
 
     // Each part is written with its length in front, so no separator inside a text makes two forms look alike.
-    private static void Add(StringBuilder text, params ReadOnlySpan<object?> parts)
+    internal static void Add(StringBuilder text, params ReadOnlySpan<object?> parts)
     {
         foreach (var part in parts)
         {

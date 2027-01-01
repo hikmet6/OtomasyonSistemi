@@ -14,6 +14,12 @@ internal static class ApiProblems
             statusCode: StatusCodes.Status409Conflict, title: problem.Message, detail: problem.Message,
             extensions: new Dictionary<string, object?> { ["field"] = problem.Field });
 
+    /// <summary>What the user may not do, with the field of the form it is about when there is one.</summary>
+    public static IResult Forbidden(CrmProblem problem) =>
+        Results.Problem(
+            statusCode: StatusCodes.Status403Forbidden, title: problem.Message,
+            extensions: problem.Field.Length == 0 ? null : new Dictionary<string, object?> { ["field"] = problem.Field });
+
     /// <summary>A 409 for a save another request got in the way of.</summary>
     public static IResult Conflict(string message) =>
         Results.Problem(statusCode: StatusCodes.Status409Conflict, detail: message);

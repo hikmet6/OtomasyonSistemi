@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Crm.Contracts;
@@ -10,7 +11,7 @@ namespace Otomasyon.Modules.Crm.Contracts;
 /// <param name="ProductId">The stock card; null for free text.</param>
 /// <param name="OrderProductId">The card a free-text line was tied to for an order.</param>
 /// <param name="NetPrice">Null only in a draft.</param>
-/// <param name="CardIsPassive">Whether the card is passive today: allowed in a quote, with a warning.</param>
+/// <param name="CardIsPassive">Whether the card, or the one tied to it, is passive today: allowed in a quote, with a warning.</param>
 public sealed record QuoteLineInfo(
     Guid Id,
     Guid? ProductId,
@@ -33,6 +34,12 @@ public sealed record QuoteLineInfo(
     private readonly ListValue<QuoteLineInfo> alternatives = new(Alternatives);
 
     public IReadOnlyList<QuoteLineInfo> Alternatives { get => alternatives.Items; init => alternatives = new(value); }
+
+    /// <summary>What no order took of the line or its alternatives (Açık miktar), one that is pending counted as taken; null on an alternative.</summary>
+    public decimal? OpenQuantity { get; init; }
+
+    /// <summary>The internal code of <see cref="OrderProductId"/> today.</summary>
+    public string? OrderProductCode { get; init; }
 }
 
 /// <summary>One revision (R1, R2…) with its lines. A sent one never changes.</summary>
@@ -105,13 +112,21 @@ public sealed record QuoteDetail(
 {
     private readonly ListValue<QuoteRevisionHead> revisions = new(Revisions);
     private readonly ListValue<QuoteEventInfo> events = new(Events);
+    private readonly ListValue<QuoteOrderInfo> orders = new([]);
     private readonly VersionBytes version = new(RowVersion);
 
     public IReadOnlyList<QuoteRevisionHead> Revisions { get => revisions.Items; init => revisions = new(value); }
 
     public IReadOnlyList<QuoteEventInfo> Events { get => events.Items; init => events = new(value); }
 
-    /// <summary>The version of the quote itself, for closing, reopening and revising; a draft is saved with its revision's.</summary>
+    /// <summary>The orders made of any revision, the oldest first.</summary>
+    public IReadOnlyList<QuoteOrderInfo> Orders { get => orders.Items; init => orders = new(value); }
+
+    /// <summary>Yarım kalan sipariş: until it is completed nothing else is done with the quote.</summary>
+    [JsonIgnore]
+    public QuoteOrderInfo? PendingOrder => Orders.FirstOrDefault(o => o.State == QuoteOrderState.Pending);
+
+    /// <summary>The version of the quote itself, for closing, reopening, revising, ordering and tying a card; a draft is saved with its revision's.</summary>
     public byte[]? RowVersion { get => version.Bytes; init => version = new(value); }
 }
 
@@ -119,6 +134,10 @@ public sealed record QuoteDetail(
 /// A line to save. On a card's line the code and the brand are the card's and what is sent is ignored; on a free-text line they
 /// may be typed.
 /// </summary>
+/// <remarks>
+/// <see cref="OrderProductId"/> is the card a free-text line is ordered as; send back what was read, or the line is untied. It is
+/// ignored on a card's line.
+/// </remarks>
 public sealed record SaveQuoteLine(
     Guid? ProductId,
     string Description,
@@ -132,7 +151,8 @@ public sealed record SaveQuoteLine(
     string? DeliveryNote = null,
     string? Code = null,
     string? BrandName = null,
-    IReadOnlyList<SaveQuoteAlternative>? Alternatives = null);
+    IReadOnlyList<SaveQuoteAlternative>? Alternatives = null,
+    Guid? OrderProductId = null);
 
 /// <summary>What is offered instead of its main line (Alternatif Kalem), in that line's quantity and unit.</summary>
 /// <param name="Alternatives">Always refused when filled: an alternative has none of its own.</param>
@@ -147,7 +167,8 @@ public sealed record SaveQuoteAlternative(
     string? DeliveryNote = null,
     string? Code = null,
     string? BrandName = null,
-    IReadOnlyList<SaveQuoteAlternative>? Alternatives = null);
+    IReadOnlyList<SaveQuoteAlternative>? Alternatives = null,
+    Guid? OrderProductId = null);
 
 /// <summary>The whole of a quote's draft: creates the quote, or replaces what its open draft says.</summary>
 /// <remarks>
@@ -203,4 +224,7 @@ public static class QuoteLimits
     public const int Description = 500;
     public const int Name = 100;
     public const int DeliveryNote = 100;
+
+    /// <summary>What is typed for the note of an order; the quote's number stands in front of it.</summary>
+    public const int OrderNote = 450;
 }

@@ -29,7 +29,7 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         "inventory.Reservations", "inventory.CustomerOrderLines", "inventory.CustomerOrderEvents", "inventory.ProductAllocations",
         "inventory.PickLists", "inventory.PickListLines", "inventory.PickListPicks", "inventory.PutawayLists", "inventory.PutawayListLines",
         "catalog.Products", "parties.Parties", "crm.Contacts", "crm.Activities",
-        "crm.Quotes", "crm.QuoteRevisions", "crm.QuoteLines", "crm.QuoteEvents",
+        "crm.Quotes", "crm.QuoteRevisions", "crm.QuoteLines", "crm.QuoteEvents", "crm.QuoteOrders", "crm.QuoteOrderLines",
     ];
 
     /// <summary>No record of stock, sales, purchases or counts: the catalog's lists, people and rights, places, the jobs themselves and the migrations.</summary>
@@ -192,14 +192,18 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         cost.EnsureSuccessStatusCode();
     }
 
-    /// <summary>A contact person of a customer, a visit to them and a quote.</summary>
+    /// <summary>A contact person of a customer, a visit to them, and a quote with an order made of it.</summary>
     private static async Task CompanyCardAsync(StockWorld world)
     {
         var customer = await world.Admin.CreatePartyAsync(isSupplier: false);
         var person = await world.Admin.PostAsync<ContactInfo>($"/api/crm/parties/{customer.Id}/contacts", new SaveContactRequest("Ali Veli", IdempotencyKey: Key));
         await world.Admin.PostAsync<ActivityInfo>(
             $"/api/crm/parties/{customer.Id}/activities", new SaveActivityRequest(ActivityKind.Visit, DateTimeOffset.UtcNow, "Ziyaret", person.Id, IdempotencyKey: Key));
-        await world.Admin.CreateQuoteAsync(QuoteTestData.Form(customer.Id, QuoteTestData.Text((await world.Admin.CreateUnitAsync()).Id)));
+        var quote = await world.Admin.SentAsync(await world.Admin.CreateQuoteAsync(QuoteTestData.Form(
+            customer.Id, new SaveQuoteLine((await world.BearingAsync()).Id, "Rulman", 2, world.Piece.Id, "TRY", 20, NetPrice: 5))));
+        using var ordered = await world.Admin.PostAsJsonAsync(
+            QuoteTestData.Address(quote, "orders"), new OrderQuoteRequest(Key, quote.RowVersion, world.Branch.Id, [new(quote.Current.Lines[0].Id, 1)]), Ct);
+        ordered.EnsureSuccessStatusCode();
     }
 
     /// <summary>A transfer taken over with goods nobody had written down.</summary>

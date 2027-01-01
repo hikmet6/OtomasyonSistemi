@@ -44,7 +44,7 @@ internal sealed partial class CustomerOrderService
     /// (K11, K12). Id, key and history as for every order form. With <see cref="CreateOrderRequest.SourceBranchId"/> all of it is
     /// asked from that location instead (T2-08, K9): the order, its transfer and what that has allocated there are written together.
     /// </summary>
-    private async Task<OrderOutcome> CreateOrderAsync(CreateOrderRequest request, string? note, CancellationToken cancellationToken)
+    private async Task<OrderOutcome> CreateOrderAsync(CreateOrderRequest request, string? note, bool acceptsCandidate, CancellationToken cancellationToken)
     {
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
         var id = ReservationRules.IdFor(companyId, request.IdempotencyKey!);
@@ -83,7 +83,7 @@ internal sealed partial class CustomerOrderService
             return new OperationProblem(StatusCodes.Status403Forbidden, NoChangeMessage);
         }
 
-        if (await CheckCustomerAsync(request.PartyId, cancellationToken) is { } wrongParty)
+        if (await CheckCustomerAsync(request.PartyId, cancellationToken, acceptsCandidate) is { } wrongParty)
         {
             return wrongParty;
         }
@@ -355,9 +355,9 @@ internal sealed partial class CustomerOrderService
             };
     }
 
-    private async Task<OperationProblem?> CheckCustomerAsync(Guid partyId, CancellationToken cancellationToken) =>
+    private async Task<OperationProblem?> CheckCustomerAsync(Guid partyId, CancellationToken cancellationToken, bool acceptsCandidate = false) =>
         partyId == Guid.Empty ? OperationProblem.Invalid("partyId", OperationRules.CustomerRequiredMessage)
-        : PartyRules.CheckCustomer(await parties.FindAsync(partyId, cancellationToken));
+        : PartyRules.CheckCustomer(await parties.FindAsync(partyId, cancellationToken), acceptsCandidate);
 
     /// <summary>
     /// Takes the prices off a reservation's lines: they are kept with the document, not on the Reserve movement. Dropped

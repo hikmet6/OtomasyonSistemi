@@ -45,6 +45,7 @@ public static class InventoryModule
         services.AddScoped<Operations.StockOperations>();
         services.AddScoped<Operations.OrderReader>();
         services.AddScoped<Operations.CustomerOrderService>();
+        services.AddScoped<ICustomerOrders, Operations.CustomerOrders>();
         services.AddScoped<Operations.MovementReversalService>();
         services.AddScoped<Counts.CountService>();
         services.AddScoped<Counts.CountRoundService>();

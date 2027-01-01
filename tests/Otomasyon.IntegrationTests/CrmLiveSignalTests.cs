@@ -57,4 +57,22 @@ public sealed class CrmLiveSignalTests(LiveHubApiFactory factory) : IClassFixtur
         await listener.WaitForNewAsync(ours, async () => made = await QuoteTestData.ReadAsync(await http.CloseAsync(made, new(QuoteCloseKind.Lost))));
         await listener.WaitForNewAsync(ours, async () => made = await http.DoneAsync(made, "reopen", made.RowVersion));
     }
+
+    /// <summary>An order made of a quote is news of both modules: the quote, the order and what is left to sell.</summary>
+    [Fact]
+    public async Task An_order_made_of_a_quote_sends_the_quote_the_order_and_the_stock()
+    {
+        var admin = await factory.AdministratorAsync();
+        var world = await StockWorld.CreateAsync(factory, admin.Http);
+        var card = await world.BearingAsync();
+        var quote = await world.SentQuoteAsync(await world.Admin.CreateCustomerAsync(), QuoteOrderTestData.Line(world, card));
+        await using var listener = await LiveListener.ConnectAsync(factory, admin);
+
+        QuoteDetail ordered = null!;
+        await listener.WaitForNewAsync(
+            s => s.Topic == LiveTopic.Quotes && s.DocumentId == quote.Id,
+            async () => ordered = await world.Admin.OrderedAsync(quote, QuoteOrderTestData.OrderForm(world, quote)));
+        await listener.WaitForAsync(s => s.Topic == LiveTopic.Reservations && s.DocumentId == ordered.Orders[0].OrderId && s.TouchesProduct(card.Id) && s.TouchesBranch(world.Branch.Id));
+        await listener.WaitForAsync(s => s.Topic == LiveTopic.Stock && s.TouchesProduct(card.Id) && s.TouchesBranch(world.Branch.Id));
+    }
 }

@@ -339,6 +339,12 @@ _Avoid_: muadil
 **Teklif**'in numaralı hali (R1, R2…). Gönderilince kilitlenir; değişiklik yeni revizyondur ve eskisi okunur kalır.
 _Avoid_: versiyon
 
+**Siparişe çevirme** (QuoteOrder):
+**Teklif**'in geçerli **Revizyon**'undan seçilen satırların tek **Sipariş** olması. Arada kesilirse "Yarım kalan sipariş" (pending) olarak bekler ve "Tamamla" ile bitirilir; aldığı miktar o sırada da alınmış sayılır.
+
+**Açık miktar** (Open quantity):
+Bir **Teklif Satırı**'nın, kendisinden ve alternatiflerinden henüz siparişe çevrilmemiş miktarı. İptal edilen sipariş onu yeniden açmaz.
+
 **Teklif Kaybı nedeni** (Loss reason):
 "Kaybedildi" diye kapatılan **Teklif**'in isteğe bağlı nedeni: Fiyat, Teslim süresi, Stok yok, Diğer.
 

@@ -20,6 +20,10 @@ internal sealed class CrmDbContext(DbContextOptions<CrmDbContext> options) : DbC
 
     public DbSet<QuoteEvent> QuoteEvents => Set<QuoteEvent>();
 
+    public DbSet<QuoteOrder> QuoteOrders => Set<QuoteOrder>();
+
+    public DbSet<QuoteOrderLine> QuoteOrderLines => Set<QuoteOrderLine>();
+
     public DbSet<QuoteSettings> QuoteSettings => Set<QuoteSettings>();
 
     /// <summary>The next quote number. A database sequence never hands the same number out twice, however many requests race.</summary>
@@ -49,10 +53,21 @@ internal sealed class CrmDbContext(DbContextOptions<CrmDbContext> options) : DbC
         return await Quotes.SingleOrDefaultAsync(q => q.Id == id && q.CompanyId == companyId, cancellationToken);
     }
 
+    /// <summary>What is open of these lines of one revision, per main line; an order still pending has taken its part.</summary>
+    public async Task<IReadOnlyDictionary<Guid, decimal>> OpenQuantitiesAsync(IReadOnlyCollection<QuoteLine> lines, CancellationToken cancellationToken)
+    {
+        var revisions = lines.Select(l => l.RevisionId).Distinct().ToList();
+        var ordered = await QuoteOrderLines
+            .Where(l => QuoteOrders.Any(o => o.Id == l.QuoteOrderId && revisions.Contains(o.RevisionId)))
+            .Select(l => new QuoteOrderedQuantity(l.LineId, l.Quantity)).ToListAsync(cancellationToken);
+        return QuoteOpenQuantities.Of([.. lines.Select(l => new QuoteLineQuantity(l.Id, l.MainLineId, l.Quantity))], ordered);
+    }
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         builder.HasDefaultSchema(Schema);
         QuoteModel.Build(builder);
+        QuoteOrderModel.Build(builder);
 
         builder.Entity<Contact>(contact =>
         {

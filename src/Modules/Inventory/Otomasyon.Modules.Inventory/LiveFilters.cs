@@ -44,24 +44,30 @@ internal static partial class LiveFilters
                 : null;
             if (order is not null)
             {
-                // The lines are what the order still wants; a product taken off it is in the history only.
-                Guid[] products = [.. order.Lines.Select(l => l.ProductId).Union(order.History.Select(h => h.ProductId).OfType<Guid>())];
-                Publish(context.HttpContext, new LiveSignal(LiveTopic.Reservations, products, [], [order.Header.BranchId], order.Header.Id));
-
-                if (closesPickList)
-                {
-                    Publish(context.HttpContext, new LiveSignal(LiveTopic.Picking, [], [], [order.Header.BranchId], order.Header.Id));
-                }
-
-                // The engine sent Stock for the goods a movement touched; a reservation changes nothing else.
-                if (changesAllocation && order.Header.Type == CustomerOrderType.Order)
-                {
-                    Publish(context.HttpContext, new LiveSignal(LiveTopic.Stock, products, [], [order.Header.BranchId]));
-                }
+                PublishOrder(context.HttpContext, order, changesAllocation, closesPickList);
             }
 
             return result;
         });
+
+    /// <summary>The signals of <see cref="PublishesOrder"/>, also for an order another module made (<see cref="ICustomerOrders"/>).</summary>
+    public static void PublishOrder(HttpContext http, OrderDetail order, bool changesAllocation = true, bool closesPickList = false)
+    {
+        // The lines are what the order still wants; a product taken off it is in the history only.
+        Guid[] products = [.. order.Lines.Select(l => l.ProductId).Union(order.History.Select(h => h.ProductId).OfType<Guid>())];
+        Publish(http, new LiveSignal(LiveTopic.Reservations, products, [], [order.Header.BranchId], order.Header.Id));
+
+        if (closesPickList)
+        {
+            Publish(http, new LiveSignal(LiveTopic.Picking, [], [], [order.Header.BranchId], order.Header.Id));
+        }
+
+        // The engine sent Stock for the goods a movement touched; a reservation changes nothing else.
+        if (changesAllocation && order.Header.Type == CustomerOrderType.Order)
+        {
+            Publish(http, new LiveSignal(LiveTopic.Stock, products, [], [order.Header.BranchId]));
+        }
+    }
 
     /// <summary>
     /// Live signals of a transfer the order side opened or gave up (T2-08, K10), on top of <see cref="PublishesOrder"/>: the
