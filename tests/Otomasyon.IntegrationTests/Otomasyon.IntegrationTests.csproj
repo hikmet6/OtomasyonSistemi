@@ -11,9 +11,17 @@
 
   <ItemGroup>
     <Compile Include="..\Otomasyon.Modules.Crm.Tests\PdfText.cs" Link="PdfText.cs" />
+    <!-- What stands in for the window of the desktop app, whose own test project is built for Windows. -->
+    <Compile Include="..\Otomasyon.Desktop.Tests\Core\FakeComputer.cs" Link="Desktop\FakeComputer.cs" />
+    <Compile Include="..\Otomasyon.Desktop.Tests\Core\FakePage.cs" Link="Desktop\FakePage.cs" />
+    <Compile Include="..\Otomasyon.Desktop.Tests\Core\FakeWindow.cs" Link="Desktop\FakeWindow.cs" />
+    <Compile Include="..\Otomasyon.Desktop.Tests\Core\TempFolder.cs" Link="Desktop\TempFolder.cs" />
+    <Compile Include="..\Otomasyon.Desktop.Tests\Core\TestLogs.cs" Link="Desktop\TestLogs.cs" />
+    <Compile Include="..\Otomasyon.Desktop.Tests\Core\UiPump.cs" Link="Desktop\UiPump.cs" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Desktop\Otomasyon.Desktop.Core\Otomasyon.Desktop.Core.csproj" />
     <ProjectReference Include="..\..\src\Host\Otomasyon.Api\Otomasyon.Api.csproj" />
   </ItemGroup>
 
