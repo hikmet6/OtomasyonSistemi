@@ -55,13 +55,14 @@ public sealed class MaterialIconTests
 
     /// <summary>At its own size every edge of this icon lies on a whole pixel, in the middle of an odd room too: no pixel is half covered.</summary>
     [Theory]
-    [InlineData(24)]
-    [InlineData(27)]
-    public async Task At_its_own_size_an_icon_has_sharp_edges(int room)
+    [InlineData(24, 24)]
+    [InlineData(24, 27)]
+    [InlineData(27, 24)]
+    public async Task At_its_own_size_an_icon_has_sharp_edges(int width, int height)
     {
         var halves = await LookThread.RunAsync(() =>
         {
-            var picture = Picture.Of(new MaterialIcon { Icon = Icons.Material.Filled.Add, Width = 24, Height = room }, new Size(24, room));
+            var picture = Picture.Of(new MaterialIcon { Icon = Icons.Material.Filled.Add, Width = width, Height = height }, new Size(width, height));
             return Enumerable.Range(0, picture.Height).SelectMany(y => Enumerable.Range(0, picture.Width).Select(x => picture[x, y].A)).Count(covered => covered is > 0 and < 255);
         });
 

@@ -80,6 +80,15 @@ public sealed class TabStripLayoutTests
         }
     });
 
+    /// <summary>A whole tab does not count as cut because of the last digit of a division.</summary>
+    [Theory]
+    [MemberData(nameof(Scales))]
+    public void A_tab_is_cut_when_a_pixel_of_it_is_missing_and_not_before(double scale) => Check(scale, strip => Enumerable.Range(0, strip.Count).All(tab =>
+    {
+        var (left, right) = strip.Layout.Place(tab, 0);
+        return strip.Layout.IsCut(right - left) == (strip.Layout.TabWidth - (right - left) > 0.5 / scale);
+    }));
+
     /// <summary>A strip between the rail and the person's name in the smallest usual window.</summary>
     [Fact]
     public void Twelve_tabs_fit_into_a_window_of_1366() => Assert.InRange(new TabStripLayout(1366 - 64 - 170, Behind, 12, 0, 1).TabWidth, 90, 100);
