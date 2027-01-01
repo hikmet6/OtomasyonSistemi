@@ -43,13 +43,17 @@ public sealed class DesktopCore : IDisposable
     /// Works with this server from now on. What is open belongs to the one before: it is all closed first, unasked (<see cref="People.Workspaces.MayLeaveAsync"/>
     /// comes before this). With the one there is nothing changes.
     /// </summary>
-    public async Task UseServerAsync(Uri address)
+    /// <returns>The sign-outs at the server before. The next sign-in goes to the new one already and does not have to wait for them.</returns>
+    public Task UseServerAsync(Uri address)
     {
-        if (address != Settings.Server)
+        if (address == Settings.Server)
         {
-            await Workspaces.CloseAllAsync();
-            Settings.Server = address;
+            return Task.CompletedTask;
         }
+
+        var signingOut = Workspaces.CloseAllAsync();
+        Settings.Server = address;
+        return signingOut;
     }
 
     /// <summary>After <see cref="People.Workspaces.CloseAllAsync"/>: it ends the connections of everybody.</summary>

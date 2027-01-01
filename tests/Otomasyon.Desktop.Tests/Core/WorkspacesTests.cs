@@ -450,23 +450,30 @@ public sealed class WorkspacesTests : IDisposable
     {
         await SignInAsync("ayse", "mehmet");
         var other = new Uri("https://baska-sunucu.ornek/");
-        List<Uri?> atSignOut = [];
-        Server.Answer = (asked, _) =>
-        {
-            if (asked.Path == FakeServer.LogoutPath)
-            {
-                atSignOut.Add(desk.Core.Settings.Server);
-            }
-
-            return Task.FromResult<HttpResponseMessage?>(null);
-        };
 
         await desk.Core.UseServerAsync(other);
 
         Assert.Equal((0, null), (Workspaces.All.Count, Workspaces.Front));
         Assert.Empty(Server.Sessions);
-        Assert.Equal([FakeServer.Address, FakeServer.Address], atSignOut);
+        Assert.Equal(["sunucu.ornek", "sunucu.ornek"], Server.To(FakeServer.LogoutPath).Select(asked => asked.Host));
         Assert.Equal(other, desk.Core.Settings.Server);
+    });
+
+    [Fact]
+    public Task Nobody_waits_for_the_server_before_to_sign_in_at_the_new_one() => desk.RunAsync(async () =>
+    {
+        await desk.SignInAsync("ayse");
+        var answer = new TaskCompletionSource<HttpResponseMessage?>();
+        Server.Answer = (asked, _) => asked.Path == FakeServer.LogoutPath ? answer.Task : Task.FromResult<HttpResponseMessage?>(null);
+
+        var signingOut = desk.Core.UseServerAsync(new Uri("https://baska-sunucu.ornek/"));
+        await desk.SignInAsync("ayse");
+
+        Assert.False(signingOut.IsCompleted);
+        Assert.Equal(["sunucu.ornek", "baska-sunucu.ornek"], Server.To(FakeServer.LoginPath).Select(asked => asked.Host));
+        answer.SetResult(null);
+        await signingOut;
+        Assert.Single(Workspaces.All);
     });
 
     [Fact]
