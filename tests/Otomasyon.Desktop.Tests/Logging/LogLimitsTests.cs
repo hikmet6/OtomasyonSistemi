@@ -169,6 +169,24 @@ public sealed class LogLimitsTests : IDisposable
             LogReader.Text(temp.Of("Gunluk", "2027-01-01.log")));
     }
 
+    /// <summary>A full disk does not take even the end of the line that was cut. As soon as there is room, the log goes on.</summary>
+    [Fact]
+    public async Task What_goes_wrong_right_after_its_file_is_opened_does_not_lock_the_log_out_of_it()
+    {
+        const string Cut = "2027-01-01 08:00:00.000 Information K: yarım ka";
+        Write(new DateOnly(2027, 1, 1), Cut);
+        using var log = new LogFileProvider(temp.Of("Gunluk"), clock);
+        using (var other = new FileStream(temp.Of("Gunluk", "2027-01-01.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            other.Lock(other.Length, 1000); // Nothing can be written behind the line.
+            log.CreateLogger("K").LogInformation("bugün");
+            log.WriteOut(); // Gives up after a while.
+        }
+
+        var lines = await LogReader.WaitForAsync(temp.Of("Gunluk", "2027-01-01.log"), lines => lines.Length == 1);
+        Assert.Equal([$"{Cut}\n2027-01-01 15:20:01.123 Information K: bugün"], lines);
+    }
+
     private void Log(string words)
     {
         using var log = new LogFileProvider(temp.Of("Gunluk"), clock);

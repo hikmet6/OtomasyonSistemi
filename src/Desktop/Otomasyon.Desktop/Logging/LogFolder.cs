@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 
@@ -26,7 +27,7 @@ internal sealed class LogFolder(string folder)
     {
         if (file is null || day != today)
         {
-            file = Open(today);
+            Open(today);
             MakeRoom(file, text.Length);
         }
         else if (others + file.Length + text.Length > MostBytes)
@@ -43,24 +44,25 @@ internal sealed class LogFolder(string folder)
         file = null;
     }
 
-    private FileStream Open(DateOnly today)
+    [MemberNotNull(nameof(file))]
+    private void Open(DateOnly today)
     {
         Close();
         day = today;
         Directory.CreateDirectory(folder);
-        var opened = new FileStream(
+
+        // Known from now on to whoever closes it when one of the next lines fails: forgotten, it would keep the log itself out of its file.
+        file = new FileStream(
             Path.Combine(folder, today.ToString(DayFormat, CultureInfo.InvariantCulture) + Extension),
             FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, bufferSize: 0);
-        if (opened.Length > 0)
+        if (file.Length > 0)
         {
-            opened.Seek(-1, SeekOrigin.End);
-            if (opened.ReadByte() != '\n')
+            file.Seek(-1, SeekOrigin.End);
+            if (file.ReadByte() != '\n')
             {
-                opened.WriteByte((byte)'\n'); // The program was killed in the middle of a line: the next one does not go on in it.
+                file.WriteByte((byte)'\n'); // The program was killed in the middle of a line: the next one does not go on in it.
             }
         }
-
-        return opened;
     }
 
     /// <summary>Deletes what is too old, and then the oldest until there is room. A file somebody holds open stays, and counts.</summary>
