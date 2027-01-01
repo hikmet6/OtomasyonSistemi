@@ -6,6 +6,7 @@ using Otomasyon.Desktop.Core.Live;
 using Otomasyon.Desktop.Core.Tabs;
 using Otomasyon.IntegrationTests;
 using Otomasyon.SharedKernel.Live;
+using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Navigation;
 
@@ -106,6 +107,89 @@ public sealed class WorkspaceTabsTests : IDisposable
 
         Assert.Equal(["/", "/siparisler/0193a5d2", "/siparisler"], Addresses());
         Assert.Same(list, tabs.Active);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task A_file_has_a_tab_of_its_own_in_front_that_is_called_as_the_file() => ui.RunAsync(() =>
+    {
+        tabs.Show(true);
+        var file = new ExcelFile("TK-000002-R1.pdf", [1, 2, 3]);
+
+        var tab = tabs.OpenDocument(file)!;
+
+        Assert.Same(tab, tabs.Active);
+        Assert.Equal((true, true, false), (tab.IsDocument, tab.IsShown, tab.IsPinned));
+        Assert.Equal(("TK-000002-R1.pdf", TabLabel.DocumentIcon), (tab.Title, tab.Icon));
+        Assert.Same(file, tab.Document);
+        Assert.False(tabs.Home.IsDocument);
+        // The same quote opened twice is two files: a draft may have changed in between.
+        Assert.NotSame(tab, tabs.OpenDocument(file));
+        return Task.CompletedTask;
+    });
+
+    /// <summary>Its bytes are in no file, so what is in the tab is all there is of it.</summary>
+    [Fact]
+    public Task A_file_goes_with_its_tab_which_asks_nobody() => ui.RunAsync(async () =>
+    {
+        var first = tabs.OpenDocument(new ExcelFile("bir.pdf", [1]))!;
+        var second = tabs.OpenDocument(new ExcelFile("iki.pdf", [2]))!;
+
+        Assert.True(first.MayLeaveAsync().IsCompletedSuccessfully);
+        Assert.True(await tabs.CloseAsync(first));
+        Assert.Null(first.Document);
+        Assert.Equal("bir.pdf", first.Title);
+
+        tabs.CloseAll();
+        Assert.Null(second.Document);
+    });
+
+    [Fact]
+    public Task Nobody_comes_to_a_file_by_an_address() => ui.RunAsync(() =>
+    {
+        var home = Load(tabs.Home);
+        var file = tabs.OpenDocument(new ExcelFile("teklif.pdf", [1]))!;
+
+        Assert.Same(tabs.Home, tabs.ShowScreen("/"));
+        Assert.Null(tabs.OpenNew(file.Address));
+        tabs.Activate(file);
+        Assert.False(home.Move("/gorevler"));
+        Assert.Equal("/gorevler", tabs.Active.Address);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task A_file_counts_among_the_twelve_and_has_no_room_in_a_closed_workspace() => ui.RunAsync(() =>
+    {
+        while (tabs.All.Count < WorkspaceTabs.Most)
+        {
+            Assert.NotNull(tabs.OpenDocument(new ExcelFile("teklif.pdf", [1])));
+        }
+
+        Assert.Null(tabs.OpenDocument(new ExcelFile("teklif.pdf", [1])));
+        Assert.Null(tabs.OpenEmpty());
+        Assert.Equal([DesktopTexts.TooManyTabs, DesktopTexts.TooManyTabs], refused);
+
+        tabs.CloseAll();
+        Assert.Null(tabs.OpenDocument(new ExcelFile("teklif.pdf", [1])));
+        Assert.Empty(tabs.All);
+        Assert.Equal(2, refused.Count);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task A_file_that_is_shown_anew_is_not_broken_any_more() => ui.RunAsync(() =>
+    {
+        var tab = tabs.OpenDocument(new ExcelFile("teklif.pdf", [1]))!;
+        tab.Titled("about:blank");
+        tabs.PermissionsChanged();
+        tab.Broke();
+        Assert.Equal((true, false, "teklif.pdf"), (tab.IsBroken, tab.HasOldPermissions, tab.Title));
+
+        tab.StartsAnew();
+
+        Assert.False(tab.IsBroken);
+        Assert.NotNull(tab.Document);
         return Task.CompletedTask;
     });
 
