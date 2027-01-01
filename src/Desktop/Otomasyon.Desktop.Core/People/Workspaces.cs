@@ -1,7 +1,7 @@
 using System.Collections.ObjectModel;
 using Otomasyon.Desktop.Core.Sessions;
 using Otomasyon.Desktop.Core.Settings;
-using Otomasyon.Web.Ui.Live;
+using Otomasyon.Web.Http;
 
 namespace Otomasyon.Desktop.Core.People;
 
@@ -19,7 +19,7 @@ public sealed class Workspaces : Observable
     private readonly DesktopHost host;
     private readonly DesktopSettings settings;
     private readonly DesktopSignIn signIn;
-    private readonly Func<DesktopSession, ILiveTransport> connect;
+    private readonly Func<DesktopSession, ILiveConnection> connect;
     private readonly ObservableCollection<Workspace> all = [];
 
     // Sessions that are being signed out while the person goes on already; the end of the program waits for them too.
@@ -29,7 +29,7 @@ public sealed class Workspaces : Observable
     // Moves on when everything is closed: a sign-in that waited for its answer then belongs to what was closed.
     private int turn;
 
-    internal Workspaces(DesktopHost host, DesktopSettings settings, DesktopSignIn signIn, Func<DesktopSession, ILiveTransport> connect)
+    internal Workspaces(DesktopHost host, DesktopSettings settings, DesktopSignIn signIn, Func<DesktopSession, ILiveConnection> connect)
     {
         this.host = host;
         this.settings = settings;
@@ -155,6 +155,15 @@ public sealed class Workspaces : Observable
         {
             // Each of them is logged by its session if it comes to nothing.
         }
+    }
+
+    /// <summary>
+    /// The computer woke up, or its network is there again: the person at work does not wait for the next try of the connection. The locked ones have none.
+    /// </summary>
+    public void BackAgain()
+    {
+        host.Ui.Verify();
+        _ = Front?.BackAgainAsync();
     }
 
     /// <returns>False when there is no room for one more person.</returns>

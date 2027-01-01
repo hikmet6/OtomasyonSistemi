@@ -4,7 +4,6 @@ using Otomasyon.Desktop.Core.Sessions;
 using Otomasyon.Desktop.Core.Settings;
 using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Http;
-using Otomasyon.Web.Ui.Live;
 
 namespace Otomasyon.Desktop.Core;
 
@@ -23,7 +22,7 @@ public sealed class DesktopCore : IDisposable
     {
     }
 
-    internal DesktopCore(DesktopHost host, ConnectionPool pool, Func<DesktopSession, ILiveTransport> connect)
+    internal DesktopCore(DesktopHost host, ConnectionPool pool, Func<DesktopSession, ILiveConnection> connect)
     {
         this.pool = pool;
         Settings = new DesktopSettings(host.DataFolder, host.Logs.CreateLogger<DesktopSettings>());

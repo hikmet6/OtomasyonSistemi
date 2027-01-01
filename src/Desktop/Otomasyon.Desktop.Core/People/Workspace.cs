@@ -4,6 +4,7 @@ using Otomasyon.Desktop.Core.Sessions;
 using Otomasyon.Desktop.Core.Settings;
 using Otomasyon.Desktop.Core.Tabs;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Notifications;
@@ -32,22 +33,24 @@ public sealed class Workspace : Observable
 
     private readonly TimeProvider clock;
     private readonly WorkspacePerson person;
+    private readonly WorkspaceLive line;
     private readonly WorkspaceServices services;
 
     // Read by every call of a screen, on whatever thread that is made.
     private volatile DesktopSession session;
 
-    internal Workspace(DesktopHost host, DesktopSettings settings, Func<DesktopSession, ILiveTransport> connect, DesktopSession session, Func<Task> signOut)
+    internal Workspace(DesktopHost host, DesktopSettings settings, Func<DesktopSession, ILiveConnection> connect, DesktopSession session, Func<Task> signOut)
     {
         this.session = session;
         clock = host.Clock;
         person = new WorkspacePerson(session.User);
+        line = new WorkspaceLive(() => connect(this.session), host.Ui);
         services = new WorkspaceServices(
             host,
             person,
             new WorkspaceAuthClient(signOut),
             new PersonPreferences(settings, session.User.UserName),
-            new WorkspaceLive(() => connect(this.session), host.Ui),
+            line,
             () => new HttpClient(new CurrentSessionHandler(() => this.session)) { BaseAddress = session.Server });
         Live = services.Get<LiveUpdates>();
         Pending = services.Get<PendingWork>();
@@ -83,6 +86,9 @@ public sealed class Workspace : Observable
 
     /// <summary>Whether the session is this person's, at the server this workspace works with.</summary>
     internal bool IsOf(DesktopSession other) => (other.Server, other.User.Id) == (session.Server, User.Id);
+
+    /// <summary>The computer slept or had no network: the connection tries at once.</summary>
+    internal Task BackAgainAsync() => line.BackAgainAsync();
 
     /// <summary>Hides what is in it. The pages are not touched, whatever the reason.</summary>
     internal void Lock(LockReason reason)

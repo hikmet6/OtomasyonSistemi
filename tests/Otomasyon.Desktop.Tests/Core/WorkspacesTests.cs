@@ -480,6 +480,21 @@ public sealed class WorkspacesTests : IDisposable
         Assert.Equal(FakeServer.Address, desk.Core.Settings.Server);
     });
 
+    /// <summary>More than half a minute away, or the connection would be taken for a living one that was only cut without a word.</summary>
+    [Fact]
+    public Task When_the_computer_is_back_only_the_connection_of_the_person_at_work_tries_at_once() => desk.RunAsync(async () =>
+    {
+        Workspaces.BackAgain();
+        await SignInAsync("ayse", "mehmet");
+
+        Workspaces.BackAgain();
+        Workspaces.SwitchUser();
+        Workspaces.BackAgain();
+
+        Assert.Equal([0, 1], desk.Lines.Select(line => line.Away.Count));
+        Assert.True(desk.Lines[1].Away[0] > TimeSpan.FromSeconds(30));
+    });
+
     [Fact]
     public Task The_shared_numbers_are_read_again_on_a_move_when_they_are_older_than_a_minute() => desk.RunAsync(async () =>
     {
