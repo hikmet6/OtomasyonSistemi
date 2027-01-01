@@ -157,10 +157,22 @@ internal sealed partial class MenuPanel : UserControl
         }
     }
 
-    /// <summary>While no row is marked WPF gives the keyboard to the tree as a whole, and nobody would see where they are.</summary>
+    /// <summary>
+    /// While no row is marked WPF gives the keyboard to the tree as a whole, and nobody would see where they are. Out of a row that is the way back with
+    /// Shift+Tab: given to a row again, the keyboard would never leave the list.
+    /// </summary>
     private void OnTreeFocus(object sender, KeyboardFocusChangedEventArgs e)
     {
-        if (e.NewFocus == Tree)
+        if (e.NewFocus != Tree)
+        {
+            return;
+        }
+
+        if (e.OldFocus is TreeViewItem)
+        {
+            Search.Focus();
+        }
+        else
         {
             (Tree.SelectedItem as TreeViewItem ?? branches.Find(branch => branch.Row.Visibility == Visibility.Visible)?.Row)?.Focus();
         }

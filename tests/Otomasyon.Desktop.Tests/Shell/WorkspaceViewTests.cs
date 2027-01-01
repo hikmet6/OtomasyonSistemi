@@ -89,6 +89,30 @@ public sealed class WorkspaceViewTests
     });
 
     /// <summary>As the program makes it: with the real tabs, whose way to a page ends here before a browser is started.</summary>
+    /// <summary>The list of the screens gives the keyboard on to one of its rows. On the way back it has to let go of it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Backwards_it_comes_through_the_open_menu_to_the_rail(bool isMarked) => ShellStage.RunAsync(async stage =>
+    {
+        var view = await stage.OpenAsync();
+        view.ToggleMenu(fromKeyboard: true);
+        stage.Settle();
+        ((TreeViewItem)((TreeViewItem)view.Menu.Tree.Items[0]).Items[0]).IsSelected = isMarked;
+
+        stage.Asked();
+        List<UIElement> way = [TabOrder.In(view.Strip)[0]];
+        while (way[^1] != view.Rail.Menu && way.Count < 20)
+        {
+            var next = TabOrder.Before(way[^1])!;
+            Hand.Give(next, from: way[^1]);
+            way.Add(stage.Asked() as UIElement ?? next);
+        }
+
+        Assert.IsType<TreeViewItem>(way[1]);
+        Assert.Equal([view.Menu.Search, view.Rail.Menu], [way[2], way[^1]]);
+    });
+
     [Fact]
     public Task With_the_tabs_of_the_program_it_says_why_there_is_no_page_and_ends_them() => ShellStage.RunAsync(async stage =>
     {
