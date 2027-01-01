@@ -91,8 +91,9 @@
                                     <ContentPresenter x:Name="PART_Header" Margin="0,0,6,0" VerticalAlignment="Center" ContentSource="Header" Style="{StaticResource OneLine}" />
                                 </DockPanel>
                                 <!-- A row with others below it opens and closes wherever it is pressed: nobody aims at a small arrow. -->
-                                <ToggleButton x:Name="Opener" ClickMode="Press" Focusable="False" IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
-                                              Template="{StaticResource TreeOpener}" Visibility="Collapsed" />
+                                <ToggleButton x:Name="Opener" AutomationProperties.Name="{x:Static look:LookTexts.OpenOrClose}" ClickMode="Press" Focusable="False"
+                                              IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" Template="{StaticResource TreeOpener}"
+                                              Visibility="Collapsed" />
                             </Grid>
                         </Border>
                         <ItemsPresenter x:Name="Below" Visibility="Collapsed" />

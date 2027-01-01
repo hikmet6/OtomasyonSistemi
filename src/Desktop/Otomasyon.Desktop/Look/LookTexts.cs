@@ -8,6 +8,9 @@ public static class LookTexts
     /// <summary>The name of the strip for a screen reader.</summary>
     public const string Tabs = "Sekmeler";
 
+    /// <summary>For a screen reader too: what opens and closes a row of a tree.</summary>
+    public const string OpenOrClose = "Aç ya da kapat";
+
     public const string Cut = "Kes";
 
     public const string Copy = "Kopyala";

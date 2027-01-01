@@ -48,6 +48,15 @@ public sealed class RowsTests
         Assert.Equal([true, false, true], open);
     }
 
+    /// <summary>A screen reader finds it in the row as a button, and would have nothing to say about it.</summary>
+    [Fact]
+    public async Task What_opens_and_closes_a_row_has_a_name()
+    {
+        var name = await LookThread.RunAsync(() => new ToggleButtonAutomationPeer(Themed.Part<ToggleButton>(ThreeDeep().Items[0])).GetName());
+
+        Assert.Equal("Aç ya da kapat", name);
+    }
+
     /// <summary>To WPF everything that stands open below a row is a part of it.</summary>
     [Fact]
     public async Task The_ring_of_the_keyboard_is_around_a_row_and_not_around_the_rows_below_it()
