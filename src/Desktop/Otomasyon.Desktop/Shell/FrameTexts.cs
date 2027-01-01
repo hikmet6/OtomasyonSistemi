@@ -49,7 +49,7 @@ internal static class FrameTexts
             "Bilgisayar çok meşgul olabilir. Biraz bekleyip yeniden açın. Yine açılmazsa programı kapatıp açın."),
         TabProblem.NotStarted => ("Sayfa açılamadı",
             "Yeniden açın. Yine açılmazsa programı kapatıp açın. Sorun sürerse yöneticinize başvurun."),
-        TabProblem.ProcessEnded => ("Bu sekme beklenmedik biçimde kapandı.", PageTexts.TypedIsLost),
+        TabProblem.ProcessEnded => ("Bu sekme beklenmedik biçimde kapandı", PageTexts.TypedIsLost),
         _ => throw new ArgumentOutOfRangeException(nameof(problem), problem, "The page stays, and there is no card."),
     };
 }

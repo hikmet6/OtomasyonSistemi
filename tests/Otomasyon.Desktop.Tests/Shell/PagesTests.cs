@@ -85,6 +85,7 @@ public sealed class PagesTests
         var place = PlaceOf(page);
         Assert.Equal((false, true, false), (page.IsVisible, place.Problem.IsVisible, place.Waiting.IsVisible));
         Assert.Equal(FrameTexts.Card(problem), (place.Problem.Title, place.Problem.Text));
+        Assert.DoesNotMatch("[.]$", place.Problem.Title); // As the title of every other card.
         Assert.Equal((true, TabMark.Broken), (tab.IsBroken, MarkOf(view, tab)));
 
         // In another tab nothing of it is seen, and back again it is still there.
