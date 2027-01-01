@@ -1,5 +1,7 @@
 using System.Windows.Controls;
 using Otomasyon.Desktop.Settings;
+using Otomasyon.Desktop.Tests.Update;
+using Otomasyon.Desktop.Update;
 
 namespace Otomasyon.Desktop.Tests.Settings;
 
@@ -77,11 +79,90 @@ public sealed class SettingsWindowTests
     });
 
     [Fact]
+    public Task A_copy_without_our_key_says_that_it_does_not_update_itself_and_has_no_button_for_it() => ProgramStage.RunAsync(stage =>
+    {
+        stage.Updates.Begin();
+        var seen = Open(stage, "Program");
+
+        Assert.Contains("Bu kopya kendini güncellemez.", seen.Texts);
+        Assert.DoesNotContain(seen.Texts, text => text.StartsWith("Son denetim", StringComparison.Ordinal));
+        Assert.Equal(["Günlük klasörünü aç", "Kapat"], seen.Buttons);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task The_program_says_what_came_of_the_last_check_and_when_that_was() => ProgramStage.RunAsync(async stage =>
+    {
+        using var trial = new UpdateTrial();
+        stage.Trial = trial;
+        trial.Offer(UpdateTrial.Installed);
+        var seen = Open(stage, "Program");
+        Assert.Contains("Henüz denetlenmedi.", seen.Texts);
+
+        seen.Press("Şimdi denetle");
+        Assert.Contains(ProgramTexts.Asking, seen.Texts);
+        Assert.False(seen.Button("Şimdi denetle").IsEnabled);
+        await ProgramStage.UntilAsync(() => seen.Button("Şimdi denetle").IsEnabled, "the answer");
+
+        Assert.Contains("Program sunucuyla aynı sürümde.", seen.Texts);
+        Assert.Contains(UpdateTexts.LastChecked(stage.Updates.LastChecked!.Value), seen.Texts);
+        Assert.Equal("Son denetim: 02.01.2027 09:05", UpdateTexts.LastChecked(new DateTimeOffset(2027, 1, 2, 9, 5, 0, TimeSpan.Zero)));
+    });
+
+    [Theory]
+    [InlineData("releases.win.json.sig", "Güncelleme reddedildi: imzası yok.")]
+    [InlineData("releases.win.json", "Sunucuda masaüstü paketi yok.")]
+    public Task What_was_refused_is_said_in_words_while_the_window_is_open(string missing, string reason) => ProgramStage.RunAsync(async stage =>
+    {
+        using var trial = new UpdateTrial();
+        stage.Trial = trial;
+        trial.Offer(UpdateTrial.Newer);
+        trial.Server.Files.Remove(missing, out _);
+        var seen = Open(stage, "Program");
+
+        // The check is the program's own, nobody has pressed anything.
+        stage.Updates.Begin();
+
+        await ProgramStage.UntilAsync(() => seen.Texts.Contains(reason), "the reason");
+        Assert.DoesNotContain(ProgramTexts.Asking, seen.Texts);
+    });
+
+    [Fact]
+    public Task How_far_a_download_is_is_seen_there_too_also_when_it_has_begun_before() => ProgramStage.RunAsync(async stage =>
+    {
+        using var trial = new UpdateTrial();
+        stage.Trial = trial;
+        var package = trial.Offer(UpdateTrial.Newer);
+        var rest = new TaskCompletionSource();
+        trial.Server.Before = async (name, answer) =>
+        {
+            if (name != UpdateTrial.NameOf(UpdateTrial.Newer))
+            {
+                return false;
+            }
+
+            await FeedServer.WriteHeadAsync(answer, "200 OK", $"Content-Length: {package.Length}");
+            await answer.WriteAsync(package.AsMemory(0, 600 * 1024));
+            await rest.Task;
+            await answer.WriteAsync(package.AsMemory(600 * 1024));
+            return true;
+        };
+        stage.Updates.Begin();
+        await ProgramStage.UntilAsync(() => stage.Updates.Status.Percent == 40, "the percentage");
+
+        var seen = Open(stage, "Program");
+        Assert.Contains("Yeni sürüm indiriliyor… %40", seen.Texts);
+        rest.SetResult();
+
+        await ProgramStage.UntilAsync(() => seen.Texts.Contains("Yeni sürüm hazır: 2027.101.903. Program yeniden başlatılınca kurulur."), "the version");
+    });
+
+    [Fact]
     public Task An_answer_after_the_window_was_closed_changes_no_server() => ProgramStage.RunAsync(async stage =>
     {
         var answer = new TaskCompletionSource<HttpResponseMessage?>();
         stage.Server.Answer = (_, _) => answer.Task;
-        var window = new SettingsWindow(stage.Core, stage.Questions, "1.2.3", () => { });
+        var window = new SettingsWindow(stage.Core, stage.Questions, "1.2.3", stage.Updates, () => { });
         var seen = Seen.In(window);
         seen.The<TextBox>().Text = "baska-sunucu.ornek";
 
@@ -95,7 +176,7 @@ public sealed class SettingsWindowTests
 
     private static Seen Open(ProgramStage stage, string? section = null, Action? openLog = null)
     {
-        var seen = Seen.In(new SettingsWindow(stage.Core, stage.Questions, "1.2.3", openLog ?? (() => { })));
+        var seen = Seen.In(new SettingsWindow(stage.Core, stage.Questions, "1.2.3", stage.Updates, openLog ?? (() => { })));
         if (section is not null)
         {
             var list = seen.The<ListBox>();

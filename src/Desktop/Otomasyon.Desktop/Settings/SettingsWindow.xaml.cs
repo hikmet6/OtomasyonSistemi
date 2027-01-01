@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Input;
 using Otomasyon.Desktop.Core;
+using Otomasyon.Desktop.Update;
 using Otomasyon.Desktop.Windows;
 
 namespace Otomasyon.Desktop.Settings;
@@ -9,12 +10,14 @@ namespace Otomasyon.Desktop.Settings;
 internal sealed partial class SettingsWindow : Window
 {
     private readonly ServerForm server;
+    private readonly ProgramSection program;
 
     /// <param name="questions">Asked over this window.</param>
     /// <param name="openLog">Shows the folder of the log.</param>
-    public SettingsWindow(DesktopCore core, Questions questions, string version, Action openLog)
+    public SettingsWindow(DesktopCore core, Questions questions, string version, UpdateWatch updates, Action openLog)
     {
         InitializeComponent();
+        program = new ProgramSection(version, updates, openLog);
         server = new ServerForm(core.ServerCheck, core.Settings.Server, canCancel: false);
         server.Found += address =>
         {
@@ -26,7 +29,7 @@ internal sealed partial class SettingsWindow : Window
             new(ProgramTexts.Server, server),
             new(ProgramTexts.People, new PeopleSection(core)),
             new(ProgramTexts.ThisComputer, new ComputerSection(core.SignIn, questions)),
-            new(ProgramTexts.Program, new ProgramSection(version, openLog)),
+            new(ProgramTexts.Program, program),
         })
         {
             Sections.Items.Add(section);
@@ -43,6 +46,7 @@ internal sealed partial class SettingsWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         server.Leave();
+        program.Leave();
         base.OnClosed(e);
     }
 

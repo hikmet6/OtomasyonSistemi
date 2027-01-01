@@ -4,7 +4,9 @@ using System.Windows.Threading;
 using Otomasyon.Desktop.Start;
 using Otomasyon.Desktop.Tabs;
 using Otomasyon.Desktop.Tests.Look;
+using Otomasyon.Desktop.Tests.Update;
 using Otomasyon.Desktop.Tests.Windows;
+using Otomasyon.Desktop.Update;
 
 namespace Otomasyon.Desktop.Tests.Start;
 
@@ -38,6 +40,42 @@ public sealed class DesktopProgramTests
         run.Program.Dispose();
         Assert.Contains("baska.ornek", File.ReadAllText(settings));
     }, Packaged);
+
+    /// <summary>A server that says nothing: the sign-in stands there all the same, and can be used.</summary>
+    [Fact]
+    public Task The_start_asks_the_server_for_its_version_and_waits_for_no_answer() => RunAsync(async run =>
+    {
+        var never = new TaskCompletionSource<bool>();
+        run.Trial.Server.Before = (_, _) => never.Task;
+        run.Program.Start();
+
+        Assert.Equal(["Kullanıcı adı", "Şifre"], Seen.In(run.Shown[0]).Texts.Intersect(["Kullanıcı adı", "Şifre"]));
+        await ProgramStage.UntilAsync(() => !run.Trial.Server.Requests.IsEmpty, "the question");
+        Assert.Equal([Packaged], run.Asked);
+        never.SetResult(true);
+    }, Packaged);
+
+    [Fact]
+    public Task Another_version_ends_the_program_and_starts_it_again_in_the_same_folder() => RunAsync(async run =>
+    {
+        run.Trial.Offer(UpdateTrial.Newer);
+        run.Program.Start();
+
+        await ProgramStage.UntilAsync(() => run.Ends == 1, "the end");
+
+        Assert.Equal(["--veri", run.Data, "--arkada"], Assert.Single(run.Trial.Started).TakeLast(3));
+    }, Packaged);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task Only_after_a_restart_by_itself_its_window_stays_behind(bool byItself) => RunAsync(run =>
+    {
+        run.Program.Start();
+
+        Assert.IsType<MainWindow>(Assert.Single(run.Shown));
+        Assert.Equal(byItself ? 1 : 0, run.Behind);
+    }, arguments: byItself ? ["--arkada"] : []);
 
     [Fact]
     public Task Words_it_does_not_know_stand_in_the_log() => RunAsync(async run =>
@@ -203,7 +241,17 @@ public sealed class DesktopProgramTests
 
                     Shown.Add(window);
                 },
+                ShowBehind = (window, _) =>
+                {
+                    Behind++;
+                    Shown.Add(window);
+                },
                 ShowOver = (_, _) => { },
+                MakeUpdates = (server, _) =>
+                {
+                    Asked.Add(server);
+                    return Trial.Start();
+                },
                 End = () => Ends++,
             });
         }
@@ -216,6 +264,15 @@ public sealed class DesktopProgramTests
 
         public List<Window> Shown { get; } = [];
 
+        /// <summary>How many of them were put into the taskbar.</summary>
+        public int Behind { get; private set; }
+
+        /// <summary>The installed copy this program is, and the server it has its versions from.</summary>
+        public UpdateTrial Trial { get; } = new();
+
+        /// <summary>The servers it wanted versions from.</summary>
+        public List<Uri> Asked { get; } = [];
+
         public int Browsers { get; private set; }
 
         public int Ends { get; private set; }
@@ -225,6 +282,10 @@ public sealed class DesktopProgramTests
         /// <summary>What became of a first program that has the folder; null asks Windows.</summary>
         public OtherInstance? Other { get; set; }
 
-        public void Dispose() => Program.Dispose();
+        public void Dispose()
+        {
+            Program.Dispose();
+            Trial.Dispose();
+        }
     }
 }

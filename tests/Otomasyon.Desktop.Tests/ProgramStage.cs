@@ -13,6 +13,8 @@ using Otomasyon.Desktop.Tabs;
 using Otomasyon.Desktop.Tests.Core;
 using Otomasyon.Desktop.Tests.Look;
 using Otomasyon.Desktop.Tests.Shell;
+using Otomasyon.Desktop.Tests.Update;
+using Otomasyon.Desktop.Update;
 using Otomasyon.Desktop.Windows;
 using Otomasyon.IntegrationTests;
 using Otomasyon.Web.Ui.Live;
@@ -85,6 +87,16 @@ internal sealed class ProgramStage : IDisposable
     /// <summary>What comes of making the browser behind the tabs ready; it is there unless the test says otherwise.</summary>
     public Func<Task> Browser { get; set; } = () => Task.CompletedTask;
 
+    /// <summary>The installed copy this program is, and the server it has its versions from. Without one it is a copy that does not update itself.</summary>
+    public UpdateTrial? Trial { get; set; }
+
+    public UpdateWatch Updates => field ??= new UpdateWatch(
+        Core.Settings,
+        server => Trial?.Start() ?? new ProgramUpdates(server, key: null, locator: null!, Logs.CreateLogger<ProgramUpdates>()),
+        StartOptions.Read(["--veri", Folder.Path]),
+        new WindowThread(Dispatcher.CurrentDispatcher),
+        Clock);
+
     /// <summary>What was opened in other programs.</summary>
     public List<string> OpenedOutside { get; } = [];
 
@@ -148,6 +160,7 @@ internal sealed class ProgramStage : IDisposable
         Outside = new OutsideList(OpenedOutside),
         Folder = new DataFolder(Folder.Path),
         Version = "1.2.3",
+        Updates = Updates,
         Clock = Clock,
         Log = Logs.CreateLogger<MainWindow>(),
         ShowOver = (window, _) => Answer(window),
@@ -156,6 +169,7 @@ internal sealed class ProgramStage : IDisposable
 
     public void Dispose()
     {
+        Updates.Dispose();
         Core.Dispose();
         Logs.Dispose();
         Folder.Dispose();

@@ -40,7 +40,7 @@ internal sealed partial class MainWindow
         }
 
         e.Cancel = true;
-        Leave();
+        Leave(ProgramTexts.LeaveQuestion, ProgramTexts.Close, mayEnd: () => true);
     }
 
     protected override void OnClosed(EventArgs e)
@@ -53,7 +53,10 @@ internal sealed partial class MainWindow
     /// Pressed twice it is still one question. It may stand in a tab the person has left since, where they do not see it, and the cross would seem dead:
     /// the second time brings it to the front.
     /// </summary>
-    private async void Leave()
+    /// <param name="title">What is asked when others have something open.</param>
+    /// <param name="yes">The word for it.</param>
+    /// <param name="mayEnd">The last word, when nobody has anything against it any more.</param>
+    private async void Leave(string title, string yes, Func<bool> mayEnd)
     {
         if (ending is not null)
         {
@@ -76,7 +79,7 @@ internal sealed partial class MainWindow
         {
             await Dispatcher.Yield();
             CloseOver();
-            if (!await MayLeaveAsync(ProgramTexts.LeaveQuestion, ProgramTexts.Close))
+            if (!await MayLeaveAsync(title, yes))
             {
                 return;
             }
@@ -86,6 +89,15 @@ internal sealed partial class MainWindow
             isAsking = false;
         }
 
+        // Windows may be shutting down by now: then only the end counts.
+        if (ending is not null || mayEnd())
+        {
+            await LeaveForGoodAsync();
+        }
+    }
+
+    private async Task LeaveForGoodAsync()
+    {
         try
         {
             await EndAsync();
@@ -129,6 +141,8 @@ internal sealed partial class MainWindow
         isAddressWanted = false;
         var signingOut = parts.Core.UseServerAsync(address);
         Follow();
+        // The version of the new one counts from now on.
+        parts.Updates.Check();
         await signingOut;
     }
 

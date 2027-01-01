@@ -27,6 +27,7 @@
                 <shell:Strip x:Name="Strip" />
                 <shell:PersonButton x:Name="Person" Grid.Column="1" />
             </Grid>
+            <shell:UpdateLine x:Name="Update" DockPanel.Dock="Top" Visibility="Collapsed" />
             <shell:PageStack x:Name="Pages" />
         </DockPanel>
 

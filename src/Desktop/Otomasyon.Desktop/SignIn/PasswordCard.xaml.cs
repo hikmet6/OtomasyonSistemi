@@ -22,6 +22,8 @@ internal sealed partial class PasswordCard : SignInStep
         BackButton.Visibility = canGoBack ? Visibility.Visible : Visibility.Collapsed;
         BackButton.Click += (_, _) => Back?.Invoke();
         SignInButton.Click += (_, _) => Submit();
+        NameBox.TextChanged += (_, _) => UseChanged?.Invoke();
+        PasswordBox.PasswordChanged += (_, _) => UseChanged?.Invoke();
 
         // The lock may have been pressed in another program: so it is looked at also when the keyboard comes here.
         PreviewKeyDown += (_, _) => SayCapsLock();
@@ -33,6 +35,12 @@ internal sealed partial class PasswordCard : SignInStep
     public event Action<Attempt>? Submitted;
 
     public event Action? Back;
+
+    /// <summary><see cref="IsInUse"/> may have changed.</summary>
+    public event Action? UseChanged;
+
+    /// <summary>Who has chosen a name types the password next.</summary>
+    public override bool IsInUse => chosen is not null || NameBox.Text.Length > 0 || !Field.GetIsEmpty(PasswordBox);
 
     protected override Note Outcome => Note;
 

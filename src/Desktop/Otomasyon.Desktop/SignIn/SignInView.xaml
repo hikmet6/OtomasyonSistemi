@@ -1,11 +1,20 @@
 <UserControl x:Class="Otomasyon.Desktop.SignIn.SignInView" x:ClassModifier="internal"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:app="clr-namespace:Otomasyon.Desktop">
+             xmlns:app="clr-namespace:Otomasyon.Desktop"
+             xmlns:update="clr-namespace:Otomasyon.Desktop.Update">
 
-    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-        <Border x:Name="Place" />
-        <Button x:Name="SettingsButton" Margin="0,12,0,0" HorizontalAlignment="Center" Content="{x:Static app:ProgramTexts.Settings}" Style="{DynamicResource QuietButton}" />
-    </StackPanel>
+    <Grid>
+        <!-- Beside the cards, where the status line stands at work: nothing moves under the mouse when a new version comes, and on a small screen the cards need the height. -->
+        <StackPanel x:Name="Update" Margin="16" HorizontalAlignment="Left" VerticalAlignment="Bottom" Orientation="Horizontal" Visibility="Collapsed">
+            <TextBlock x:Name="UpdateWords" VerticalAlignment="Center" />
+            <Button x:Name="RestartButton" Margin="12,0,0,0" Content="{x:Static update:UpdateTexts.Restart}" />
+        </StackPanel>
+
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Border x:Name="Place" />
+            <Button x:Name="SettingsButton" Margin="0,12,0,0" HorizontalAlignment="Center" Content="{x:Static app:ProgramTexts.Settings}" Style="{DynamicResource QuietButton}" />
+        </StackPanel>
+    </Grid>
 
 </UserControl>

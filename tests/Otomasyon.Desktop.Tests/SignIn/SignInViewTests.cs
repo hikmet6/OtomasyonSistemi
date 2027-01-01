@@ -477,7 +477,7 @@ public sealed class SignInViewTests
             .Select(login => (login.UserName, login.Password)),
     ];
 
-    private static Task<HttpResponseMessage?> Device(DeviceStatus status) => Task.FromResult<HttpResponseMessage?>(
+    internal static Task<HttpResponseMessage?> Device(DeviceStatus status) => Task.FromResult<HttpResponseMessage?>(
         FakeServer.Json(new Dictionary<string, string> { [LoginProblem.DeviceStatus] = status.ToString(), [LoginProblem.DeviceToken] = "GIZLI-BEKLEYEN" }, HttpStatusCode.Forbidden));
 
     /// <summary>The time a server is waited for passes, once it has been asked so often.</summary>

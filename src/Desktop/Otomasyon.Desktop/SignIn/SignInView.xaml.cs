@@ -5,6 +5,7 @@ using Otomasyon.Desktop.Core;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Core.Sessions;
 using Otomasyon.Desktop.Look;
+using Otomasyon.Desktop.Update;
 using Otomasyon.Desktop.Windows;
 using Otomasyon.Web.Ui.Auth;
 
@@ -27,6 +28,7 @@ internal sealed partial class SignInView : UserControl
         this.isCapsLockOn = isCapsLockOn ?? (() => Keyboard.IsKeyToggled(Key.CapsLock));
         InitializeComponent();
         SettingsButton.Click += (_, _) => SettingsWanted?.Invoke();
+        RestartButton.Click += (_, _) => RestartWanted?.Invoke();
         Begin();
     }
 
@@ -34,8 +36,16 @@ internal sealed partial class SignInView : UserControl
 
     public event Action? AddressWanted;
 
+    public event Action? RestartWanted;
+
+    /// <summary><see cref="IsInUse"/> may have changed.</summary>
+    public event Action? UseChanged;
+
     /// <summary>The workspace is in front already; this is what has to be said in it.</summary>
     public event Action<string>? SaidAfterwards;
+
+    /// <summary>Somebody is signing in, or the server is asked just now.</summary>
+    public bool IsInUse => !IsEnabled || step.IsInUse;
 
     public void TakeFocus() => step.TakeFocus();
 
@@ -49,6 +59,15 @@ internal sealed partial class SignInView : UserControl
         {
             ShowPeople();
         }
+    }
+
+    /// <summary>A new version on its way, and the way to it when it is there. Somebody may sign in meanwhile.</summary>
+    public void ShowUpdate(UpdateStatus status, bool isReady)
+    {
+        var words = isReady ? UpdateTexts.Ready : status.State == UpdateState.Downloading ? UpdateTexts.For(status) : "";
+        Update.Visibility = words.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateWords.Text = words;
+        RestartButton.Visibility = isReady ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void Begin()
@@ -85,6 +104,7 @@ internal sealed partial class SignInView : UserControl
         var card = new PasswordCard(chosen, canGoBack: Person.Known(core).Count > 0, isCapsLockOn);
         card.Back += () => ShowPeople();
         card.Submitted += SignIn;
+        card.UseChanged += () => UseChanged?.Invoke();
         Show(card);
         return card;
     }
@@ -107,6 +127,7 @@ internal sealed partial class SignInView : UserControl
 
         Follow(attempt, result);
         PassKeyboard();
+        UseChanged?.Invoke();
     }
 
     private void Follow(Attempt attempt, SignInResult result)
@@ -220,6 +241,7 @@ internal sealed partial class SignInView : UserControl
         step = next;
         Place.Child = next;
         PassKeyboard();
+        UseChanged?.Invoke();
     }
 
     /// <summary>To the step that is shown now. Whoever works in another program meanwhile keeps the keyboard, and the window passes it on when they come back.</summary>

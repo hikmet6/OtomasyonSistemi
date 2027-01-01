@@ -5,6 +5,7 @@ using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Shell;
 using Otomasyon.Desktop.Start;
 using Otomasyon.Desktop.Tabs;
+using Otomasyon.Desktop.Update;
 
 namespace Otomasyon.Desktop;
 
@@ -24,6 +25,8 @@ internal sealed class ProgramParts
     public required DataFolder Folder { get; init; }
 
     public required string Version { get; init; }
+
+    public required UpdateWatch Updates { get; init; }
 
     /// <summary>The clock the end of the program is measured with.</summary>
     public required TimeProvider Clock { get; init; }
