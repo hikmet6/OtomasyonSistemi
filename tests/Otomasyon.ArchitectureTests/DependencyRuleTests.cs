@@ -9,8 +9,8 @@ namespace Otomasyon.ArchitectureTests;
 /// </summary>
 public sealed partial class DependencyRuleTests
 {
-    /// <summary>The hosts of the shared screens, which alone may use Web.Http. The desktop projects are added here and nowhere else.</summary>
-    private static readonly string[] ScreenHosts = ["Otomasyon.Web.Client"];
+    /// <summary>The hosts of the shared screens, which alone may use Web.Http.</summary>
+    private static readonly string[] ScreenHosts = [SolutionLayout.DesktopCore, "Otomasyon.Web.Client"];
 
     [Fact]
     public void Shared_kernel_references_no_other_project() =>

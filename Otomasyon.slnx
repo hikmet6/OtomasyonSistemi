@@ -4,6 +4,9 @@
     <Project Path="src/BuildingBlocks/Otomasyon.Infrastructure/Otomasyon.Infrastructure.csproj" />
     <Project Path="src/BuildingBlocks/Otomasyon.SharedKernel/Otomasyon.SharedKernel.csproj" />
   </Folder>
+  <Folder Name="/src/Desktop/">
+    <Project Path="src/Desktop/Otomasyon.Desktop.Core/Otomasyon.Desktop.Core.csproj" />
+  </Folder>
   <Folder Name="/src/Host/">
     <Project Path="src/Host/Otomasyon.Api/Otomasyon.Api.csproj" />
   </Folder>

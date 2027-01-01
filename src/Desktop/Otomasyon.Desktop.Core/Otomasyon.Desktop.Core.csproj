@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Nothing of Windows here: the rules of the desktop app are built and tested without it, its window is in Otomasyon.Desktop. -->
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\BuildingBlocks\Otomasyon.SharedKernel\Otomasyon.SharedKernel.csproj" />
+    <ProjectReference Include="..\..\Web\Otomasyon.Web.Http\Otomasyon.Web.Http.csproj" />
+    <ProjectReference Include="..\..\Web\Otomasyon.Web.Ui\Otomasyon.Web.Ui.csproj" />
+  </ItemGroup>
+
+</Project>
