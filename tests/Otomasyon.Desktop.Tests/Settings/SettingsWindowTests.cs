@@ -109,6 +109,20 @@ public sealed class SettingsWindowTests
         Assert.Equal("Son denetim: 02.01.2027 09:05", UpdateTexts.LastChecked(new DateTimeOffset(2027, 1, 2, 9, 5, 0, TimeSpan.Zero)));
     });
 
+    [Fact]
+    public Task Once_closed_the_window_hears_nothing_of_the_checks_any_more() => ProgramStage.RunAsync(async stage =>
+    {
+        using var trial = new UpdateTrial();
+        stage.Trial = trial;
+        var seen = Open(stage, "Program");
+        seen.Press("Kapat");
+
+        stage.Updates.Begin();
+        await ProgramStage.UntilAsync(() => stage.Updates.LastChecked is not null, "the answer");
+
+        Assert.Contains("Henüz denetlenmedi.", seen.Texts);
+    });
+
     [Theory]
     [InlineData("releases.win.json.sig", "Güncelleme reddedildi: imzası yok.")]
     [InlineData("releases.win.json", "Sunucuda masaüstü paketi yok.")]
