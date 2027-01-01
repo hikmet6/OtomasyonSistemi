@@ -357,7 +357,7 @@
             {
                 row.CardError = asked || stale ? null
                     : result.Succeeded ? "Satırın kartı bu arada başka biri tarafından değiştirildi."
-                    : OperationTexts.FieldError(result, "productId") ?? result.ErrorText;
+                    : OperationTexts.FieldError(result, "productId") ?? result.WhatHappened;
                 return [];
             });
         }

@@ -587,6 +587,21 @@ public sealed class QuoteOrderScreenTests
         Assert.DoesNotContain("Sayfayı yenileyin", window, StringComparison.Ordinal);
     }
 
+    /// <summary>The same where a card is tied: the window keeps what was typed, so its line does not ask to load the page anew either.</summary>
+    [Fact]
+    public async Task After_an_unreadable_answer_to_a_card_the_line_does_not_ask_to_load_the_page_anew()
+    {
+        await using var desk = new Desk(Rights) { Stored = Quote(Bearing, Bush) };
+        var unreadable = ApiResult<QuoteDetail>.Failed(await ApiHttpTests.AnsweredAsync(System.Net.HttpStatusCode.OK, "<html>Misafir ağı</html>"));
+        desk.Ties.Enqueue(() => unreadable);
+        await desk.OpenAsync();
+        await desk.PickAsync(Card);
+
+        var window = await desk.WindowAsync();
+        Assert.Contains("Sunucudan okunabilir bir yanıt gelmedi.", window, StringComparison.Ordinal);
+        Assert.DoesNotContain("Sayfayı yenileyin", window, StringComparison.Ordinal);
+    }
+
     /// <summary>The library gives no day for a text it cannot read: the order would go without the day the window shows.</summary>
     [Theory]
     [InlineData("32.01.2027")]
