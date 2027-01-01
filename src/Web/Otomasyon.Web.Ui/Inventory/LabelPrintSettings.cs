@@ -12,7 +12,7 @@ public enum LabelPrintMode
 }
 
 /// <summary>
-/// The label page's settings, kept in the browser (localStorage) so the next print starts from the last sheet. The
+/// The label page's settings, kept (<see cref="Preferences.IPreferenceStore"/>) so the next print starts from the last sheet. The
 /// custom sheet's numbers are the ones on the label pack.
 /// </summary>
 public sealed class LabelPrintSettings

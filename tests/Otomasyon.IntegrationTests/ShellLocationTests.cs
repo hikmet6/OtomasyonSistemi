@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using Microsoft.JSInterop;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.SharedKernel.Live;
@@ -12,6 +11,7 @@ using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Notifications;
 using Otomasyon.Web.Ui.Pending;
+using Otomasyon.Web.Ui.Preferences;
 using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.IntegrationTests;
@@ -333,11 +333,10 @@ public sealed class ShellLocationTests
         }
     }
 
-    private sealed class NoStorage : IJSRuntime
+    private sealed class NoStorage : IPreferenceStore
     {
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult(default(TValue)!);
+        public Task<string?> ReadAsync(string key) => Task.FromResult<string?>(null);
 
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
-            InvokeAsync<TValue>(identifier, args);
+        public Task WriteAsync(string key, string text) => Task.CompletedTask;
     }
 }

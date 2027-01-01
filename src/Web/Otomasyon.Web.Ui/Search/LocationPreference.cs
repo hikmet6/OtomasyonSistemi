@@ -1,15 +1,16 @@
 using Microsoft.JSInterop;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Preferences;
 
 namespace Otomasyon.Web.Ui.Search;
 
 /// <summary>
-/// The location the search screens start from (owner ruling S5): the one chosen on a screen, remembered in the browser;
+/// The location the search screens start from (owner ruling S5): the one chosen on a screen, remembered for the next visit;
 /// otherwise the approved device's location; otherwise none. "All locations" chosen on purpose is remembered too, so the
 /// device's location does not come back over it. The top-bar selector (issue 16b) reads and writes the same store.
 /// </summary>
-public sealed class LocationPreference(IJSRuntime js, ISearchClient search)
+public sealed class LocationPreference(IPreferenceStore store, ISearchClient search)
 {
     public const string StorageKey = "otomasyon.lokasyon";
 
@@ -48,7 +49,7 @@ public sealed class LocationPreference(IJSRuntime js, ISearchClient search)
     {
         try
         {
-            await js.InvokeVoidAsync("localStorage.setItem", StorageKey, branchId?.ToString() ?? None);
+            await store.WriteAsync(StorageKey, branchId?.ToString() ?? None);
         }
         catch (JSException)
         {
@@ -62,7 +63,7 @@ public sealed class LocationPreference(IJSRuntime js, ISearchClient search)
     {
         try
         {
-            return await js.InvokeAsync<string?>("localStorage.getItem", StorageKey);
+            return await store.ReadAsync(StorageKey);
         }
         catch (JSException)
         {

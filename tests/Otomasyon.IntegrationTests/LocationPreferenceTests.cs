@@ -2,6 +2,7 @@ using Microsoft.JSInterop;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Preferences;
 using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.IntegrationTests;
@@ -59,20 +60,18 @@ public sealed class LocationPreferenceTests
         Assert.Equal(Depo, heard);
     }
 
-    private sealed class RefusingStorage : IJSRuntime
+    private sealed class RefusingStorage : IPreferenceStore
     {
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => throw new JSException("Depolama kapalı");
+        public Task<string?> ReadAsync(string key) => throw new JSException("Depolama kapalı");
 
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
-            InvokeAsync<TValue>(identifier, args);
+        public Task WriteAsync(string key, string text) => throw new JSException("Depolama kapalı");
     }
 
-    private sealed class Storage(string? stored) : IJSRuntime
+    private sealed class Storage(string? stored) : IPreferenceStore
     {
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult((TValue)(object?)stored!);
+        public Task<string?> ReadAsync(string key) => Task.FromResult(stored);
 
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
-            InvokeAsync<TValue>(identifier, args);
+        public Task WriteAsync(string key, string text) => Task.CompletedTask;
     }
 
     private sealed class Device(Guid branchId) : ISearchClient

@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Web.Ui;
 using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Preferences;
 using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.IntegrationTests;
@@ -42,12 +44,59 @@ public sealed class RememberedChoicesTests
         Assert.Equal(Magaza, await location.InitialAsync([Depo, Magaza]));
     }
 
-    private static ComponentRenderer Open(Browser browser) => ComponentRenderer.CreateFor([], services =>
+    /// <summary>The store takes no refusal upon itself: what one means is the screen's to say.</summary>
+    [Fact]
+    public async Task The_browsers_refusal_reaches_whoever_reads_or_writes()
+    {
+        await using var screen = Open(new Browser { Refuses = true });
+        var store = screen.Service<IPreferenceStore>();
+
+        await Assert.ThrowsAsync<JSException>(() => store.ReadAsync("otomasyon.deneme"));
+        await Assert.ThrowsAsync<JSException>(() => store.WriteAsync("otomasyon.deneme", "1"));
+    }
+
+    /// <summary>The desktop app: its web view forgets everything when the program ends.</summary>
+    [Fact]
+    public async Task A_host_with_a_store_of_its_own_keeps_nothing_in_the_browser()
+    {
+        var browser = new Browser();
+        var own = new HostStore();
+        await using var screen = ComponentRenderer.Create(services =>
+        {
+            services.AddSingleton<IPreferenceStore>(own);
+            services.AddOtomasyonUi();
+            AddClients(services, browser);
+        });
+        var location = screen.Service<LocationPreference>();
+
+        await location.RememberAsync(Depo);
+
+        Assert.Equal(("otomasyon.lokasyon", Depo.ToString()), Assert.Single(own.Kept.Select(entry => (entry.Key, entry.Value))));
+        Assert.Equal(Depo, await location.InitialAsync([Depo, Magaza]));
+        Assert.Empty(browser.Kept);
+    }
+
+    private static ComponentRenderer Open(Browser browser) => ComponentRenderer.CreateFor([], services => AddClients(services, browser));
+
+    private static void AddClients(IServiceCollection services, Browser browser)
     {
         services.AddSingleton<IJSRuntime>(browser);
         services.AddSingleton(Fake.Of<ISearchClient>((_, _) =>
             Task.FromResult<object>(ApiResult<CurrentDeviceResponse>.Success(new CurrentDeviceResponse(Guid.NewGuid(), "Tezgâh", default, Magaza)))));
-    });
+    }
+
+    private sealed class HostStore : IPreferenceStore
+    {
+        public Dictionary<string, string> Kept { get; } = [];
+
+        public Task<string?> ReadAsync(string key) => Task.FromResult(Kept.GetValueOrDefault(key));
+
+        public Task WriteAsync(string key, string text)
+        {
+            Kept[key] = text;
+            return Task.CompletedTask;
+        }
+    }
 
     private sealed class Browser : IJSRuntime
     {

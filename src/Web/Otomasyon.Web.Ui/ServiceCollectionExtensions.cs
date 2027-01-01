@@ -13,6 +13,7 @@ public static class ServiceCollectionExtensions
     {
         services.AddMudServices();
         services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
+        services.TryAddScoped<Preferences.IPreferenceStore, Preferences.BrowserPreferenceStore>();
         services.AddScoped<Inventory.LabelPrintSelection>();
         services.AddScoped<Search.LocationPreference>();
         services.AddScoped<Operations.UnreadNumbers>();
