@@ -20,7 +20,8 @@ namespace Otomasyon.Desktop.Tests.Tabs;
 
 /// <summary>
 /// A window for tests with real web views, on a thread of its own. It stands far outside the screen, is never active and runs at low priority: somebody
-/// may be working at this computer. The pages are the real ones over a server that answers nothing.
+/// may be working at this computer. For the same reason no test may ask for the keyboard (<see cref="TabView.TakeFocus"/>): Windows would bring this
+/// window in front and give it what the person is typing. The pages are the real ones over a server that answers nothing.
 /// </summary>
 internal sealed class TabStage
 {

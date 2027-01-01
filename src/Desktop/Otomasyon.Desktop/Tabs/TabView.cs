@@ -93,7 +93,8 @@ public sealed class TabView : Decorator, IPageOwner
         }
 
         var starting = StartAsync();
-        if (focused)
+        // The end of the old one may have taken seconds. Somebody who went to another program meanwhile types there.
+        if (focused && Window.GetWindow(this) is { IsActive: true })
         {
             TakeFocus();
         }

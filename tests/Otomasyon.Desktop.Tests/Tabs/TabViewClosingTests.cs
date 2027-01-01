@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Input;
 using Microsoft.Web.WebView2.Core;
 using Otomasyon.Desktop.Tabs;
 
@@ -111,7 +112,8 @@ public sealed class TabViewClosingTests
         // The person goes from tab to tab before anything is done about it.
         views[0].Visibility = Visibility.Collapsed;
         views[0].Visibility = Visibility.Visible;
-        views[0].TakeFocus();
+        // The keyboard comes to it. Only the control is told so: the real one stays with whoever is working at this computer.
+        views[0].Child!.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, null, views[0].Child) { RoutedEvent = Keyboard.GotKeyboardFocusEvent });
 
         // One is closed, the other comes back at its address in a new browser.
         await CloseInTimeAsync(stage, views[0]);

@@ -25,6 +25,22 @@ public sealed class WebEnvironmentTests
         Assert.Same(await second, await stage.Browser.GetAsync());
     });
 
+    /// <summary>The browser ends with its last tab; that is no failure, and nobody tells the environment.</summary>
+    [Fact]
+    public Task A_tab_opens_after_the_last_one_was_closed() => TabStage.RunAsync(async stage =>
+    {
+        var last = await stage.OpenDrawnAsync(new StageFrame());
+        var browser = TabStage.BrowserOf(last);
+        await stage.CloseAsync(last);
+        await TabStage.EndedAsync(browser);
+
+        var next = await stage.OpenDrawnAsync(new StageFrame("/gorevler"));
+
+        Assert.NotEqual(browser, TabStage.BrowserOf(next));
+        Assert.Null(next.Problem);
+        Assert.Empty(stage.Log);
+    });
+
     [Fact]
     public Task A_start_that_did_not_end_is_followed_by_one_in_the_other_folder() => TabStage.RunAsync(async stage =>
     {

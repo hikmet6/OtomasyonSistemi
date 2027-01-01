@@ -154,10 +154,8 @@ public sealed class TabViewTests
         Assert.DoesNotContain("müşterinin", Assert.Single(stage.Log), StringComparison.Ordinal);
 
         stage.Server = works;
-        view.TakeFocus();
         await TabStage.PressAsync(view, "#app button");
         await stage.DrawnAsync(view, frame, load: 2);
-        await TabStage.UntilAsync(async () => await TabStage.JsAsync(view, "document.hasFocus()") == "true", "the keyboard in the new page");
 
         Assert.Equal([TabProblem.PageFailed, null], problems);
         Assert.Equal("/bildirimler?a=1", frame.Address);
