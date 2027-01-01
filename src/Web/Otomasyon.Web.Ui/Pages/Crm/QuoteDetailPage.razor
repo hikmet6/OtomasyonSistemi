@@ -377,9 +377,12 @@
         }
 
         var id = Id;
+        var draft = from.Lines.Any(l => l.OpenQuantity > 0m)
+            ? $"; siparişe dönmemiş kalemleriyle R{from.No + 1} taslağı açılır."
+            : $". Siparişe dönmemiş kalem kalmadı; R{from.No + 1} taslağı satırsız açılır, kalemleri siz eklersiniz.";
         var opened = await ActAsync(
             "Revize et",
-            $"R{from.No} olduğu gibi kalır; siparişe dönmemiş kalemleriyle R{from.No + 1} taslağı açılır. Taslak gönderilene ya da silinene kadar teklif siparişe çevrilemez.",
+            $"R{from.No} olduğu gibi kalır{draft} Taslak gönderilene ya da silinene kadar teklif siparişe çevrilemez.",
             "Taslağı aç", $"R{from.No + 1} taslağı açıldı.", quote.RowVersion, Client.ReviseQuoteAsync, IsDraftOpen);
         if (opened && !Left(id))
         {

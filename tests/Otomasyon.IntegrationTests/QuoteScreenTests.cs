@@ -606,6 +606,29 @@ public sealed partial class QuoteScreenTests
         Assert.False(place.Screen.Button(sure ? "Revize et" : "Kapat").Disabled);
     }
 
+    /// <summary>A revision takes along what is not ordered yet; when that is nothing, the question says so.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Revising_says_when_no_line_is_left_to_take_along(bool left)
+    {
+        var sent = Sent();
+        await using var place = new Place(Everything)
+        {
+            Stored = sent with { Current = sent.Current with { Lines = [.. sent.Current.Lines.Select((l, i) => l with { OpenQuantity = left && i == 1 ? 1m : 0m })] } },
+            Acted = Revised(),
+        };
+        await place.ShowAsync();
+        var pressed = place.Screen.ClickAsync("Revize et");
+        await place.WindowAsync();
+        var window = await place.WindowsAsync();
+        Assert.Equal(left, window.Contains("siparişe dönmemiş kalemleriyle R2 taslağı açılır", StringComparison.Ordinal));
+        Assert.Equal(!left, window.Contains("Siparişe dönmemiş kalem kalmadı; R2 taslağı satırsız açılır", StringComparison.Ordinal));
+        await place.PressInWindowAsync("Taslağı aç");
+        await pressed;
+        Assert.Equal(nameof(ICrmClient.ReviseQuoteAsync), Assert.Single(place.Actions).Name);
+    }
+
     /// <summary>The refusal names the line, the quote is read again and the way goes to the draft.</summary>
     [Fact]
     public async Task A_line_that_keeps_the_quote_from_being_sent_is_marked()
