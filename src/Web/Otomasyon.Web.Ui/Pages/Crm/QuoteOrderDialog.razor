@@ -1,0 +1,268 @@
+@inject ICrmClient Client
+@inject IPartiesClient Parties
+@inject IInventoryClient Inventory
+@inject IStockOperationsClient Operations
+@inject LocationPreference Location
+@inject UnreadNumbers Unread
+@inject TimeProvider Clock
+@implements IDisposable
+
+@* "Siparişe çevir" (CRM-07): which lines, how much, where and by when. After every answer that is no order the quote is read again,
+   because a refusal too moves its version; what was typed stays. Sent again unchanged, the form keeps its key and is never written twice. *@
+<MudDialog>
+    <DialogContent>
+        @if (form.Quote.Expired)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mb-2">Teklifin geçerliliği @OperationTexts.Date(form.Quote.Current.ValidUntil) günü bitti. Yine de siparişe çevirebilirsiniz; önce fiyatları müşteriyle teyit edin.</MudAlert>
+        }
+        @if (CandidateText is { } becomes)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@becomes</MudAlert>
+        }
+        <MudGrid Spacing="2" Class="mb-2">
+            <MudItem xs="12" sm="6">
+                <OperationLocationSelect Session="session" OnChanged="Changed" OnReadAgain="StateHasChanged" Disabled="busy" />
+                @if (OperationTexts.FieldError(failure, "branchId") is { } wrongBranch)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@wrongBranch</MudText>
+                }
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudDatePicker @bind-Date="form.DeliveryDate" Label="Teslim tarihi" HelperText="İsteğe bağlı" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+                               MinDate="ReservationDates.Picker(Today)" MaxDate="ReservationDates.Picker(Today.AddDays(OrderLimits.MaxDeliveryDays))" Disabled="busy"
+                               Variant="Variant.Outlined" Margin="Margin.Dense"
+                               Error="@(OperationTexts.FieldError(failure, "deliveryDate") is not null)" ErrorText="@OperationTexts.FieldError(failure, "deliveryDate")" />
+            </MudItem>
+            <MudItem xs="12" sm="9">
+                <MudTextField T="string" @bind-Value="form.Note" Label="Sipariş notu (isteğe bağlı)" MaxLength="QuoteLimits.OrderNote" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="busy"
+                              HelperText="@($"Başına “Teklif {form.Quote.Code} / R{form.Quote.Current.No}” yazılır.")"
+                              Error="@(OperationTexts.FieldError(failure, "note") is not null)" ErrorText="@OperationTexts.FieldError(failure, "note")" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudCheckBox T="bool" @bind-Value="form.Urgent" Label="Acil" Color="Color.Primary" Class="touch-target" Disabled="busy" />
+            </MudItem>
+        </MudGrid>
+
+        @if (form.Rows is { Count: > 0 } rows)
+        {
+            <div class="d-flex flex-wrap align-center justify-space-between mb-1" style="gap: 4px 8px">
+                <MudText Typo="Typo.subtitle1">Kalemler</MudText>
+                @if (rows.Count > 1)
+                {
+                    <MudButton Variant="Variant.Text" Class="touch-target" Disabled="busy" OnClick="() => TakeAll(!rows.All(r => r.Taken))">@(rows.All(r => r.Taken) ? "Hepsini bırak" : "Hepsini seç")</MudButton>
+                }
+            </div>
+            @foreach (var row in rows)
+            {
+                <QuoteOrderRowFields @key="row" Row="row" Disabled="busy" MayTie="!unknown" BranchId="session.Branch?.BranchId" Changed="Changed" Tied="card => TieAsync(row, card)" />
+            }
+            <div class="quote-order-total">
+                <span>KDV hariç toplam</span>
+                <b>@(form.Totals is { Count: > 0 } totals ? string.Join(" · ", totals.Select(t => CrmTexts.Money(t.Base, t.Currency))) : "—")</b>
+            </div>
+            <MudText Typo="Typo.caption" Class="d-block">Sipariş bu net fiyatlarla, teklifteki birim ve dövizle açılır. Kur yazılmaz; fatura günü girilir. Çevrilmeyen miktar teklifte açık kalır.</MudText>
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (form.Blocked is not null || messages.Count > 0)
+        {
+            <DialogRefusal>
+                @foreach (var message in messages.Concat(form.Blocked is { } blocked && !unknown ? [blocked] : Array.Empty<string>()).Distinct())
+                {
+                    <MudAlert @key="message" Severity="Severity.Error" Dense="true" Class="mb-1">@message</MudAlert>
+                }
+            </DialogRefusal>
+        }
+        <MudButton Class="touch-target" Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || session.Branch is null || form.Blocked is not null)" OnClick="SendAsync">@(busy ? "Gönderiliyor…" : "Siparişi aç")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /// <summary>What the window gives back: the quote with its order, and the order when it is known which one it is.</summary>
+    public sealed record Ordered(QuoteDetail Quote, string? OrderCode);
+
+    /// <summary>The fields of the head with a box of their own.</summary>
+    private static readonly string[] boxes = ["branchId", "deliveryDate", "note"];
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    /// <summary>The quote as it was when the window was opened; what the page behind reads meanwhile changes nothing here.</summary>
+    [Parameter, EditorRequired]
+    public QuoteDetail Quote { get; set; } = null!;
+
+    private readonly IdempotencyKeyHolder keys = new();
+    private QuoteOrderForm form = null!;
+    private OperationSession session = null!;
+    private DialogOptions options = new();
+    private IReadOnlyList<string> messages = [];
+    private ApiResult? failure;
+
+    /// <summary>The customer is a candidate; null while that is not known.</summary>
+    private bool? candidate;
+    private bool busy;
+
+    /// <summary>The answer of the last send was lost: the order may be there.</summary>
+    private bool unknown;
+
+    /// <summary>The forms whose answers never came: one of them may have made its order after all.</summary>
+    private readonly List<OrderQuoteRequest> lost = [];
+    private bool disposed;
+
+    private DateOnly Today => ReservationDates.Today(Clock.GetUtcNow());
+
+    private string? CandidateText => candidate switch
+    {
+        true => $"{form.Quote.PartyTitle} aday müşteri; sipariş açılınca müşteri olur.",
+        null => "Cari aday müşteriyse sipariş açılınca müşteri olur.",
+        _ => null,
+    };
+
+    public void Dispose() => disposed = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        (options, form, session) = (MudDialog.Options, new(Quote), new(Inventory, Operations, Location));
+        var loading = session.LoadAsync();
+        if ((await AuthState).User.HasPermission(PartiesPermissions.PartiesView) && await Parties.GetAsync(Quote.PartyId) is { Value: { } party })
+        {
+            candidate = party.IsCandidate;
+        }
+
+        await loading;
+    }
+
+    private void Changed() => StateHasChanged();
+
+    private void TakeAll(bool taken)
+    {
+        foreach (var row in form.Rows)
+        {
+            row.Taken = taken;
+        }
+    }
+
+    private async Task SendAsync()
+    {
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
+        if (busy || session.Branch is not { } branch || form.Blocked is not null)
+        {
+            return;
+        }
+
+        (failure, messages) = (null, []);
+        if (!form.Check())
+        {
+            messages = [form.Rows.Any(r => r.Taken) ? $"Gönderilmedi; düzeltilecek yer: {string.Join(", ", form.Rows.Where(HasError).Select(r => $"Satır {r.Number}"))}." : "En az bir kalem seçin."];
+            return;
+        }
+
+        var request = form.ToRequest(branch.BranchId);
+        busy = true;
+        await MudDialog.HoldAsync(true, options);
+        var result = await Client.OrderQuoteAsync(Quote.Id, request with { IdempotencyKey = keys.KeyFor(request), RowVersion = form.Quote.RowVersion });
+        var now = result.Value ?? (await Client.GetQuoteAsync(Quote.Id)).Value;
+        if (disposed)
+        {
+            return;
+        }
+
+        var made = now is null ? null : form.MadeBy(request, now);
+        if (now is not null && (result.Succeeded || (result.NoAnswer && made is { State: not QuoteOrderState.Pending })))
+        {
+            MudDialog.Close(DialogResult.Ok(new Ordered(now, made?.OrderCode)));
+            return;
+        }
+
+        (failure, unknown) = (result, result.NoAnswer);
+        if (unknown)
+        {
+            lost.Add(request);
+            // Nothing but the user changes the form now: sent as it is, it is the same order under the same key.
+            messages =
+            [
+                result.ErrorText,
+                made is not null ? "Sipariş yarım kaldı. Formu değiştirmeden yeniden basın; aynı sipariş tamamlanır."
+                    : "Sipariş açılmış olabilir. Formu değiştirmeden yeniden basın; ikinci bir sipariş açılmaz.",
+            ];
+        }
+        else
+        {
+            var earlier = now is null ? null : lost.Select(l => form.MadeBy(l, now)).FirstOrDefault(o => o?.OrderCode is not null);
+            Follow(now, () => messages = form.Place(result, boxes));
+            if (earlier is not null)
+            {
+                lost.Clear();
+                messages = [$"Yanıtı gelmeyen önceki denemeniz {earlier.OrderCode} siparişini açmış; aşağıda yalnız kalan miktarlar var.", .. messages];
+            }
+        }
+
+        busy = false;
+        await MudDialog.HoldAsync(false, options);
+    }
+
+    private static bool HasError(QuoteOrderRow row) => row is { Taken: true } and ({ QuantityError: not null } or { CardError: not null });
+
+    /// <summary>Shows the quote read after a refusal, with what was refused.</summary>
+    private void Follow(QuoteDetail? now, Action place)
+    {
+        var moved = now is not null && now.RowVersion?.SequenceEqual(form.Quote.RowVersion ?? []) != true;
+        var same = now is null || form.Follow(now);
+        place();
+        messages =
+        [
+            .. messages.Select(CrmTexts.WithoutReopening),
+            .. now is null ? ["Teklifin son hali okunamadı; yazdıklarınız duruyor. Yeniden basın."]
+                : !same ? [$"Bu arada R{now.Current.No} açıldı; kalemler yeniden listelendi."]
+                : moved && form.Blocked is null ? ["Teklifin son hali okundu; yazdıklarınız duruyor. Kontrol edip yeniden basın."]
+                : Array.Empty<string>(),
+        ];
+    }
+
+    /// <summary>Ties the card at once: the order takes the card that stands on the quote.</summary>
+    private async Task TieAsync(QuoteOrderRow row, Guid card)
+    {
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
+        if (busy || unknown)
+        {
+            return;
+        }
+
+        (busy, messages, failure, row.CardError) = (true, [], null, null);
+        var line = row.Chosen.Id;
+        await MudDialog.HoldAsync(true, options);
+        var result = await Client.TieQuoteLineAsync(Quote.Id, line, new(card, form.Quote.RowVersion));
+        var now = result.Value ?? (await Client.GetQuoteAsync(Quote.Id)).Value;
+        if (disposed)
+        {
+            return;
+        }
+
+        if (now?.Current.Lines.SelectMany(l => l.Alternatives.Prepend(l)).FirstOrDefault(l => l.Id == line)?.OrderProductId == card)
+        {
+            // Tied, also when the answer was lost.
+            form.Follow(now);
+            row.ChangesCard = false;
+        }
+        else
+        {
+            Follow(now, () => row.CardError = OperationTexts.FieldError(result, "productId")
+                ?? (result.Succeeded ? "Satırın kartı bu arada başka biri tarafından değiştirildi." : CrmTexts.WithoutReopening(result.ErrorText)));
+        }
+
+        busy = false;
+        await MudDialog.HoldAsync(false, options);
+    }
+}

@@ -61,7 +61,7 @@ public sealed partial class UnreadNumberTests
     public void Every_page_with_a_decimal_box_knows_the_unread_numbers()
     {
         // CountsPage has a shelf box only, and starts no count without a shelf.
-        string[] parts = ["CountsPage.razor", "LinePriceFields.razor", "PickChoice.razor", "PutBackFields.razor", "QuantityField.razor", "QuoteLineRow.razor"];
+        string[] parts = ["CountsPage.razor", "LinePriceFields.razor", "PickChoice.razor", "PutBackFields.razor", "QuantityField.razor", "QuoteLineRow.razor", "QuoteOrderRowFields.razor"];
         var unaware = RepoFiles.UiPages()
             .Where(f => File.ReadAllText(f) is var text && Boxes().IsMatch(text) && !text.Contains("Unread.", StringComparison.Ordinal)
                 && !IsTransferStep(text) && !text.Contains("@inherits ReportListPage<", StringComparison.Ordinal))

@@ -68,10 +68,12 @@
 
         error = result.ErrorText;
         // After a lost answer the same version goes again: what was done already is not done twice.
-        if (!result.NoAnswer && await Client.GetQuoteAsync(Quote.Id) is { Value: { CloseKind: null, RowVersion: { } newest } } && version?.SequenceEqual(newest) != true)
+        if (!result.NoAnswer && await Client.GetQuoteAsync(Quote.Id) is { Value: { RowVersion: { } newest } now } && version?.SequenceEqual(newest) != true)
         {
             version = newest;
-            error += " Teklifin son hali okundu; yazdıklarınız duruyor. Yine de kapatmak için yeniden basın.";
+            error = now.CloseKind is not null ? "Teklif bu arada başka biri tarafından kapatıldı; bu pencereden çıkabilirsiniz."
+                : now.PendingOrder is not null ? "Teklifte yarım kalan bir sipariş var; o tamamlanmadan teklif kapatılamaz."
+                : $"{CrmTexts.WithoutReopening(error)} Son hali okundu; yazdıklarınız duruyor. Yine de kapatmak için yeniden basın.";
         }
 
         busy = false;

@@ -54,8 +54,9 @@ public interface ICrmClient
     Task<ApiResult<QuoteDetail>> ReopenQuoteAsync(Guid quoteId, QuoteActionRequest request);
 
     /// <summary>
-    /// Makes an order of the chosen lines (Siparişe çevir); the version is the quote's. After a failure that is no refusal the quote is
-    /// read again: the order may be pending (<see cref="QuoteDetail.PendingOrder"/>).
+    /// Makes an order of the chosen lines (Siparişe çevir); the version is the quote's. After EVERY answer that is not 200 the
+    /// quote is read again, and what was typed is kept: a refusal by the stock side moved the version too, and after a lost answer the order may be there
+    /// or be pending (<see cref="QuoteDetail.PendingOrder"/>). The key stays the same as long as the form does.
     /// </summary>
     Task<ApiResult<QuoteDetail>> OrderQuoteAsync(Guid quoteId, OrderQuoteRequest request);
 
