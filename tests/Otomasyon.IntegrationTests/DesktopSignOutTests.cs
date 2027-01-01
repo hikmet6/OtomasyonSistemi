@@ -114,8 +114,9 @@ public sealed class DesktopSignOutTests(DesktopApiFactory factory) : IClassFixtu
         var (app, deviceId, user) = await SignedInAsync(revokedFirst ? "iptalden.sonra.cikan" : "iptalden.once.cikan");
         Task<HttpResponseMessage> RevokeAsync() => admin.PostAsJsonAsync($"/api/devices/{deviceId}/revoke", new { });
 
+        // The revocation comes to the session over the index by device: only held there does it show a revocation that deletes without the device's row.
         var statuses = revokedFirst
-            ? await HeldDesktopSession.MeetAsync(factory, user.Id, HeldDesktopSession.Row, RevokeAsync, app.LogoutAsync)
+            ? await HeldDesktopSession.MeetAsync(factory, user.Id, HeldDesktopSession.EntryOfDevice, RevokeAsync, app.LogoutAsync)
             : await HeldDesktopSession.MeetAsync(factory, user.Id, HeldDesktopSession.Row, app.LogoutAsync, RevokeAsync);
 
         Assert.Equal([204, 204], statuses);
