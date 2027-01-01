@@ -6,6 +6,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Otomasyon.Desktop.Tests" />
+    <InternalsVisibleTo Include="Otomasyon.IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\Otomasyon.SharedKernel\Otomasyon.SharedKernel.csproj" />
     <ProjectReference Include="..\..\Web\Otomasyon.Web.Http\Otomasyon.Web.Http.csproj" />
     <ProjectReference Include="..\..\Web\Otomasyon.Web.Ui\Otomasyon.Web.Ui.csproj" />
