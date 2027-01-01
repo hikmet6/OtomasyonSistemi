@@ -28,7 +28,7 @@ internal static class AuthEndpoints
         // The desktop app's own door (ADR 0004): the same rules, and a token in the answer in place of the cookies.
         var desktop = auth.MapGroup("/desktop").WithMetadata(new DesktopDoor());
         desktop.MapPost("/login", DesktopLoginAsync).AllowAnonymous().RequireRateLimiting(RateLimit);
-        desktop.MapPost("/logout", DesktopLogoutAsync).AllowAnonymous();
+        desktop.MapPost("/logout", DesktopLogoutAsync).AllowAnonymous().WithMetadata(new DesktopSignOut());
     }
 
     private static async Task<IResult> LoginAsync(

@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -16,7 +17,8 @@ internal sealed class DesktopSessionOptions : AuthenticationSchemeOptions
 /// <summary>
 /// Lets a request in by the token in its <c>Authorization</c> header (ADR 0004). The session is looked up with every request, as the
 /// cookie's is checked with every one: signed out, expired, the device revoked, the user passive or with a new password, and the next
-/// request gets 401. The principal is made like the cookie's. A refusal is the bare status, which the base class answers.
+/// request gets 401. Only the sign-out lets nobody in (<see cref="DesktopSignOut"/>). The principal is made like the cookie's. A refusal
+/// is the bare status, which the base class answers.
 /// </summary>
 internal sealed class DesktopSessionHandler(
     IOptionsMonitor<DesktopSessionOptions> options,
@@ -30,7 +32,7 @@ internal sealed class DesktopSessionHandler(
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
-        if (DesktopSessionToken.HashOf(Request) is not { } hash)
+        if (Context.GetEndpoint()?.Metadata.GetMetadata<DesktopSignOut>() is not null || DesktopSessionToken.HashOf(Request) is not { } hash)
         {
             return AuthenticateResult.NoResult();
         }

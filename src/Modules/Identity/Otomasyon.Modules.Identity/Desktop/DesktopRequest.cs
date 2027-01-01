@@ -7,6 +7,12 @@ namespace Otomasyon.Modules.Identity.Desktop;
 internal sealed class DesktopDoor;
 
 /// <summary>
+/// On the endpoint where the app signs out: it goes by the token alone, and nobody is let in first. Letting somebody in is given up when
+/// the caller goes, and the sign-out of an app that is closing would be lost with it.
+/// </summary>
+internal sealed class DesktopSignOut;
+
+/// <summary>
 /// Which requests are the desktop app's: everyone with a bearer token, good or not, and those at the app's own door. Their cookies say
 /// nothing, neither about the user nor about the device, so a session of the app and one of a browser never mix in a request.
 /// </summary>
