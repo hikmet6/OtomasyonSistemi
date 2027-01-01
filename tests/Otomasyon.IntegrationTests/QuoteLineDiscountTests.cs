@@ -129,6 +129,45 @@ public sealed class QuoteLineDiscountTests
         }
     }
 
+    /// <summary>The discount of the customer before was all that stood there; an emptied net price does not make it one by hand.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(95.12345)]
+    public void Applying_replaces_the_rule_of_another_customer_also_when_the_net_price_was_emptied(double? net)
+    {
+        var line = QuoteLineModel.Of(Card, "TRY", 20m, Skf);
+        line.SetListPrice(null);
+        line.SetNetPrice((decimal?)net);
+        line.Apply(General);
+        Assert.Equal((true, false), (line.DiscountWaits, line.IsByHand));
+        line.SetNetPrice(null);
+        line.SetListPrice(200m);
+        Assert.Equal((200m, 10m, 180m, DiscountSource.General, "Genel iskonto"), Said(line));
+
+        line.SetNetPrice(null); // beside a list price it is none either
+        Assert.True(line.Apply(Skf));
+        Assert.Equal((200m, 5m, 190m, DiscountSource.Brand, "Marka: SKF"), Said(line));
+    }
+
+    /// <summary>A percent typed while there is no list price is by hand, whatever the customer gets; one nobody can use is none.</summary>
+    [Fact]
+    public void Applying_leaves_a_percent_that_waits_for_its_list_price_and_replaces_a_wrong_one()
+    {
+        var line = QuoteLineModel.Of(Card, "TRY", 20m, Skf);
+        line.SetListPrice(null);
+        line.SetDiscount(8m);
+        line.Apply(General);
+        Assert.Equal((false, true), (line.DiscountWaits, line.IsByHand));
+        line.SetDiscount(null); // taken back: then the customer of now counts, not the one before
+        line.SetListPrice(100m);
+        Assert.Equal((100m, 10m, 90m, DiscountSource.General, "Genel iskonto"), Said(line));
+
+        line.SetDiscount(150m);
+        Assert.Equal(DiscountSource.Manual, line.DiscountSource);
+        Assert.True(line.Apply(Skf));
+        Assert.Equal((100m, 5m, 95m, DiscountSource.Brand, "Marka: SKF"), Said(line));
+    }
+
     /// <summary>A net price that was written without a list price is the user's: the discount leaves it alone.</summary>
     [Fact]
     public void Applying_does_not_wait_over_a_stored_net_price()
