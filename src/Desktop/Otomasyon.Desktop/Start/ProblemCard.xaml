@@ -12,8 +12,6 @@
                 <Button x:Name="AgainButton" Content="{x:Static app:ProgramTexts.TryAgain}" IsDefault="True" Style="{DynamicResource MainButton}" />
             </look:ButtonRow>
         </look:Card.Buttons>
-
-        <look:Note x:Name="Note" />
     </look:Card>
 
 </UserControl>

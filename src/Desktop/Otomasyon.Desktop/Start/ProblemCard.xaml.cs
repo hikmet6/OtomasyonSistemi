@@ -30,7 +30,16 @@ internal sealed partial class ProblemCard : UserControl
     public Problem Problem { get; }
 
     /// <summary>It was tried again, and nothing has changed.</summary>
-    public void SayStill() => Note.Say(ProgramTexts.LastTry(DateTime.Now));
+    public void SayStill()
+    {
+        // Not there before: an empty one would hold a gap open.
+        if (Card.Content is not Note note)
+        {
+            Card.Content = note = new Note();
+        }
+
+        note.Say(ProgramTexts.LastTry(DateTime.Now));
+    }
 
     public void TakeFocus() => AgainButton.Focus();
 }
