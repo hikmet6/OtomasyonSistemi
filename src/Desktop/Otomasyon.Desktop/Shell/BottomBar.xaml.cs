@@ -11,8 +11,26 @@ namespace Otomasyon.Desktop.Shell;
 internal sealed partial class BottomBar : UserControl, IDisposable
 {
     private ITimer? untilShown;
+    private Action? followConnection;
 
     public BottomBar() => InitializeComponent();
+
+    /// <summary>A locked workspace has no connection, and that is no cut. Opened again, the bar begins as after the first sign-in: with nothing.</summary>
+    public bool IsLocked
+    {
+        get;
+        set
+        {
+            if (field == value)
+            {
+                return;
+            }
+
+            field = value;
+            Connection.Visibility = Visibility.Collapsed;
+            followConnection?.Invoke();
+        }
+    }
 
     public void Show(StatusLine messages, LiveUpdates live, TimeProvider clock, string server, string version)
     {
@@ -20,8 +38,9 @@ internal sealed partial class BottomBar : UserControl, IDisposable
         Version.Text = ProgramTexts.Version(version);
         messages.Said += (text, warning) => ShowMessage(clock.GetLocalNow(), text, warning);
         untilShown = clock.CreateTimer(_ => ShowConnection(live, clock.GetUtcNow()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        live.StateChanged += () => ShowConnection(live, clock.GetUtcNow());
-        ShowConnection(live, clock.GetUtcNow());
+        followConnection = () => ShowConnection(live, clock.GetUtcNow());
+        live.StateChanged += followConnection;
+        followConnection();
     }
 
     public void Dispose() => untilShown?.Dispose();
@@ -39,6 +58,12 @@ internal sealed partial class BottomBar : UserControl, IDisposable
     /// <summary>A cut is said once it has lasted a while (<see cref="LiveTexts.ShowAfter"/>); until then the bar says what it said before, at the start nothing.</summary>
     private void ShowConnection(LiveUpdates live, DateTimeOffset now)
     {
+        if (IsLocked)
+        {
+            untilShown!.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            return;
+        }
+
         if (live.State == LiveConnectionState.Connected)
         {
             Say(FrameTexts.Connected, "FineBrush");

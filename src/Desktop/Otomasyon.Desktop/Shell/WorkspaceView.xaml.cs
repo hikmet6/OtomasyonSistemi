@@ -172,6 +172,7 @@ public sealed partial class WorkspaceView : UserControl
     {
         var open = workspace.Locked is null;
         Whole.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        Bottom.IsLocked = !open;
         if (!open)
         {
             HideMenu();

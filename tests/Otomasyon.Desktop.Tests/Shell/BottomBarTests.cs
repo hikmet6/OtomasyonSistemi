@@ -89,6 +89,28 @@ public sealed class BottomBarTests
         Assert.Equal((LiveTexts.Cut, "WarningBrush"), Said(bar));
     });
 
+    /// <summary>Somebody else worked here for a while.</summary>
+    [Fact]
+    public Task Back_from_a_lock_it_begins_as_after_the_first_sign_in() => ShellStage.RunAsync(async stage =>
+    {
+        var bar = (await stage.OpenAsync()).Bottom;
+        stage.Core.Workspaces.SwitchUser();
+        stage.Clock.Advance(TimeSpan.FromMinutes(5));
+        stage.Settle();
+
+        await stage.Core.Workspaces.SignInAsync("ayse", Desk.Password);
+        stage.Settle();
+        Assert.Equal(Visibility.Collapsed, bar.Connection.Visibility);
+        stage.Clock.Advance(TimeSpan.FromSeconds(7.9));
+        Assert.Equal(Visibility.Collapsed, bar.Connection.Visibility);
+        stage.Clock.Advance(TimeSpan.FromSeconds(0.1));
+        Assert.Equal((LiveTexts.Cut, "WarningBrush"), Said(bar));
+
+        stage.Line.Become(LiveConnectionState.Connected);
+        stage.Settle();
+        Assert.Equal(("Bağlı", "FineBrush"), Said(bar));
+    });
+
     private static (string Words, string Colour) Said(BottomBar bar)
     {
         Assert.Equal(Visibility.Visible, bar.Connection.Visibility);
