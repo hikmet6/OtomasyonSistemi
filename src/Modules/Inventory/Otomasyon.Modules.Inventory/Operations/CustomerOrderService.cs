@@ -57,7 +57,10 @@ internal sealed partial class CustomerOrderService(
     /// the header with its code in the same transaction, so a refused, cancelled or failed posting leaves no header; (4) a
     /// second send of the key (or a concurrent one, caught by the primary key) gets the first posting's answer.
     /// </summary>
-    public async Task<OrderOutcome> CreateAsync(CreateOrderRequest request, CancellationToken cancellationToken)
+    /// <param name="request">The form.</param>
+    /// <param name="cancellationToken">Stops it before anything is written.</param>
+    /// <param name="acceptsCandidate">An order may name a candidate (Aday): only for <see cref="ICustomerOrders"/>, never from a form.</param>
+    public async Task<OrderOutcome> CreateAsync(CreateOrderRequest request, CancellationToken cancellationToken, bool acceptsCandidate = false)
     {
         if (FormRules.CheckKey(request.IdempotencyKey) is { } wrongKey)
         {
@@ -82,7 +85,7 @@ internal sealed partial class CustomerOrderService(
 
         if (request.Type == CustomerOrderType.Order)
         {
-            return await CreateOrderAsync(request, note, cancellationToken);
+            return await CreateOrderAsync(request, note, acceptsCandidate, cancellationToken);
         }
 
         if (request.SourceBranchId is not null)

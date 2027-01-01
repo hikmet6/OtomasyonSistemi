@@ -10,9 +10,9 @@ internal static class PartyRules
     public const string SupplierMessage = "Tedarikçi, tedarikçi olarak işaretli, aktif bir cari olmalı.";
 
     /// <summary>Why this party cannot be the customer of a sale or an order; null when it can.</summary>
-    public static OperationProblem? CheckCustomer(PartyReference? party) =>
+    public static OperationProblem? CheckCustomer(PartyReference? party, bool acceptsCandidate = false) =>
         party is null ? OperationProblem.Invalid("partyId", "Cari bulunamadı.")
-        : !party.IsCustomer ? OperationProblem.Invalid("partyId", NotCustomerMessage)
+        : !party.IsCustomer && !(acceptsCandidate && party.IsCandidate) ? OperationProblem.Invalid("partyId", NotCustomerMessage)
         : !party.IsActive ? OperationProblem.Invalid("partyId", "Pasif bir cari seçilemez.")
         : null;
 
