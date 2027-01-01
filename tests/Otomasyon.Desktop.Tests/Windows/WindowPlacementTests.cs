@@ -176,7 +176,7 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
             placement.Save(window);
         });
 
-        Assert.Empty(Directory.GetFiles(temp.Path));
+        Assert.Empty(temp.Files());
     }
 
     [Fact]

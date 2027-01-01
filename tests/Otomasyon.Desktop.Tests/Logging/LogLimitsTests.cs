@@ -166,7 +166,7 @@ public sealed class LogLimitsTests : IDisposable
         file.SetLength(bytes);
     }
 
-    private string[] Files() => [.. Directory.GetFiles(temp.Of("Gunluk")).Select(file => Path.GetFileName(file)).Order(StringComparer.Ordinal)];
+    private string[] Files() => temp.Files("Gunluk");
 
-    private long Size() => new DirectoryInfo(temp.Of("Gunluk")).EnumerateFiles().Sum(file => file.Length);
+    private long Size() => Files().Sum(name => new FileInfo(temp.Of("Gunluk", name)).Length);
 }

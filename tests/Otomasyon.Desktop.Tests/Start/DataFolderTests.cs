@@ -32,7 +32,7 @@ public sealed class DataFolderTests
 
         Assert.Null(folder.Prepare());
 
-        Assert.Empty(Directory.EnumerateFileSystemEntries(folder.Root));
+        Assert.Empty(temp.Files("Otomasyon", "Masaustu"));
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public sealed class DataFolderTests
 
         Assert.Null(new DataFolder(temp.Path).Prepare());
 
-        Assert.Equal([temp.Of("ayarlar.json")], Directory.EnumerateFileSystemEntries(temp.Path));
+        Assert.Equal(["ayarlar.json"], temp.Files());
     }
 
     [Fact]

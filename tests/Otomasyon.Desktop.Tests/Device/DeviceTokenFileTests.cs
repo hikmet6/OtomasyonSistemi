@@ -28,7 +28,7 @@ public sealed class DeviceTokenFileTests : IDisposable
         file.Write(Token);
 
         Assert.Equal((Token, Token), (file.Read(), new DeviceTokenFile(Path, logger).Read()));
-        Assert.Equal(["cihaz.bin"], Directory.GetFiles(temp.Path).Select(System.IO.Path.GetFileName));
+        Assert.Equal(["cihaz.bin"], temp.Files());
         Assert.Empty(logger.Entries);
     }
 
@@ -142,7 +142,7 @@ public sealed class DeviceTokenFileTests : IDisposable
         file.Forget();
         file.Forget();
 
-        Assert.Empty(Directory.GetFiles(temp.Path));
+        Assert.Empty(temp.Files());
         Assert.Null(file.Read());
     }
 
