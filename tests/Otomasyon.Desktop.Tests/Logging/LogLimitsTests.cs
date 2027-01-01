@@ -1,7 +1,6 @@
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Desktop.Logging;
-using Otomasyon.Desktop.Tests.Start;
 
 namespace Otomasyon.Desktop.Tests.Logging;
 

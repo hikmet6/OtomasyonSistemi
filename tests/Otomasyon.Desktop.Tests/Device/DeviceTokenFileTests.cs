@@ -3,7 +3,6 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Desktop.Device;
 using Otomasyon.Desktop.Tests.Logging;
-using Otomasyon.Desktop.Tests.Start;
 
 namespace Otomasyon.Desktop.Tests.Device;
 
