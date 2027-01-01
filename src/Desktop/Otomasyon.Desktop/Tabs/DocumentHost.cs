@@ -165,7 +165,7 @@ internal sealed class DocumentHost(WebEnvironment environment, ExcelFile file, I
                 Later(() => stands(TabProblem.ProcessEnded));
                 break;
             // That of the page around the viewer. The viewer and what draws the file have each one of their own, and the browser says nothing when one of
-            // those ends: a grey face stands in the tab, and "Yenile" in the menu of the tab brings the file back.
+            // those ends: a grey face stands in the tab until the person closes it and opens the file again.
             case CoreWebView2ProcessFailedKind.RenderProcessExited:
                 Later(() => stands(TabProblem.ProcessEnded));
                 break;

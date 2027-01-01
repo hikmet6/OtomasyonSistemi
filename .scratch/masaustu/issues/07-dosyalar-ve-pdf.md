@@ -30,7 +30,7 @@ Blocked by: 05
   - PDF, yalnız o sekmenin bildiği bir adresle (`https://0.0.0.1/belge/...`) program belleğinden verilir (`WebResourceRequested`); ara sayfa ve paylaşımlı bellek gerekmedi. Türkçe harfler, üç sayfa, 5 MB'lık dosya ve yeniden açma sınandı.
   - PDF açıkken ve yazdırma penceresi açıkken veri klasöründe ve geçici klasörde `%PDF`, dosya adı ve müşteri adı arandı: yok. Tarayıcının kilitli tuttuğu iki ekran kartı önbelleği okunamadı. Kâğıda basmak denenmedi.
   - Yazdırma penceresi ve görüntüleyicinin arama kutusu kilitte, başka sekmede ve sekme kapanınca kaybolur. Arama kutusu açıkken program penceresi taşınırsa kutu eski yerinde kalır.
-  - Görüntüleyicinin kendi süreci ölürse tarayıcı bunu bildirmez: sekmede gri bir yüz görünür, "Yeniden aç" kartı çıkmaz; sekme menüsündeki "Yenile" ya da "PDF aç" dosyayı geri getirir. Kart yalnız dış sayfanın süreci ölünce çıkar.
+  - Görüntüleyicinin kendi süreci ölürse tarayıcı bunu bildirmez: sekmede gri bir yüz görünür, "Yeniden aç" kartı çıkmaz; sekmeyi kapatıp yeniden "PDF aç"a basmak gerekir ("Kaydet" o sırada da çalışır). Kart yalnız dış sayfanın süreci ölünce çıkar.
   - "Var olanın yerine geçsin mi" sorusunu Windows değil program sorar; böylece kilitlenince soru da kapanır. Yer seçilmeden kilitlenirse dosya kaydedilmez ve durum satırı bunu söyler.
   - Excel içe aktarma (8 MB, 40 MB'tan büyük, aynı dosya iki kez) ve logo seçme (1 MB'tan büyük, aynı dosya iki kez) çalışır.
   - Windows'un gerçek "Farklı kaydet" penceresi ve "Klasörü aç" testlerde yerlerine konan cevaplarla denendi; gerçek pencere yönetici oturumun denemesine kaldı.
