@@ -35,9 +35,13 @@ internal sealed class QuoteListRow
 
     public bool HasOrders { get; init; }
 
-    public bool HasOpen { get; init; }
+    /// <summary>
+    /// Orders took all of the revision; only ever true of a sent one and with <see cref="HasOrders"/>. To filter by: as a column the database works it out
+    /// anew for every row, so whoever shows it asks <see cref="QuoteListRows.OrderedInFull"/>.
+    /// </summary>
+    public bool OrderedInFull { get; init; }
 
-    public QuoteFacts Facts => new(CloseKind, ValidUntil, HasOrders, HasOpen);
+    public QuoteFacts Facts => new(CloseKind, ValidUntil, HasOrders, !OrderedInFull);
 }
 
 internal static class QuoteListRows
@@ -45,18 +49,6 @@ internal static class QuoteListRows
     // A binary comparison finds the letter ı itself, the other takes case and marks for nothing.
     private const string Exact = "Latin1_General_100_BIN2";
     private const string Folded = "Latin1_General_100_CI_AI";
-
-    /// <summary>
-    /// <see cref="QuoteStatuses.Of"/> in a form the database can compute, to filter and count by; what is shown comes from that rule
-    /// itself. A test holds the two together over every combination of facts.
-    /// </summary>
-    public static Expression<Func<QuoteListRow, QuoteStatus>> StatusOn(DateOnly today) => r =>
-        r.CloseKind == QuoteCloseKind.Lost ? QuoteStatus.Lost
-        : r.CloseKind != null ? QuoteStatus.Closed
-        : r.ValidUntil == null ? QuoteStatus.Draft
-        : r.HasOrders ? r.HasOpen ? QuoteStatus.PartlyOrdered : QuoteStatus.Ordered
-        : r.ValidUntil < today ? QuoteStatus.Expired
-        : QuoteStatus.Sent;
 
     /// <summary>The quotes of the company under the filters, in no order.</summary>
     public static IQueryable<QuoteListRow> Of(CrmDbContext db, Guid companyId, QuoteListFilter filter, DateOnly today)
@@ -90,31 +82,48 @@ internal static class QuoteListRows
         return filter.State == QuoteListState.All ? rows : rows.Where(In(filter.State, today));
     }
 
+    /// <summary>One page, the newest quote first. The number is the only one of its company, so the pages meet without a gap.</summary>
+    public static IQueryable<QuoteListRow> Page(IQueryable<QuoteListRow> rows, int skip, int take) =>
+        rows.OrderByDescending(r => r.Revision.QuoteDate).ThenByDescending(r => r.Quote.Code).Skip(skip).Take(take);
+
     /// <summary>
-    /// The rows with what their status needs. The open quantity is <see cref="QuoteOpenQuantities"/> in SQL, and as in
-    /// <see cref="QuoteReader"/> only what became an order counts, not one still pending.
+    /// The revisions nothing is open of: their orders took as much as their main lines hold. Of no line can more be ordered than is open
+    /// (<see cref="QuoteOrderRules.Take"/>, under the quote's lock), and a sent line never changes, so the two sums say what
+    /// <see cref="QuoteOpenQuantities"/> says line by line, at a fraction of the cost.
     /// </summary>
-    private static IQueryable<QuoteListRow> All(CrmDbContext db, Guid companyId) =>
-        from quote in db.Quotes.AsNoTracking()
-        where quote.CompanyId == companyId
-        from revision in db.QuoteRevisions.AsNoTracking()
-        where revision.QuoteId == quote.Id
-            && !db.QuoteRevisions.Any(o => o.QuoteId == quote.Id && o.SentAt != null && (revision.SentAt == null || o.No > revision.No))
-        select new QuoteListRow
-        {
-            Quote = quote,
-            Revision = revision,
-            DraftNo = revision.SentAt == null ? null : db.QuoteRevisions.Where(o => o.QuoteId == quote.Id && o.SentAt == null).Select(o => (int?)o.No).FirstOrDefault(),
-            CloseKind = quote.CloseKind,
-            ValidUntil = revision.SentAt == null ? null : revision.ValidUntil,
-            HasOrders = db.QuoteOrders.Any(o => o.QuoteId == quote.Id && o.State == QuoteOrderProgress.Done),
-            HasOpen = db.QuoteLines.Any(main => main.RevisionId == revision.Id && main.MainLineId == null
-                && main.Quantity > (from taken in db.QuoteOrderLines
-                                    join order in db.QuoteOrders on taken.QuoteOrderId equals order.Id
-                                    join line in db.QuoteLines on taken.LineId equals line.Id
-                                    where order.State == QuoteOrderProgress.Done && (line.Id == main.Id || line.MainLineId == main.Id)
-                                    select taken.Quantity).Sum()),
-        };
+    public static IQueryable<Guid> OrderedInFull(CrmDbContext db)
+    {
+        var done = db.QuoteOrders.Where(o => o.State == QuoteOrderProgress.Done);
+        return db.QuoteRevisions
+            .Where(r => done.Any(o => o.RevisionId == r.Id)
+                && db.QuoteLines.Where(l => l.RevisionId == r.Id && l.MainLineId == null).Sum(l => l.Quantity)
+                    <= done.Where(o => o.RevisionId == r.Id).Join(db.QuoteOrderLines, o => o.Id, l => l.QuoteOrderId, (_, l) => l.Quantity).Sum())
+            .Select(r => r.Id);
+    }
+
+    /// <summary>
+    /// The rows with what their status needs. As in <see cref="QuoteReader"/> only what became an order counts, not one still pending.
+    /// </summary>
+    private static IQueryable<QuoteListRow> All(CrmDbContext db, Guid companyId)
+    {
+        var full = OrderedInFull(db);
+        return
+            from quote in db.Quotes.AsNoTracking()
+            where quote.CompanyId == companyId
+            from revision in db.QuoteRevisions.AsNoTracking()
+            where revision.QuoteId == quote.Id
+                && !db.QuoteRevisions.Any(o => o.QuoteId == quote.Id && o.SentAt != null && (revision.SentAt == null || o.No > revision.No))
+            select new QuoteListRow
+            {
+                Quote = quote,
+                Revision = revision,
+                DraftNo = revision.SentAt == null ? null : db.QuoteRevisions.Where(o => o.QuoteId == quote.Id && o.SentAt == null).Select(o => (int?)o.No).FirstOrDefault(),
+                CloseKind = quote.CloseKind,
+                ValidUntil = revision.SentAt == null ? null : revision.ValidUntil,
+                HasOrders = db.QuoteOrders.Any(o => o.QuoteId == quote.Id && o.State == QuoteOrderProgress.Done),
+                OrderedInFull = full.Contains(revision.Id),
+            };
+    }
 
     /// <summary>The text in the number, the subject or the customer's title, as <see cref="SearchText"/> compares: case, marks and the Turkish i do not matter.</summary>
     private static IQueryable<QuoteListRow> Saying(IQueryable<QuoteListRow> rows, string typed)
@@ -128,11 +137,22 @@ internal static class QuoteListRows
                 || EF.Functions.Collate(EF.Functions.Collate(r.Revision.Subject!, Exact).Replace("ı", "I"), Folded).Contains(text));
     }
 
-    private static Expression<Func<QuoteListRow, bool>> In(QuoteListState state, DateOnly today)
+    /// <summary>
+    /// The quotes whose <see cref="QuoteStatuses.Of"/> is one of the state's (<see cref="QuoteListStates.StatusesOf"/>), in a form the
+    /// database can compute; a test holds the two together over every combination of facts. Each state names only what it needs: one CASE
+    /// for all of them makes the database add up the lines of every quote, ten times as slow.
+    /// </summary>
+    public static Expression<Func<QuoteListRow, bool>> In(QuoteListState state, DateOnly today) => state switch
     {
-        var status = StatusOn(today);
-        List<QuoteStatus> shown = [.. QuoteListStates.StatusesOf(state)];
-        return Expression.Lambda<Func<QuoteListRow, bool>>(
-            Expression.Call(Expression.Constant(shown), nameof(List<>.Contains), null, status.Body), status.Parameters);
-    }
+        QuoteListState.Draft => r => r.CloseKind == null && r.ValidUntil == null,
+        QuoteListState.Sent => r => r.CloseKind == null && r.ValidUntil >= today && !r.HasOrders,
+        QuoteListState.Expired => r => r.CloseKind == null && r.ValidUntil < today && !r.HasOrders,
+        QuoteListState.PartlyOrdered => r => r.CloseKind == null && r.ValidUntil != null && r.HasOrders && !r.OrderedInFull,
+        QuoteListState.Ordered => r => r.CloseKind == null && r.ValidUntil != null && r.OrderedInFull,
+        QuoteListState.Lost => r => r.CloseKind == QuoteCloseKind.Lost,
+        QuoteListState.Closed => r => r.CloseKind == QuoteCloseKind.Closed,
+        QuoteListState.Open => r => r.CloseKind == null && !r.OrderedInFull,
+        QuoteListState.All => r => true,
+        _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
+    };
 }

@@ -9,22 +9,23 @@ public sealed class QuoteListRulesTests
 {
     private static readonly DateOnly Today = new(2027, 1, 15);
 
-    /// <summary>What the database filters and counts by is the one rule of the status, whatever the facts are.</summary>
+    /// <summary>What the database filters by is the one rule of the status, whatever the facts are.</summary>
     [Fact]
-    public void The_status_of_the_database_is_that_of_the_rule_over_every_combination_of_facts()
+    public void The_filters_of_the_database_follow_the_rule_of_the_status_over_every_combination_of_facts()
     {
-        var status = QuoteListRows.StatusOn(Today).Compile();
+        var filters = Enum.GetValues<QuoteListState>().ToDictionary(s => s, s => QuoteListRows.In(s, Today).Compile());
         var seen = new HashSet<QuoteStatus>();
         foreach (var closed in new QuoteCloseKind?[] { null, QuoteCloseKind.Lost, QuoteCloseKind.Closed })
         {
             foreach (var until in new DateOnly?[] { null, Today.AddDays(-1), Today, Today.AddDays(1) })
             {
-                foreach (var (ordered, open) in new[] { (false, false), (false, true), (true, false), (true, true) })
+                // Only what was sent is ordered.
+                foreach (var (ordered, full) in until is null ? [(false, false)] : new[] { (false, false), (true, false), (true, true) })
                 {
-                    var row = new QuoteListRow { Quote = new Quote(), Revision = new QuoteRevision(), CloseKind = closed, ValidUntil = until, HasOrders = ordered, HasOpen = open };
+                    var row = new QuoteListRow { Quote = new Quote(), Revision = new QuoteRevision(), CloseKind = closed, ValidUntil = until, HasOrders = ordered, OrderedInFull = full };
                     var expected = QuoteStatuses.Of(row.Facts, Today);
 
-                    Assert.True(expected == status(row), $"{row.Facts}: {expected}, not {status(row)}");
+                    Assert.All(filters, f => Assert.True(QuoteListStates.StatusesOf(f.Key).Contains(expected) == f.Value(row), $"{f.Key}: {row.Facts}"));
                     seen.Add(expected);
                 }
             }
