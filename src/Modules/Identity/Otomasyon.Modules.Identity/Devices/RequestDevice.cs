@@ -5,7 +5,7 @@ namespace Otomasyon.Modules.Identity.Devices;
 
 /// <summary>
 /// The registered device the request comes from (ADR 0004). A browser says it with its device cookie; the desktop app with its session
-/// and, while it signs in, with the device token in the body (<see cref="PresentAtSignIn"/>). One never stands in for the other.
+/// and, while it signs in, with the device token in the body (ADR 0034, <see cref="PresentAtSignIn"/>). One never stands in for the other.
 /// </summary>
 internal sealed class RequestDevice(IHttpContextAccessor accessor, DeviceCookie cookie)
 {

@@ -8,7 +8,7 @@ using Otomasyon.Modules.Identity.Contracts;
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>
-/// The desktop app's way out (ADR 0004): the token alone closes its session, whoever it belonged to, whoever has gone meanwhile and
+/// The desktop app's way out (ADR 0034): the token alone closes its session, whoever it belonged to, whoever has gone meanwhile and
 /// whatever else happens to that session at the same moment.
 /// </summary>
 public sealed class DesktopSignOutTests(DesktopApiFactory factory) : IClassFixture<DesktopApiFactory>

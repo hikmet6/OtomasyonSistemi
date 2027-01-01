@@ -15,7 +15,7 @@ internal sealed class DesktopSessionOptions : AuthenticationSchemeOptions
 }
 
 /// <summary>
-/// Lets a request in by the token in its <c>Authorization</c> header (ADR 0004). The session is looked up with every request, as the
+/// Lets a request in by the token in its <c>Authorization</c> header (ADR 0034). The session is looked up with every request, as the
 /// cookie's is checked with every one: signed out, expired, the device revoked, the user passive or with a new password, and the next
 /// request gets 401. Only the sign-out lets nobody in (<see cref="DesktopSignOut"/>). The principal is made like the cookie's. A refusal
 /// is the bare status, which the base class answers.

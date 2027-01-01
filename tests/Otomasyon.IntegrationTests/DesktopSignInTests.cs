@@ -7,7 +7,7 @@ using Otomasyon.Modules.Organization.Contracts;
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>
-/// The desktop app's own door (ADR 0004): the same rules, refusals, counters and log lines as the web's, a device of its own kind, and
+/// The desktop app's own door (ADR 0034): the same rules, refusals, counters and log lines as the web's, a device of its own kind, and
 /// tokens in the answer in place of cookies.
 /// </summary>
 public sealed class DesktopSignInTests(DesktopApiFactory factory) : IClassFixture<DesktopApiFactory>

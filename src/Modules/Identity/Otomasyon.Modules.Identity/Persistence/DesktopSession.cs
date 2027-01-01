@@ -1,7 +1,7 @@
 namespace Otomasyon.Modules.Identity.Persistence;
 
 /// <summary>
-/// A sign-in of the desktop app that is still open (ADR 0004). The app holds the token; here is only its hash, so whoever reads the
+/// A sign-in of the desktop app that is still open (ADR 0034). The app holds the token; here is only its hash, so whoever reads the
 /// database or a backup of it can sign in with nothing they find. Without its row a token is worth nothing.
 /// </summary>
 internal sealed class DesktopSession

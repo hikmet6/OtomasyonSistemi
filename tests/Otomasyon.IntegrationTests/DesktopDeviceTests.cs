@@ -6,7 +6,7 @@ using Otomasyon.Modules.Identity.Contracts;
 
 namespace Otomasyon.IntegrationTests;
 
-/// <summary>A device of the desktop app on the Cihazlar screen's endpoints: what it is was settled at its registration (ADR 0004).</summary>
+/// <summary>A device of the desktop app on the Cihazlar screen's endpoints: what it is was settled at its registration (ADR 0034).</summary>
 public sealed class DesktopDeviceTests(DeviceFlowApiFactory factory) : IClassFixture<DeviceFlowApiFactory>
 {
     [Theory]

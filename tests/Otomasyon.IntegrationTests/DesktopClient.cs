@@ -13,7 +13,7 @@ using Otomasyon.Modules.Identity.Contracts;
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>
-/// The desktop app as the server sees it (ADR 0004): its session's token in the <c>Authorization</c> header, its device token in the
+/// The desktop app as the server sees it (ADR 0034): its session's token in the <c>Authorization</c> header, its device token in the
 /// body of the sign-in, and no cookies. Every answer to it is checked for setting none. Each instance is one installed app.
 /// </summary>
 internal sealed class DesktopClient : IDisposable

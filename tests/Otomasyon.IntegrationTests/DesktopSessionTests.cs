@@ -23,7 +23,7 @@ public sealed class ShortSessionApiFactory : DesktopApiFactory
 }
 
 /// <summary>
-/// A session of the desktop app after its sign-in (ADR 0004): what counts as its token, how long it lasts, what ends it, and that it
+/// A session of the desktop app after its sign-in (ADR 0034): what counts as its token, how long it lasts, what ends it, and that it
 /// never mixes with a browser's.
 /// </summary>
 public sealed class DesktopSessionTests(DesktopApiFactory factory) : IClassFixture<DesktopApiFactory>
