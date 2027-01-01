@@ -14,6 +14,14 @@ Dövizli, revizyonlu, alternatif kalemli ve tek tıkla siparişe dönen teklif (
 - Kartlı satırın miktarı siparişteki kurala uyar (`StockQuantityRules`, `Catalog.Contracts`): kartın temel birimine çevrilince o birime uymalıdır; alternatif kartlar da.
 - Teklifte bağlayıcı kur yoktur. İsteğe bağlı bilgi kurları yalnız TL karşılığını gösterir; PDF'e ve siparişe geçmez.
 
+## Müşteri iskontosu
+
+- Sıra sabittir (S72): 1) markanın istisnası, 2) kategorinin istisnası, yoksa en yakın üst kategorininki, 3) genel yüzde, 4) yoksa iskonto yok. %0 da bir cevaptır. Sıranın tek yeri `DiscountRules.Resolve`'dur.
+- Kurallar müşteri başına bir bütün olarak, tek sürümle saklanır; hiç yazılmamış olanın sürümü sıfırdır, böylece ilk kayıtta da ikinci yazan reddedilir.
+- İskonto satıra yalnız ekranda, kart eklenirken ya da "Müşteri iskontosunu uygula" ile gelir. Sunucu kaydederken yeniden hesaplamaz; müşterinin ya da kuralın değişmesi yazılmış satırı değiştirmez, revizyon satırı olduğu gibi kopyalar.
+- Satır yüzdenin kaynağını ve o günkü adını saklar (`DiscountSource`, "Marka: SKF"). Yüzdeyi ya da net fiyatı kullanıcı yazınca kaynak "Elle" olur ve o satıra bir daha dokunulmaz. Kaynağı olmayan eski bir iskonto elle yazılmış sayılır.
+- Teklif yazan, kuralları değil, yalnız teklifteki kartların yüzdelerini öğrenir. Kaynak PDF'e ve modeline hiç girmez.
+
 ## Revizyon ve kilit
 
 - Gönderilen revizyon bir daha değişmez (serbest satırı karta bağlamak dışında). Değişiklik yeni revizyondur; eskiler okunur.
@@ -50,7 +58,7 @@ Dövizli, revizyonlu, alternatif kalemli ve tek tıkla siparişe dönen teklif (
 
 ## Consequences
 
-- **Kalıcı biçimler:** `TK-000001` (`crm.QuoteCodes`), `LiveTopic.Quotes = 13`; kapanış Kaybedildi=1, Kapatıldı=2; kayıp nedeni Fiyat=1, Teslim süresi=2, Stok yok=3, Diğer=4.
+- **Kalıcı biçimler:** `TK-000001` (`crm.QuoteCodes`), `LiveTopic.Quotes = 13`; iskonto kaynağı Yok=0, Elle=1, Genel=2, Marka=3, Kategori=4 (istek özetine yalnız varken, en sona yazılır); kapanış Kaybedildi=1, Kapatıldı=2; kayıp nedeni Fiyat=1, Teslim süresi=2, Stok yok=3, Diğer=4.
 - Siparişte satır ürün başınadır (ADR 0016): aynı kart farklı fiyatla iki kez seçilirse ayrı siparişler gerekir.
 - İptal edilen sipariş teklifteki miktarı yeniden açmaz.
 - Siparişin fiyatı sonradan değişebilir (ADR 0018); teklif verildiği gibi kalır.
