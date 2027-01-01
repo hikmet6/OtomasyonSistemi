@@ -1,6 +1,6 @@
 # 08 – Liste, Excel ve ana sayfa
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 07
 
 ## Kapsam

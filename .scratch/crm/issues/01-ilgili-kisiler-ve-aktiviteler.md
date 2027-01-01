@@ -1,6 +1,6 @@
 # 01 – İlgili kişiler ve aktiviteler (firma kartı)
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: yok
 
 ## Kapsam
@@ -14,12 +14,12 @@ Blocked by: yok
 
 ## Kabul ölçütleri
 
-- [ ] Her bölüm yalnız kendi görme izni olana görünür ve sunucu izinsiz isteği reddeder.
-- [ ] Details ya da Manage izni olmayan kullanıcıya cep, telefon, e-posta ve not yanıtta boş gelir.
-- [ ] Kişi silinemez; pasife alınır ve alanları boşaltılıp kaydedilebilir.
-- [ ] Aktivite varsayılan olarak şimdiki anı taşır; küçük saat payından ileri tarih reddedilir.
-- [ ] Başka carinin kişisi aktiviteye bağlanamaz; kişinin adı yazıldığı haliyle saklanır.
-- [ ] 4000 karakterden uzun ya da boş metin reddedilir.
-- [ ] Liste yeniden eskiye sıralı ve sayfalıdır; silinen kayıt görünmez; düzeltilen "düzenlendi" diye kimin ne zaman olduğunu gösterir.
-- [ ] Aynı anahtarla yinelenen ekleme aynı kaydı döndürür; eski sürümle kaydetme 409 alır.
-- [ ] Mimari ve koruma testleri yeni modülle yeşildir.
+- [x] Her bölüm yalnız kendi görme izni olana görünür ve sunucu izinsiz isteği reddeder.
+- [x] Details ya da Manage izni olmayan kullanıcıya cep, telefon, e-posta ve not yanıtta boş gelir.
+- [x] Kişi silinemez; pasife alınır ve alanları boşaltılıp kaydedilebilir.
+- [x] Aktivite varsayılan olarak şimdiki anı taşır; küçük saat payından ileri tarih reddedilir.
+- [x] Başka carinin kişisi aktiviteye bağlanamaz; kişinin adı yazıldığı haliyle saklanır.
+- [x] 4000 karakterden uzun ya da boş metin reddedilir.
+- [x] Liste yeniden eskiye sıralı ve sayfalıdır; silinen kayıt görünmez; düzeltilen "düzenlendi" diye kimin ne zaman olduğunu gösterir.
+- [x] Aynı anahtarla yinelenen ekleme aynı kaydı döndürür; eski sürümle kaydetme 409 alır.
+- [x] Mimari ve koruma testleri yeni modülle yeşildir.

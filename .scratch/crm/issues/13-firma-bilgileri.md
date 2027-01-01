@@ -1,6 +1,6 @@
 # 13 – Firma bilgileri ve logo
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 10
 
 ## Kapsam
@@ -11,10 +11,10 @@ Blocked by: 10
 
 ## Kabul ölçütleri
 
-- [ ] Ad değişince bütün belgelerde ve uygulamada yeni ad görünür; yeniden başlatma onu eski haline döndürmez.
-- [ ] Logo yalnız PNG ya da JPEG'dir; içeriği denetlenir, en çok 1 MB ve kenar başına 3000 pikseldir. SVG reddedilir.
-- [ ] Ekranı yalnız `Organization.Company.Manage` izni olan açar; başlangıçta yalnız Yönetici.
-- [ ] Teklif PDF'inde carinin kayıtlı adresi yazar; PDF'i yalnız cari detaylarını görme izni olan açabilir.
+- [x] Ad değişince bütün belgelerde ve uygulamada yeni ad görünür; yeniden başlatma onu eski haline döndürmez. Gönderilmiş teklifin saklanan PDF'i eski adı taşır (issue 06).
+- [x] Logo yalnız PNG ya da JPEG'dir; içeriği denetlenir, en çok 1 MB ve kenar başına 3000 pikseldir. SVG reddedilir.
+- [x] Ekranı yalnız `Organization.Company.Manage` izni olan açar; başlangıçta yalnız Yönetici.
+- [x] Teklif PDF'inde carinin kayıtlı adresi yazar; PDF'i yalnız cari detaylarını görme izni olan açabilir.
 
 ## Kararlar
 

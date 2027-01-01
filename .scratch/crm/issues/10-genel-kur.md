@@ -1,6 +1,6 @@
 # 10 – Genel kur ve kur önerisi
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 09
 
 ## Kapsam
@@ -12,11 +12,11 @@ Blocked by: 09
 
 ## Kabul ölçütleri
 
-- [ ] Kuru yalnız `Organization.Rates.Manage` izni olan yazar; başlangıçta yalnız Yönetici.
-- [ ] Yazılmış kur değişmez ve silinmez; geçmişi okunur.
-- [ ] Öneri kendiliğinden siparişe ya da satışa yazılmaz; kullanılmazsa satır "Kur yok" kalır.
-- [ ] "Kur gir" penceresi önerilen kurla açılır.
-- [ ] Bugünden eski kur uyarıyla görünür; hiç kur girilmemişse öneri görünmez.
+- [x] Kuru yalnız `Organization.Rates.Manage` izni olan yazar; başlangıçta yalnız Yönetici.
+- [x] Yazılmış kur değişmez ve silinmez; geçmişi okunur.
+- [x] Öneri kendiliğinden siparişe ya da satışa yazılmaz; kullanılmazsa satır "Kur yok" kalır.
+- [x] "Kur gir" penceresi önerilen kurla açılır.
+- [x] Bugünden eski kur uyarıyla görünür; hiç kur girilmemişse öneri görünmez.
 
 ## Kararlar
 
