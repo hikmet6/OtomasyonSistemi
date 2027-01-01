@@ -1,0 +1,130 @@
+@inject IEquivalenceClient Equivalence
+
+@* "Alternatif ekle": the equivalents of the line's card first, then any other card or free text. It hands over a QuoteCard or
+   the text. *@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3 crm-text">Ana satır: <b>@Line.Description</b>@(Line.UnitName is { } unit ? $" ({unit})" : string.Empty)</MudText>
+        @if (Line.ProductId is not null)
+        {
+            <MudText Typo="Typo.subtitle1">Eşdeğerler</MudText>
+            @if (notRead is not null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">Eşdeğerler okunamadı: @notRead</MudAlert>
+            }
+            else if (found is null)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+            }
+            else if (lists.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">Bu kartın eşdeğeri yok.</MudText>
+            }
+            <div class="op-product-list">
+                @foreach (var (title, rows) in lists)
+                {
+                    <MudText Typo="Typo.caption" Class="d-block mt-1">@title</MudText>
+                    @foreach (var card in rows)
+                    {
+                        <MudPaper Outlined="true" Class="search-row pa-2 mb-1" @onclick="() => TakeAsync(card.Id)" tabindex="0" role="button" @onkeydown="args => RowKeyAsync(args, card.Id)">
+                            <div class="search-row-main">
+                                <b>@card.Designation</b> <span class="mud-text-secondary">@card.InternalCode · @(Cards.Brands.GetValueOrDefault(card.BrandId) ?? "—")</span>
+                                @if (!card.IsActive)
+                                {
+                                    <MudChip T="string" Size="Size.Small">Pasif</MudChip>
+                                }
+                                @if (card.Reason is { Length: > 0 } why)
+                                {
+                                    <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@why</MudText>
+                                }
+                            </div>
+                        </MudPaper>
+                    }
+                }
+            </div>
+        }
+        <MudText Typo="Typo.subtitle1" Class="mt-3 mb-1">Başka bir ürün</MudText>
+        <ProductPicker @ref="picker" Picked="TakeAsync" AutoFocus="@(Line.ProductId is null)" />
+        <MudText Typo="Typo.caption" Class="d-block mt-1">Kartı olmayan bir ürün için adını yazıp “Serbest metin olarak ekle”ye basın.</MudText>
+    </DialogContent>
+    <DialogActions>
+        @if (error is not null)
+        {
+            <DialogRefusal><MudAlert Severity="Severity.Error">@error</MudAlert></DialogRefusal>
+        }
+        <MudButton Class="touch-target" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" OnClick="TakeText">Serbest metin olarak ekle</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public QuoteLineModel Line { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public QuoteCards Cards { get; set; } = null!;
+
+    private readonly LatestRead reads = new();
+    private ProductPicker? picker;
+    private ProductEquivalents? found;
+    private IReadOnlyList<(string Title, IReadOnlyList<EquivalentProduct> Rows)> lists = [];
+    private string? notRead;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Line.ProductId is not { } product)
+        {
+            return;
+        }
+
+        var result = await Equivalence.GetEquivalentsAsync(product);
+        (found, notRead) = (result.Value, result.Succeeded ? null : result.ErrorText);
+        if (found is { } equivalents)
+        {
+            lists =
+            [
+                .. EquivalentRows.Lists(equivalents)
+                    .Concat((equivalents.Readings ?? []).SelectMany(r => EquivalentRows.Lists(r).Select(l => ($"{r.Label}: {l.Title}", l.Rows))))
+                    .Where(l => l.Rows.Count > 0),
+            ];
+        }
+    }
+
+    /// <summary>The card is offered in the unit of the main line; one without it is refused here, where another can be chosen.</summary>
+    private async Task TakeAsync(Guid product)
+    {
+        var turn = reads.Start();
+        error = null;
+        var card = await Cards.ReadAsync(product);
+        if (!reads.IsLatest(turn))
+        {
+            return;
+        }
+
+        error = !card.Succeeded ? card.ErrorText
+            : Line.UnitId is not null && card.Value!.FactorOf(Line.UnitId) is null ? $"{card.Value.Code} kartı ana satırın birimini ({Line.UnitName}) kullanmıyor."
+            : null;
+        if (error is null)
+        {
+            MudDialog.Close(DialogResult.Ok(card.Value));
+        }
+    }
+
+    private Task RowKeyAsync(KeyboardEventArgs args, Guid product) => args.Key is "Enter" or " " ? TakeAsync(product) : Task.CompletedTask;
+
+    private void TakeText()
+    {
+        if (picker?.Typed.Trim() is { Length: > 0 } text)
+        {
+            MudDialog.Close(DialogResult.Ok(text));
+        }
+        else
+        {
+            error = "Önce ürünün adını yazın.";
+        }
+    }
+}

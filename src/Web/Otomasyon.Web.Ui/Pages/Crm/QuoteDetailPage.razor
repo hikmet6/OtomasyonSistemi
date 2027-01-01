@@ -1,0 +1,141 @@
+@page "/teklifler/{Id:guid}"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CrmPermissions.QuotesView)]
+@inject ICrmClient Client
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* Teklif: who it is for and until when, the lines with their alternatives, the totals per currency and what happened to it. *@
+<PageTitle>@(detail is null ? "Teklif" : $"Teklif {detail.Code}")</PageTitle>
+
+<AuthorizeView Context="auth">
+    @if (detail is { } from && auth.User.HasPermission(PartiesPermissions.PartiesView))
+    {
+        <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="@CrmTexts.CardAddress(from.PartyId)" Class="mb-2">Cari kartı</MudButton>
+    }
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    }
+    @if (detail is null && error is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+
+    @if (detail is { } quote)
+    {
+        var revision = quote.Current;
+        <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+            <MudText Typo="Typo.h4" Class="doc-code">@quote.Code</MudText>
+            <MudChip T="string" Size="Size.Small" Color="@CrmTexts.ColorOf(quote.Status)">@CrmTexts.StatusOf(quote.Status)</MudChip>
+            @if (quote.Expired && quote.Status != QuoteStatus.Expired)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Error">@CrmTexts.StatusOf(QuoteStatus.Expired)</MudChip>
+            }
+            <MudSpacer />
+            @if (revision.SentAt is null && quote.CloseKind is null && auth.User.HasPermission(CrmPermissions.QuotesManage))
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.Edit" Href="@CrmTexts.QuoteEditAddress(quote.Id)">Düzenle</MudButton>
+            }
+        </MudStack>
+
+        <MudPaper Outlined="true" Class="pa-3 mb-4">
+            <MudGrid Spacing="2">
+                <MudItem xs="12" md="5"><MudText Typo="Typo.caption">Müşteri</MudText><MudText Class="crm-text">@quote.PartyTitle</MudText></MudItem>
+                <MudItem xs="12" sm="4" md="3"><MudText Typo="Typo.caption">İlgili kişi</MudText><MudText Class="crm-text">@(revision.ContactName ?? "—")</MudText></MudItem>
+                <MudItem xs="6" sm="4" md="2"><MudText Typo="Typo.caption">Tarih</MudText><MudText>@OperationTexts.Date(revision.QuoteDate)</MudText></MudItem>
+                <MudItem xs="6" sm="4" md="2"><MudText Typo="Typo.caption">Geçerlilik</MudText><MudText>@OperationTexts.Date(revision.ValidUntil)</MudText></MudItem>
+                @if (revision.Subject is { } subject)
+                {
+                    <MudItem xs="12"><MudText Typo="Typo.caption">Konu</MudText><MudText Class="crm-text">@subject</MudText></MudItem>
+                }
+            </MudGrid>
+        </MudPaper>
+
+        <MudText Typo="Typo.h6" Class="mb-1">Kalemler</MudText>
+        @if (revision.Lines.Count == 0)
+        {
+            <MudText Class="mb-4">Bu teklifte henüz satır yok.</MudText>
+        }
+        else
+        {
+            <QuoteLinesTable Lines="revision.Lines" />
+            <QuoteTotals Totals="QuoteMath.TotalsOf(revision.Lines)" InfoRateUsd="revision.InfoRateUsd" InfoRateEur="revision.InfoRateEur"
+                         Uncounted="revision.Lines.Count(l => l.NetPrice is null)" />
+        }
+
+        @if (new[] { ("Ödeme", revision.PaymentTerms), ("Teslim", revision.DeliveryTerms), ("Notlar", revision.Notes), ("İç not (müşteri görmez)", revision.InternalNote) }
+            .Where(t => t.Item2 is not null).ToList() is { Count: > 0 } terms)
+        {
+            <MudPaper Outlined="true" Class="pa-3 my-4">
+                <MudGrid Spacing="2">
+                    @foreach (var (label, text) in terms)
+                    {
+                        <MudItem xs="12" md="6"><MudText Typo="Typo.caption">@label</MudText><MudText Class="crm-text crm-lines">@text</MudText></MudItem>
+                    }
+                </MudGrid>
+            </MudPaper>
+        }
+
+        <MudText Typo="Typo.h6" Class="mt-4 mb-1">Geçmiş</MudText>
+        <ul class="quote-history">
+            @foreach (var happened in quote.Events.OrderByDescending(e => e.At))
+            {
+                <li>
+                    <span class="mud-text-secondary">@OperationTexts.Time(happened.At)</span> @CrmTexts.EventOf(happened.Kind)@(happened.ByName is { } who ? $" · {who}" : string.Empty)
+                    @if (happened.Note is { Length: > 0 } note)
+                    {
+                        <div class="crm-text crm-lines">@note</div>
+                    }
+                </li>
+            }
+        </ul>
+    }
+</AuthorizeView>
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private readonly DocumentAnswers answers = new();
+    private QuoteDetail? detail;
+    private Guid? asked;
+    private string? error;
+    private LiveRefresher? live;
+    private bool disposed;
+
+    protected override void OnInitialized() => live = new LiveRefresher(
+        Live, [LiveTopic.Quotes], signal => CrmLive.Concerns(signal, Id), () => InvokeAsync(async () =>
+        {
+            await LoadAsync(quiet: true);
+            StateHasChanged();
+        }));
+
+    public void Dispose()
+    {
+        disposed = true;
+        live?.Dispose();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (asked != Id)
+        {
+            (asked, detail, error) = (Id, null, null);
+            await LoadAsync();
+        }
+    }
+
+    /// <summary>A failed <paramref name="quiet"/> read keeps the quote that is shown.</summary>
+    private async Task LoadAsync(bool quiet = false)
+    {
+        var (id, read) = (Id, answers.Ask());
+        var result = await Client.GetQuoteAsync(id);
+        if (disposed || id != Id || !answers.Takes(read, result.Succeeded) || (quiet && !result.Succeeded && detail is not null))
+        {
+            return;
+        }
+
+        (detail, error) = (result.Value ?? detail, result.Succeeded ? null : result.ErrorText);
+    }
+}

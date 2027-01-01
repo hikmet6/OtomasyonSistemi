@@ -22,7 +22,7 @@
     [Parameter]
     public EventCallback<PartyListItem?> ValueChanged { get; set; }
 
-    /// <summary><see cref="PartyRoles.Customer"/> or <see cref="PartyRoles.Supplier"/>; null for <see cref="PartyRoles.Recorded"/> (a report filter).</summary>
+    /// <summary><see cref="PartyRoles.Customer"/>, <see cref="PartyRoles.Supplier"/> or <see cref="PartyRoles.Quotable"/>; null for <see cref="PartyRoles.Recorded"/> (a report filter).</summary>
     [Parameter, EditorRequired]
     public string? Role { get; set; } = PartyRoles.Customer;
 
@@ -41,6 +41,8 @@
 
     private string Helper => Role == PartyRoles.Supplier
         ? $"Tedarikçi adı yazdıkça cari listesi açılır (en az {PartySearch.MinLength} karakter)."
+        : Role == PartyRoles.Quotable
+        ? $"Müşteri ya da aday müşteri adı yazdıkça cari listesi açılır (en az {PartySearch.MinLength} karakter)."
         : Role != PartyRoles.Customer
         ? $"Cari adı yazdıkça cari listesi açılır (en az {PartySearch.MinLength} karakter)."
         : $"Müşteri adı yazdıkça cari listesi açılır (en az {PartySearch.MinLength} karakter).";

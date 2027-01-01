@@ -1,0 +1,158 @@
+@* One row of the quote editor: a main line, or an alternative under it, which has the main line's quantity and unit. The same
+   boxes stand in the columns of the grid on a wide page and in a card with their labels on a narrow one (app.css, .quote-row). *@
+<div class="@(IsMain ? "quote-row" : "quote-row quote-row-alternative")" role="group" aria-label="@(IsMain ? $"Satır {Number}" : $"Satır {Number}, alternatif")">
+    <div class="quote-no">@(IsMain ? Number : "Alt.")</div>
+    <div class="quote-code">
+        @if (Offer.ProductId is null)
+        {
+            <MudTextField T="string" Value="Offer.Code" ValueChanged="text => SetAsync(() => Offer.Code = text)" Label="Kod" MaxLength="QuoteLimits.Code" ShrinkLabel="true"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Error="@Wrong("code")" ErrorText="@Offer.ErrorOf("code")" />
+        }
+        else
+        {
+            <span class="doc-code">@Offer.Code</span>
+            @if (Offer.CardIsPassive)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined" Class="quote-passive" title="Bu stok kartı pasif; teklife yazılabilir.">Pasif</MudChip>
+            }
+            @if (Offer.ErrorOf("productId") is { } refused)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Error" Class="quote-card-error">@refused</MudText>
+            }
+        }
+    </div>
+    <div class="quote-text">
+        <MudTextField T="string" Value="Offer.Description" ValueChanged="text => SetAsync(() => Offer.Description = text)" Label="Açıklama" MaxLength="QuoteLimits.Description" ShrinkLabel="true"
+                      Lines="1" Sizing="InputSizing.Auto" AutoFocus="@(Focus && string.IsNullOrEmpty(Offer.Description))"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Error="@Wrong("description")" ErrorText="@Offer.ErrorOf("description")" />
+    </div>
+    <div class="quote-brand">
+        @if (Offer.ProductId is null)
+        {
+            <MudTextField T="string" Value="Offer.BrandName" ValueChanged="text => SetAsync(() => Offer.BrandName = text)" Label="Marka" MaxLength="QuoteLimits.Name" ShrinkLabel="true"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Error="@Wrong("brandName")" ErrorText="@Offer.ErrorOf("brandName")" />
+        }
+        else
+        {
+            @Offer.BrandName
+        }
+    </div>
+    @if (IsMain)
+    {
+        <div class="quote-quantity">
+            <NumberBox Value="Line.Quantity" ValueChanged="count => SetAsync(() => Line.Quantity = count)" Label="Miktar" Min="0" HideSpinButtons="true" Format="0.######" ShrinkLabel="true"
+                       AutoFocus="@(Focus && !string.IsNullOrEmpty(Offer.Description))" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       Error="@Wrong("quantity")" ErrorText="@Offer.ErrorOf("quantity")" Validation="@FieldMessage.Keep(() => Offer.ErrorOf("quantity"))" />
+        </div>
+        <div class="quote-unit">
+            <MudSelect T="Guid?" Value="Line.UnitId" ValueChanged="SetUnitAsync" Label="Birim" ShrinkLabel="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Error="@Wrong("unitId")" ErrorText="@Offer.ErrorOf("unitId")">
+                @foreach (var unit in UnitChoices)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)unit.Id)">@unit.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </div>
+    }
+    else
+    {
+        <div class="quote-quantity quote-same">@(Line.Quantity is { } same ? SearchNames.Number(same) : "—")</div>
+        <div class="quote-unit quote-same">@Line.UnitName</div>
+    }
+    <div class="quote-list">
+        <NumberBox Value="Offer.ListPrice" ValueChanged="price => SetAsync(() => Offer.SetListPrice(price))" Label="Liste fiyatı" Min="0" HideSpinButtons="true" Format="@PriceFormat" ShrinkLabel="true"
+                   Variant="Variant.Outlined" Margin="Margin.Dense"
+                   Error="@Wrong("listPrice")" ErrorText="@Offer.ErrorOf("listPrice")" Validation="@FieldMessage.Keep(() => Offer.ErrorOf("listPrice"))" />
+    </div>
+    <div class="quote-discount">
+        <NumberBox Value="Offer.DiscountPercent" ValueChanged="percent => SetAsync(() => Offer.SetDiscount(percent))" Label="İsk. %" HideSpinButtons="true" Format="0.######" DotIsDecimal="true" ShrinkLabel="true"
+                   Variant="Variant.Outlined" Margin="Margin.Dense"
+                   Error="@Wrong("discountPercent")" ErrorText="@Offer.ErrorOf("discountPercent")" Validation="@FieldMessage.Keep(() => Offer.ErrorOf("discountPercent"))" />
+    </div>
+    <div class="quote-net">
+        <NumberBox Value="Offer.NetPrice" ValueChanged="price => SetAsync(() => Offer.SetNetPrice(price))" Label="Net fiyat" Min="0" HideSpinButtons="true" Format="@PriceFormat" ShrinkLabel="true"
+                   Variant="Variant.Outlined" Margin="Margin.Dense"
+                   Error="@Wrong("netPrice")" ErrorText="@Offer.ErrorOf("netPrice")" Validation="@FieldMessage.Keep(() => Offer.ErrorOf("netPrice"))" />
+    </div>
+    <div class="quote-currency">
+        <MudSelect T="string" Value="Offer.Currency" ValueChanged="code => SetAsync(() => Offer.Currency = code!)" Label="Döviz" ShrinkLabel="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Error="@Wrong("currency")" ErrorText="@Offer.ErrorOf("currency")">
+            @foreach (var currency in QuoteMath.Currencies)
+            {
+                <MudSelectItem T="string" Value="currency">@currency</MudSelectItem>
+            }
+        </MudSelect>
+    </div>
+    <div class="quote-vat">
+        <NumberBox Value="Offer.VatRate" ValueChanged="rate => SetAsync(() => Offer.VatRate = rate)" Label="KDV %" HideSpinButtons="true" Format="0.######" DotIsDecimal="true" ShrinkLabel="true"
+                   Variant="Variant.Outlined" Margin="Margin.Dense"
+                   Error="@Wrong("vatRate")" ErrorText="@Offer.ErrorOf("vatRate")" Validation="@FieldMessage.Keep(() => Offer.ErrorOf("vatRate"))" />
+    </div>
+    <div class="quote-amount">
+        <span class="quote-amount-label">Tutar</span>
+        <span>@(Offer.Amount(Line.Quantity) is { } amount ? CrmTexts.Money(amount, Offer.Currency) : "—")</span>
+    </div>
+    <div class="quote-delivery">
+        <MudTextField T="string" Value="Offer.DeliveryNote" ValueChanged="text => SetAsync(() => Offer.DeliveryNote = text)" Label="Teslim" MaxLength="QuoteLimits.DeliveryNote" ShrinkLabel="true"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Error="@Wrong("deliveryNote")" ErrorText="@Offer.ErrorOf("deliveryNote")" />
+    </div>
+    <div class="quote-menu">
+        <MudMenu Icon="@Icons.Material.Filled.MoreVert" Dense="true" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
+                 aria-label="@(IsMain ? $"Satır {Number} işlemleri" : $"Satır {Number} alternatifinin işlemleri")">
+            @Menu
+        </MudMenu>
+    </div>
+</div>
+
+@code {
+    private const string PriceFormat = "0.00##";
+
+    [Parameter, EditorRequired]
+    public QuoteLineModel Line { get; set; } = null!;
+
+    /// <summary>What this row edits: the line itself, or one of its alternatives.</summary>
+    [Parameter, EditorRequired]
+    public QuoteOfferModel Offer { get; set; } = null!;
+
+    /// <summary>The number of the main line.</summary>
+    [Parameter, EditorRequired]
+    public string Number { get; set; } = string.Empty;
+
+    /// <summary>The units a line of free text may be in.</summary>
+    [Parameter]
+    public IReadOnlyList<QuoteUnit> Units { get; set; } = [];
+
+    /// <summary>The boxes write into the line, which the page does not notice by itself: its totals would stay.</summary>
+    [Parameter, EditorRequired]
+    public EventCallback Changed { get; set; }
+
+    /// <summary>The row was just added: the user goes on typing in it.</summary>
+    [Parameter]
+    public bool Focus { get; set; }
+
+    [Parameter]
+    public RenderFragment? Menu { get; set; }
+
+    private bool IsMain => ReferenceEquals(Offer, Line);
+
+    /// <summary>The units of the card; the one on the line stays among them while the card is unread or no longer has it.</summary>
+    private IEnumerable<QuoteUnit> UnitChoices
+    {
+        get
+        {
+            var units = Line.ProductId is null ? Units : Line.Card?.Units ?? [];
+            return Line.UnitId is { } chosen && units.All(u => u.Id != chosen) ? units.Append(new QuoteUnit(chosen, Line.UnitName ?? string.Empty, 1m)) : units;
+        }
+    }
+
+    private bool Wrong(string field) => Offer.ErrorOf(field) is not null;
+
+    private Task SetAsync(Action change)
+    {
+        change();
+        return Changed.InvokeAsync();
+    }
+
+    private Task SetUnitAsync(Guid? id) =>
+        UnitChoices.FirstOrDefault(u => u.Id == id) is { } unit && id != Line.UnitId ? SetAsync(() => Line.SetUnit(unit)) : Task.CompletedTask;
+}

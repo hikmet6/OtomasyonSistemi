@@ -36,7 +36,7 @@ public sealed partial class UnreadNumberTests
             .Where(t => t.IsInterface && t.Name.EndsWith("Client", StringComparison.Ordinal))
             .SelectMany(t => t.GetMethods()).Select(m => m.Name)
             .Where(n => !Reads().IsMatch(n)).Distinct().ToList();
-        var write = new Regex($@"await (Client|Counts|Operations|Stock|Orders|Picking|Putaway|Receipts|Transfers)\.({string.Join('|', writes)})\(");
+        var write = new Regex($@"await (Client|Counts|Operations|Stock|Orders|Picking|Putaway|Receipts|Transfers|Crm)\.({string.Join('|', writes)})\(");
 
         List<string> guarded = [], open = [];
         foreach (var file in RepoFiles.UiPages().Where(f => Boxes().IsMatch(File.ReadAllText(f)) && !IsTransferStep(File.ReadAllText(f))))
@@ -50,7 +50,7 @@ public sealed partial class UnreadNumberTests
         }
 
         Assert.Empty(open);
-        Assert.True(guarded.Select(g => g.Split(':')[0]).Distinct().Count() >= 24, string.Join('\n', guarded));
+        Assert.True(guarded.Select(g => g.Split(':')[0]).Distinct().Count() >= 25, string.Join('\n', guarded));
     }
 
     /// <summary>
@@ -61,7 +61,7 @@ public sealed partial class UnreadNumberTests
     public void Every_page_with_a_decimal_box_knows_the_unread_numbers()
     {
         // CountsPage has a shelf box only, and starts no count without a shelf.
-        string[] parts = ["CountsPage.razor", "LinePriceFields.razor", "PickChoice.razor", "PutBackFields.razor", "QuantityField.razor"];
+        string[] parts = ["CountsPage.razor", "LinePriceFields.razor", "PickChoice.razor", "PutBackFields.razor", "QuantityField.razor", "QuoteLineRow.razor"];
         var unaware = RepoFiles.UiPages()
             .Where(f => File.ReadAllText(f) is var text && Boxes().IsMatch(text) && !text.Contains("Unread.", StringComparison.Ordinal)
                 && !IsTransferStep(text) && !text.Contains("@inherits ReportListPage<", StringComparison.Ordinal))

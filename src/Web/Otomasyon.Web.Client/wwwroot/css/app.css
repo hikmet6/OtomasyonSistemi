@@ -958,3 +958,460 @@ code {
         flex: 1 1 100%;
     }
 }
+
+/* Teklif: the lines are laid out by the width they have, not by the screen's, because the menu beside them opens and closes.
+   Narrow: a card per line with the labels at the boxes. Wide enough for every column: one row under the column names. */
+.quote-pick,
+.quote-add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 4px 8px;
+}
+
+.quote-pick > :first-child,
+.quote-add-box {
+    flex: 1 1 200px;
+    min-width: 0;
+}
+
+.quote-pick-new.mud-button-root {
+    min-height: 44px;
+    margin-top: 6px;
+    white-space: nowrap;
+}
+
+.quote-add {
+    margin: 8px 0 16px;
+}
+
+.quote-add .quote-pick-new.mud-button-root {
+    margin-top: 4px;
+}
+
+.quote-lines {
+    container-type: inline-size;
+}
+
+.quote-lines input,
+.quote-lines textarea {
+    font-size: 16px;
+}
+
+.quote-right {
+    text-align: right;
+}
+
+.quote-row {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-areas:
+        "no code code code menu menu"
+        "text text text text text text"
+        "brand brand brand brand brand brand"
+        "quantity quantity quantity unit unit unit"
+        "list list discount discount net net"
+        "currency currency vat vat delivery delivery"
+        "amount amount amount amount amount amount";
+    gap: 4px 8px;
+    align-items: start;
+}
+
+.quote-head {
+    display: none;
+}
+
+.quote-group {
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: var(--mud-default-borderradius);
+    background-color: var(--mud-palette-surface);
+    padding: 8px;
+    margin-bottom: 8px;
+}
+
+.quote-row-alternative {
+    margin-top: 8px;
+    padding: 8px 0 0 10px;
+    border-top: 1px solid var(--mud-palette-lines-default);
+    border-left: 3px solid var(--mud-palette-lines-inputs);
+}
+
+.quote-no { grid-area: no; font-weight: 600; }
+.quote-code { grid-area: code; }
+.quote-text { grid-area: text; }
+.quote-brand { grid-area: brand; }
+.quote-quantity { grid-area: quantity; }
+.quote-unit { grid-area: unit; }
+.quote-list { grid-area: list; }
+.quote-discount { grid-area: discount; }
+.quote-net { grid-area: net; }
+.quote-currency { grid-area: currency; }
+.quote-vat { grid-area: vat; }
+.quote-amount { grid-area: amount; }
+.quote-delivery { grid-area: delivery; }
+.quote-menu { grid-area: menu; justify-self: end; }
+
+.quote-row > div {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.quote-row > .quote-no,
+.quote-row > .quote-code {
+    align-self: center;
+}
+
+.quote-same,
+.quote-row-alternative .quote-amount {
+    color: var(--mud-palette-text-secondary);
+}
+
+.quote-amount {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-weight: 600;
+}
+
+.quote-row-alternative .quote-amount {
+    font-weight: 400;
+}
+
+.quote-quantity input,
+.quote-list input,
+.quote-discount input,
+.quote-net input,
+.quote-vat input {
+    text-align: right;
+}
+
+@container (max-width: 999.98px) {
+    .quote-quantity.quote-same {
+        grid-column: 1 / 3;
+    }
+
+    .quote-unit.quote-same {
+        grid-column: 3 / -1;
+    }
+}
+
+@container (min-width: 1000px) {
+    .quote-row {
+        grid-template-columns:
+            22px 86px minmax(130px, 1fr) minmax(56px, 76px) 62px 74px 82px 50px 82px 64px 46px 106px 84px 32px;
+        grid-template-areas: "no code text brand quantity unit list discount net currency vat amount delivery menu";
+        gap: 0 5px;
+    }
+
+    .quote-head {
+        display: grid;
+        padding: 0 5px 4px;
+        font-size: 0.8125rem;
+        font-weight: 600;
+        color: var(--mud-palette-text-secondary);
+        align-items: end;
+    }
+
+    /* The column names say it; the label stays for a screen reader. */
+    .quote-row .mud-input-label {
+        clip-path: inset(50%);
+    }
+
+    .quote-row .mud-input-outlined-border legend {
+        display: none;
+    }
+
+    .quote-row .mud-input-outlined-border {
+        top: 0;
+    }
+
+    .quote-row .mud-input-control {
+        margin: 0;
+    }
+
+    .quote-row input.mud-input-slot,
+    .quote-row textarea.mud-input-slot,
+    .quote-row div.mud-input-slot {
+        font-size: 0.875rem;
+        padding: 8px 6px !important;
+    }
+
+    .quote-group {
+        border-width: 0 0 1px;
+        border-radius: 0;
+        background-color: transparent;
+        padding: 4px 5px;
+        margin-bottom: 0;
+    }
+
+    /* The arrow leaves the narrow box to the unit and the currency. */
+    .quote-row .mud-select .mud-input-adornment-end {
+        margin: 0;
+        width: 16px;
+    }
+
+    .quote-row .mud-select .mud-input-adornment-end .mud-icon-root {
+        margin-left: -4px;
+        font-size: 1.25rem;
+    }
+
+    .quote-row .mud-select .mud-input {
+        padding-right: 2px;
+    }
+
+    .quote-row .mud-select div.mud-input-slot {
+        padding-right: 0 !important;
+    }
+
+    .quote-row > .quote-code:has(.mud-input-control) {
+        align-self: start;
+    }
+
+    .quote-row > .quote-no,
+    .quote-row > .quote-code:not(:has(.mud-input-control)),
+    .quote-row > .quote-brand:not(:has(.mud-input-control)),
+    .quote-row > .quote-same,
+    .quote-row > .quote-amount {
+        align-self: start;
+        padding-top: 8px;
+        font-size: 0.875rem;
+    }
+
+    .quote-row-alternative {
+        margin-top: 4px;
+        padding: 0;
+        border: 0;
+    }
+
+    .quote-row-alternative > .quote-no {
+        font-weight: 400;
+        font-size: 0.75rem;
+        margin-right: -6px;
+    }
+
+    .quote-amount {
+        justify-content: flex-end;
+        text-align: right;
+    }
+
+    .quote-amount-label {
+        display: none;
+    }
+
+    .quote-quantity.quote-same {
+        text-align: right;
+        padding-right: 6px;
+    }
+
+    /* A message is wider than its column: it takes the room beside it. */
+    .quote-row .mud-input-helper-text {
+        width: max-content;
+        flex-shrink: 0;
+        max-width: 220px;
+        margin: 2px 0 0;
+    }
+
+    .quote-row .mud-input-control,
+    .quote-row .mud-input-control-helper-container {
+        overflow: visible;
+    }
+
+    .quote-net .mud-input-control-helper-container,
+    .quote-currency .mud-input-control-helper-container,
+    .quote-vat .mud-input-control-helper-container,
+    .quote-delivery .mud-input-control-helper-container {
+        display: flex;
+        justify-content: flex-end;
+    }
+}
+
+/* The quote to read. */
+.quote-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+}
+
+.quote-table thead {
+    display: none;
+}
+
+.quote-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 20px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.quote-table tr.quote-other {
+    margin-left: 12px;
+    padding-left: 10px;
+    border-left: 3px solid var(--mud-palette-lines-inputs);
+}
+
+.quote-t-no,
+.quote-t-amount {
+    font-weight: 600;
+}
+
+.quote-other .quote-t-no,
+.quote-other .quote-t-amount {
+    font-weight: 400;
+}
+
+.quote-other td {
+    color: var(--mud-palette-text-secondary);
+}
+
+.quote-other .quote-t-text {
+    color: var(--mud-palette-text-primary);
+}
+
+@container (max-width: 859.98px) {
+    .quote-table td {
+        order: 1;
+        flex: 1 1 40%;
+    }
+
+    .quote-table .quote-t-no {
+        order: 0;
+        flex: none;
+        margin-right: -12px;
+    }
+
+    .quote-table .quote-t-code {
+        order: 0;
+        flex: 1 1 0;
+    }
+
+    .quote-table .quote-t-amount {
+        order: 0;
+        flex: none;
+    }
+
+    .quote-table .quote-t-text {
+        flex-basis: 100%;
+    }
+
+    .quote-table td[data-label] {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    .quote-table td[data-label]::before {
+        content: attr(data-label);
+        color: var(--mud-palette-text-secondary);
+    }
+
+    .quote-table td.quote-t-none,
+    .quote-t-brand:empty {
+        display: none;
+    }
+}
+
+@container (min-width: 860px) {
+    .quote-table thead {
+        display: table-header-group;
+    }
+
+    .quote-table tr,
+    .quote-table tr.quote-other {
+        display: table-row;
+    }
+
+    .quote-table th,
+    .quote-table td {
+        padding: 8px 6px;
+        text-align: left;
+        vertical-align: top;
+        border-bottom: 1px solid var(--mud-palette-lines-default);
+    }
+
+    .quote-table th {
+        font-weight: 600;
+        color: var(--mud-palette-text-secondary);
+        white-space: nowrap;
+    }
+
+    .quote-table .quote-right {
+        text-align: right;
+        white-space: nowrap;
+    }
+}
+
+.quote-totals {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 16px 40px;
+    margin-top: 8px;
+}
+
+.quote-total {
+    border-collapse: collapse;
+    min-width: 260px;
+}
+
+.quote-total th {
+    text-align: left;
+    font-weight: 400;
+    color: var(--mud-palette-text-secondary);
+    padding: 3px 24px 3px 0;
+}
+
+.quote-total td {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.quote-grand th,
+.quote-grand td {
+    border-top: 1px solid var(--mud-palette-lines-inputs);
+    padding-top: 6px;
+    font-weight: 600;
+    font-size: 1.0625rem;
+    color: var(--mud-palette-text-primary);
+}
+
+.quote-equivalent {
+    text-align: right;
+    margin-top: 8px;
+}
+
+.quote-bar {
+    align-items: center;
+    margin-top: 16px;
+}
+
+.quote-bar-total {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+@media (max-width: 600px) {
+    .quote-total {
+        width: 100%;
+    }
+
+    .quote-bar-total {
+        flex-basis: 100%;
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+    }
+}
+
+.quote-history {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 0.875rem;
+}
+
+.quote-history li {
+    padding: 4px 0;
+}

@@ -1,0 +1,559 @@
+@page "/teklifler/yeni"
+@page "/teklifler/{Id:guid}/duzenle"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CrmPermissions.QuotesView)]
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CrmPermissions.QuotesManage)]
+@inject ICrmClient Crm
+@inject IPartiesClient Parties
+@inject ISearchClient Search
+@inject ICatalogClient Catalog
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+@inject UnreadNumbers Unread
+@inject TimeProvider Clock
+@implements IDisposable
+
+@* Teklif yaz / düzenle: the head, the lines with their alternatives, the totals per currency. The whole draft is saved at once;
+   nothing is written before "Kaydet". *@
+<PageTitle>@Title</PageTitle>
+<UnsavedLock Unsaved="Unsaved" MayLeave="MayLeaveAsync" />
+
+<MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="@BackAddress" Class="mb-2">@BackText</MudButton>
+<MudText Typo="Typo.h4" Class="mb-3">@Title</MudText>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-2">
+        <div class="d-flex flex-wrap align-center" style="gap: 8px">
+            <span>@error</span>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" Class="touch-target" OnClick="OpenAsync">Yeniden dene</MudButton>
+        </div>
+    </MudAlert>
+}
+else if (draft is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+
+@if (draft is { } form)
+{
+    @* While the form is on its way nothing in it can be changed: the page goes on to what was sent. *@
+    <div inert="@busy">
+        <MudPaper Outlined="true" Class="pa-3 mb-4">
+            <MudGrid Spacing="2">
+                <MudItem xs="12" md="7">
+                    <div class="quote-pick">
+                        <PartyPicker Role="@PartyRoles.Quotable" Label="Müşteri" Value="form.Party" ValueChanged="PartyChosenAsync" Disabled="!mayChangeParty" Error="@form.ErrorOf("partyId")" />
+                        @if (mayChangeParty && mayAddParty)
+                        {
+                            <MudButton Variant="Variant.Outlined" Class="quote-pick-new" StartIcon="@Icons.Material.Filled.Add" OnClick="NewCandidateAsync">Yeni aday</MudButton>
+                        }
+                    </div>
+                </MudItem>
+                <MudItem xs="12" md="5">
+                    @if (seesContacts)
+                    {
+                        <div class="quote-pick">
+                            <MudSelect T="Guid?" Value="form.ContactId" ValueChanged="ChooseContact" Label="İlgili kişi" ShrinkLabel="true" Disabled="form.Party is null"
+                                       HelperText="@contactsNotRead" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                       Error="@(form.ErrorOf("contactId") is not null)" ErrorText="@form.ErrorOf("contactId")">
+                                <MudSelectItem T="Guid?" Value="@((Guid?)null)">Seçilmedi</MudSelectItem>
+                                @foreach (var (id, name) in ContactChoices(form))
+                                {
+                                    <MudSelectItem T="Guid?" Value="@((Guid?)id)">@name</MudSelectItem>
+                                }
+                            </MudSelect>
+                            @if (mayAddContact && form.Party is { } party)
+                            {
+                                <MudButton Variant="Variant.Outlined" Class="quote-pick-new" StartIcon="@Icons.Material.Filled.Add" OnClick="() => NewContactAsync(party.Id)">Yeni kişi</MudButton>
+                            }
+                        </div>
+                    }
+                    else if (form.ContactName is { } person)
+                    {
+                        <MudTextField T="string" Value="person" Label="İlgili kişi" ReadOnly="true" Disabled="true" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    }
+                </MudItem>
+                <MudItem xs="6" sm="4" lg="2">
+                    <MudDatePicker Date="form.QuoteDate" DateChanged="form.SetQuoteDate" Label="Tarih" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(form.ErrorOf("quoteDate") is not null)" ErrorText="@form.ErrorOf("quoteDate")" />
+                </MudItem>
+                <MudItem xs="6" sm="4" lg="2">
+                    <MudDatePicker Date="form.ValidUntil" DateChanged="form.SetValidUntil" Label="Geçerlilik" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true"
+                                   Variant="Variant.Outlined" Margin="Margin.Dense" Error="@(form.ErrorOf("validUntil") is not null)" ErrorText="@form.ErrorOf("validUntil")" />
+                </MudItem>
+                <MudItem xs="12" lg="8">
+                    <MudTextField T="string" @bind-Value="form.Subject" Label="Konu" MaxLength="QuoteLimits.Subject" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Error="@(form.ErrorOf("subject") is not null)" ErrorText="@form.ErrorOf("subject")" />
+                </MudItem>
+            </MudGrid>
+
+            <MudButton Variant="Variant.Text" Class="touch-target mt-1" EndIcon="@(termsOpen ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
+                       OnClick="FoldTermsAsync" aria-expanded="@(termsOpen ? "true" : "false")">Koşullar, notlar ve kurlar</MudButton>
+            @if (!termsOpen && TermsText(form) is { Length: > 0 } summary)
+            {
+                <MudText Typo="Typo.caption" Class="d-block px-2 crm-text">@summary</MudText>
+            }
+            <MudCollapse Expanded="termsOpen">
+                <MudGrid Spacing="2" Class="pt-2">
+                    <MudItem xs="12" md="6">
+                        <MudTextField T="string" @bind-Value="form.PaymentTerms" Label="Ödeme" MaxLength="QuoteLimits.Terms" Lines="1" Sizing="InputSizing.Auto" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      Error="@(form.ErrorOf("paymentTerms") is not null)" ErrorText="@form.ErrorOf("paymentTerms")" />
+                    </MudItem>
+                    <MudItem xs="12" md="6">
+                        <MudTextField T="string" @bind-Value="form.DeliveryTerms" Label="Teslim" MaxLength="QuoteLimits.Terms" Lines="1" Sizing="InputSizing.Auto" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      Error="@(form.ErrorOf("deliveryTerms") is not null)" ErrorText="@form.ErrorOf("deliveryTerms")" />
+                    </MudItem>
+                    <MudItem xs="12" md="6">
+                        <MudTextField T="string" @bind-Value="form.Notes" Label="Notlar" MaxLength="QuoteLimits.Notes" Lines="2" Sizing="InputSizing.Auto" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      HelperText="Müşteri görür." Error="@(form.ErrorOf("notes") is not null)" ErrorText="@form.ErrorOf("notes")" />
+                    </MudItem>
+                    <MudItem xs="12" md="6">
+                        <MudTextField T="string" @bind-Value="form.InternalNote" Label="İç not" MaxLength="QuoteLimits.Notes" Lines="2" Sizing="InputSizing.Auto" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                      HelperText="Müşteri görmez." Error="@(form.ErrorOf("internalNote") is not null)" ErrorText="@form.ErrorOf("internalNote")" />
+                    </MudItem>
+                    <MudItem xs="6" md="3">
+                        <NumberBox @bind-Value="form.InfoRateUsd" Label="USD kuru (bilgi)" DotIsDecimal="true" Min="0" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   Error="@(form.ErrorOf("infoRateUsd") is not null)" ErrorText="@form.ErrorOf("infoRateUsd")" Validation="@FieldMessage.Keep(() => form.ErrorOf("infoRateUsd"))" />
+                    </MudItem>
+                    <MudItem xs="6" md="3">
+                        <NumberBox @bind-Value="form.InfoRateEur" Label="EUR kuru (bilgi)" DotIsDecimal="true" Min="0" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   Error="@(form.ErrorOf("infoRateEur") is not null)" ErrorText="@form.ErrorOf("infoRateEur")" Validation="@FieldMessage.Keep(() => form.ErrorOf("infoRateEur"))" />
+                    </MudItem>
+                    <MudItem xs="12" md="6" Class="d-flex align-center">
+                        <MudText Typo="Typo.caption">Kurlar yalnız TL karşılığını göstermek içindir; siparişe geçmez.</MudText>
+                    </MudItem>
+                </MudGrid>
+            </MudCollapse>
+        </MudPaper>
+
+        <MudText Typo="Typo.h6" Class="mb-1">Kalemler</MudText>
+        <div class="quote-lines">
+            @if (form.Lines.Count > 0)
+            {
+                <div class="quote-row quote-head" aria-hidden="true">
+                    <div>#</div><div>Kod</div><div>Açıklama</div><div>Marka</div><div class="quote-right">Miktar</div><div>Birim</div><div class="quote-right">Liste fiyatı</div>
+                    <div class="quote-right">İsk. %</div><div class="quote-right">Net fiyat</div><div>Döviz</div><div class="quote-right">KDV %</div><div class="quote-right">Tutar</div><div>Teslim</div><div></div>
+                </div>
+            }
+            @for (var i = 0; i < form.Lines.Count; i++)
+            {
+                var (line, number) = (form.Lines[i], (i + 1).ToString(OperationTexts.Turkish));
+                <div class="quote-group" @key="line">
+                    <QuoteLineRow Line="line" Offer="line" Number="@number" Units="cards.Units" Changed="StateHasChanged" Focus="ReferenceEquals(added, line)">
+                        <Menu>
+                            <MudMenuItem Icon="@Icons.Material.Filled.CompareArrows" Disabled="form.IsFull" OnClick="() => OpenAlternatives(line)">Alternatif ekle</MudMenuItem>
+                            <MudMenuItem Icon="@Icons.Material.Filled.ArrowUpward" Disabled="ReferenceEquals(form.Lines[0], line)" OnClick="() => QuoteDraftModel.Move(form.Lines, line, -1)">Yukarı taşı</MudMenuItem>
+                            <MudMenuItem Icon="@Icons.Material.Filled.ArrowDownward" Disabled="ReferenceEquals(form.Lines[^1], line)" OnClick="() => QuoteDraftModel.Move(form.Lines, line, 1)">Aşağı taşı</MudMenuItem>
+                            <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" OnClick="() => form.Lines.Remove(line)">@(line.Alternatives.Count == 0 ? "Satırı sil" : "Satırı alternatifleriyle sil")</MudMenuItem>
+                        </Menu>
+                    </QuoteLineRow>
+                    @foreach (var other in line.Alternatives)
+                    {
+                        <QuoteLineRow @key="other" Line="line" Offer="other" Number="@number" Changed="StateHasChanged">
+                            <Menu>
+                                <MudMenuItem Icon="@Icons.Material.Filled.ArrowUpward" Disabled="ReferenceEquals(line.Alternatives[0], other)" OnClick="() => QuoteDraftModel.Move(line.Alternatives, other, -1)">Yukarı taşı</MudMenuItem>
+                                <MudMenuItem Icon="@Icons.Material.Filled.ArrowDownward" Disabled="ReferenceEquals(line.Alternatives[^1], other)" OnClick="() => QuoteDraftModel.Move(line.Alternatives, other, 1)">Aşağı taşı</MudMenuItem>
+                                <MudMenuItem Icon="@Icons.Material.Filled.Delete" IconColor="Color.Error" OnClick="() => line.Alternatives.Remove(other)">Alternatifi sil</MudMenuItem>
+                            </Menu>
+                        </QuoteLineRow>
+                    }
+                </div>
+            }
+        </div>
+
+        @if (form.IsFull)
+        {
+            <MudText Typo="Typo.body2" Class="my-2">Bir teklifte alternatifler dahil en çok @QuoteLimits.Lines satır olabilir.</MudText>
+        }
+        else
+        {
+            <div class="quote-add">
+                <div class="quote-add-box">
+                    <ProductPicker @key="pickers" @ref="picker" Picked="AddCardAsync" Placeholder="Ürün ekle: kod, ad ya da barkod" />
+                    @if (reading)
+                    {
+                        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+                    }
+                    @if (notAdded is not null)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Error">@notAdded</MudText>
+                    }
+                </div>
+                <MudButton Variant="Variant.Outlined" Class="quote-pick-new" StartIcon="@Icons.Material.Filled.Add" OnClick="AddText"
+                           title="Kartı olmayan bir ürün için; kutuda yazan ad satıra geçer.">Serbest satır</MudButton>
+            </div>
+        }
+
+        <QuoteTotals Totals="form.Totals" InfoRateUsd="form.InfoRateUsd" InfoRateEur="form.InfoRateEur" Uncounted="form.Uncounted" />
+    </div>
+
+    <div class="count-bar quote-bar">
+        <BarSaid Any="@(refusals.Count > 0)">
+            @foreach (var message in refusals)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mb-1">@message</MudAlert>
+            }
+        </BarSaid>
+        <div class="quote-bar-total">
+            <span class="mud-text-secondary">Genel toplam</span>
+            <b>@(form.Totals.Count == 0 ? "—" : string.Join(" + ", form.Totals.Select(t => CrmTexts.Money(t.Grand, t.Currency))))</b>
+        </div>
+        @if (mayReopen)
+        {
+            <MudButton Variant="Variant.Outlined" Class="op-action" Disabled="busy" OnClick="ReopenAsync">Teklifi yeniden aç</MudButton>
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" Disabled="busy" OnClick="SaveAsync">@(busy ? "Kaydediliyor…" : "Kaydet")</MudButton>
+    </div>
+}
+
+@code {
+    /// <summary>The boxes of the head that show a message of their own.</summary>
+    private static readonly string[] headBoxes =
+        ["partyId", "contactId", "quoteDate", "validUntil", "subject", "paymentTerms", "deliveryTerms", "notes", "internalNote", "infoRateUsd", "infoRateEur"];
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    /// <summary>The quote whose draft is edited; null writes a new one.</summary>
+    [Parameter]
+    public Guid? Id { get; set; }
+
+    /// <summary>The customer a new quote starts with, from the company card.</summary>
+    [SupplyParameterFromQuery(Name = "cari")]
+    public Guid? Cari { get; set; }
+
+    private readonly LatestRead opens = new();
+    private readonly LatestRead contactReads = new();
+    private readonly IdempotencyKeyHolder keys = new();
+    private QuoteCards cards = null!;
+    private QuoteDraftModel? draft;
+    private (Guid? Id, Guid? Cari)? shown;
+    private IReadOnlyList<ContactInfo> contacts = [];
+    private ProductPicker? picker;
+    private QuoteLineModel? added;
+
+    /// <summary>The form as it was opened, to know what nobody saved yet.</summary>
+    private string opened = string.Empty;
+
+    /// <summary>A sent form whose answer never came: the draft may already say it.</summary>
+    private string? lost;
+
+    private byte[]? version;
+    private string? code;
+    private string? error;
+    private string? contactsNotRead;
+    private string? notAdded;
+    private IReadOnlyList<string> refusals = [];
+    private int pickers;
+    private bool seesContacts;
+    private bool mayAddContact;
+    private bool mayAddParty;
+    private bool mayChangeParty = true;
+    private bool mayReopen;
+    private bool termsOpen;
+    private bool reading;
+    private bool busy;
+    private bool saved;
+    private bool disposed;
+
+    private string Title => Id is null ? "Yeni teklif" : code is null ? "Teklifi düzenle" : $"{code} · Düzenle";
+
+    private string BackAddress => Id is { } quote ? CrmTexts.QuoteAddress(quote) : Cari is { } party ? CrmTexts.CardAddress(party) : "/cari-kartlar";
+
+    private string BackText => Id is not null ? code ?? "Teklif" : Cari is not null ? "Cari kartı" : "Cari Kartlar";
+
+    private bool Unsaved => !saved && draft is { } form && (Fingerprint(form) != opened || Unread.Any(null));
+
+    private string Fingerprint(QuoteDraftModel form) => IdempotencyKeyHolder.Fingerprint(form.ToRequest(seesContacts));
+
+    public void Dispose() => disposed = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (shown != (Id, Cari))
+        {
+            shown = (Id, Cari);
+            await OpenAsync();
+        }
+    }
+
+    /// <summary>The page was left, or shows another quote by now: a late answer changes nothing and says nothing.</summary>
+    private bool Left(int turn) => disposed || !opens.IsLatest(turn);
+
+    private async Task OpenAsync()
+    {
+        var turn = opens.Start();
+        contactReads.Start();
+        var user = (await AuthState).User;
+        (seesContacts, mayAddContact, mayAddParty) = (user.HasPermission(CrmPermissions.ContactsView),
+            user.HasPermission(CrmPermissions.ContactsManage) && user.HasPermission(CrmPermissions.ContactsView), user.HasPermission(PartiesPermissions.PartiesManage));
+        (draft, error, lost, version, code, contacts, contactsNotRead, notAdded, added) = (null, null, null, null, null, [], null, null, null);
+        (refusals, mayReopen, saved, busy, reading, mayChangeParty) = ([], false, false, false, false, true);
+        var (id, cari) = (Id, Cari);
+
+        var lists = new QuoteCards(Search, Catalog);
+        var (listTask, defaultsTask) = (lists.LoadAsync(), Crm.GetQuoteDefaultsAsync());
+        var quoteTask = id is { } wanted ? Crm.GetQuoteAsync(wanted) : null;
+        var partyTask = id is null && cari is { } asked ? Parties.GetAsync(asked) : null;
+        var (list, defaults) = (await listTask, await defaultsTask);
+        var (quote, party) = (quoteTask is null ? null : await quoteTask, partyTask is null ? null : await partyTask);
+        if (Left(turn))
+        {
+            return;
+        }
+
+        if (new ApiResult?[] { quote, party, list, defaults }.FirstOrDefault(r => r is { Succeeded: false }) is { } failed)
+        {
+            error = failed.ErrorText;
+            return;
+        }
+
+        if (quote?.Value is { } existing && (existing.Current.SentAt is not null || existing.CloseKind is not null))
+        {
+            Navigation.NavigateTo(CrmTexts.QuoteAddress(existing.Id), replace: true);
+            return;
+        }
+
+        cards = lists;
+        var form = quote?.Value is { } stored ? new QuoteDraftModel(stored, defaults.Value!.VatRate)
+            : new QuoteDraftModel(defaults.Value!, IstanbulTime.DayOf(Clock.GetUtcNow()));
+        if (quote?.Value is { } read)
+        {
+            (version, code, mayChangeParty) = (read.Current.RowVersion, read.Code, read.CanChangeParty);
+        }
+
+        if (party?.Value is { } card)
+        {
+            form.SetParty(Listed(card));
+        }
+
+        (draft, opened) = (form, Fingerprint(form));
+        StateHasChanged();
+        await Task.WhenAll(ReadContactsAsync(), IntroduceCardsAsync(form, turn));
+    }
+
+    private async Task IntroduceCardsAsync(QuoteDraftModel form, int turn)
+    {
+        await cards.IntroduceAsync([.. form.Offers]);
+        if (!Left(turn))
+        {
+            StateHasChanged();
+        }
+    }
+
+    private static PartyListItem Listed(PartySummary card) =>
+        new(card.Id, card.Code, card.Title, card.Kind, card.IsCustomer, card.IsSupplier, card.IsActive, IsCandidate: card.IsCandidate);
+
+    private Task PartyChosenAsync(PartyListItem? party)
+    {
+        draft!.SetParty(party);
+        return ReadContactsAsync();
+    }
+
+    private async Task ReadContactsAsync()
+    {
+        var turn = contactReads.Start();
+        (contacts, contactsNotRead) = ([], null);
+        if (!seesContacts || draft?.Party is not { } party)
+        {
+            return;
+        }
+
+        var result = await Crm.GetContactsAsync(party.Id);
+        if (!disposed && contactReads.IsLatest(turn))
+        {
+            (contacts, contactsNotRead) = (result.Value ?? [], result.Succeeded ? null : $"İlgili kişiler okunamadı: {result.ErrorText}");
+        }
+    }
+
+    /// <summary>The active persons, and the one on the quote whatever became of them since.</summary>
+    private IEnumerable<(Guid Id, string Name)> ContactChoices(QuoteDraftModel form)
+    {
+        var active = contacts.Where(c => c.IsActive).Select(c => (c.Id, c.Role is { Length: > 0 } role ? $"{c.FullName} ({role})" : c.FullName));
+        return form.ContactId is { } chosen && !contacts.Any(c => c.IsActive && c.Id == chosen) ? active.Prepend((chosen, form.ContactName ?? "—")) : active;
+    }
+
+    private void ChooseContact(Guid? id)
+    {
+        if (id != draft!.ContactId)
+        {
+            draft.SetContact(id, contacts.FirstOrDefault(c => c.Id == id)?.FullName);
+        }
+    }
+
+    private async Task NewCandidateAsync()
+    {
+        var turn = opens.Current;
+        var dialog = await Dialogs.ShowAsync<PartyFormDialog>(
+            "Yeni aday müşteri", new DialogParameters { [nameof(PartyFormDialog.StartsAs)] = PartyFormDialog.CustomerSide.Candidate },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dialog.Result is { Canceled: false, Data: PartySummary made } && !Left(turn))
+        {
+            await PartyChosenAsync(Listed(made));
+        }
+    }
+
+    private async Task NewContactAsync(Guid party)
+    {
+        var turn = opens.Current;
+        var dialog = await Dialogs.ShowAsync<ContactFormDialog>(
+            "Yeni ilgili kişi", new DialogParameters { [nameof(ContactFormDialog.PartyId)] = party }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dialog.Result is { Canceled: false, Data: ContactInfo made } && !Left(turn) && draft?.Party?.Id == party)
+        {
+            draft.SetContact(made.Id, made.FullName);
+            await ReadContactsAsync();
+        }
+    }
+
+    private async Task AddCardAsync(Guid product)
+    {
+        var turn = opens.Current;
+        (reading, notAdded) = (true, null);
+        var card = await cards.ReadAsync(product);
+        if (Left(turn))
+        {
+            return;
+        }
+
+        reading = false;
+        if (card.Value is { } read)
+        {
+            added = draft!.IsFull ? added : draft.Add(read);
+        }
+        else
+        {
+            notAdded = $"Ürün eklenemedi: {card.ErrorText}";
+        }
+    }
+
+    /// <summary>A line of free text, with what stands in the product box: the user looked for it and found no card.</summary>
+    private void AddText()
+    {
+        added = draft!.Add(picker?.Typed.Trim() ?? string.Empty);
+        notAdded = null;
+        pickers++;
+    }
+
+    /// <summary>Not awaited: the menu it is chosen in closes only when its work is done, and would stand open behind the window.</summary>
+    private void OpenAlternatives(QuoteLineModel line) => _ = InvokeAsync(async () =>
+    {
+        await AddAlternativeAsync(line);
+        StateHasChanged();
+    });
+
+    private async Task AddAlternativeAsync(QuoteLineModel line)
+    {
+        var turn = opens.Current;
+        var dialog = await Dialogs.ShowAsync<QuoteAlternativeDialog>(
+            "Alternatif ekle", new DialogParameters { [nameof(QuoteAlternativeDialog.Line)] = line, [nameof(QuoteAlternativeDialog.Cards)] = cards },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var answer = await dialog.Result;
+        if (Left(turn) || answer is not { Canceled: false } || draft!.IsFull)
+        {
+            return;
+        }
+
+        if (answer.Data is QuoteCard card)
+        {
+            line.AddAlternative(card);
+        }
+        else if (answer.Data is string text)
+        {
+            line.AddAlternative(text);
+        }
+    }
+
+    /// <summary>A number nobody can read keeps its part open: folded away, the save could not take the user to it.</summary>
+    private async Task FoldTermsAsync()
+    {
+        if (!termsOpen || !await Unread.StopAsync(null))
+        {
+            termsOpen = !termsOpen;
+        }
+    }
+
+    private static string TermsText(QuoteDraftModel form) => string.Join(" · ", new[]
+    {
+        form.PaymentTerms is { Length: > 0 } payment ? $"Ödeme: {payment}" : null,
+        form.DeliveryTerms is { Length: > 0 } delivery ? $"Teslim: {delivery}" : null,
+        form.Notes is { Length: > 0 } ? "not var" : null,
+        form.InternalNote is { Length: > 0 } ? "iç not var" : null,
+    }.OfType<string>());
+
+    private async Task SaveAsync()
+    {
+        if (await Unread.StopAsync(null) || busy || draft is not { } form)
+        {
+            return;
+        }
+
+        (refusals, mayReopen) = ([], false);
+        var complete = form.Check();
+        termsOpen |= form.HasErrorInTerms;
+        if (!complete)
+        {
+            refusals = [form.WrongLines is { Count: > 0 } lines ? $"Kaydedilmedi; düzeltilecek yer: {string.Join(", ", lines)}." : "Kaydedilmedi; işaretli alanları düzeltin."];
+            return;
+        }
+
+        if (picker?.Typed.Trim() is { Length: > 0 } waiting)
+        {
+            refusals = [$"Ürün kutusundaki “{waiting}” teklife eklenmedi. Listeden seçin, serbest satır yapın ya da kutuyu boşaltın."];
+            return;
+        }
+
+        busy = true;
+        var turn = opens.Current;
+        var request = form.ToRequest(seesContacts);
+        var result = Id is { } id
+            ? await Crm.SaveQuoteDraftAsync(id, request with { RowVersion = version })
+            : await Crm.CreateQuoteAsync(request with { IdempotencyKey = keys.KeyFor(request) });
+        if (Id is { } edited && lost is { } before && result is { Succeeded: false, NoAnswer: false, Fields.Count: 0 } && !Left(turn))
+        {
+            // The save whose answer was lost may be what the draft says by now: then nobody else changed it.
+            var stored = await Crm.GetQuoteAsync(edited);
+            if (stored.Value is { CloseKind: null, Current: { SentAt: null } current } quote && Fingerprint(new QuoteDraftModel(quote, null)) == before)
+            {
+                version = current.RowVersion;
+                result = IdempotencyKeyHolder.Fingerprint(request) == before ? stored : await Crm.SaveQuoteDraftAsync(edited, request with { RowVersion = version });
+            }
+        }
+
+        if (Left(turn))
+        {
+            return;
+        }
+
+        busy = false;
+        if (result.Value is { } done)
+        {
+            keys.Succeeded();
+            saved = true;
+            Snackbar.Add($"{done.Code} kaydedildi.", Severity.Success);
+            Navigation.NavigateTo(CrmTexts.QuoteAddress(done.Id));
+            return;
+        }
+
+        lost = result.NoAnswer ? IdempotencyKeyHolder.Fingerprint(request) : lost;
+        mayReopen = Id is not null && !result.NoAnswer && result.Fields.Count == 0;
+        var others = form.Place(result, headBoxes);
+        termsOpen |= form.HasErrorInTerms;
+        refusals = others.Count > 0 ? others
+            : [form.WrongLines is { Count: > 0 } wrong ? $"Kaydedilmedi; düzeltilecek yer: {string.Join(", ", wrong)}." : "Kaydedilmedi; işaretli alanları düzeltin."];
+    }
+
+    /// <summary>The draft as somebody else left it: what was typed here goes, so it is asked first.</summary>
+    private async Task ReopenAsync()
+    {
+        var turn = opens.Current;
+        if (await Dialogs.ShowMessageBoxAsync(
+                "Teklifi yeniden aç", "Teklifin son hali açılır; burada yazdıklarınız silinir.", yesText: "Yeniden aç", cancelText: "Vazgeç") == true && !Left(turn))
+        {
+            await OpenAsync();
+        }
+    }
+
+    private async Task<bool> MayLeaveAsync() => !Unsaved || await Dialogs.ShowMessageBoxAsync(
+        "Kaydedilmemiş teklif", "Teklifte kaydedilmemiş değişiklikler var; devam ederseniz silinirler.", yesText: "Kaydetmeden çık", cancelText: "Vazgeç") == true;
+}

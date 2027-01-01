@@ -68,6 +68,10 @@
     [Parameter]
     public PartySummary? Party { get; set; }
 
+    /// <summary>What a new card starts as; a quote may be given to a candidate.</summary>
+    [Parameter]
+    public CustomerSide StartsAs { get; set; } = CustomerSide.Customer;
+
     private MudForm form = default!;
     private bool busy;
     private string? error;
@@ -97,7 +101,11 @@
 
     protected override void OnInitialized()
     {
-        if (Party is not null)
+        if (Party is null)
+        {
+            side = StartsAs;
+        }
+        else
         {
             title = Party.Title;
             kind = Party.Kind;
@@ -126,14 +134,14 @@
             title.Trim(), kind, Blank(taxNumber), Blank(taxOffice), Blank(phone), Blank(email), Blank(address),
             side == CustomerSide.Customer, isSupplier, isActive, Party?.RowVersion, side == CustomerSide.Candidate);
 
-        ApiResult result = Party is null
+        var result = Party is null
             ? await Client.CreateAsync(request)
             : await Client.UpdateAsync(Party.Id, request);
         busy = false;
 
         if (result.Succeeded)
         {
-            MudDialog.Close(DialogResult.Ok(true));
+            MudDialog.Close(DialogResult.Ok(result.Value));
         }
         else
         {

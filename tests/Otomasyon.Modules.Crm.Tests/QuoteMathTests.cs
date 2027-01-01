@@ -209,6 +209,13 @@ public sealed class QuoteMathTests
     }
 
     [Theory]
+    [InlineData("12.5", "1", "10", "125")]
+    [InlineData("125", "10", "1", "12.5")]
+    [InlineData("10", "3", "1", "3.3333")]
+    public void A_price_in_another_unit_of_the_card(string price, string from, string to, string expected) =>
+        Assert.Equal(N(expected), QuoteMath.PerUnit(N(price), N(from), N(to)));
+
+    [Theory]
     [InlineData("0.000001", true)]
     [InlineData("999999", true)]
     [InlineData("0", false)]

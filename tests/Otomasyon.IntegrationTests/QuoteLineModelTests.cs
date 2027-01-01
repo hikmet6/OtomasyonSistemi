@@ -1,0 +1,173 @@
+using Otomasyon.Modules.Crm.Contracts;
+using Otomasyon.Web.Ui.Crm;
+using Otomasyon.Web.Ui.Identity;
+
+namespace Otomasyon.IntegrationTests;
+
+/// <summary>What typing does to a line of a quote (CRM-04), and where the messages of a refused save go.</summary>
+public sealed class QuoteLineModelTests
+{
+    private static readonly QuoteUnit Piece = new(Guid.NewGuid(), "Adet", 1m);
+    private static readonly QuoteUnit Box = new(Guid.NewGuid(), "Kutu", 10m);
+    private static readonly QuoteCard Card = new(Guid.NewGuid(), "RLM-1", "6204 2RS", "SKF", true, [Piece, Box], 100m, "USD");
+
+    [Fact]
+    public void The_percent_and_the_net_price_follow_each_other_and_a_changed_list_price_keeps_the_percent()
+    {
+        var line = QuoteLineModel.Of(Card, "TRY", 20m);
+        Assert.Equal((100m, null, 100m, "USD", Piece.Id), (line.ListPrice, line.DiscountPercent, line.NetPrice, line.Currency, line.UnitId));
+
+        line.SetDiscount(15m);
+        Assert.Equal(85m, line.NetPrice);
+        line.SetNetPrice(80m);
+        Assert.Equal((20m, 80m), (line.DiscountPercent, line.NetPrice));
+        line.SetListPrice(200m);
+        Assert.Equal((20m, 160m), (line.DiscountPercent, line.NetPrice));
+        line.SetDiscount(null);
+        Assert.Equal(200m, line.NetPrice);
+        line.SetListPrice(null);
+        Assert.Equal((null, 200m), (line.DiscountPercent, line.NetPrice));
+    }
+
+    [Fact]
+    public void A_net_price_typed_first_stands_when_the_list_price_comes()
+    {
+        var line = new QuoteLineModel("TRY", 20m);
+        line.SetNetPrice(75m);
+        line.SetListPrice(100m);
+        Assert.Equal((25m, 75m), (line.DiscountPercent, line.NetPrice));
+    }
+
+    [Fact]
+    public void A_net_price_above_the_list_price_is_said_at_its_box_and_counts_in_no_total()
+    {
+        var line = QuoteLineModel.Of(Card, "TRY", 20m);
+        line.SetNetPrice(120m);
+        Assert.NotNull(line.ErrorOf("netPrice"));
+        Assert.Null(line.Amount(2m));
+
+        line.SetListPrice(150m); // the price was right, the list price was not
+        Assert.Equal((20m, 120m, null), (line.DiscountPercent, line.NetPrice, line.ErrorOf("netPrice")));
+        Assert.Equal(240m, line.Amount(2m));
+    }
+
+    /// <summary>Numbers beyond every limit are refused at their box, and nothing is worked out with them.</summary>
+    [Fact]
+    public void Numbers_beyond_the_limits_overflow_nothing()
+    {
+        var line = QuoteLineModel.Of(Card, "TRY", 20m);
+        line.SetListPrice(decimal.MaxValue);
+        Assert.NotNull(line.ErrorOf("listPrice"));
+        line.SetNetPrice(decimal.MaxValue);
+        line.SetDiscount(decimal.MaxValue);
+        line.SetDiscount(decimal.MinValue);
+        line.Quantity = decimal.MaxValue;
+        line.SetUnit(Box);
+        Assert.Null(line.Amount(line.Quantity));
+    }
+
+    /// <summary>The percent of its prices gives 0,9999 back: opening and saving leaves them as they are.</summary>
+    [Fact]
+    public void A_loaded_line_is_not_worked_out_again()
+    {
+        var line = new QuoteLineModel(Stored(list: 3m, percent: 66.67m, net: 1m));
+        line.SetListPrice(3m);
+        line.SetDiscount(66.67m);
+        line.SetNetPrice(1m);
+        Assert.Equal((3m, 66.67m, 1m), (line.ListPrice, line.DiscountPercent, line.NetPrice));
+    }
+
+    [Fact]
+    public void Another_unit_takes_the_prices_along_and_keeps_the_percent()
+    {
+        var line = QuoteLineModel.Of(Card, "TRY", 20m);
+        var same = line.AddAlternative(Card with { Id = Guid.NewGuid(), ListPrice = 50m });
+        var none = line.AddAlternative(Card with { Id = Guid.NewGuid(), Units = [Piece], ListPrice = null, Currency = null });
+        var text = line.AddAlternative("Muadil");
+        Assert.Equal(("USD", 20m), (none.Currency, text.VatRate));
+        line.SetDiscount(10m);
+        text.SetNetPrice(40m);
+
+        line.SetUnit(Box);
+        Assert.Equal((1000m, 10m, 900m), (line.ListPrice, line.DiscountPercent, line.NetPrice));
+        Assert.Equal((500m, 40m), (same.ListPrice, text.NetPrice));
+        Assert.Contains("Kutu", none.ErrorOf("productId")!, StringComparison.Ordinal);
+
+        line.SetUnit(Piece);
+        Assert.Equal((100m, 90m, null), (line.ListPrice, line.NetPrice, none.ErrorOf("productId")));
+    }
+
+    [Fact]
+    public void Messages_go_to_their_box_stay_with_a_line_that_moves_and_leave_with_the_change()
+    {
+        var form = Form();
+        var first = form.Add(Card);
+        var second = form.Add("Serbest");
+        var other = first.AddAlternative("Muadil");
+
+        var rest = form.Place(Refused(
+            ("lines[1].quantity", "Miktar yanlış."), ("lines[0].alternatives[0].netPrice", "Fiyat yanlış."), ("subject", "Konu uzun."), ("lines[0].code", "Kod yanlış."), ("lines", "Satır çok.")),
+            ["subject"]);
+        QuoteDraftModel.Move(form.Lines, second, -1);
+
+        Assert.Equal(["Satır 1: Kod yanlış.", "Satır çok."], rest); // the code of a card has no box
+        Assert.Equal(("Miktar yanlış.", "Fiyat yanlış.", "Konu uzun."), (form.Lines[0].ErrorOf("quantity"), other.ErrorOf("netPrice"), form.ErrorOf("subject")));
+        Assert.Equal(["Satır 1", "Satır 2 (alternatif)"], form.WrongLines);
+
+        second.Quantity = 5m;
+        other.SetNetPrice(3m);
+        Assert.Empty(form.WrongLines);
+    }
+
+    [Fact]
+    public void What_is_missing_is_said_before_anything_is_sent_and_a_draft_may_lack_its_price()
+    {
+        var form = new QuoteDraftModel(new QuoteDefaults(30, 20m, null, null), new DateOnly(2027, 1, 1));
+        var line = form.Add(string.Empty);
+        line.VatRate = null;
+
+        Assert.False(form.Check());
+        Assert.NotNull(form.ErrorOf("partyId"));
+        Assert.All(["description", "quantity", "unitId", "vatRate"], f => Assert.NotNull(line.ErrorOf(f)));
+        Assert.Null(line.ErrorOf("netPrice"));
+        Assert.Equal(1, form.Uncounted);
+    }
+
+    [Fact]
+    public void The_last_valid_day_follows_the_date_until_it_is_chosen()
+    {
+        var form = Form();
+        Assert.Equal(new DateTime(2027, 1, 31), form.ValidUntil);
+        form.SetQuoteDate(new DateTime(2027, 2, 1));
+        Assert.Equal(new DateTime(2027, 3, 3), form.ValidUntil);
+        form.SetValidUntil(new DateTime(2027, 2, 10));
+        form.SetQuoteDate(new DateTime(2027, 2, 5));
+        Assert.Equal(new DateTime(2027, 2, 10), form.ValidUntil);
+    }
+
+    [Fact]
+    public void Alternatives_are_in_no_total_and_currencies_stay_apart()
+    {
+        var form = Form();
+        var dollars = form.Add(Card);
+        dollars.Quantity = 2m;
+        dollars.AddAlternative(Card).SetNetPrice(1m);
+        var text = form.Add("Kargo");
+        Assert.Equal("USD", text.Currency); // of the line above
+        (text.Currency, text.Quantity) = ("TRY", 1m);
+        text.SetNetPrice(50m);
+
+        Assert.Equal([("TRY", 60m), ("USD", 240m)], form.Totals.Select(t => (t.Currency, t.Grand)).Order());
+    }
+
+    private static QuoteDraftModel Form() => new(new QuoteDefaults(30, 20m, null, null), new DateOnly(2027, 1, 1));
+
+    private static ApiResult Refused(params (string Field, string Message)[] fields) => new()
+    {
+        Errors = [.. fields.Select(f => f.Message)],
+        Fields = fields.ToDictionary(f => f.Field, f => (IReadOnlyList<string>)[f.Message]),
+    };
+
+    private static QuoteLineInfo Stored(decimal? list, decimal? percent, decimal? net) => new(
+        Guid.NewGuid(), Card.Id, Card.Code, "6204", "SKF", 1.000m, Piece.Id, "Adet", list, percent, net, "TRY", 20m, null, null, false, []);
+}

@@ -1,0 +1,80 @@
+@* The lines of a quote to read: each with its alternatives under it. A table on a wide page, a short card per line on a narrow
+   one (app.css, .quote-table). Columns nobody filled are left out. *@
+<div class="quote-lines mb-2">
+    <table class="quote-table">
+        <thead>
+            <tr>
+                <th scope="col">#</th>
+                <th scope="col">Kod</th>
+                <th scope="col">Açıklama</th>
+                <th scope="col">Marka</th>
+                <th scope="col" class="quote-right">Miktar</th>
+                @if (anyList)
+                {
+                    <th scope="col" class="quote-right">Liste fiyatı</th>
+                    <th scope="col" class="quote-right">İsk. %</th>
+                }
+                <th scope="col" class="quote-right">Net fiyat</th>
+                <th scope="col" class="quote-right">KDV %</th>
+                <th scope="col" class="quote-right">Tutar</th>
+                @if (anyDelivery)
+                {
+                    <th scope="col">Teslim</th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @for (var i = 0; i < Lines.Count; i++)
+            {
+                var (line, number) = (Lines[i], i + 1);
+                @Row(line, number.ToString(OperationTexts.Turkish), false)
+                @foreach (var other in line.Alternatives)
+                {
+                    @Row(other, "Alt.", true)
+                }
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<QuoteLineInfo> Lines { get; set; } = [];
+
+    private bool anyList;
+    private bool anyDelivery;
+
+    protected override void OnParametersSet()
+    {
+        var all = Lines.SelectMany(l => l.Alternatives.Prepend(l)).ToList();
+        (anyList, anyDelivery) = (all.Any(l => l.ListPrice is not null), all.Any(l => l.DeliveryNote is not null));
+    }
+
+    private static string Price(decimal? price, string currency) => price is { } known ? $"{OperationTexts.Price(known)} {OperationTexts.CurrencySymbol(currency)}" : "—";
+
+    private RenderFragment Row(QuoteLineInfo line, string number, bool alternative) => @<tr class="@(alternative ? "quote-other" : null)">
+        <td class="quote-t-no">@number</td>
+        <td class="quote-t-code">
+            <span class="doc-code">@line.Code</span>
+            @if (line.CardIsPassive)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined" title="Bu stok kartı pasif.">Pasif</MudChip>
+            }
+        </td>
+        <td class="quote-t-text crm-text">@line.Description</td>
+        <td class="quote-t-brand">@line.BrandName</td>
+        <td class="quote-t-quantity quote-right">@SearchNames.Number(line.Quantity) @line.UnitName</td>
+        @if (anyList)
+        {
+            <td class="@(line.ListPrice is null ? "quote-t-list quote-right quote-t-none" : "quote-t-list quote-right")" data-label="Liste">@Price(line.ListPrice, line.Currency)</td>
+            <td class="@(line.DiscountPercent is null or 0m ? "quote-t-discount quote-right quote-t-none" : "quote-t-discount quote-right")" data-label="İsk. %">@(line.DiscountPercent is { } percent and not 0m ? percent.ToString("0.##", OperationTexts.Turkish) : "—")</td>
+        }
+        <td class="quote-t-net quote-right" data-label="Net">@Price(line.NetPrice, line.Currency)</td>
+        <td class="quote-t-vat quote-right" data-label="KDV %">@line.VatRate.ToString("0.##", OperationTexts.Turkish)</td>
+        <td class="quote-t-amount quote-right">@(line.NetPrice is { } net ? CrmTexts.Money(QuoteMath.LineAmount(line.Quantity, net), line.Currency) : "—")</td>
+        @if (anyDelivery)
+        {
+            <td class="@(line.DeliveryNote is null ? "quote-t-delivery quote-t-none" : "quote-t-delivery")" data-label="Teslim">@line.DeliveryNote</td>
+        }
+    </tr>;
+}

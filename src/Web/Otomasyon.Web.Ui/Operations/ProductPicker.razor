@@ -97,6 +97,10 @@ else
     [Parameter]
     public EventCallback<ProductStockForm?> ValueChanged { get; set; }
 
+    /// <summary>For a page that reads the card itself and needs no stock (a quote): it is given the chosen card's id, and the box is empty again.</summary>
+    [Parameter]
+    public EventCallback<Guid> Picked { get; set; }
+
     /// <summary>The location of the form: the list shows the available stock there.</summary>
     [Parameter]
     public Guid? BranchId { get; set; }
@@ -217,6 +221,13 @@ else
     private async Task PickAsync(Guid productId)
     {
         Cancel();
+        if (Picked.HasDelegate)
+        {
+            (cards, text, message) = ([], string.Empty, null);
+            await Picked.InvokeAsync(productId);
+            return;
+        }
+
         busy = true;
         var form = await Operations.GetFormAsync(productId);
         busy = false;

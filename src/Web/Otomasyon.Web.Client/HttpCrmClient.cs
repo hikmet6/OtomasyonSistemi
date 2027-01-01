@@ -29,6 +29,17 @@ internal sealed class HttpCrmClient(HttpClient http) : ICrmClient
     public Task<ApiResult> DeleteActivityAsync(Guid partyId, Guid activityId, DeleteActivityRequest request) =>
         api.SendAsync(HttpMethod.Delete, $"{Activities(partyId)}/{activityId}", request);
 
+    public Task<ApiResult<QuoteDetail>> GetQuoteAsync(Guid id) => api.GetAsync<QuoteDetail>($"{Quotes}/{id}", notFound: "Teklif bulunamadı.");
+
+    public Task<ApiResult<QuoteDefaults>> GetQuoteDefaultsAsync() => api.GetAsync<QuoteDefaults>($"{Quotes}/defaults");
+
+    public Task<ApiResult<QuoteDetail>> CreateQuoteAsync(SaveQuoteRequest request) => api.SendAsync<QuoteDetail>(HttpMethod.Post, Quotes, request);
+
+    public Task<ApiResult<QuoteDetail>> SaveQuoteDraftAsync(Guid id, SaveQuoteRequest request) =>
+        api.SendAsync<QuoteDetail>(HttpMethod.Put, $"{Quotes}/{id}/draft", request);
+
+    private const string Quotes = "api/quotes";
+
     private static string Contacts(Guid partyId) => $"api/crm/parties/{partyId}/contacts";
 
     private static string Activities(Guid partyId) => $"api/crm/parties/{partyId}/activities";

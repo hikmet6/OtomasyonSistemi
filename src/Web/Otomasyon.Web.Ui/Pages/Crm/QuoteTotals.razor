@@ -1,0 +1,54 @@
+@* The totals of a quote, one block per currency: they are never added to each other. *@
+<div class="quote-totals">
+    @foreach (var total in Totals)
+    {
+        <table class="quote-total" aria-label="@($"Toplam, {OperationTexts.CurrencySymbol(total.Currency)}")">
+            <tbody>
+                <tr><th scope="row">Ara toplam</th><td>@CrmTexts.Money(total.Gross, total.Currency)</td></tr>
+                @if (total.Discount != 0m)
+                {
+                    <tr><th scope="row">İskonto</th><td>−@CrmTexts.Money(total.Discount, total.Currency)</td></tr>
+                }
+                <tr><th scope="row">KDV matrahı</th><td>@CrmTexts.Money(total.Base, total.Currency)</td></tr>
+                @foreach (var vat in total.Vat)
+                {
+                    <tr><th scope="row">KDV @CrmTexts.Percent(vat.Rate)</th><td>@CrmTexts.Money(vat.Amount, total.Currency)</td></tr>
+                }
+                <tr class="quote-grand"><th scope="row">Genel toplam</th><td>@CrmTexts.Money(total.Grand, total.Currency)</td></tr>
+            </tbody>
+        </table>
+    }
+</div>
+@if (Equivalent is { } lira)
+{
+    <div class="quote-equivalent">
+        <MudText Typo="Typo.body2">TL karşılığı: <b>@CrmTexts.Money(lira.Amount, "TRY")</b></MudText>
+        <MudText Typo="Typo.caption">@CrmTexts.TlEquivalentNote(lira)</MudText>
+    </div>
+}
+@if (Uncounted > 0)
+{
+    <div class="quote-equivalent">
+        <MudText Typo="Typo.caption">@Uncounted satır toplama girmedi: miktarı, net fiyatı ya da KDV oranı eksik veya yanlış.</MudText>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<QuoteCurrencyTotal> Totals { get; set; } = [];
+
+    [Parameter]
+    public decimal? InfoRateUsd { get; set; }
+
+    [Parameter]
+    public decimal? InfoRateEur { get; set; }
+
+    /// <summary>The main lines that are in no total.</summary>
+    [Parameter]
+    public int Uncounted { get; set; }
+
+    private QuoteTlEquivalent? Equivalent => QuoteMath.TlEquivalent(Totals, Usable(InfoRateUsd), Usable(InfoRateEur));
+
+    /// <summary>A rate that was typed wrong is not calculated with.</summary>
+    private static decimal? Usable(decimal? rate) => rate is { } typed && QuoteMath.IsRate(typed) ? rate : null;
+}

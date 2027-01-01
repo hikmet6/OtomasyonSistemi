@@ -4,7 +4,7 @@ using Otomasyon.Web.Ui.Operations;
 
 namespace Otomasyon.Web.Ui.Crm;
 
-/// <summary>Turkish texts of the company card's contact persons and activities.</summary>
+/// <summary>Turkish texts of the company card's contact persons and activities, and of the quotes.</summary>
 public static class CrmTexts
 {
     /// <summary>Under every free text about a person or a company (KVKK).</summary>
@@ -12,6 +12,57 @@ public static class CrmTexts
 
     /// <summary>The one place that writes the address of a company card.</summary>
     public static string CardAddress(Guid partyId) => $"/cari-kartlar/{partyId}";
+
+    /// <summary>The one place that writes the address of a quote.</summary>
+    public static string QuoteAddress(Guid quoteId) => $"/teklifler/{quoteId}";
+
+    public static string QuoteEditAddress(Guid quoteId) => $"{QuoteAddress(quoteId)}/duzenle";
+
+    public static string StatusOf(QuoteStatus status) => status switch
+    {
+        QuoteStatus.Draft => "Taslak",
+        QuoteStatus.Sent => "Gönderildi",
+        QuoteStatus.Expired => "Süresi doldu",
+        QuoteStatus.PartlyOrdered => "Kısmen siparişe döndü",
+        QuoteStatus.Ordered => "Siparişe döndü",
+        QuoteStatus.Lost => "Kaybedildi",
+        QuoteStatus.Closed => "Kapatıldı",
+        _ => string.Empty,
+    };
+
+    public static string EventOf(QuoteEventKind kind) => kind switch
+    {
+        QuoteEventKind.Created => "Oluşturuldu",
+        QuoteEventKind.Sent => "Gönderildi",
+        QuoteEventKind.RevisionOpened => "Revizyon açıldı",
+        QuoteEventKind.RevisionDiscarded => "Revizyon taslağı silindi",
+        QuoteEventKind.Closed => "Kapatıldı",
+        QuoteEventKind.Reopened => "Yeniden açıldı",
+        QuoteEventKind.CardTied => "Satıra stok kartı bağlandı",
+        QuoteEventKind.Ordered => "Siparişe döndü",
+        _ => string.Empty,
+    };
+
+    public static Color ColorOf(QuoteStatus status) => status switch
+    {
+        QuoteStatus.Sent => Color.Info,
+        QuoteStatus.Expired or QuoteStatus.Lost => Color.Error,
+        QuoteStatus.PartlyOrdered => Color.Warning,
+        QuoteStatus.Ordered => Color.Success,
+        _ => Color.Default,
+    };
+
+    /// <summary>"1.234,50 TL": an amount, always with two decimals.</summary>
+    public static string Money(decimal amount, string currency) =>
+        $"{amount.ToString("#,##0.00", OperationTexts.Turkish)} {OperationTexts.CurrencySymbol(currency)}";
+
+    /// <summary>"%20", "%12,5".</summary>
+    public static string Percent(decimal percent) => $"%{percent.ToString("0.##", OperationTexts.Turkish)}";
+
+    /// <summary>What is said under a TL equivalent, with the rates it was made with.</summary>
+    public static string TlEquivalentNote(QuoteTlEquivalent equivalent) =>
+        $"{string.Join(", ", equivalent.Rates.Select(r => $"1 {r.Currency} = {r.Rate.ToString("0.00####", OperationTexts.Turkish)} TL"))}; "
+        + "bilgi amaçlıdır; bağlayıcı kur fatura günündeki kurdur.";
 
     public static string KindOf(ActivityKind kind) => kind switch
     {

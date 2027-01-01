@@ -57,6 +57,9 @@ public static class QuoteMath
     public static decimal Discount(decimal listPrice, decimal netPrice) =>
         listPrice == 0m ? 0m : Round((listPrice - netPrice) * 100m / listPrice, PercentDecimals);
 
+    /// <summary>A price per one unit of a card as the price per another; each factor says how many base units its unit is.</summary>
+    public static decimal PerUnit(decimal price, decimal fromFactor, decimal toFactor) => Round(price * toFactor / fromFactor, PriceDecimals);
+
     /// <summary>
     /// The discount a line is stored with. One left empty beside a list price is the percent of the two prices, so that the line says
     /// what the totals say. <see cref="CheckPrice"/> takes the triple whichever of its equations held.

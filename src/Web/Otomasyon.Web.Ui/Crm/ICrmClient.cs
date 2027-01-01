@@ -24,4 +24,16 @@ public interface ICrmClient
     Task<ApiResult<ActivityInfo>> UpdateActivityAsync(Guid partyId, Guid activityId, SaveActivityRequest request);
 
     Task<ApiResult> DeleteActivityAsync(Guid partyId, Guid activityId, DeleteActivityRequest request);
+
+    /// <summary>A quote with its current revision.</summary>
+    Task<ApiResult<QuoteDetail>> GetQuoteAsync(Guid id);
+
+    /// <summary>What a new quote starts with.</summary>
+    Task<ApiResult<QuoteDefaults>> GetQuoteDefaultsAsync();
+
+    /// <summary>The same form under the same key answers the quote it made before.</summary>
+    Task<ApiResult<QuoteDetail>> CreateQuoteAsync(SaveQuoteRequest request);
+
+    /// <summary>Replaces what the open draft says; refused when it changed since the version in the request.</summary>
+    Task<ApiResult<QuoteDetail>> SaveQuoteDraftAsync(Guid id, SaveQuoteRequest request);
 }
