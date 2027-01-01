@@ -313,6 +313,21 @@ public sealed class MenuTests
         Assert.Empty(Themed.CutOff(view.Menu));
     });
 
+    /// <summary>A row that goes on below is cut by the edge itself and not a little above it. The last one does not stick to the edge.</summary>
+    [Fact]
+    public Task The_list_goes_down_to_the_edge_and_its_end_stands_clear_of_it() => ShellStage.RunAsync(async stage =>
+    {
+        var view = await OpenAllAsync(stage);
+        var list = Themed.Part<ScrollViewer>(view.Menu.Tree);
+        Assert.Equal(view.Menu.ActualHeight, LowerEdgeOf(list));
+
+        list.ScrollToEnd();
+        stage.Settle();
+        Assert.Equal(view.Menu.ActualHeight - 4, LowerEdgeOf(Screens(view)[^1]));
+
+        double LowerEdgeOf(FrameworkElement element) => element.TranslatePoint(new Point(0, element.ActualHeight), view.Menu).Y;
+    });
+
     /// <summary>The open menu of somebody who may open every screen.</summary>
     private static async Task<WorkspaceView> OpenAllAsync(ShellStage stage)
     {
