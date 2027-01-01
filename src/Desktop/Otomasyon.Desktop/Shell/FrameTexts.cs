@@ -5,12 +5,10 @@ namespace Otomasyon.Desktop.Shell;
 
 /// <summary>
 /// What the frame around the pages tells people. What the web says too stands there: the connection (<c>LiveTexts</c>), the notifications
-/// (<c>NotificationTexts</c>), the screens and their groups (<c>ScreenCatalog</c>).
+/// (<c>NotificationTexts</c>), the screens and their groups (<c>ScreenCatalog</c>); what the rest of the program says too, in <see cref="ProgramTexts"/>.
 /// </summary>
 internal static class FrameTexts
 {
-    public const string Program = "Otomasyon";
-
     public const string Menu = "Menü";
 
     public const string SearchMenu = "Menüde ara";
@@ -29,8 +27,6 @@ internal static class FrameTexts
 
     public const string SwitchUser = "Kullanıcı değiştir";
 
-    public const string Settings = "Ayarlar";
-
     public const string SignOut = "Çıkış yap";
 
     /// <summary>While the live connection is up; when it is cut the words are the web's.</summary>
@@ -41,22 +37,16 @@ internal static class FrameTexts
     /// <summary>The page keeps its place under this: it may come back, and with it what was typed.</summary>
     public const string NotResponding = "Bu sayfa yanıt vermiyor. Biraz bekleyebilirsiniz. Yeniden açarsanız kaydetmediğiniz bilgiler kaybolur.";
 
-    private const string CannotOpen = "Sayfalar açılamıyor";
-
-    public static string Version(string version) => $"Sürüm {version}";
-
     /// <summary>The button with the name of the person, for a screen reader: the name alone does not say that there is a menu behind it.</summary>
     public static string PersonMenu(string name) => $"{name}, kullanıcı menüsü";
 
     /// <summary>The card in place of a page that cannot live. The other two problems leave the page where it is.</summary>
     public static (string Title, string Text) Card(TabProblem problem) => problem switch
     {
-        TabProblem.RuntimeMissing => (CannotOpen,
-            "Program, sayfaları Microsoft Edge WebView2 Runtime ile gösterir; bu bilgisayarda o yok. Yöneticinizden kurmasını isteyin, sonra yeniden açın."),
-        TabProblem.RuntimeTooOld => (CannotOpen,
-            "Program, sayfaları Microsoft Edge WebView2 Runtime ile gösterir; bu bilgisayardaki çok eski. Yöneticinizden güncellemesini isteyin, sonra yeniden açın."),
-        TabProblem.FolderNotWritable => (CannotOpen,
-            "Program kendi klasörüne yazamıyor. Diskte boş yer olup olmadığına bakın. Yer varsa yöneticinize başvurun."),
+        // These three are what the program says at its start too, when it finds them then.
+        TabProblem.RuntimeMissing => (ProgramTexts.RuntimeMissing, ProgramTexts.RuntimeMissingText),
+        TabProblem.RuntimeTooOld => (ProgramTexts.RuntimeTooOld, ProgramTexts.RuntimeTooOldText),
+        TabProblem.FolderNotWritable => (ProgramTexts.DataFolder, ProgramTexts.BrowserFolder),
         TabProblem.NotStartedInTime => ("Sayfa zamanında açılmadı",
             "Bilgisayar çok meşgul olabilir. Biraz bekleyip yeniden açın. Yine açılmazsa programı kapatıp açın."),
         TabProblem.NotStarted => ("Sayfa açılamadı",

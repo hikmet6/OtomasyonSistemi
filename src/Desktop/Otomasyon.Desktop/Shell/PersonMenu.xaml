@@ -3,6 +3,7 @@
              x:ClassModifier="internal"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:app="clr-namespace:Otomasyon.Desktop"
              xmlns:icons="clr-namespace:MudBlazor;assembly=MudBlazor"
              xmlns:shell="clr-namespace:Otomasyon.Desktop.Shell"
              Style="{DynamicResource {x:Type ContextMenu}}">
@@ -15,7 +16,7 @@
     </MenuItem>
     <Separator x:Name="BelowDevice" />
     <MenuItem x:Name="SwitchUser" Click="OnSwitchUser" Header="{x:Static shell:FrameTexts.SwitchUser}" Icon="{x:Static icons:Icons+Material+Filled.SwitchAccount}" />
-    <MenuItem x:Name="Settings" Click="OnSettings" Header="{x:Static shell:FrameTexts.Settings}" Icon="{x:Static icons:Icons+Material+Filled.Settings}" />
+    <MenuItem x:Name="Settings" Click="OnSettings" Header="{x:Static app:ProgramTexts.Settings}" Icon="{x:Static icons:Icons+Material+Filled.Settings}" />
     <Separator />
     <MenuItem x:Name="SignOut" Click="OnSignOut" Header="{x:Static shell:FrameTexts.SignOut}" Icon="{x:Static icons:Icons+Material+Filled.Logout}" />
 

@@ -55,7 +55,7 @@ internal sealed partial class Rail : UserControl, IDisposable
         string[] words = [.. (company ?? "").Split(' ').Select(word => string.Concat(word.Where(char.IsLetterOrDigit))).Where(word => word.Length > 0)];
         return words switch
         {
-            [] => LettersOf(FrameTexts.Program),
+            [] => LettersOf(ProgramTexts.Name),
             [var only] => only[..Math.Min(2, only.Length)].ToUpper(Turkish),
             [var first, var second, ..] => string.Concat(first[0], second[0]).ToUpper(Turkish),
         };
@@ -65,7 +65,7 @@ internal sealed partial class Rail : UserControl, IDisposable
     {
         Company.Text = LettersOf(name);
         Company.ToolTip = name;
-        AutomationProperties.SetName(Company, name ?? FrameTexts.Program);
+        AutomationProperties.SetName(Company, name ?? ProgramTexts.Name);
     }
 
     private void ShowNotifications(NotificationFeed feed)
