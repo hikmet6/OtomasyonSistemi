@@ -86,7 +86,8 @@ if ((WEB_ONLY)); then
 elif [[ ! -e "$DESKTOP_KEY" ]]; then
   say "MASAÜSTÜ PAKETİ YOK: imza anahtarı henüz oluşturulmamış. Bir kez çalıştırın: deploy/masaustu-paket.sh --anahtar-olustur"
 else
-  "$HERE/masaustu-paket.sh" "$STAMP" "$OUTPUT/masaustu" \
+  # A release has our key and our id, also when a trial left its own in this shell.
+  env -u MASAUSTU_OZEL_ANAHTAR -u MASAUSTU_ACIK_ANAHTAR -u MASAUSTU_KIMLIK "$HERE/masaustu-paket.sh" "$STAMP" "$OUTPUT/masaustu" \
     || die "Masaüstü paketi hazırlanamadı; nedeni yukarıda. Sunucuya hiçbir şey gönderilmedi. Yalnız web'i yayınlamak için --web-only ekleyin."
 fi
 

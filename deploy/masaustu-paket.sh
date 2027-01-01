@@ -138,3 +138,6 @@ mkdir -p "$TARGET"
 mv "$WORK_DIR/paket/releases.win.json" "$WORK_DIR/paket/releases.win.json.sig" "$WORK_DIR/paket/$PACKAGE-$VERSION-full.nupkg" "$TARGET/"
 mv "$WORK_DIR/paket/$PACKAGE-win-Setup.exe" "$TARGET/Otomasyon-Kurulum.exe"
 say "Masaüstü paketi hazır: sürüm $VERSION, $(du -sm "$TARGET" | cut -f 1) MB."
+if [[ -n "${MASAUSTU_KIMLIK:-}${MASAUSTU_ACIK_ANAHTAR:-}" ]]; then
+  say "DENEME PAKETİ, yayınlamayın: kimliği $PACKAGE, anahtarı $PUBLIC_KEY."
+fi
