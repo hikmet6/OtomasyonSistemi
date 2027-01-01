@@ -24,6 +24,8 @@ public sealed class TabsTests
 
     public static TheoryData<string> WhatHappens => [.. Happenings.Keys];
 
+    public static MatrixTheoryData<State, double> GroundsAndScales => new([State.UnderMouse, State.Usual], [1, 1.25, 1.5, 1.75, 2]);
+
     [Theory]
     [InlineData(TabMark.None, "Stok Kartları")]
     [InlineData(TabMark.Starting, "Stok Kartları, açılıyor")]
@@ -415,6 +417,23 @@ public sealed class TabsTests
         Assert.Contains(line, beforeOther);
 
         List<Color> Around(Picture picture, double edge) => [.. Enumerable.Range((int)(edge * scale) - 4, 8).Select(x => picture[x, (int)(20 * scale)])];
+    }
+
+    /// <summary>The ground of a tab begins a little to the left of it, on the line of the tab before it. Before the first one the strip ends. It has a ground under the mouse, and when it is chosen.</summary>
+    [Theory]
+    [MemberData(nameof(GroundsAndScales))]
+    public async Task The_first_tab_does_not_paint_on_what_stands_beside_the_strip(State state, double scale)
+    {
+        var (beside, head) = await LookThread.RunAsync(() =>
+        {
+            var strip = Strip(2, chosen: state == State.Usual ? 0 : -1);
+            States.Put(Tab(strip, 0), state);
+            var panelHead = new Border { Width = 40, Background = Themed.Brush("PanelHeadBrush") };
+            var picture = Picture.Of(new DockPanel { Resources = Themed.Theme, UseLayoutRounding = true, Children = { panelHead, strip } }, new Size(640, 36), scale);
+            return (Enumerable.Range(0, picture.Height).Select(y => picture[(int)(40 * scale) - 1, y]).Distinct(), Themed.Colour("PanelHeadBrush"));
+        });
+
+        Assert.Equal([head], beside);
     }
 
     [Theory]
