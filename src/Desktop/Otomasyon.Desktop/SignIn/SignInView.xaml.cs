@@ -1,0 +1,226 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using Otomasyon.Desktop.Core;
+using Otomasyon.Desktop.Core.People;
+using Otomasyon.Desktop.Core.Sessions;
+using Otomasyon.Desktop.Look;
+using Otomasyon.Desktop.Windows;
+using Otomasyon.Web.Ui.Auth;
+
+namespace Otomasyon.Desktop.SignIn;
+
+/// <summary>
+/// The way into a workspace, step by step: who, the password, and what came of it. Made anew each time nobody is at work, so what was typed in it goes with it.
+/// </summary>
+internal sealed partial class SignInView : UserControl
+{
+    private readonly DesktopCore core;
+    private readonly Questions questions;
+    private readonly Func<bool> isCapsLockOn;
+    private SignInStep step = null!;
+
+    public SignInView(DesktopCore core, Questions questions, Func<bool>? isCapsLockOn = null)
+    {
+        this.core = core;
+        this.questions = questions;
+        this.isCapsLockOn = isCapsLockOn ?? (() => Keyboard.IsKeyToggled(Key.CapsLock));
+        InitializeComponent();
+        SettingsButton.Click += (_, _) => SettingsWanted?.Invoke();
+        Begin();
+    }
+
+    public event Action? SettingsWanted;
+
+    public event Action? AddressWanted;
+
+    /// <summary>The workspace is in front already; this is what has to be said in it.</summary>
+    public event Action<string>? SaidAfterwards;
+
+    public void TakeFocus() => step.TakeFocus();
+
+    /// <summary>Something went wrong that nobody thought of.</summary>
+    public void Say(string text) => step.Say(text);
+
+    private void Begin()
+    {
+        if (core.Workspaces.Front is { Locked: LockReason.SessionEnded } ended)
+        {
+            AskPassword(ended.User.UserName).SaySessionEnded();
+        }
+        else
+        {
+            ShowPeople();
+        }
+    }
+
+    private void ShowPeople(string? problem = null)
+    {
+        var people = Person.Known(core);
+        if (people.Count == 0)
+        {
+            AskPassword(chosen: null);
+            return;
+        }
+
+        var card = new PeopleCard(people);
+        card.Chosen += person => AskPassword(person.Name);
+        card.OtherChosen += () => AskPassword(chosen: null);
+        card.Left += Leave;
+        card.Say(problem);
+        Show(card);
+    }
+
+    private PasswordCard AskPassword(string? chosen)
+    {
+        var card = new PasswordCard(chosen, canGoBack: Person.Known(core).Count > 0, isCapsLockOn);
+        card.Back += () => ShowPeople();
+        card.Submitted += SignIn;
+        Show(card);
+        return card;
+    }
+
+    private async void SignIn(Attempt attempt)
+    {
+        step.Say(ProgramTexts.Asking, NoteKind.Quiet);
+        SignInResult result;
+        // Until the answer is there nothing here can be pressed, so nothing is asked twice.
+        IsEnabled = false;
+        try
+        {
+            result = await core.Workspaces.SignInAsync(attempt.UserName, attempt.Password);
+        }
+        finally
+        {
+            IsEnabled = true;
+            step.Say(null);
+        }
+
+        Follow(attempt, result);
+        PassKeyboard();
+    }
+
+    private void Follow(Attempt attempt, SignInResult result)
+    {
+        var notKept = result.ComputerNotKept ? DesktopTexts.ComputerNotKept : null;
+        switch (result.Status)
+        {
+            case SignInStatus.SignedIn when notKept is not null:
+                SaidAfterwards?.Invoke(notKept);
+                break;
+            case SignInStatus.SignedIn:
+                break;
+            case SignInStatus.Refused when result.Refusal == LoginOutcome.DevicePending:
+                WaitForApproval(attempt, notKept);
+                break;
+            case SignInStatus.ServerNotReached or SignInStatus.NoAnswer:
+                SayNotReached(attempt, result.Text!);
+                break;
+            case SignInStatus.NoRoom:
+                ShowPeople(Together(result.Text, notKept));
+                break;
+            default:
+                Refuse(attempt, Together(result.Text, notKept));
+                break;
+        }
+    }
+
+    /// <summary>The password is kept as long as this card stands there, and only by it: the next try needs it again.</summary>
+    private void WaitForApproval(Attempt attempt, string? notKept)
+    {
+        if (step is WaitingCard)
+        {
+            step.Say(Together(LoginTexts.StillWaiting, notKept), NoteKind.Warning);
+            return;
+        }
+
+        var card = new WaitingCard(core.SignIn.ComputerName);
+        card.Again += () => SignIn(attempt);
+        card.Back += () => ShowPeople();
+        card.Say(notKept, NoteKind.Warning);
+        Show(card);
+    }
+
+    /// <summary>As with the approval, the password is kept as long as the card stands there.</summary>
+    private void SayNotReached(Attempt attempt, string text)
+    {
+        if (step is WaitingCard)
+        {
+            // It can be tried again from there.
+            step.Say(text, NoteKind.Warning);
+            return;
+        }
+
+        if (step is not NotReachedCard card)
+        {
+            card = new NotReachedCard();
+            card.Again += () => SignIn(attempt);
+            card.AddressWanted += () => AddressWanted?.Invoke();
+            card.Back += () => ShowPeople();
+            Show(card);
+        }
+
+        card.SayReason(text);
+    }
+
+    private void Refuse(Attempt attempt, string? text)
+    {
+        // Whoever typed a name still has it in the box.
+        if (step is not PasswordCard)
+        {
+            AskPassword(attempt.UserName);
+        }
+
+        step.Say(text);
+    }
+
+    /// <summary>Somebody is to go from the list: a name that is only remembered at once, a workspace with more in it than "Ana Sayfa" after a question.</summary>
+    private async void Leave(Person person)
+    {
+        if (person.Open is not { } workspace)
+        {
+            core.Settings.Forget(person.Name);
+            ShowPeople();
+            return;
+        }
+
+        IsEnabled = false;
+        try
+        {
+            var tabs = workspace.Tabs.All.Count;
+            if (tabs > 1 && !await questions.AskAsync(new Question(
+                ProgramTexts.CloseWorkspaceQuestion, ProgramTexts.WorkspaceIsLost, ProgramTexts.Close, ProgramTexts.Of(person.Name, ProgramTexts.Open(tabs)))))
+            {
+                return;
+            }
+        }
+        finally
+        {
+            IsEnabled = true;
+            PassKeyboard();
+        }
+
+        // Here it is closed at once. The server may take its time, and nobody has to wait for that.
+        var signingOut = core.Workspaces.CloseAsync(workspace);
+        ShowPeople();
+        await signingOut;
+    }
+
+    private void Show(SignInStep next)
+    {
+        step = next;
+        Place.Child = next;
+        PassKeyboard();
+    }
+
+    /// <summary>To the step that is shown now. Whoever works in another program meanwhile keeps the keyboard, and the window passes it on when they come back.</summary>
+    private void PassKeyboard()
+    {
+        if (Window.GetWindow(this) is { IsActive: true })
+        {
+            TakeFocus();
+        }
+    }
+
+    private static string Together(params string?[] sentences) => string.Join(Environment.NewLine, sentences.OfType<string>());
+}
