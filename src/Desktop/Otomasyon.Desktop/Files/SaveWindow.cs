@@ -22,17 +22,18 @@ internal static partial class SaveWindow
     /// <returns>The whole path; null when the person gave none.</returns>
     public static string? Ask(SaveRequest request, Window over)
     {
-        var (_, kind, isWanted) = request;
-        var window = new SaveFileDialog
-        {
-            FileName = request.FileName,
-            DefaultExt = kind.Extension == ".*" ? "" : kind.Extension,
-            Filter = $"{kind.Words} (*{kind.Extension})|*{kind.Extension}",
-            // We ask that ourselves: a question of Windows over this one could not be closed by us.
-            OverwritePrompt = false,
-        };
-        return WhileWanted(over, isWanted, () => window.ShowDialog(over) == true) ? window.FileName : null;
+        var window = Make(request.FileName, request.Kind);
+        return WhileWanted(over, request.IsWanted, () => window.ShowDialog(over) == true) ? window.FileName : null;
     }
+
+    internal static SaveFileDialog Make(string fileName, FileKind kind) => new()
+    {
+        FileName = fileName,
+        DefaultExt = kind.Extension == ".*" ? "" : kind.Extension,
+        Filter = $"{kind.Words} (*{kind.Extension})|*{kind.Extension}",
+        // We ask that ourselves: a question of Windows over this one could not be closed by us.
+        OverwritePrompt = false,
+    };
 
     /// <summary>
     /// Runs something that opens a window of Windows and waits for it. These are no windows of WPF, which the main window closes when its person leaves.
