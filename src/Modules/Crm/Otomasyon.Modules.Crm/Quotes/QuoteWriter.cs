@@ -97,8 +97,7 @@ internal sealed class QuoteWriter(
     {
         var companyId = await company.GetCompanyIdAsync(cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        await db.Database.SqlQuery<Guid>($"SELECT [Id] AS [Value] FROM [crm].[Quotes] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {id}").ToListAsync(cancellationToken);
-        if (await db.Quotes.SingleOrDefaultAsync(q => q.Id == id && q.CompanyId == companyId, cancellationToken) is not { } quote)
+        if (await db.LockQuoteAsync(id, companyId, cancellationToken) is not { } quote)
         {
             return new(404);
         }

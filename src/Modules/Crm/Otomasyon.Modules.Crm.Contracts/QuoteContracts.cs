@@ -72,7 +72,9 @@ public sealed record QuoteRevisionInfo(
 /// <summary>A revision in the list of them; <see cref="SentAt"/> is null for a draft.</summary>
 public sealed record QuoteRevisionHead(int No, DateOnly QuoteDate, DateOnly ValidUntil, DateTimeOffset? SentAt, string? SentByName);
 
-public sealed record QuoteEventInfo(QuoteEventKind Kind, DateTimeOffset At, string? ByName, int? RevisionNo, string? Note);
+/// <param name="CloseKind">How it was closed; only on <see cref="QuoteEventKind.Closed"/>, where it stays after a reopening.</param>
+public sealed record QuoteEventInfo(
+    QuoteEventKind Kind, DateTimeOffset At, string? ByName, int? RevisionNo, string? Note, QuoteCloseKind? CloseKind = null, QuoteLossReason? LossReason = null);
 
 /// <summary>
 /// A quote (Teklif) with its current revision, which is the last one, sent or not.
@@ -171,6 +173,17 @@ public sealed record SaveQuoteRequest(
     byte[]? RowVersion = null,
     string? IdempotencyKey = null);
 
+/// <summary>
+/// Sends, revises or reopens a quote, or deletes its draft. The version is required: the revision's for sending and deleting, the
+/// quote's own for the others. When it has changed since, the request is refused with 409; the same request of the same user sent
+/// again after a lost answer does nothing twice and answers the quote as it stands.
+/// </summary>
+public sealed record QuoteActionRequest(byte[]? RowVersion);
+
+/// <summary>Closes a quote; the version is the quote's own, as in <see cref="QuoteActionRequest"/>.</summary>
+/// <param name="LossReason">Only with <see cref="QuoteCloseKind.Lost"/>, and not required there.</param>
+public sealed record CloseQuoteRequest(QuoteCloseKind Kind, QuoteLossReason? LossReason = null, string? Note = null, byte[]? RowVersion = null);
+
 /// <summary>What a new quote starts with (Teklif Ayarları).</summary>
 public sealed record QuoteDefaults(int ValidityDays, decimal VatRate, string? PaymentTerms, string? DeliveryTerms);
 
@@ -182,7 +195,10 @@ public static class QuoteLimits
 
     public const int Subject = 200;
     public const int Terms = 500;
+
+    /// <summary>The printed and the internal note, and the note of a closing.</summary>
     public const int Notes = 2000;
+
     public const int Code = 60;
     public const int Description = 500;
     public const int Name = 100;

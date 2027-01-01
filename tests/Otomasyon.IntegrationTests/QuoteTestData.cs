@@ -48,7 +48,34 @@ internal static class QuoteTestData
     public static Task<ProductSummary> CreateBoxedProductAsync(this HttpClient client, CatalogTestData.Setup setup, Guid box, string designation) =>
         client.CreateProductAsync(setup.ProductRequest(designation) with { Units = [new ProductUnit(box, 10)] });
 
-    /// <summary>Marks the quote's last revision as sent, before there is a way to send one.</summary>
+    public static string Address(QuoteDetail quote, string action) => $"{Quotes}/{quote.Id}/{action}";
+
+    /// <summary>send, revisions or reopen.</summary>
+    public static Task<HttpResponseMessage> ActAsync(this HttpClient client, QuoteDetail quote, string action, byte[]? version) =>
+        client.PostAsJsonAsync(Address(quote, action), new QuoteActionRequest(version), Ct);
+
+    public static async Task<QuoteDetail> DoneAsync(this HttpClient client, QuoteDetail quote, string action, byte[]? version) =>
+        await ReadAsync(await client.ActAsync(quote, action, version));
+
+    public static Task<QuoteDetail> SentAsync(this HttpClient client, QuoteDetail quote) => client.DoneAsync(quote, "send", quote.Current.RowVersion);
+
+    public static Task<HttpResponseMessage> CloseAsync(this HttpClient client, QuoteDetail quote, CloseQuoteRequest request) =>
+        client.PostAsJsonAsync(Address(quote, "close"), request with { RowVersion = quote.RowVersion }, Ct);
+
+    /// <summary>Deletes the open draft.</summary>
+    public static async Task<HttpResponseMessage> DiscardAsync(this HttpClient client, QuoteDetail quote)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete, Draft(quote.Id)) { Content = JsonContent.Create(new QuoteActionRequest(quote.Current.RowVersion)) };
+        return await client.SendAsync(request, Ct);
+    }
+
+    public static async Task<QuoteDetail> ReadAsync(HttpResponseMessage response)
+    {
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        return (await response.Content.ReadFromJsonAsync<QuoteDetail>(Ct))!;
+    }
+
+    /// <summary>Marks the quote's last revision as sent without the rules of sending, so on a day of the past too.</summary>
     public static Task MarkSentAsync(OtomasyonApiFactory factory, Guid quote, int validDays = 15) => ReportingModuleTests.ScalarAsync(
         factory,
         $"UPDATE crm.QuoteRevisions SET SentAt = SYSUTCDATETIME(), ValidUntil = '{Today.AddDays(validDays):yyyy-MM-dd}' WHERE QuoteId = '{quote}' AND SentAt IS NULL; SELECT @@ROWCOUNT");

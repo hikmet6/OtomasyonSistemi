@@ -17,7 +17,10 @@ Dövizli, revizyonlu, alternatif kalemli ve tek tıkla siparişe dönen teklif (
 ## Revizyon ve kilit
 
 - Gönderilen revizyon bir daha değişmez (serbest satırı karta bağlamak dışında). Değişiklik yeni revizyondur; eskiler okunur.
-- Bir teklifte en çok bir gönderilmemiş revizyon vardır.
+- Kilidi veritabanı da tutar: gönderilmiş revizyonu ve satırlarını değiştiren her yazma tetikleyicide durur, yalnız `OrderProductId` yazılabilir. `QuoteLines`'a eklenen her sütun tetikleyiciye de eklenir.
+- Her işlem önce teklif satırını kilitler ve teklifin sürümünü ilerletir. Gönderme ve taslak silme revizyonun, öbür işlemler teklifin sürümünü ister; sürümsüz işlem 400 alır (ADR 0028'den ayrılır: bu uçların eski sekmesi yoktur).
+- Cevabı kaybolan işlem yinelenebilir: istek özeti (kullanıcı, işlem, sürüm, içerik) geçmişte saklanır; aynı istek ikinci kez iş yapmaz ve teklifin son halini döner.
+- Bir teklifte en çok bir gönderilmemiş revizyon vardır. Silinen taslağın numarası yeniden verilir.
 - Durum saklanmaz, hesaplanır. Teklif silinmez.
 
 ## Alternatif ve açık miktar

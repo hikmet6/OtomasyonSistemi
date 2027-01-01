@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Crm.Contracts;
+using Otomasyon.Modules.Crm.Persistence;
 using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Crm.Quotes;
@@ -72,6 +73,74 @@ internal static class QuoteRules
         }
 
         return SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()));
+    }
+
+    /// <summary>
+    /// The digest of an action, with whose it is and the version it was made on: a version is never given twice, so only the same
+    /// request sent again has the same one. It is stored: what goes in may never change.
+    /// </summary>
+    public static byte[] HashOf(QuoteEventKind kind, Guid? userId, byte[] version, CloseQuoteRequest? closing = null)
+    {
+        var text = new StringBuilder("quote-action");
+        Add(text, (int)kind, userId, Convert.ToHexString(version), (int?)closing?.Kind, (int?)closing?.LossReason, closing?.Note);
+        return SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()));
+    }
+
+    /// <summary>Why a revision may not be sent on the Istanbul day <paramref name="today"/>; the lines come in their order.</summary>
+    public static CrmProblem? CheckSend(DateOnly validUntil, IReadOnlyList<QuoteLine> lines, DateOnly today)
+    {
+        if (validUntil < today)
+        {
+            return new("validUntil", "Geçerlilik tarihi geçmiş; bugün ya da sonrası olmalı.");
+        }
+
+        if (lines.Count == 0)
+        {
+            return new("lines", "Göndermek için en az bir satır gerekli.");
+        }
+
+        var (main, alternative) = (-1, -1);
+        foreach (var line in lines)
+        {
+            (main, alternative) = line.MainLineId is null ? (main + 1, -1) : (main, alternative + 1);
+            if (line.NetPrice is null)
+            {
+                return new(line.MainLineId is null ? Line(main, "netPrice") : Alternative(main, alternative, "netPrice"), "Göndermek için net fiyat gerekli.");
+            }
+        }
+
+        return null;
+    }
+
+    public static CrmProblem? CheckClose(CloseQuoteRequest request) =>
+        !Enum.IsDefined(request.Kind) ? new("kind", "Kaybedildi ya da Kapatıldı seçin.")
+        : request.LossReason is { } reason && (request.Kind != QuoteCloseKind.Lost || !Enum.IsDefined(reason))
+            ? new("lossReason", "Neden yalnız kaybedilen teklifte, listeden seçilir.")
+        : TooLong("note", "Not", request.Note, QuoteLimits.Notes);
+
+    /// <summary>The lines of a new revision: each group that has something open, in that quantity, and otherwise as it was written.</summary>
+    /// <param name="lines">In their order, so that a main line comes before its alternatives.</param>
+    /// <param name="open">Per main line (<see cref="QuoteOpenQuantities"/>).</param>
+    public static List<QuoteLine> OpenLines(IReadOnlyList<QuoteLine> lines, IReadOnlyDictionary<Guid, decimal> open, Guid revisionId)
+    {
+        var copies = new List<QuoteLine>();
+        var mains = new Dictionary<Guid, Guid>();
+        foreach (var line in lines)
+        {
+            var quantity = open[line.MainLineId ?? line.Id];
+            if (quantity <= 0m)
+            {
+                continue;
+            }
+
+            var copy = line.Copy();
+            (copy.Id, copy.RevisionId, copy.LineNo, copy.Quantity) = (Guid.CreateVersion7(), revisionId, copies.Count + 1, quantity);
+            mains[line.Id] = copy.Id;
+            copy.MainLineId = line.MainLineId is { } main ? mains[main] : null;
+            copies.Add(copy);
+        }
+
+        return copies;
     }
 
     /// <summary>

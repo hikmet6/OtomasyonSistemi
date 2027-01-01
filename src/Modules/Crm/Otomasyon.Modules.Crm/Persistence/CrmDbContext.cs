@@ -39,6 +39,16 @@ internal sealed class CrmDbContext(DbContextOptions<CrmDbContext> options) : DbC
         }
     }
 
+    /// <summary>
+    /// The quote, its row locked until the transaction ends: everything that writes a quote takes this lock first, so two writes come
+    /// one after the other. Null when the company has none with this id.
+    /// </summary>
+    public async Task<Quote?> LockQuoteAsync(Guid id, Guid companyId, CancellationToken cancellationToken)
+    {
+        await Database.SqlQuery<Guid>($"SELECT [Id] AS [Value] FROM [crm].[Quotes] WITH (UPDLOCK, ROWLOCK) WHERE [Id] = {id}").ToListAsync(cancellationToken);
+        return await Quotes.SingleOrDefaultAsync(q => q.Id == id && q.CompanyId == companyId, cancellationToken);
+    }
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         builder.HasDefaultSchema(Schema);

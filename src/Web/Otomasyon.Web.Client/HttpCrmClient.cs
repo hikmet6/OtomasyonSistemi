@@ -43,4 +43,19 @@ internal sealed class HttpCrmClient(HttpClient http) : ICrmClient
     private static string Contacts(Guid partyId) => $"api/crm/parties/{partyId}/contacts";
 
     private static string Activities(Guid partyId) => $"api/crm/parties/{partyId}/activities";
+
+    public Task<ApiResult<QuoteDetail>> SendQuoteAsync(Guid quoteId, QuoteActionRequest request) =>
+        api.SendAsync<QuoteDetail>(HttpMethod.Post, $"api/quotes/{quoteId}/send", request);
+
+    public Task<ApiResult<QuoteDetail>> ReviseQuoteAsync(Guid quoteId, QuoteActionRequest request) =>
+        api.SendAsync<QuoteDetail>(HttpMethod.Post, $"api/quotes/{quoteId}/revisions", request);
+
+    public Task<ApiResult<QuoteDetail>> DiscardQuoteDraftAsync(Guid quoteId, QuoteActionRequest request) =>
+        api.SendAsync<QuoteDetail>(HttpMethod.Delete, $"api/quotes/{quoteId}/draft", request);
+
+    public Task<ApiResult<QuoteDetail>> CloseQuoteAsync(Guid quoteId, CloseQuoteRequest request) =>
+        api.SendAsync<QuoteDetail>(HttpMethod.Post, $"api/quotes/{quoteId}/close", request);
+
+    public Task<ApiResult<QuoteDetail>> ReopenQuoteAsync(Guid quoteId, QuoteActionRequest request) =>
+        api.SendAsync<QuoteDetail>(HttpMethod.Post, $"api/quotes/{quoteId}/reopen", request);
 }

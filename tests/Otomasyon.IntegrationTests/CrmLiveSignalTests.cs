@@ -48,6 +48,13 @@ public sealed class CrmLiveSignalTests(LiveHubApiFactory factory) : IClassFixtur
 
         QuoteDetail made = null!;
         await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Quotes && s.DocumentId is null, async () => made = await http.CreateQuoteAsync(form));
-        await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Quotes && s.DocumentId == made.Id, async () => await http.SavedDraftAsync(made, form));
+        await listener.WaitForNewAsync(s => s.Topic == LiveTopic.Quotes && s.DocumentId == made.Id, async () => made = await http.SavedDraftAsync(made, form));
+
+        Func<LiveSignal, bool> ours = s => s.Topic == LiveTopic.Quotes && s.DocumentId == made.Id;
+        await listener.WaitForNewAsync(ours, async () => made = await http.SentAsync(made));
+        await listener.WaitForNewAsync(ours, async () => made = await http.DoneAsync(made, "revisions", made.RowVersion));
+        await listener.WaitForNewAsync(ours, async () => made = await QuoteTestData.ReadAsync(await http.DiscardAsync(made)));
+        await listener.WaitForNewAsync(ours, async () => made = await QuoteTestData.ReadAsync(await http.CloseAsync(made, new(QuoteCloseKind.Lost))));
+        await listener.WaitForNewAsync(ours, async () => made = await http.DoneAsync(made, "reopen", made.RowVersion));
     }
 }

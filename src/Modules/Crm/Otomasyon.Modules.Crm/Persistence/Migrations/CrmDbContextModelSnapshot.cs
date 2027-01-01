@@ -226,6 +226,9 @@ namespace Otomasyon.Modules.Crm.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
+                    b.Property<int?>("CloseKind")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -235,12 +238,20 @@ namespace Otomasyon.Modules.Crm.Persistence.Migrations
                     b.Property<int>("Kind")
                         .HasColumnType("int");
 
+                    b.Property<int?>("LossReason")
+                        .HasColumnType("int");
+
                     b.Property<string>("Note")
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
                     b.Property<Guid>("QuoteId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RequestHash")
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
 
                     b.Property<int?>("RevisionNo")
                         .HasColumnType("int");
@@ -331,7 +342,12 @@ namespace Otomasyon.Modules.Crm.Persistence.Migrations
                     b.HasIndex("RevisionId", "LineNo")
                         .IsUnique();
 
-                    b.ToTable("QuoteLines", "crm");
+                    b.ToTable("QuoteLines", "crm", t =>
+                        {
+                            t.HasTrigger("TR_QuoteLines_Sent");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.QuoteRevision", b =>
@@ -424,7 +440,12 @@ namespace Otomasyon.Modules.Crm.Persistence.Migrations
                         .IsUnique()
                         .HasFilter("[SentAt] IS NULL");
 
-                    b.ToTable("QuoteRevisions", "crm");
+                    b.ToTable("QuoteRevisions", "crm", t =>
+                        {
+                            t.HasTrigger("TR_QuoteRevisions_Sent");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.QuoteSettings", b =>
