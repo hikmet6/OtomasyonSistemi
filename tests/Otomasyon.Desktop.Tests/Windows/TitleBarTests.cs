@@ -7,7 +7,6 @@ using Otomasyon.Desktop.Windows;
 
 namespace Otomasyon.Desktop.Tests.Windows;
 
-/// <summary>What is to be seen of it, read from the picture of a window.</summary>
 public sealed class TitleBarTests(UiThread ui) : IClassFixture<UiThread>
 {
     private const uint WholeAsOnTheScreen = 2;
@@ -16,6 +15,29 @@ public sealed class TitleBarTests(UiThread ui) : IClassFixture<UiThread>
 
     private static readonly bool IsWindows11 = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
 
+    [Fact]
+    public void Windows_is_given_our_colours_and_Windows_11_takes_them()
+    {
+        var given = new List<(int What, int Value)>();
+        ui.Run(() =>
+        {
+            var window = new Window();
+            TitleBar.Paint(window, Navy, Colors.Yellow, (handle, what, value) =>
+            {
+                Assert.Equal(new WindowInteropHelper(window).Handle, handle);
+                given.Add((what, value));
+                var answer = TitleBar.Set(handle, what, value);
+                Assert.Equal(IsWindows11, answer == 0);
+                return answer;
+            });
+            window.Close();
+        });
+
+        // DWMWA_CAPTION_COLOR and DWMWA_TEXT_COLOR, each with 0x00BBGGRR.
+        Assert.Equal([(35, 0x4D3217), (36, 0x00FFFF)], given);
+    }
+
+    /// <summary>Explicit, as it shows two windows for a moment: what Windows makes of the colours is read from their pictures, and it draws only what is shown.</summary>
     [Fact(Explicit = true)]
     public void On_Windows_11_it_has_our_colours_and_on_Windows_10_it_stays_as_it_is()
     {
@@ -33,7 +55,7 @@ public sealed class TitleBarTests(UiThread ui) : IClassFixture<UiThread>
     /// <summary>Windows blends the colour in, so it looks again until it sees what it waits for, for five seconds at most.</summary>
     private (Color Bar, HashSet<Color> Letters) Look(Action<Window> paint, Predicate<(Color Bar, HashSet<Color> Letters)> enough) => ui.Run(() =>
     {
-        var window = new Window { Title = "MMMMMMMM", Width = 600, Height = 200, ShowActivated = false };
+        var window = new Window { Title = "MMMMMMMM Otomasyon denemesi", Width = 600, Height = 200, ShowActivated = false };
         paint(window);
         window.Show();
         var tries = 0;
