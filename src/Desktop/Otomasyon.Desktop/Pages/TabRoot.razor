@@ -21,6 +21,8 @@
                 }
             </Found>
         </Router>
+        @* After the router: the layout of a page for paper brings MudBlazor's own theme, and the later one holds. *@
+        <MudThemeProvider Theme="DesktopTheme.Theme" />
     </ChildContent>
     <ErrorContent>
         @* Plain HTML: MudBlazor may be what broke. *@

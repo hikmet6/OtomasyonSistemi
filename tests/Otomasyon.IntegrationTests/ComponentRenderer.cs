@@ -181,6 +181,23 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
         return DispatchEventAsync(handler, null, new MouseEventArgs { Type = "click" });
     });
 
+    /// <summary>Presses the one button of plain HTML, none of the control library, that is labelled so or else says so. One that is not enabled fails the test.</summary>
+    public Task PressAsync(string name) => Dispatcher.InvokeAsync(() =>
+    {
+        var button = components.SelectMany(id =>
+        {
+            var frames = Frames(id);
+            return Enumerable.Range(0, frames.Count).Where(i => frames[i] is { FrameType: RenderTreeFrameType.Element, ElementName: "button" })
+                .Select(i => frames.GetRange(i + 1, frames[i].ElementSubtreeLength - 1));
+        }).Single(inner => (Attribute(inner, "aria-label") ?? string.Concat(inner.Where(f => f.FrameType == RenderTreeFrameType.Text).Select(f => f.TextContent)).Trim()) as string == name);
+        return Attribute(button, "disabled") is true
+            ? throw new InvalidOperationException($"The button \"{name}\" is disabled.")
+            : DispatchEventAsync(button.First(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "onclick").AttributeEventHandlerId, null, new MouseEventArgs());
+    });
+
+    private static object? Attribute(IEnumerable<RenderTreeFrame> element, string name) =>
+        element.TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute).FirstOrDefault(f => f.AttributeName == name).AttributeValue;
+
     /// <summary>Taps the one row (a paper the page listens to) that names <paramref name="text"/>.</summary>
     public Task TapAsync(string text)
     {
