@@ -1,0 +1,42 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- The only place of a colour in the windows. Which may stand on which is checked by ColoursTests and StatesTests. -->
+
+    <!-- Ours. The pages in the tabs have the same ones in css/desktop.css. -->
+    <SolidColorBrush x:Key="NavyBrush" Color="#17324D" />
+    <SolidColorBrush x:Key="LighterNavyBrush" Color="#21456A" />
+    <SolidColorBrush x:Key="AccentBrush" Color="#1F6FB2" />
+    <SolidColorBrush x:Key="PanelHeadBrush" Color="#2F5476" />
+    <SolidColorBrush x:Key="PageBrush" Color="#F4F6F9" />
+    <SolidColorBrush x:Key="LineBrush" Color="#D5DCE4" />
+    <SolidColorBrush x:Key="TextBrush" Color="#1B2733" />
+    <SolidColorBrush x:Key="QuietTextBrush" Color="#51606F" />
+    <SolidColorBrush x:Key="WhiteBrush" Color="#FFFFFF" />
+
+    <!-- A line only divides and may be faint. An edge says "here one can type or press" and is seen by weak eyes too. -->
+    <SolidColorBrush x:Key="EdgeBrush" Color="#788797" />
+
+    <!-- States on light. -->
+    <SolidColorBrush x:Key="UnderMouseBrush" Color="#E7EDF4" />
+    <SolidColorBrush x:Key="PressedBrush" Color="#D5DFEA" />
+    <SolidColorBrush x:Key="ChosenBrush" Color="#D5E5F4" />
+    <SolidColorBrush x:Key="SwitchedOffBrush" Color="#EBEEF2" />
+    <SolidColorBrush x:Key="SwitchedOffTextBrush" Color="#596672" />
+
+    <!-- States on the accent. -->
+    <SolidColorBrush x:Key="AccentUnderMouseBrush" Color="#1A5F99" />
+    <SolidColorBrush x:Key="AccentPressedBrush" Color="#154F80" />
+
+    <!-- States on navy; under the mouse it is the lighter navy. -->
+    <SolidColorBrush x:Key="PressedOnNavyBrush" Color="#0F2438" />
+    <SolidColorBrush x:Key="QuietTextOnNavyBrush" Color="#D3DDE7" />
+    <SolidColorBrush x:Key="SwitchedOffTextOnNavyBrush" Color="#8EA1B4" />
+
+    <!-- What went well, what needs a look, what went wrong; the last one is the look it needs on navy, where the dark one would drown. -->
+    <SolidColorBrush x:Key="FineBrush" Color="#1E7B45" />
+    <SolidColorBrush x:Key="WarningBrush" Color="#8F5600" />
+    <SolidColorBrush x:Key="ErrorBrush" Color="#B3261E" />
+    <SolidColorBrush x:Key="WarningOnNavyBrush" Color="#FFC857" />
+
+</ResourceDictionary>

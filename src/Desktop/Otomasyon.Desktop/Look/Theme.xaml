@@ -1,0 +1,8 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+
+    <!-- The one way into the look: to be merged by the program, so that every window of it has it. -->
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Ground.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
+</ResourceDictionary>
