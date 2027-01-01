@@ -1,0 +1,135 @@
+using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Otomasyon.Desktop.Core;
+using Otomasyon.Desktop.Look;
+using Otomasyon.Desktop.Settings;
+using Otomasyon.Desktop.SignIn;
+using Otomasyon.Desktop.Start;
+using Otomasyon.Desktop.Tabs;
+using Otomasyon.Desktop.Tests.Core;
+using Otomasyon.Desktop.Tests.Look;
+using Otomasyon.Web.Ui.Auth;
+
+namespace Otomasyon.Desktop.Tests;
+
+/// <summary>Every screen around the workspaces, with the longest texts it can have: it has room on a small screen, can be read, and each part has a name.</summary>
+public sealed class ScreensTests
+{
+    /// <summary>What a window that fills a screen of 1366 x 768 at 150 % has below its title bar and above the taskbar.</summary>
+    private static readonly Size Small = new(910, 432);
+
+    /// <summary>The settings without the edges and the title bar of Windows.</summary>
+    private static readonly Size InSettings = new(644, 381);
+
+    private static readonly Dictionary<string, Func<ProgramStage, FrameworkElement>> All = new()
+    {
+        ["people"] = _ => new PeopleCard([new("ayse", null), new("uzun.kullanici-adi-uzun.kullanici-adi-uzun.kullanici-adi", null)]),
+        ["password"] = _ =>
+        {
+            var card = new PasswordCard("uzun.kullanici-adi-uzun.kullanici-adi-uzun.kullanici-adi", canGoBack: true, () => true);
+            card.Say(LoginTexts.Waiting + Environment.NewLine + DesktopTexts.ComputerNotKept);
+            return card;
+        },
+        ["name and password"] = _ => new PasswordCard(null, canGoBack: true, () => true),
+        ["waiting"] = stage =>
+        {
+            var card = new WaitingCard(stage.Core.SignIn.ComputerName);
+            card.Say(LoginTexts.StillWaiting + Environment.NewLine + DesktopTexts.ComputerNotKept, NoteKind.Warning);
+            return card;
+        },
+        ["not reached"] = _ =>
+        {
+            var card = new NotReachedCard();
+            card.SayReason(DesktopTexts.ServerNotReached);
+            return card;
+        },
+        ["address"] = stage =>
+        {
+            var form = new ServerForm(stage.Core.ServerCheck, FakeServer.Address, canCancel: true);
+            form.Say(DesktopTexts.CertificateNotTrusted);
+            return new Card { Title = ProgramTexts.ServerAddress, Text = ProgramTexts.ServerText, Content = form };
+        },
+        ["closing"] = _ => new Card { Title = ProgramTexts.Closing, Text = ProgramTexts.ClosingText },
+        ["runtime missing"] = _ => Problems(Problem.Of(TabProblem.RuntimeMissing, Folder)),
+        ["runtime too old"] = _ => Problems(Problem.Of(TabProblem.RuntimeTooOld, Folder)),
+        ["browser folder"] = _ => Problems(Problem.Of(TabProblem.FolderNotWritable, Folder)),
+        ["browser not started"] = _ => Problems(Problem.Of(TabProblem.NotStarted, Folder)),
+        ["no right"] = _ => Problems(Problem.Of(DataFolderProblem.NoRight, Folder)),
+        ["disk full"] = _ => Problems(Problem.Of(DataFolderProblem.DiskFull, Folder)),
+        ["folder not there"] = _ => Problems(Problem.Of(DataFolderProblem.NotThere, Folder)),
+        ["not started"] = _ => Problems(Problem.NotStarted),
+        ["settings 0"] = stage => Settings(stage, 0),
+        ["settings 1"] = stage => Settings(stage, 1),
+        ["settings 2"] = stage => Settings(stage, 2),
+        ["settings 3"] = stage => Settings(stage, 3),
+    };
+
+    private const string Folder = @"C:\Users\uzun.kullanici-adi\AppData\Local\Otomasyon\Masaustu\WebView2";
+
+    public static TheoryData<string> Names => [.. All.Keys];
+
+    public static MatrixTheoryData<string, double> NamesAndScales => new(All.Keys, [1, 1.25, 1.5, 1.75, 2]);
+
+    [Theory]
+    [MemberData(nameof(NamesAndScales))]
+    public Task It_has_room_on_a_small_screen_at_any_scale(string name, double scale) => ProgramStage.RunAsync(stage =>
+    {
+        stage.Core.Settings.Remember("ayse");
+        var screen = All[name](stage);
+        _ = new Seen(screen, name.StartsWith("settings", StringComparison.Ordinal) ? InSettings : Small, scale);
+
+        // A long name of a person ends in dots; it is there whole in the tooltip.
+        Assert.Empty(Themed.CutOff(screen));
+        Assert.True(screen.DesiredSize.Height <= Small.Height, $"{screen.DesiredSize.Height}");
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public Task It_can_be_read(string name) => ProgramStage.RunAsync(stage =>
+    {
+        stage.Core.Settings.Remember("ayse");
+        var screen = All[name](stage);
+        _ = new Seen(screen, Small);
+
+        Assert.All(
+            Painting.Of((Visual)screen.Parent, Themed.Colour("PageBrush")),
+            ink => Assert.True(ink.Ground == ink.Colour || ink.Contrast >= (ink.IsText ? 4.5 : ink.Colour == Themed.Colour("LineBrush") ? 1 : 3), $"{ink.Where}: {ink.Contrast:0.00}:1"));
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [MemberData(nameof(Names))]
+    public Task Each_part_one_can_reach_has_a_name(string name) => ProgramStage.RunAsync(stage =>
+    {
+        stage.Core.Settings.Remember("ayse");
+        var seen = new Seen(All[name](stage), Small);
+
+        Assert.All(seen.All<Control>().Where(part => part is Button or TextBox or PasswordBox or ListBox or ListBoxItem), part =>
+        {
+            var spoken = UIElementAutomationPeer.CreatePeerForElement(part)?.GetName() ?? part.DataContext?.ToString();
+            Assert.False(string.IsNullOrWhiteSpace(spoken), part.ToString());
+            Assert.DoesNotContain("<svg", spoken, StringComparison.Ordinal);
+            Assert.DoesNotContain("<path", spoken, StringComparison.Ordinal);
+        });
+        return Task.CompletedTask;
+    });
+
+    private static ProblemCard Problems(Problem problem)
+    {
+        var card = new ProblemCard(problem);
+        card.SayStill();
+        return card;
+    }
+
+    private static FrameworkElement Settings(ProgramStage stage, int section)
+    {
+        var window = new SettingsWindow(stage.Core, stage.Questions, "1.2.3", () => { });
+        ((ListBox)window.FindName("Sections")).SelectedIndex = section;
+        var inside = (FrameworkElement)window.Content;
+        window.Content = null;
+        return inside;
+    }
+}
