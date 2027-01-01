@@ -118,6 +118,12 @@ public sealed class WorkspaceTab : Observable, ITabFrame
     }
 
     /// <summary>
+    /// To be told before the page is loaded anew, whatever for. What the web view calls itself until the new page is there is no title, and the old page
+    /// is not asked any more. <see cref="IsBroken"/> stays what it is until then.
+    /// </summary>
+    public void StartsAnew() => Drop();
+
+    /// <summary>
     /// Whether the page may go, by its own question about what nobody saved. A page that has one comes to the front, where it can be answered; one that
     /// breaks meanwhile has nothing left to ask for. Asked twice, it is one question, which comes to the front again.
     /// </summary>
