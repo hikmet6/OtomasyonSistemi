@@ -58,6 +58,15 @@
         }
     </FacetChips>
 
+    @if (partyId is not null && !auth.User.HasPermission(PartiesPermissions.PartiesView))
+    {
+        @* Without the box above nothing else says that the list is not whole. *@
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">
+            Liste bir müşteriye süzülü.
+            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" OnClick="() => CustomerChangedAsync(null)">Süzgeci kaldır</MudButton>
+        </MudAlert>
+    }
+
     @if (paged.Error is not null)
     {
         <MudAlert Severity="Severity.Error" Class="mb-2">@paged.Error</MudAlert>
@@ -108,6 +117,11 @@
         </RowTemplate>
         <NoRecordsContent>
             <MudText>@(paged.Error is null ? "Bu süzgece uyan teklif yok." : string.Empty)</MudText>
+            @if (paged.Error is null && !string.IsNullOrWhiteSpace(listed.Text) && listed.State != QuoteListState.All)
+            {
+                @* A number the user knows may be of a quote that is lost or ordered. *@
+                <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="() => StateChangedAsync(QuoteListState.All)">Tüm durumlarda ara</MudButton>
+            }
         </NoRecordsContent>
     </MudTable>
     @if (paged.HasMore)
@@ -236,7 +250,7 @@
         return GoAsync();
     }
 
-    /// <summary>The address says the state and the customer, so that coming back from a quote finds the same list.</summary>
+    /// <summary>The address says the state and the customer, and coming back from a quote finds them; the other filters start empty, as in the other lists.</summary>
     private Task GoAsync()
     {
         applied = (state, partyId);

@@ -54,6 +54,41 @@ public sealed class QuoteListScreenTests
         Assert.Equal(0, place.Cards);
     }
 
+    [Fact]
+    public async Task A_customer_filter_without_its_box_is_said_and_can_be_taken_away()
+    {
+        await using var place = new Place(CrmPermissions.QuotesView);
+        Assert.Contains("Liste bir müşteriye süzülü.", await place.ListAsync($"?durum=tumu&cari={Party}"), StringComparison.Ordinal);
+
+        await place.Screen.ClickAsync("Süzgeci kaldır");
+
+        Assert.Equal(new QuoteListQuery(QuoteListState.All), place.Asked[^1]);
+        Assert.EndsWith("/teklifler?durum=tumu", place.Address, StringComparison.Ordinal);
+        Assert.DoesNotContain("süzülü", await place.HtmlAsync(), StringComparison.Ordinal);
+
+        await using var whole = new Place(Everything);
+        Assert.DoesNotContain("süzülü", await whole.ListAsync($"?cari={Party}"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_text_that_finds_nothing_in_one_state_is_offered_in_all_of_them()
+    {
+        const string Offer = "Tüm durumlarda ara";
+        await using var place = new Place(Everything) { Page = query => query.State == QuoteListState.All && query.Text == "TK-000007" ? new([Partly], 1) : new([], 0) };
+        Assert.DoesNotContain(Offer, await place.ListAsync(), StringComparison.Ordinal);
+
+        await place.Screen.TypeAsync("Ara", "TK-000007");
+        await place.Screen.ClickAsync(Offer);
+
+        Assert.Equal(new QuoteListQuery(QuoteListState.All, "TK-000007"), place.Asked[^1]);
+        Assert.Contains("Çelik Rulman", await place.HtmlAsync(), StringComparison.Ordinal);
+
+        await place.Screen.TypeAsync("Ara", "yok");
+        var html = await place.HtmlAsync();
+        Assert.Contains("Bu süzgece uyan teklif yok.", html, StringComparison.Ordinal);
+        Assert.DoesNotContain(Offer, html, StringComparison.Ordinal);
+    }
+
     /// <summary>Every filter goes along with the others, and the file is asked for with those of the rows shown.</summary>
     [Fact]
     public async Task The_filters_go_to_the_list_the_address_and_the_file()
