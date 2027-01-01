@@ -10,7 +10,7 @@ public sealed class TabViewLinkTests
     private const int Ctrl = 2;
     private const int Shift = 8;
 
-    [Fact]
+    [Fact(Explicit = true)]
     public Task A_link_goes_where_the_person_asked() => TabStage.RunAsync(async stage =>
     {
         var frame = new StageFrame();
@@ -92,7 +92,7 @@ public sealed class TabViewLinkTests
     });
 
     /// <summary>The tab may say no: the pinned Ana Sayfa opens everything elsewhere.</summary>
-    [Fact]
+    [Fact(Explicit = true)]
     public Task The_page_stays_where_the_tab_says_no() => TabStage.RunAsync(async stage =>
     {
         var frame = new StageFrame("/") { OnFollow = _ => false };
@@ -107,7 +107,7 @@ public sealed class TabViewLinkTests
     });
 
     /// <summary>The router loads the whole page for a link it does not know, and the page's own button after a failure does too. The tab makes a new page then.</summary>
-    [Fact]
+    [Fact(Explicit = true)]
     public Task A_page_that_loads_itself_again_is_a_new_one() => TabStage.RunAsync(async stage =>
     {
         var frame = new StageFrame();

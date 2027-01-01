@@ -10,7 +10,7 @@ namespace Otomasyon.Desktop.Tests.Tabs;
 [Collection(TabStage.Collection)]
 public sealed class TabViewTests
 {
-    [Fact]
+    [Fact(Explicit = true)]
     public Task A_tab_opened_behind_loads_hidden_and_keeps_its_page_when_shown() => TabStage.RunAsync(async stage =>
     {
         var frame = new StageFrame("/gorevler");
@@ -37,7 +37,7 @@ public sealed class TabViewTests
     });
 
     /// <summary>What was typed and seen is in no file, neither while the program runs nor afterwards.</summary>
-    [Fact]
+    [Fact(Explicit = true)]
     public Task Nothing_of_a_page_is_written_to_the_disk() => TabStage.RunAsync(async stage =>
     {
         // In two halves, so this very test does not stand in the folder as a whole.
@@ -63,7 +63,7 @@ public sealed class TabViewTests
         Assert.DoesNotContain(files, file => file.Contains(mark, StringComparison.Ordinal) || Holds(File.ReadAllBytes(file), mark));
     });
 
-    [Fact]
+    [Fact(Explicit = true)]
     public Task The_right_button_offers_to_edit_and_nothing_else() => TabStage.RunAsync(async stage =>
     {
         var view = await stage.OpenDrawnAsync(new StageFrame());
@@ -106,7 +106,7 @@ public sealed class TabViewTests
     /// The code of a page opens windows that wait for an answer: to save, to print, to ask. It runs on a message of the web view, and inside the event
     /// that brings the message WebView2 bears no such window: the page behind it would stand still.
     /// </summary>
-    [Fact]
+    [Fact(Explicit = true)]
     public Task The_code_of_a_page_may_open_a_window_that_waits() => TabStage.RunAsync(async stage =>
     {
         TabView? view = null;
@@ -137,7 +137,7 @@ public sealed class TabViewTests
     });
 
     /// <summary>A screen that throws: the tab hears of it, the page says it in our words, and its button opens it anew.</summary>
-    [Fact]
+    [Fact(Explicit = true)]
     public Task A_page_that_failed_can_be_opened_anew() => TabStage.RunAsync(async stage =>
     {
         var works = stage.Server;

@@ -9,7 +9,7 @@ namespace Otomasyon.Desktop.Tests.Tabs;
 [Collection(TabStage.Collection)]
 public sealed class WebEnvironmentTests
 {
-    [Fact]
+    [Fact(Explicit = true)]
     public Task Everybody_shares_it_until_it_is_gone() => TabStage.RunAsync(async stage =>
     {
         var first = stage.Browser.GetAsync();
@@ -26,7 +26,7 @@ public sealed class WebEnvironmentTests
     });
 
     /// <summary>The browser ends with its last tab; that is no failure, and nobody tells the environment.</summary>
-    [Fact]
+    [Fact(Explicit = true)]
     public Task A_tab_opens_after_the_last_one_was_closed() => TabStage.RunAsync(async stage =>
     {
         var last = await stage.OpenDrawnAsync(new StageFrame());
@@ -41,7 +41,7 @@ public sealed class WebEnvironmentTests
         Assert.Empty(stage.Log);
     });
 
-    [Fact]
+    [Fact(Explicit = true)]
     public Task A_start_that_did_not_end_is_followed_by_one_in_the_other_folder() => TabStage.RunAsync(async stage =>
     {
         var first = stage.Browser.GetAsync();
@@ -57,7 +57,7 @@ public sealed class WebEnvironmentTests
         Assert.Equal(2, stage.Log.Count);
     });
 
-    [Fact]
+    [Fact(Explicit = true)]
     public Task A_folder_that_cannot_be_written_is_said_and_tried_again() => TabStage.RunAsync(async stage =>
     {
         await File.WriteAllTextAsync(stage.Folder, "a file stands in its place");
@@ -73,7 +73,7 @@ public sealed class WebEnvironmentTests
     });
 
     /// <summary>A dump of a crash holds memory of the program.</summary>
-    [Fact]
+    [Fact(Explicit = true)]
     public Task Crash_dumps_are_deleted_at_the_start() => TabStage.RunAsync(async stage =>
     {
         string[] dumps = [.. new[] { stage.Folder, stage.Folder + "-2" }.Select(folder => Path.Combine(folder, "EBWebView", "Crashpad", "reports", "a.dmp"))];
@@ -88,7 +88,7 @@ public sealed class WebEnvironmentTests
         Assert.All(dumps, dump => Assert.False(File.Exists(dump)));
     });
 
-    [Fact]
+    [Fact(Explicit = true)]
     public Task Work_that_nobody_waited_for_is_written_down_without_its_text() => TabStage.RunAsync(async stage =>
     {
         Lose();

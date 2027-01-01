@@ -19,9 +19,9 @@ using Otomasyon.Web.Ui;
 namespace Otomasyon.Desktop.Tests.Tabs;
 
 /// <summary>
-/// A window for tests with real web views, on a thread of its own. It stands far outside the screen, is never active and runs at low priority: somebody
-/// may be working at this computer. For the same reason no test may ask for the keyboard (<see cref="TabView.TakeFocus"/>): Windows would bring this
-/// window in front and give it what the person is typing. The pages are the real ones over a server that answers nothing.
+/// A window for tests with real web views, on a thread of its own. It stands on the screen of whoever runs them, for all to see, so every test that uses it is
+/// explicit: it runs only when it is asked for. It is never active and runs at low priority, and no test may ask for the keyboard
+/// (<see cref="TabView.TakeFocus"/>): Windows would give this window what the person is typing. The pages are the real ones over a server that answers nothing.
 /// </summary>
 internal sealed class TabStage
 {
@@ -38,8 +38,8 @@ internal sealed class TabStage
     {
         window = new Window
         {
-            Content = room, Left = -20000, Top = 0, Width = 900, Height = 600,
-            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false,
+            Content = room, Left = 0, Top = 0, Width = 900, Height = 600,
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowActivated = false,
         };
         Services = MakeServices();
         Browser = new WebEnvironment(Folder, Services.GetRequiredService<ILogger<WebEnvironment>>());

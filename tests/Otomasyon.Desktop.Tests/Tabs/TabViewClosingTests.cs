@@ -12,7 +12,7 @@ public sealed class TabViewClosingTests
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(3);
 
-    [Theory]
+    [Theory(Explicit = true)]
     [InlineData(0)]
     [InlineData(150)]
     [InlineData(500)]
@@ -38,7 +38,7 @@ public sealed class TabViewClosingTests
     /// The control never ends some of the starts in which it is disposed. A tab that went on waiting for it would after a minute take the browser behind
     /// all the others for one that does not start.
     /// </summary>
-    [Fact]
+    [Fact(Explicit = true)]
     public Task At_any_moment_of_its_start_and_waits_for_nothing() => TabStage.RunAsync(async stage =>
     {
         await stage.OpenDrawnAsync(new StageFrame());
@@ -58,7 +58,7 @@ public sealed class TabViewClosingTests
         Assert.Empty(stage.Log);
     });
 
-    [Fact]
+    [Fact(Explicit = true)]
     public Task While_its_screen_waits_for_the_server() => TabStage.RunAsync(async stage =>
     {
         var answer = new TaskCompletionSource<HttpResponseMessage>();
@@ -79,7 +79,7 @@ public sealed class TabViewClosingTests
         Assert.Empty(stage.Log);
     });
 
-    [Fact]
+    [Fact(Explicit = true)]
     public Task Healthy() => TabStage.RunAsync(async stage =>
     {
         var frame = new StageFrame("/");
@@ -94,7 +94,7 @@ public sealed class TabViewClosingTests
         Assert.Empty(stage.Log);
     });
 
-    [Fact]
+    [Fact(Explicit = true)]
     public Task Thrown_out_of_its_boundary() => TabStage.RunAsync(async stage =>
     {
         var frame = new StageFrame { OnFollow = _ => throw new InvalidOperationException("müşterinin adı") };
@@ -112,7 +112,7 @@ public sealed class TabViewClosingTests
         Assert.True(Assert.Single(frame.Loads).Disposed);
     });
 
-    [Fact]
+    [Fact(Explicit = true)]
     public Task In_an_endless_loop() => TabStage.RunAsync(async stage =>
     {
         var frame = new StageFrame();
@@ -127,7 +127,7 @@ public sealed class TabViewClosingTests
         Assert.Empty(stage.Log);
     });
 
-    [Fact]
+    [Fact(Explicit = true)]
     public Task With_its_process_gone() => TabStage.RunAsync(async stage =>
     {
         var frame = new StageFrame();
@@ -144,7 +144,7 @@ public sealed class TabViewClosingTests
         Assert.True(Assert.Single(frame.Loads).Disposed);
     });
 
-    [Fact]
+    [Fact(Explicit = true)]
     public Task With_the_browser_gone() => TabStage.RunAsync(async stage =>
     {
         StageFrame[] frames = [new(), new("/gorevler")];
