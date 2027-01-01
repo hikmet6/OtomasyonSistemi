@@ -15,8 +15,8 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
-                    <Border MinWidth="180" Padding="3" Style="{StaticResource Sheet}">
-                        <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto">
+                    <Border MinWidth="180" Style="{StaticResource Sheet}">
+                        <ScrollViewer Margin="3" Focusable="False" VerticalScrollBarVisibility="Auto">
                             <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
                         </ScrollViewer>
                     </Border>
@@ -45,8 +45,8 @@
                             </DockPanel>
                             <Popup x:Name="PART_Popup" AllowsTransparency="True" Focusable="False" HorizontalOffset="3" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
                                    Placement="Right" PopupAnimation="None" VerticalOffset="-4">
-                                <Border MinWidth="160" Padding="3" Style="{StaticResource Sheet}">
-                                    <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto">
+                                <Border MinWidth="160" Style="{StaticResource Sheet}">
+                                    <ScrollViewer Margin="3" Focusable="False" VerticalScrollBarVisibility="Auto">
                                         <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
                                     </ScrollViewer>
                                 </Border>
@@ -92,8 +92,8 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToolTip">
-                    <Border Padding="8,4" Style="{StaticResource Sheet}">
-                        <ContentPresenter>
+                    <Border Style="{StaticResource Sheet}">
+                        <ContentPresenter Margin="8,4">
                             <ContentPresenter.Resources>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="TextWrapping" Value="Wrap" />

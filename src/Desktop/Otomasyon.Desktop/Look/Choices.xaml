@@ -137,8 +137,8 @@
                                       Template="{StaticResource ChoiceOpener}" />
                         <Popup x:Name="PART_Popup" AllowsTransparency="True" Focusable="False" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" PopupAnimation="None"
                                VerticalOffset="2">
-                            <Border MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}" Padding="3" Style="{StaticResource Sheet}">
-                                <ScrollViewer Focusable="False">
+                            <Border MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}" Style="{StaticResource Sheet}">
+                                <ScrollViewer Margin="3" Focusable="False">
                                     <ItemsPresenter />
                                 </ScrollViewer>
                             </Border>

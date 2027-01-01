@@ -32,10 +32,7 @@ internal sealed class Picture
     /// <param name="scale">The scale of the screen: 1.25 is 125 %.</param>
     public static Picture Of(FrameworkElement element, Size size, double scale = 1)
     {
-        VisualTreeHelper.SetRootDpi(element, new DpiScale(scale, scale));
-        element.Measure(size);
-        element.Arrange(new Rect(size));
-        element.UpdateLayout();
+        Themed.Lay(element, size, scale);
 
         var bitmap = new RenderTargetBitmap((int)Math.Round(size.Width * scale), (int)Math.Round(size.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         bitmap.Render(element);

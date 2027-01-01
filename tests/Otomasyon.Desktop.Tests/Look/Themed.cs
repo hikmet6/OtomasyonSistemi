@@ -24,9 +24,23 @@ internal static class Themed
         }
 
         ground.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        ground.Arrange(new Rect(ground.DesiredSize));
-        ground.UpdateLayout();
+        Arrange(ground, ground.DesiredSize);
         return ground;
+    }
+
+    /// <summary>Lays an element without a parent out as on a screen of that scale.</summary>
+    public static void Lay(FrameworkElement element, Size size, double scale = 1)
+    {
+        // Outside a window WPF gives a scale only to the parts that are there already, so they are made first.
+        Arrange(element, size);
+        VisualTreeHelper.SetRootDpi(element, new DpiScale(scale, scale));
+        foreach (var part in Parts<FrameworkElement>(element).Prepend(element))
+        {
+            part.InvalidateMeasure();
+            part.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+        }
+
+        Arrange(element, size);
     }
 
     /// <summary>The first element of a kind below another one, and of a name if one is given.</summary>
@@ -49,5 +63,12 @@ internal static class Themed
                 yield return below;
             }
         }
+    }
+
+    private static void Arrange(FrameworkElement element, Size size)
+    {
+        element.Measure(size);
+        element.Arrange(new Rect(size));
+        element.UpdateLayout();
     }
 }

@@ -1,3 +1,6 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace Otomasyon.Desktop.Tests.Look;
@@ -22,6 +25,8 @@ internal static class LookThread
         var started = new TaskCompletionSource<Dispatcher>();
         var thread = new Thread(() =>
         {
+            // Every new element of a process begins with the scale that was named first in it. Without this it would be that of whichever test runs first.
+            VisualTreeHelper.SetRootDpi(new Border(), new DpiScale(1, 1));
             started.SetResult(Dispatcher.CurrentDispatcher);
             Dispatcher.Run();
         }) { IsBackground = true, Name = "Look" };

@@ -6,6 +6,9 @@
         <ResourceDictionary Source="Colours.xaml" />
     </ResourceDictionary.MergedDictionaries>
 
+    <!-- In the templates of the look the room around a part is its Margin and never the Padding of a Border: only margins are put onto whole pixels by
+         WPF, and after a padding of half a pixel it cuts a hair off what stands in it. -->
+
     <!-- What everything of ours stands on: the style of a window. What is in it inherits the letters and the whole pixels. -->
     <Style x:Key="Ground" TargetType="Control">
         <Setter Property="Background" Value="{StaticResource PageBrush}" />

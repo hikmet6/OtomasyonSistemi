@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 
 namespace Otomasyon.Desktop.Tests.Look;
 
@@ -7,6 +8,8 @@ namespace Otomasyon.Desktop.Tests.Look;
 public sealed class StatesTests
 {
     public static TheoryData<string> Buttons => [.. Sample.All.Keys.Where(name => name.Contains("button") || name.StartsWith("check box"))];
+
+    public static MatrixTheoryData<string, double> NamesAndScales => new(Sample.All.Keys, [1, 1.25, 1.5, 1.75, 2]);
 
     public static TheoryData<string, State> NamesAndStates
     {
@@ -54,7 +57,7 @@ public sealed class StatesTests
         {
             var stage = Themed.Show(Sample.All[name].Make());
             States.Put((FrameworkElement)stage.Children[0], state);
-            return (Ink.In(stage, Themed.Colour(ground)), Themed.Colour("LineBrush"));
+            return (Painting.Of(stage, Themed.Colour(ground)), Themed.Colour("LineBrush"));
         });
 
         Assert.NotEmpty(inks);
@@ -84,6 +87,28 @@ public sealed class StatesTests
         var (underMouse, pressed) = await LookThread.RunAsync(() => (Drawn(name, State.UnderMouse), Drawn(name, State.Pressed)));
 
         Assert.False(underMouse.IsSameAs(pressed));
+    }
+
+    /// <summary>Not by a hair either, which WPF does on some scales when it puts a part onto whole pixels but not the room around it.</summary>
+    [Theory]
+    [MemberData(nameof(NamesAndScales))]
+    public async Task Nothing_is_cut_off_at_any_scale(string name, double scale)
+    {
+        var cut = await LookThread.RunAsync(() =>
+        {
+            var element = Sample.All[name].Make();
+            (element.HorizontalAlignment, element.VerticalAlignment) = (HorizontalAlignment.Left, VerticalAlignment.Top);
+            var stage = new ContentControl { Resources = Themed.Theme, Style = (Style)Themed.Theme["Ground"], Content = element };
+            Themed.Lay(stage, new Size(300, 60), scale);
+
+            // What scrolls cuts off what does not fit, as it should.
+            return Themed.Parts<FrameworkElement>(element)
+                .Where(part => part is not ScrollContentPresenter && LayoutInformation.GetLayoutClip(part) is not null)
+                .Select(part => $"{part.GetType().Name} {part.Name}")
+                .ToList();
+        });
+
+        Assert.Empty(cut);
     }
 
     private static Picture Drawn(string name, State state)

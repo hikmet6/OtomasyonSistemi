@@ -12,8 +12,9 @@
         <Setter Property="Height" Value="20" />
         <Setter Property="MinWidth" Value="20" />
         <Setter Property="Padding" Value="3,0" />
-        <!-- In the colour of the ground it stands on, so that the lines of the icon below it end before the pill begins. -->
-        <Setter Property="BorderThickness" Value="2" />
+        <!-- In the colour of the ground it stands on, so that the lines of the icon below it end before the pill begins. Two pixels at 100 %, and never
+             so many that the number is cut. -->
+        <Setter Property="BorderThickness" Value="1.5" />
         <Setter Property="Background" Value="{StaticResource WarningOnNavyBrush}" />
         <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
         <Setter Property="FontSize" Value="12" />
@@ -21,9 +22,8 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="look:Badge">
-                    <Border Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10">
-                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Text="{TemplateBinding Text}" />
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10">
+                        <TextBlock Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{TemplateBinding Text}" />
                     </Border>
                 </ControlTemplate>
             </Setter.Value>
