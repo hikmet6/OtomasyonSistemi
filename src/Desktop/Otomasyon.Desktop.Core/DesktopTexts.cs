@@ -9,6 +9,8 @@ public static class DesktopTexts
     /// <summary>A tab at a page that is no screen of the menu and has not told its title yet.</summary>
     public const string SomePage = "Sayfa";
 
+    public const string TooManyTabs = "En çok 12 sekme açılabilir. Birini kapatıp yeniden deneyin.";
+
     public const string AddressMissing = "Sunucu adresini yazın.";
 
     public const string NoAddress = "Bu bir sunucu adresi değil. Örnek: sunucu.ornek.com";
