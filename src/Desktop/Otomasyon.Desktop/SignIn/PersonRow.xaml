@@ -4,8 +4,12 @@
              xmlns:icons="clr-namespace:MudBlazor;assembly=MudBlazor"
              xmlns:look="clr-namespace:Otomasyon.Desktop.Look">
 
-    <DockPanel>
-        <Button x:Name="Away" Margin="4,0,0,0" DockPanel.Dock="Right" Style="{DynamicResource IconButton}" />
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <!-- In this order the keyboard and a screen reader come to them: after a name its own cross, and not that of the next one. -->
         <Button x:Name="Choose" Style="{DynamicResource RowButton}">
             <DockPanel>
                 <look:MaterialIcon Width="18" Margin="0,0,10,0" Icon="{x:Static icons:Icons+Material+Filled.Person}" />
@@ -13,6 +17,7 @@
                 <TextBlock x:Name="NameText" VerticalAlignment="Center" FontSize="14" TextTrimming="CharacterEllipsis" />
             </DockPanel>
         </Button>
-    </DockPanel>
+        <Button x:Name="Away" Grid.Column="1" Margin="4,0,0,0" Style="{DynamicResource IconButton}" />
+    </Grid>
 
 </UserControl>

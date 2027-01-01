@@ -1,10 +1,12 @@
 using System.Net;
 using System.Text.Json;
+using System.Windows;
 using System.Windows.Controls;
 using Otomasyon.Desktop.Core;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.SignIn;
 using Otomasyon.Desktop.Tests.Core;
+using Otomasyon.Desktop.Tests.Shell;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Web.Ui.Auth;
 
@@ -32,18 +34,20 @@ public sealed class SignInViewTests
         await stage.SignInAsync("mehmet");
         stage.Workspaces.SwitchUser();
 
-        var seen = Open(stage);
+        var (view, seen) = OpenView(stage);
 
         Assert.Equal(["Giriş", "Adınızı seçin.", "3 sekmesi açık", "ayse", "Çalışma alanı açık", "mehmet", "can", "zeynep", "Başka kullanıcı", "Ayarlar"], seen.Texts);
         Assert.Equal(
             [
-                "ayse: Çalışma alanını kapat", "ayse: 3 sekmesi açık",
-                "mehmet: Çalışma alanını kapat", "mehmet: Çalışma alanı açık",
-                "can: Listeden kaldır", "can",
-                "zeynep: Listeden kaldır", "zeynep",
+                "ayse: 3 sekmesi açık", "ayse: Çalışma alanını kapat",
+                "mehmet: Çalışma alanı açık", "mehmet: Çalışma alanını kapat",
+                "can", "can: Listeden kaldır",
+                "zeynep", "zeynep: Listeden kaldır",
                 "Başka kullanıcı", "Ayarlar",
             ],
             seen.Buttons);
+        // With Tab too one comes from a name to its own cross: on that of the next one an Enter would take away somebody else.
+        Assert.Equal(seen.Buttons, TabOrder.In(view).Cast<FrameworkElement>().Select(Seen.Name));
     });
 
     [Fact]
