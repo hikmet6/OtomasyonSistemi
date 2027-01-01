@@ -30,7 +30,7 @@ public sealed class MaterialIcon : FrameworkElement
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        var side = Math.Min(IconText.Field, Math.Min(availableSize.Width, availableSize.Height));
+        var side = Math.Min(double.IsNaN(Width) ? IconText.Field : Width, Math.Min(availableSize.Width, availableSize.Height));
         return new Size(side, side);
     }
 
