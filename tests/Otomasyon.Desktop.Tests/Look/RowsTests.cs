@@ -3,6 +3,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using Otomasyon.Desktop.Look;
 
 namespace Otomasyon.Desktop.Tests.Look;
 
@@ -45,6 +46,22 @@ public sealed class RowsTests
 
         Assert.Equal(sizes.Item1, sizes.Item2);
         Assert.Equal([true, false, true], open);
+    }
+
+    /// <summary>To WPF everything that stands open below a row is a part of it.</summary>
+    [Fact]
+    public async Task The_ring_of_the_keyboard_is_around_a_row_and_not_around_the_rows_below_it()
+    {
+        var (whole, row, ring) = await LookThread.RunAsync(() =>
+        {
+            var branch = ThreeDeep().Items[0];
+            var around = new Control { Style = branch.FocusVisualStyle };
+            Themed.Lay(around, branch.RenderSize);
+            return (branch.RenderSize, LayoutInformation.GetLayoutSlot(Themed.Part<Border>(branch, "Row")), new Rect(Themed.Part<SharpBorder>(around).TranslatePoint(default, around), Themed.Part<SharpBorder>(around).RenderSize));
+        });
+
+        Assert.Equal(3 * row.Height, whole.Height);
+        Assert.Equal(row, ring);
     }
 
     /// <summary>A last one is pressed to be chosen: nothing may lie over it.</summary>

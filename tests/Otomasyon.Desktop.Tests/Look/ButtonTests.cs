@@ -23,4 +23,11 @@ public sealed class ButtonTests
         Assert.Equal("Listeden kaldır", name);
         Assert.Equal(MudBlazor.Icons.Material.Filled.Close, icon);
     }
+
+    /// <summary>Nothing else says what it would do. A tooltip that opens would be a window on the screen of whoever works there, so WPF is only asked.</summary>
+    [Theory]
+    [InlineData("IconButton")]
+    [InlineData("IconButtonOnNavy")]
+    public async Task Its_tooltip_comes_also_while_it_is_switched_off(string style) =>
+        Assert.True(await LookThread.RunAsync(() => ToolTipService.GetShowOnDisabled(new Button { Style = (Style)Themed.Theme[style] })));
 }

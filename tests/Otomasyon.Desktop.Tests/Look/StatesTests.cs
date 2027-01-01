@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using Otomasyon.Desktop.Look;
 
 namespace Otomasyon.Desktop.Tests.Look;
 
@@ -10,7 +11,9 @@ public sealed class StatesTests
     /// <summary>Two tones no farther apart than this, of 255, look the same to whoever does not know that there are two.</summary>
     private const int Alike = 10;
 
-    public static TheoryData<string> Buttons => [.. Sample.All.Keys.Where(name => name.Contains("button") || name.StartsWith("check box"))];
+    public static TheoryData<string> Names => [.. Sample.All.Keys];
+
+    public static TheoryData<string> Buttons => [.. Sample.All.Keys.Where(name => name.Contains("button") || name.StartsWith("check box") || name.StartsWith("row of a menu"))];
 
     public static MatrixTheoryData<string, double> NamesAndScales => new(Sample.All.Keys, [1, 1.25, 1.5, 1.75, 2]);
 
@@ -92,6 +95,43 @@ public sealed class StatesTests
         Assert.InRange(underMouse.Difference(pressed), Alike + 1, 255);
     }
 
+    [Theory]
+    [InlineData("button of the rail", "button of the rail, its panel open")]
+    [InlineData("tab", "tab, chosen")]
+    [InlineData("check box", "check box, checked")]
+    [InlineData("choice", "choice, chosen")]
+    [InlineData("row of a list", "row of a list, chosen")]
+    [InlineData("row of a tree", "row of a tree, chosen")]
+    [InlineData("row of a tree with rows below it", "row of a tree with rows below it, open")]
+    public async Task What_is_chosen_checked_or_open_is_told_from_what_is_not(string one, string other)
+    {
+        var (usual, marked) = await LookThread.RunAsync(() => (Drawn(one, State.Usual), Drawn(other, State.Usual)));
+
+        Assert.InRange(usual.Difference(marked), Alike + 1, 255);
+    }
+
+    /// <summary>It would say that all is done.</summary>
+    [Fact]
+    public async Task A_progress_bar_whose_end_nobody_knows_does_not_look_full()
+    {
+        var (unknown, full) = await LookThread.RunAsync(() => (Drawn(new ProgressBar { IsIndeterminate = true, Width = 100 }), Drawn(new ProgressBar { Value = 100, Width = 100 })));
+
+        Assert.InRange(unknown.Difference(full), Alike + 1, 255);
+
+        static Picture Drawn(ProgressBar bar) => StatesTests.Drawn(new Sample(() => bar, "PageBrush"), State.Usual);
+    }
+
+    /// <summary>In a smaller one the lines of its drawing run into each other.</summary>
+    [Theory]
+    [MemberData(nameof(Names))]
+    public async Task No_icon_is_smaller_than_16_units(string name)
+    {
+        var sides = await LookThread.RunAsync(() => Themed.Parts<MaterialIcon>(Themed.Show(Sample.All[name].Make()))
+            .Where(icon => icon.Visibility == Visibility.Visible).Select(icon => Math.Min(icon.ActualWidth, icon.ActualHeight)).ToList());
+
+        Assert.All(sides, side => Assert.InRange(side, 16, IconText.Field));
+    }
+
     /// <summary>Not by a hair either, which WPF does on some scales when it puts a part onto whole pixels but not the room around it.</summary>
     [Theory]
     [MemberData(nameof(NamesAndScales))]
@@ -109,9 +149,10 @@ public sealed class StatesTests
         Assert.Empty(cut);
     }
 
-    private static Picture Drawn(string name, State state)
+    private static Picture Drawn(string name, State state) => Drawn(Sample.All[name], state);
+
+    private static Picture Drawn(Sample sample, State state)
     {
-        var sample = Sample.All[name];
         var stage = Themed.Show(sample.Make());
         States.Put((FrameworkElement)stage.Children[0], state);
 
