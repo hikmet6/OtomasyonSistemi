@@ -51,7 +51,7 @@ public sealed class ButtonRow : Panel
         // button below the edge of the window that was made for it.
         var room = width + (0.5 / VisualTreeHelper.GetDpi(this).DpiScaleX);
         List<List<UIElement>> rows = [];
-        foreach (UIElement button in InternalChildren)
+        foreach (var button in InternalChildren.Cast<UIElement>().Where(button => button.Visibility != Visibility.Collapsed))
         {
             if (rows.LastOrDefault() is { } row && WidthOf([.. row, button]) <= room)
             {

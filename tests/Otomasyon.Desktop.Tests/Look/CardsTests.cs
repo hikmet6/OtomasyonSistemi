@@ -81,6 +81,23 @@ public sealed class CardsTests
         Assert.Equal(first.Top, last.Top);
     }
 
+    [Theory]
+    [InlineData("Kaydetme", "Kaydet", "Vazgeç")]
+    [InlineData("Vazgeç", "Kaydet", "Kaydetme")]
+    public async Task A_button_that_is_not_shown_leaves_no_gap(string hidden, string first, string last)
+    {
+        var (left, right, end) = await LookThread.RunAsync(() =>
+        {
+            var shown = Shown(card: true, buttons: ["Kaydet", "Kaydetme", "Vazgeç"]);
+            Themed.Parts<Button>(shown).Single(button => (string)button.Content == hidden).Visibility = Visibility.Collapsed;
+            shown.UpdateLayout();
+            return (Button(shown, first), Button(shown, last), Place(shown, Themed.Part<ButtonRow>(shown)).Right);
+        });
+
+        Assert.Equal(left.Right + 8, right.Left);
+        Assert.Equal(end, right.Right);
+    }
+
     /// <summary>A small window is as wide as its row wants to be, but for what WPF takes off or adds when it puts that onto whole pixels.</summary>
     [Theory]
     [MemberData(nameof(RowsAndScales))]
