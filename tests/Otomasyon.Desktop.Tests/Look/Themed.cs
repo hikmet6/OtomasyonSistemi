@@ -50,11 +50,14 @@ internal static class Themed
         }
     }
 
-    /// <summary>The parts of an element that stand in less room than they want. What scrolls cuts off what does not fit, as it should.</summary>
+    /// <summary>
+    /// The parts of an element that stand in less room than they want. What scrolls cuts off what does not fit, as it should. A part that keeps to its own edge has a
+    /// clip also where it has all its room: that one is as large as the part.
+    /// </summary>
     public static List<string> CutOff(FrameworkElement element) =>
     [
         .. Parts<FrameworkElement>(element)
-            .Where(part => part is not ScrollContentPresenter && LayoutInformation.GetLayoutClip(part) is not null)
+            .Where(part => part is not ScrollContentPresenter && LayoutInformation.GetLayoutClip(part) is { } clip && !clip.Bounds.Contains(new Rect(part.RenderSize)))
             .Select(part => $"{part.GetType().Name} {part.Name}"),
     ];
 

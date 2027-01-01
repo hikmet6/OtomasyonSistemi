@@ -436,6 +436,25 @@ public sealed class TabsTests
         Assert.Equal([head], beside);
     }
 
+    /// <summary>Keeping to its own edge is no loss to it: what has room in the strip is there whole.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    [InlineData(2)]
+    public async Task A_strip_with_room_for_all_its_tabs_is_not_cut_off(double scale)
+    {
+        var cut = await LookThread.RunAsync(() =>
+        {
+            var stage = new DockPanel { Resources = Themed.Theme, UseLayoutRounding = true, Children = { Strip(3, chosen: 0) } };
+            Themed.Lay(stage, new Size(640, 36), scale);
+            return Themed.CutOff(stage);
+        });
+
+        Assert.Empty(cut);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(1.25)]
