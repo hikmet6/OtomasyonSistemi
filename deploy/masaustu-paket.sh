@@ -138,6 +138,8 @@ mkdir -p "$TARGET"
 mv "$WORK_DIR/paket/releases.win.json" "$WORK_DIR/paket/releases.win.json.sig" "$WORK_DIR/paket/$PACKAGE-$VERSION-full.nupkg" "$TARGET/"
 mv "$WORK_DIR/paket/$PACKAGE-win-Setup.exe" "$TARGET/Otomasyon-Kurulum.exe"
 say "Masaüstü paketi hazır: sürüm $VERSION, $(du -sm "$TARGET" | cut -f 1) MB."
+# The signed feed does not name the setup, so this is how somebody tells ours from one that was exchanged on the server.
+say "Kurulum dosyasının SHA-256 özeti: $(sha256sum < "$TARGET/Otomasyon-Kurulum.exe" | cut -d ' ' -f 1)"
 if [[ -n "${MASAUSTU_KIMLIK:-}${MASAUSTU_ACIK_ANAHTAR:-}" ]]; then
   say "DENEME PAKETİ, yayınlamayın: kimliği $PACKAGE, anahtarı $PUBLIC_KEY."
 fi

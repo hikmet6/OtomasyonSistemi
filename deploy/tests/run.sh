@@ -1221,6 +1221,7 @@ desktop_package() {
   expect_call "-p:ServerAddress=https://stok.example.com.tr"
   expect_call "--packVersion 2027.101.903"
   expect_call "--shortcuts Desktop,StartMenuRoot"
+  expect_output "Kurulum dosyasının SHA-256 özeti: $(sha256sum < "$FAKE/package/Otomasyon-Kurulum.exe" | cut -d ' ' -f 1)"
   expect_no_output "DENEME PAKETİ"
   expect_equal "$(grep -cE '^(our notices|notices of microsoft\.)' "$FAKE/packed-notices")" 4
 }

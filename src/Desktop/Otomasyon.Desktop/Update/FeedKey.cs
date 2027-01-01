@@ -5,7 +5,7 @@ namespace Otomasyon.Desktop.Update;
 
 /// <summary>
 /// The public half of the key that signs what the server offers as an update (ADR 0035). The private half stays on the computer that publishes, so
-/// somebody who takes over the server cannot put a program on the computers.
+/// somebody who takes over the server cannot put a program on the computers as an update. The setup is not covered: nothing checks it yet when it runs.
 /// </summary>
 internal sealed class FeedKey
 {
