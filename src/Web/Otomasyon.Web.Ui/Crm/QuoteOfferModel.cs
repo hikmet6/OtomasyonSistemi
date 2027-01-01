@@ -6,8 +6,24 @@ namespace Otomasyon.Web.Ui.Crm;
 
 /// <summary>
 /// What a main line and an alternative of the quote editor share: the card or free text, the prices, the currency and the KDV.
-/// A price is worked out only when the user changes a number, so a line that was only loaded stays as it is stored. The messages
-/// of a refused save live on the line itself: it takes them along when it moves, and each goes with the next change of its box.
+/// The messages of a refused save live on the line itself: it takes them along when it moves, and each goes with the next change of its box.
+/// <para>
+/// The rules of the three prices. What the boxes show is worked out from what is meant: a list price, and either a percent or a net
+/// price that leads; the other one follows. They change only when the user changes a number, so a line that was only loaded stays as stored.
+/// </para>
+/// <list type="bullet">
+/// <item>The net price leads when it was typed last, and is by hand. Another list price is a new net price at the same percent, but
+/// a net price that was typed without a list price, or above it, stands.</item>
+/// <item>The percent leads otherwise: one typed, by hand, or that of a rule of the customer. An emptied percent is no discount. One that is
+/// the very percent of the net price that leads replaces nothing.</item>
+/// <item>A number nobody can use stays in its box with its message and is no new price, nor is an emptied list price: what was meant
+/// waits behind it and comes back with the next right number. A percent typed without a list price comes with that one.</item>
+/// <item>An emptied net price is no price by hand: the percent leads, and the net price comes back with the next number.</item>
+/// <item>"uygula" replaces the percent of a card that is not by hand, also behind an empty or wrong box, so that no percent of an earlier
+/// customer's rule comes back. Choosing another customer changes nothing by itself.</item>
+/// <item>Another unit carries the one that leads over exactly, always from the unit it was given in: there and back is the same price.</item>
+/// <item>Another currency converts nothing: the numbers stay.</item>
+/// </list>
 /// </summary>
 public class QuoteOfferModel
 {
@@ -15,21 +31,16 @@ public class QuoteOfferModel
 
     private readonly Dictionary<string, string> errors = new(StringComparer.Ordinal);
 
-    /// <summary>
-    /// The list price and the net price as they were last typed, loaded or taken from the card, each with its unit. Another unit is
-    /// always worked out from these and never from the last result: there and back gives the same price.
-    /// </summary>
-    private PriceIn? listGiven;
-    private PriceIn? netGiven;
-
-    /// <summary>Of the two the user types, the net price leads and the percent follows; otherwise the other way round.</summary>
+    /// <summary>The prices that are meant, whatever stands in the boxes. There is a net price whenever it leads.</summary>
+    private Price? list;
+    private decimal? percent;
+    private Price? net;
     private bool netLeads;
 
-    /// <summary>
-    /// The discount of a list price that was taken out: it comes back with the next one unless another number was typed since. With the
-    /// same list price a net price that led comes back too, for its rounded percent would give another one.
-    /// </summary>
-    private (decimal? Percent, bool Kept, PriceIn? List, PriceIn? Net) discountBefore;
+    /// <summary>What stands in a box in the place of what is meant: nothing or no price, a percent that is none or lacks its list price, no price.</summary>
+    private InBox? listBox;
+    private decimal? percentBox;
+    private decimal? netBox;
 
     /// <summary>The card was put on a line that had no unit yet: its price comes with the first one.</summary>
     private bool awaitsUnit;
@@ -37,7 +48,7 @@ public class QuoteOfferModel
     /// <summary>The prices are still those of another unit, and nobody could work them out.</summary>
     private bool unitUnknown;
 
-    /// <summary>Where the discount comes from. Typed by hand, no filling in touches the prices any more.</summary>
+    /// <summary>Where the percent comes from. By hand, no filling in touches the prices any more.</summary>
     private (DiscountSource Source, string? Text) origin;
 
     /// <summary>The discount that comes with the price of the card once there is a unit.</summary>
@@ -51,15 +62,16 @@ public class QuoteOfferModel
         (ProductId, Code, Description, BrandName, DeliveryNote, CardIsPassive) =
             (line.ProductId, line.Code, line.Description, line.BrandName, line.DeliveryNote, line.CardIsPassive);
         (OrderProductId, OrderProductCode) = (line.OrderProductId, line.OrderProductCode);
-        (ListPrice, DiscountPercent, NetPrice) =
-            (OperationTexts.Plain(line.ListPrice), OperationTexts.Plain(line.DiscountPercent), OperationTexts.Plain(line.NetPrice));
-        (listGiven, netGiven) = (Given(ListPrice), Given(NetPrice));
-        netLeads = ListPrice is { } list && NetPrice is { } net && net != QuoteMath.Net(list, DiscountPercent ?? 0m);
+        (list, percent, net) = (Given(OperationTexts.Plain(line.ListPrice)), OperationTexts.Plain(line.DiscountPercent), Given(OperationTexts.Plain(line.NetPrice)));
+        netLeads = net is { } stored && (list is not { } beside || stored.Now != QuoteMath.Net(beside.Now, percent ?? 0m));
         // A discount nobody says the source of was written before there were any: it is as good as typed.
-        origin = line.DiscountSource == DiscountSource.None && (DiscountPercent is > 0m || netLeads) ? (DiscountSource.Manual, null) : (line.DiscountSource, line.DiscountSourceText);
+        origin = line.DiscountSource == DiscountSource.None && (percent is > 0m || netLeads) ? (DiscountSource.Manual, null) : (line.DiscountSource, line.DiscountSourceText);
     }
 
-    private readonly record struct PriceIn(decimal Price, Guid? Unit);
+    /// <summary>A price per the unit of the line now, and as it was given: another unit is always worked out from that, never from the last result.</summary>
+    private readonly record struct Price(decimal Now, decimal Given, Guid? Unit);
+
+    private readonly record struct InBox(decimal? Number);
 
     /// <summary>Null for free text.</summary>
     public Guid? ProductId { get; private set; }
@@ -89,20 +101,26 @@ public class QuoteOfferModel
 
     public decimal? VatRate { get; set => Set(ref field, value, "vatRate"); }
 
-    public decimal? ListPrice { get; private set; }
+    public decimal? ListPrice => listBox is { } shown ? shown.Number : list?.Now;
 
-    public decimal? DiscountPercent { get; private set; }
+    public decimal? DiscountPercent => percentBox ?? (ListPrice is null ? null : percent);
 
-    public decimal? NetPrice { get; private set; }
+    public decimal? NetPrice => netBox ?? net?.Now;
 
     /// <summary>Without a list price there is no discount to say it of.</summary>
-    public DiscountSource DiscountSource => ListPrice is null ? DiscountSource.None : origin.Source;
+    public DiscountSource DiscountSource => ListPrice is null ? DiscountSource.None : percentBox is null ? origin.Source : DiscountSource.Manual;
 
     /// <summary>"Marka: SKF"; null without a rule.</summary>
-    public string? DiscountSourceText => ListPrice is null ? null : origin.Text;
+    public string? DiscountSourceText => ListPrice is null || percentBox is not null ? null : origin.Text;
+
+    /// <summary>The user wrote the discount or the net price: "uygula" leaves it alone.</summary>
+    public bool IsByHand => origin.Source == DiscountSource.Manual || (percentBox is { } typed && QuoteMath.IsPercent(typed));
 
     /// <summary>The discount of the customer stands ready and comes with the list price, which is missing.</summary>
-    public bool DiscountWaits => ListPrice is null && origin.Source is not (DiscountSource.None or DiscountSource.Manual);
+    public bool DiscountWaits => ListPrice is null && !IsByHand && origin.Source != DiscountSource.None;
+
+    /// <summary>A list price stands in its box that a net price can be worked out from.</summary>
+    private bool HasList => listBox is null && list is { } meant && IsPrice(meant.Now);
 
     /// <summary>What is wrong with the three prices as they stand.</summary>
     public QuotePriceProblem? PriceProblem => QuoteMath.CheckPrice(ListPrice, DiscountPercent, NetPrice);
@@ -123,10 +141,7 @@ public class QuoteOfferModel
 
     public void ClearErrors() => errors.Clear();
 
-    /// <summary>
-    /// The user typed a list price: it keeps the percent and the net price follows, also after a moment without one. Where a net price
-    /// was typed first and no percent says how it came about, that price stands and the percent follows.
-    /// </summary>
+    /// <summary>The user typed a list price, or emptied its box.</summary>
     public void SetListPrice(decimal? price)
     {
         if (price == ListPrice)
@@ -134,49 +149,58 @@ public class QuoteOfferModel
             return;
         }
 
-        var before = ListPrice;
-        PriceTyped();
-        (ListPrice, listGiven) = (price, Given(price));
         awaitsUnit &= price is null;
-        if (price is null)
+        if (price is { } typed && IsPrice(typed))
         {
-            discountBefore = (DiscountPercent, Kept: !netLeads || NetPrice is not { } stood || stood <= before, Given(before), netLeads ? netGiven : null);
-            DiscountPercent = null;
-        }
-        else if (discountBefore.Kept)
-        {
-            netLeads = discountBefore.Net is not null && discountBefore.List == listGiven;
-            (DiscountPercent, discountBefore) = (discountBefore.Percent, default);
+            PriceTyped();
+            var same = list?.Now == typed;
+            netLeads &= same || list is not { } before || net?.Now > before.Now;
+            (list, listBox) = (same ? list : Given(typed), null);
             if (!netLeads)
             {
-                FollowDiscount();
+                FollowPercent();
             }
+            else if (!same)
+            {
+                (percent, origin) = (PercentOfNet(), (DiscountSource.Manual, null));
+            }
+
+            TakeWaitingPercent();
         }
         else
         {
-            netLeads = DiscountPercent is null && NetPrice is { } net && (before is null || (netLeads && net > before));
-            origin = netLeads ? (DiscountSource.Manual, null) : origin;
-            Follow();
+            listBox = new(price);
         }
 
         PricesChanged();
     }
 
-    /// <summary>The user typed a percent: the net price follows; an emptied one is no discount.</summary>
-    public void SetDiscount(decimal? percent)
+    /// <summary>The user typed a percent, or emptied its box.</summary>
+    public void SetDiscount(decimal? typed)
     {
-        if (percent == DiscountPercent)
+        if (typed == DiscountPercent)
         {
             return;
         }
 
-        PriceTyped();
-        (DiscountPercent, netLeads, discountBefore, origin) = (percent, false, default, (DiscountSource.Manual, null));
-        FollowDiscount();
+        if (typed is { } number && !(HasList && QuoteMath.IsPercent(number)))
+        {
+            percentBox = typed;
+        }
+        else if (typed is null && (ListPrice is null || percent is null))
+        {
+            percentBox = null; // nothing was meant before the number that is taken out now
+        }
+        else
+        {
+            PriceTyped();
+            TypePercent(typed);
+        }
+
         PricesChanged();
     }
 
-    /// <summary>The user typed a net price: it stays as it is and the percent follows.</summary>
+    /// <summary>The user typed a net price, or emptied its box.</summary>
     public void SetNetPrice(decimal? price)
     {
         if (price == NetPrice)
@@ -184,16 +208,22 @@ public class QuoteOfferModel
             return;
         }
 
-        PriceTyped();
-        (NetPrice, netGiven, netLeads, origin) = (price, Given(price), price is not null, (DiscountSource.Manual, null));
-        if (netLeads)
+        if (price is not { } typed)
         {
-            (awaitsUnit, discountBefore) = (false, default);
-            FollowNetPrice();
+            // Of a net price that stood alone nothing is left that somebody wrote.
+            origin = netLeads && list is null ? default : origin;
+            (net, netBox, netLeads) = (null, null, false);
+        }
+        else if (!IsPrice(typed))
+        {
+            netBox = price;
         }
         else
         {
-            discountBefore.Net = null;
+            PriceTyped();
+            (net, netBox, percentBox, netLeads, awaitsUnit, origin) = (Given(typed), null, null, true, false, (DiscountSource.Manual, null));
+            list = listBox is null ? list : null;
+            percent = HasList ? PercentOfNet() : null;
         }
 
         PricesChanged();
@@ -220,30 +250,17 @@ public class QuoteOfferModel
         Know(card);
         Untie();
         (ProductId, Code, Description, BrandName) = (card.Id, card.Code, card.Description, card.BrandName);
-        (awaitsUnit, waiting, origin) = (UnitId is null && card.ListPrice is not null, discount, default);
-        TakeCardPrice();
-    }
-
-    /// <summary>
-    /// The one place a line starts at a list price with a discount, or with none: a card that is put on it, and "Müşteri iskontosunu
-    /// uygula". Nobody typed these numbers, so the line is not one written by hand afterwards.
-    /// </summary>
-    public void StartAt(decimal listPrice, QuoteCardDiscount? discount)
-    {
-        if (listPrice != ListPrice)
+        (awaitsUnit, waiting, percentBox) = (UnitId is null && card.ListPrice is not null, discount, null);
+        if (!TakeCardPrice() && !netLeads)
         {
-            (ListPrice, listGiven) = (listPrice, Given(listPrice));
+            origin = default;
         }
-
-        (DiscountPercent, origin) = (OperationTexts.Plain(discount?.Percent), (discount?.Source ?? DiscountSource.None, discount?.SourceText));
-        (netLeads, awaitsUnit, discountBefore) = (false, false, default);
-        FollowDiscount();
-        PricesChanged();
     }
 
     /// <summary>
-    /// Gives the line of a card the discount of the customer in the place of the one it has; null takes that away. One written by
-    /// hand stays. Without a list price, or with a wrong one, it comes with the price typed next. True when a number of the line changed.
+    /// "Müşteri iskontosunu uygula": gives the line of a card the discount of the customer in the place of the one it has; null takes
+    /// that away. One by hand stays. Without a list price, or with a wrong one, it comes with the price typed next. True when a number
+    /// of the line changed.
     /// </summary>
     public bool Apply(QuoteCardDiscount? discount)
     {
@@ -252,21 +269,23 @@ public class QuoteOfferModel
             return false;
         }
 
+        var before = (DiscountPercent ?? 0m, NetPrice);
         waiting = discount;
-        if (ListPrice is not { } list)
+        FillIn(discount);
+        if (percentBox is { } wrong && !QuoteMath.IsPercent(wrong))
         {
-            // A net price that was written without a list price is no result of a discount: it stands.
-            if (discountBefore.Kept || NetPrice is null)
-            {
-                discountBefore = (OperationTexts.Plain(discount?.Percent), true, null, null);
-                origin = (discount?.Source ?? DiscountSource.None, discount?.SourceText);
-            }
+            percentBox = null;
+            ClearError("discountPercent");
+        }
 
+        if (!HasList)
+        {
             return false;
         }
 
-        var before = (DiscountPercent ?? 0m, NetPrice);
-        StartAt(list, discount);
+        netBox = null;
+        FollowPercent();
+        PricesChanged();
         return before != (DiscountPercent ?? 0m, NetPrice);
     }
 
@@ -277,55 +296,34 @@ public class QuoteOfferModel
         ClearError("orderProductId");
     }
 
-    /// <summary>
-    /// The unit of the line is another one: the prices follow from what was given. The one that leads is carried over exactly.
-    /// </summary>
+    /// <summary>The unit of the line is another one: the prices that are meant go along, and a wrong number stays as it was typed.</summary>
     /// <param name="unit">The new unit.</param>
     /// <param name="main">The card of the main line, whose units say what free text under it is counted in.</param>
     internal void MoveTo(Guid unit, QuoteCard? main)
     {
         (UnitId, unitUnknown) = (unit, false);
-        if (awaitsUnit)
+        if (!awaitsUnit || !TakeCardPrice())
         {
-            var typed = (DiscountPercent, origin);
-            if (TakeCardPrice())
+            var (movedList, movedNet) = (Moved(list, main, isList: true), Moved(net, main, isList: false));
+            if ((list is not null && movedList is null) || (net is not null && movedNet is null))
             {
-                if (typed.origin.Source == DiscountSource.Manual)
-                {
-                    (DiscountPercent, origin) = typed;
-                    FollowDiscount();
-                }
-
+                unitUnknown = true;
                 return;
             }
-        }
 
-        // A price typed before there was a unit is a price per the first one.
-        (listGiven, netGiven) = (Here(listGiven), Here(netGiven));
-        var netStands = netLeads || ListPrice is null;
-        var (list, net) = (PriceNow(listGiven, main, isList: true), PriceNow(netGiven, main, isList: false));
-        // A percent or a list price nobody can use gives no net price: then the one that stands goes along.
-        var follows = !netStands && QuoteMath.CheckPrice(list, DiscountPercent, null) is null;
-        if ((listGiven is not null && list is null) || (!follows && netGiven is not null && net is null))
-        {
-            unitUnknown = true;
-            return;
-        }
-
-        ListPrice = list;
-        if (!follows)
-        {
-            NetPrice = net;
-            if (netStands)
+            // Without its list price in the box a net price goes along by itself, also one that was worked out.
+            (list, net) = (movedList, movedNet);
+            if (netLeads && HasList)
             {
-                FollowNetPrice();
+                percent = PercentOfNet();
+            }
+            else if (!netLeads && net is not null)
+            {
+                FollowPercent();
             }
         }
-        else if (NetPrice is not null)
-        {
-            FollowDiscount();
-        }
 
+        TakeWaitingPercent();
         PricesChanged();
     }
 
@@ -367,27 +365,32 @@ public class QuoteOfferModel
         errors.Remove(name);
     }
 
-    private PriceIn? Given(decimal? price) => price is { } said ? new(said, UnitId) : null;
+    private static bool IsPrice(decimal price) => QuoteMath.CheckPrice(price, null, null) is null;
 
-    private PriceIn? Here(PriceIn? given) => given is { Unit: null } some ? some with { Unit = UnitId } : given;
+    private Price? Given(decimal? price) => price is { } said ? new(said, said, UnitId) : null;
 
-    /// <summary>What was given, per the unit of the line now; null when no card says how the two units compare.</summary>
-    private decimal? PriceNow(PriceIn? given, QuoteCard? main, bool isList)
+    /// <summary>A price per the unit of the line now; null when no card says how the two units compare.</summary>
+    private Price? Moved(Price? price, QuoteCard? main, bool isList)
     {
-        // A number that is no price at all stays as typed beside its message.
-        if (given is not { } said || said.Unit == UnitId || QuoteMath.CheckPrice(said.Price, null, null) is not null)
+        if (price is not { } said)
         {
-            return given?.Price;
+            return null;
         }
 
-        if (isList && Card is { } own && own.Currency == Currency && said.Price == own.PriceFor(said.Unit) && own.PriceFor(UnitId) is { } listed)
+        // A price typed before there was a unit is a price per the first one.
+        if (said.Unit is null || said.Unit == UnitId)
         {
-            return listed;
+            return said with { Now = said.Given, Unit = UnitId };
+        }
+
+        if (isList && Card is { } own && own.Currency == Currency && said.Given == own.PriceFor(said.Unit) && own.PriceFor(UnitId) is { } listed)
+        {
+            return said with { Now = listed };
         }
 
         // A card that was not read says nothing; its main line's is not asked in its place.
         var card = Knows(Card, said.Unit) ? Card : ProductId is null || Card is not null ? main : null;
-        return Knows(card, said.Unit) ? QuoteMath.PerUnit(said.Price, card!.FactorOf(said.Unit)!.Value, card.FactorOf(UnitId)!.Value) : null;
+        return Knows(card, said.Unit) ? said with { Now = QuoteMath.PerUnit(said.Given, card!.FactorOf(said.Unit)!.Value, card.FactorOf(UnitId)!.Value) } : null;
     }
 
     private bool Knows(QuoteCard? card, Guid? unit) => card?.FactorOf(unit) is not null && card.FactorOf(UnitId) is not null;
@@ -400,49 +403,56 @@ public class QuoteOfferModel
             return false;
         }
 
-        PriceTyped();
         Currency = Card.Currency ?? Currency;
-        (ListPrice, listGiven) = (price, Given(price));
-        StartAt(price, waiting);
+        (list, listBox, netBox, awaitsUnit, unitUnknown) = (Given(price), null, null, false, false);
+        FillIn(waiting);
+        FollowPercent();
+        PricesChanged();
         return true;
     }
 
-    private void Follow()
+    /// <summary>Nobody typed this percent: the line is not one by hand.</summary>
+    private void FillIn(QuoteCardDiscount? discount) =>
+        (percent, netLeads, origin) = (OperationTexts.Plain(discount?.Percent), false, (discount?.Source ?? DiscountSource.None, discount?.SourceText));
+
+    /// <summary>The percent leads from now on, unless it is the very percent of the net price that leads: that one stands to the last digit.</summary>
+    private void TypePercent(decimal? typed)
     {
-        if (netLeads)
+        netLeads &= typed == percent;
+        (percent, percentBox, netBox, origin) = (typed, null, HasList ? null : netBox, (DiscountSource.Manual, null));
+        if (!netLeads)
         {
-            FollowNetPrice();
-        }
-        else
-        {
-            FollowDiscount();
+            FollowPercent();
         }
     }
 
-    private void FollowDiscount()
+    /// <summary>A percent typed while there was no list price comes with it.</summary>
+    private void TakeWaitingPercent()
     {
-        if (ListPrice is { } list && QuoteMath.CheckPrice(list, DiscountPercent, null) is null)
+        if (HasList && percentBox is { } typed && QuoteMath.IsPercent(typed))
         {
-            NetPrice = QuoteMath.Net(list, DiscountPercent ?? 0m);
-            netGiven = Given(NetPrice);
+            TypePercent(typed);
         }
     }
 
-    private void FollowNetPrice()
+    private void FollowPercent()
     {
-        if (ListPrice is { } list && NetPrice is { } net)
+        if (HasList && list is { } meant)
         {
-            // A net price above the list price has no percent; the line says so at its box.
-            DiscountPercent = net >= 0m && net <= list && QuoteMath.CheckPrice(list, null, null) is null ? QuoteMath.Discount(list, net) : null;
+            // While nobody knows the unit of the list price, the net price is per that one too.
+            net = new(QuoteMath.Net(meant.Now, percent ?? 0m), QuoteMath.Net(unitUnknown ? meant.Given : meant.Now, percent ?? 0m), unitUnknown ? meant.Unit : UnitId);
         }
     }
+
+    /// <summary>A net price above the list price has no percent; the line says so at its box.</summary>
+    private decimal? PercentOfNet() => list is { } meant && net is { } led && led.Now <= meant.Now ? QuoteMath.Discount(meant.Now, led.Now) : null;
 
     /// <summary>The user gives a number: the prices beside it are meant as they stand, per the unit of the line now.</summary>
     private void PriceTyped()
     {
         if (unitUnknown)
         {
-            (listGiven, netGiven, unitUnknown) = (Given(ListPrice), Given(NetPrice), false);
+            (list, net, unitUnknown) = (Given(list?.Now), Given(net?.Now), false);
         }
     }
 

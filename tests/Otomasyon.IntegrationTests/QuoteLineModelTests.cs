@@ -236,6 +236,50 @@ public sealed class QuoteLineModelTests
         Assert.Equal((66.67m, 13.332m), (line.DiscountPercent, line.NetPrice));
     }
 
+    /// <summary>A number that is no price is as little a new one as an emptied box: what led goes on leading.</summary>
+    [Fact]
+    public void A_list_price_that_is_no_price_loses_no_typed_net_price()
+    {
+        foreach (var wrong in new decimal?[] { 3.12345m, -1m, decimal.MaxValue, null })
+        {
+            var line = QuoteLineModel.Of(Card with { ListPrice = 3m }, "TRY", 20m);
+            line.SetNetPrice(1m);
+            line.SetListPrice(wrong);
+            line.SetListPrice(3m);
+            Assert.Equal((3m, 66.67m, 1m), (line.ListPrice, line.DiscountPercent, line.NetPrice));
+            line.SetUnit(Box);
+            Assert.Equal(10m, line.NetPrice);
+
+            var bare = new QuoteLineModel("TRY", 20m);
+            bare.SetNetPrice(75m);
+            bare.SetListPrice(wrong);
+            bare.SetListPrice(null);
+            bare.SetListPrice(wrong);
+            bare.SetListPrice(100m);
+            Assert.Equal((100m, 25m, 75m), (bare.ListPrice, bare.DiscountPercent, bare.NetPrice));
+        }
+    }
+
+    [Fact]
+    public void A_percent_or_a_net_price_nobody_can_use_loses_nothing_either()
+    {
+        var line = QuoteLineModel.Of(Card, "TRY", 20m);
+        line.SetDiscount(10m);
+        line.SetNetPrice(50.12345m);
+        Assert.Equal((10m, 50.12345m, true), (line.DiscountPercent, line.NetPrice, line.ErrorOf("netPrice") is not null));
+        line.SetNetPrice(null);
+        line.SetListPrice(200m);
+        Assert.Equal((10m, 180m), (line.DiscountPercent, line.NetPrice));
+
+        var bare = new QuoteLineModel("TRY", 20m);
+        bare.SetNetPrice(75m);
+        bare.SetDiscount(10m); // refused: there is no list price
+        Assert.NotNull(bare.ErrorOf("discountPercent"));
+        bare.SetDiscount(null);
+        bare.SetListPrice(100m);
+        Assert.Equal((25m, 75m), (bare.DiscountPercent, bare.NetPrice));
+    }
+
     /// <summary>A mistyped list price leaves the net price of before standing; that one was worked out, not typed, and does not lead.</summary>
     [Fact]
     public void A_net_price_nobody_typed_does_not_lead_after_a_wrong_list_price()

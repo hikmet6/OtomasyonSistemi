@@ -272,6 +272,49 @@ public sealed partial class QuoteScreenTests
         Assert.Equal((20m, 160m, "Genel iskonto"), place.Screen.Parts<QuoteLineRow>().Single().Offer is var offer ? (offer.DiscountPercent, offer.NetPrice, offer.DiscountSourceText) : default);
     }
 
+    /// <summary>The list price and then the net price were emptied: nothing was written by hand, and the line is named all the same.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_line_without_any_price_is_named_as_what_it_is(bool typed)
+    {
+        await using var place = Discounting();
+        await place.EditAsync(null, Party);
+        await place.AddAsync(Bearing.Id);
+        await place.Screen.TypeAsync("Liste fiyatı", string.Empty);
+        await place.Screen.TypeAsync("Net fiyat", typed ? "75" : string.Empty);
+        await ChooseAsync(place, SecondParty);
+        await place.Screen.ClickAsync(Apply);
+        Assert.Contains(
+            "Müşteri iskontosu uygulandı; değişen satır yok." + (typed ? " Elle yazılan 1 satıra dokunulmadı." : " Liste fiyatı olmayan 1 satırın iskontosu, fiyatı yazılınca gelir."),
+            place.Toasts);
+        await place.Screen.TypeAsync("Liste fiyatı", "200");
+        var offer = place.Screen.Parts<QuoteLineRow>().Single().Offer;
+        Assert.Equal(typed ? (62.5m, 75m, DiscountSource.Manual) : (20m, 160m, DiscountSource.General), (offer.DiscountPercent, offer.NetPrice, offer.DiscountSource));
+    }
+
+    /// <summary>The button did not ask for a product that came while it waited: its line still stands there without a discount.</summary>
+    [Fact]
+    public async Task The_button_does_not_take_away_the_hint_about_a_product_added_meanwhile()
+    {
+        await using var place = Discounting();
+        await place.EditAsync(null, Party);
+        await place.AddAsync(Bearing.Id);
+        var pressed = place.Hold(nameof(ICrmClient.GetQuoteDiscountsAsync));
+        var applying = place.Screen.ClickAsync(Apply);
+        await place.UntilWaitingAsync();
+        place.Hold(nameof(ICrmClient.GetQuoteDiscountsAsync)).SetException(new InvalidOperationException());
+        await place.AddAsync(Priced.Id);
+        pressed.SetResult();
+        await applying;
+
+        Assert.Equal([5m, null], Percents(place));
+        Assert.Contains("ürün iskontosuz eklendi", await place.HtmlAsync(), StringComparison.Ordinal);
+        await place.Screen.ClickAsync(Apply);
+        Assert.Equal([5m, 5m], Percents(place));
+        Assert.DoesNotContain("ürün iskontosuz eklendi", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
     /// <summary>The draft says the same only when the source of each discount is the same.</summary>
     [Theory]
     [InlineData(true)]
