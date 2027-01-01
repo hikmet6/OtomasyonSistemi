@@ -412,6 +412,18 @@ Açılış stoğu dosyasında **Giriş Tarihi** hücresi boş satırlara yazıla
 
 ## Ekranlar
 
+**Masaüstü uygulaması** (Desktop app, `Otomasyon.Desktop`):
+Web ile aynı ekranları uygulama içi sekmelerde gösteren ve pencere sormadan yazdıran Windows programı. Cihaz türü **Kanal**'da "Masaüstü uygulaması"dır; bilgisayar bir kez yönetici onayından geçer (ADR 0034).
+_Avoid_: masaüstü istemcisi
+
+**Çalışma alanı** (Workspace):
+**Masaüstü uygulaması**'nda giriş yapmış bir kişinin oturumu, canlı bağlantısı ve açık **Sekme**'leri. "Kullanıcı değiştir" öbür kişinin alanını gizli ve kilitli bırakır; en çok 3 tanedir.
+_Avoid_: profil
+
+**Sekme** (Tab):
+**Masaüstü uygulaması**'nda açık tek bir ekran. Ana Sayfa hep açıktır; **Çalışma alanı** başına en çok 12 sekme olur.
+_Avoid_: pencere
+
 **Kutucuk** (Tile):
 Ana sayfada bir ekrana (ya da rapora) giden, simge ve adı olan bağlantı; ekran kataloğundan üretilir, yetkisi olmayan kullanıcıda görünmez ve yıldızıyla **Favori Ekran** ya da **Favori Rapor**'a eklenir. Kutucuklar Stok, Depo işlemleri, Müşteri, Eşdeğerlik, Tanımlar ve Sistem gruplarında durur; soldaki menü aynı katalogdan üretilir.
 _Avoid_: kısayol, widget

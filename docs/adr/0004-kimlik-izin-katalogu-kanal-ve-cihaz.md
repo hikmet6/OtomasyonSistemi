@@ -4,7 +4,7 @@ Kullanıcının istediği yetki, modülün ötesinde özelliğe ve cihaza iniyor
 
 - Kimlik ASP.NET Core Identity ile tutulur (hash'li şifre, kilitleme); web istemcisi API ile aynı origin'den sunulduğu için oturum cookie ile taşınır, masaüstü uygulaması geldiğinde token eklenir.
 - İzinler `Modül.Özellik.İşlem` anahtarlarıdır ve kodda tanımlanıp açılışta veritabanına senkronlanır; kodun denetlemediği bir izin ekrandan oluşturulamaz.
-- Her izin bir kanal için verilir: Telefon, Bilgisayar veya Masaüstü uygulaması. Kanal, yöneticinin bir kez onaylayıp türünü seçtiği kayıtlı cihazdan okunur; tarayıcının bildirdiği cihaz türüne güvenilmez, çünkü iPhone'da "Masaüstü Web Sitesini İste" ile telefon kendini Mac olarak tanıtır.
+- Her izin bir kanal için verilir: Telefon, Bilgisayar veya Masaüstü uygulaması. Kanal, yöneticinin bir kez onaylayıp türünü seçtiği kayıtlı cihazdan okunur; tarayıcının bildirdiği cihaz türüne güvenilmez, çünkü iPhone'da "Masaüstü Web Sitesini İste" ile telefon kendini Mac olarak tanıtır. **Not (2027-01-01, ADR 0034):** masaüstü kapısından kaydolan cihaz baştan "Masaüstü uygulaması" türündedir; onay bu türü tarayıcıya veremez, uygulamadan alamaz. Token ile giriş ADR 0034'te karara bağlandı.
 - Etkin izin = rollerden gelenler + kişiye özel "Ver" − kişiye özel "Engelle"; Engelle her zaman kazanır. Lokasyon erişimi (Görüntüle / İşlem) ayrıca kontrol edilir.
 
 ## Considered Options
