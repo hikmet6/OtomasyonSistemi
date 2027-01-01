@@ -88,9 +88,6 @@
     private const string DayField = "deliveryDate";
     private const string NoteBox = "note";
 
-    /// <summary>An order found later is told with this many of its lines.</summary>
-    private const int NamedLines = 5;
-
     /// <summary>The fields of the head with a box of their own, and what the user knows them by.</summary>
     private static readonly (string Field, string Name)[] boxes = [(BranchBox, "Lokasyon"), (DayField, "Teslim tarihi"), (NoteBox, "Sipariş notu")];
 
@@ -108,6 +105,10 @@
     [Parameter]
     public Action? Sending { get; set; }
 
+    /// <summary>Raised when the answer of an order was lost, with the quote as the window knew it then: after the window is left, the page has to tell what became of it.</summary>
+    [Parameter]
+    public Action<QuoteDetail>? InDoubt { get; set; }
+
     private readonly IdempotencyKeyHolder keys = new();
     private QuoteOrderForm form = null!;
     private OperationSession session = null!;
@@ -117,7 +118,7 @@
     /// <summary>What the server refused of the head, by field, until its box is changed.</summary>
     private readonly Dictionary<string, string> errors = [];
 
-    /// <summary>The order an earlier try made although its answer was lost, in words.</summary>
+    /// <summary>The orders that came to the quote while the window was open, in words: one of an earlier try whose answer was lost, or of somebody else.</summary>
     private string? found;
 
     /// <summary>The customer is a candidate; null when nobody can say.</summary>
@@ -220,6 +221,7 @@
         if (unknown)
         {
             lost.Add(request);
+            InDoubt?.Invoke(form.Quote);
             // Nothing but the user changes the form now: sent as it is, it is the same order under the same key.
             messages =
             [
@@ -266,7 +268,7 @@
             return;
         }
 
-        if (TakeEarlier(now))
+        if (TakeNews(now))
         {
             return;
         }
@@ -277,34 +279,41 @@
         messages =
         [
             .. refused,
-            .. !same ? [$"Bu arada R{now.Current.No} açıldı; kalemler yeniden listelendi."]
+            .. !same ? [NewRevision(now)]
                 : form.Blocked is null && (changed is not null || result.Errors.Contains(QuoteTexts.ChangedMeanwhile))
                     ? [$"Teklif bu arada değişti{changed}. Son hali okundu, yazdıklarınız duruyor; kontrol edip devam edin."]
                 : Array.Empty<string>(),
         ];
     }
 
+    private static string NewRevision(QuoteDetail now) => $"Bu arada R{now.Current.No} açıldı; kalemler yeniden listelendi.";
+
     /// <summary>
-    /// Looks for the order of a try whose answer was lost, in every quote that is read: once the form goes with that quote's version, the
-    /// server would take it as another order. Found, it is told and nothing stays chosen.
+    /// Looks for orders the form did not know in every quote that is read: once the form goes with that quote's version, the server takes it
+    /// as another order. They are told whoever made them, for the try that made one may have been sent from a window that was left or from
+    /// another device; nothing stays chosen, so that more of the goods is a choice of its own.
     /// </summary>
-    private bool TakeEarlier(QuoteDetail now)
+    private bool TakeNews(QuoteDetail now)
     {
-        if (lost.Select(l => form.MadeBy(l, now)).FirstOrDefault(o => o?.OrderCode is not null) is not { } earlier)
+        var news = QuoteOrderForm.NewOrders(form.Quote, now);
+        if (news.Count == 0)
         {
             return false;
         }
 
+        var earlier = lost.Select(l => form.MadeBy(l, now)).FirstOrDefault(o => o?.OrderCode is not null);
+        List<QuoteOrderInfo> others = [.. news.Where(o => o.Id != earlier?.Id)];
         lost.Clear();
         keys.Succeeded();
         errors.Clear();
-        form.Follow(now);
+        messages = form.Follow(now) ? [] : [NewRevision(now)];
         form.BeginAnew();
-        messages = [];
-        var ordered = string.Join(", ", earlier.Lines.Take(NamedLines).Select(l => $"{SearchNames.Number(l.Quantity)} {l.UnitName} {(l.Code is { } code ? $"{code} " : null)}{l.Description}"));
-        var more = earlier.Lines.Count > NamedLines ? $" ve {earlier.Lines.Count - NamedLines} kalem daha" : null;
-        found = $"Yanıtı gelmeyen önceki denemeniz {earlier.OrderCode} siparişini açmış: {ordered}{more}. Sonradan yaptığınız değişiklikler bu siparişe girmedi. "
-            + (form.Blocked is null ? "Başka sipariş istemiyorsanız pencereyi kapatın; istiyorsanız kalan miktardan yeniden seçin." : "Pencereyi kapatabilirsiniz.");
+        found = string.Join(' ', new[]
+        {
+            earlier is null ? null : $"Yanıtı gelmeyen önceki denemeniz {earlier.OrderCode} siparişini açmış: {QuoteOrderForm.WhatOf(earlier)}. Sonradan yaptığınız değişiklikler bu siparişe girmedi.",
+            others.Count == 0 ? null : $"Bu arada {QuoteOrderForm.Opened(others)}. Seçimleriniz kaldırıldı.",
+            form.Blocked is null ? "Başka sipariş istemiyorsanız pencereyi kapatın; istiyorsanız kalan miktardan yeniden seçin." : "Pencereyi kapatabilirsiniz.",
+        }.Where(text => text is not null));
         return true;
     }
 
@@ -336,7 +345,7 @@
         if (now is not null && asked && (result.Succeeded || result.NoAnswer))
         {
             // Done, also when the answer was lost.
-            if (!TakeEarlier(now))
+            if (!TakeNews(now))
             {
                 form.Follow(now);
             }

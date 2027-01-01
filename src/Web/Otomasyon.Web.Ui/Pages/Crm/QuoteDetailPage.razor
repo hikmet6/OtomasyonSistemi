@@ -75,6 +75,10 @@
             </div>
         </MudStack>
 
+        @if (DoubtOf(quote) is { } doubts)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mb-2">@doubts</MudAlert>
+        }
         @if (said is { } message)
         {
             <MudAlert Severity="message.Severity" Class="mb-2">
@@ -243,6 +247,15 @@
     private string? oldNotRead;
     private Said? said;
     private bool busy;
+
+    /// <summary>
+    /// The quote as the order window knew it when the answer of an order was lost. What came to it since is named until an order is answered
+    /// or the page is left; the try may still be on its way when the window is closed.
+    /// </summary>
+    private QuoteDetail? doubt;
+
+    /// <summary>The quote was not read since the window was left in doubt.</summary>
+    private bool unread;
     private Guid? asked;
     private string? error;
     private LiveRefresher? live;
@@ -265,7 +278,7 @@
     {
         if (asked != Id)
         {
-            (asked, detail, error, viewing, old, oldNotRead, said, busy) = (Id, null, null, null, null, null, null, false);
+            (asked, detail, error, viewing, old, oldNotRead, said, busy, doubt, unread) = (Id, null, null, null, null, null, null, false, null, false);
             oldReads.Start();
             await LoadAsync();
         }
@@ -274,13 +287,15 @@
     /// <summary>A failed <paramref name="quiet"/> read keeps the quote that is shown.</summary>
     private async Task LoadAsync(bool quiet = false)
     {
-        var (id, read) = (Id, answers.Ask());
+        var (id, read, since) = (Id, answers.Ask(), unread);
         var result = await Client.GetQuoteAsync(id);
         if (disposed || id != Id || !answers.Takes(read, result.Succeeded) || (quiet && !result.Succeeded && detail is not null))
         {
             return;
         }
 
+        // A read that began before the window was left may have missed the order.
+        unread &= !(since && result.Succeeded);
         Show(result.Value ?? detail);
         error = result.Succeeded ? null : result.ErrorText;
         await FollowAsync();
@@ -294,7 +309,21 @@
         }
 
         detail = quote;
+        if (doubt is not null && quote is { PendingOrder: null } && quote.RowVersion.AsSpan().SequenceCompareTo(doubt.RowVersion) > 0
+            && QuoteOrderForm.NewOrders(doubt, quote).Count == 0)
+        {
+            // The quote moved on without it, so the server refuses the lost try should it still come.
+            doubt = null;
+        }
     }
+
+    /// <summary>What is to be said of an order whose answer was lost; null when there is none, or the quote was read and has none so far.</summary>
+    private string? DoubtOf(QuoteDetail quote) =>
+        doubt is null ? null
+        : QuoteOrderForm.NewOrders(doubt, quote) is { Count: > 0 } news
+            ? $"Yanıtı gelmeyen sipariş denemenizden sonra {QuoteOrderForm.Opened(news)}. Aynı malı yeniden sipariş etmeyin."
+        : unread ? "Son sipariş denemenizin yanıtı gelmedi; sipariş açılmış olabilir. Yeniden sipariş vermeden önce Siparişler listesine bakın."
+        : null;
 
     private bool Left(Guid quote) => disposed || quote != Id;
 
@@ -491,7 +520,12 @@
         (busy, said) = (true, null);
         var dialog = await Dialogs.ShowAsync<QuoteOrderDialog>(
             "Siparişe çevir",
-            new DialogParameters { [nameof(QuoteOrderDialog.Quote)] = quote, [nameof(QuoteOrderDialog.Sending)] = () => { write = answers.Ask(); } },
+            new DialogParameters
+            {
+                [nameof(QuoteOrderDialog.Quote)] = quote,
+                [nameof(QuoteOrderDialog.Sending)] = () => { write = answers.Ask(); },
+                [nameof(QuoteOrderDialog.InDoubt)] = (QuoteDetail known) => { doubt = Left(id) ? doubt : known; },
+            },
             new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
         var answer = await dialog.Result;
         if (Left(id))
@@ -501,11 +535,19 @@
 
         if (answer is not { Canceled: false, Data: QuoteOrderDialog.Ordered ordered })
         {
-            busy = false;
+            // In doubt nothing of the page is pressed before it has read what became of the order.
+            (unread, busy) = (doubt is not null, doubt is not null);
+            StateHasChanged();
             await LoadAsync(quiet: true);
+            if (!Left(id))
+            {
+                busy = false;
+            }
+
             return;
         }
 
+        (doubt, unread) = (null, false);
         Snackbar.Add(ordered.OrderCode is { } code ? $"{code} siparişi açıldı." : "Sipariş açıldı.", Severity.Success);
         await ShowWrittenAsync(write, ordered.Quote);
         if (!Left(id))
