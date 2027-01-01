@@ -33,6 +33,35 @@ public sealed class DesktopSessionTests : IDisposable
         Assert.Equal(("/api/stock", "Bearer GIZLI-OTURUM-1", pool.UserAgent), (asked.Path, asked.Authorization, asked.Agent));
     });
 
+    /// <summary>A screen may show a picture or fetch a file from anywhere, and whoever answers there could work in the person's name with it.</summary>
+    [Theory]
+    [InlineData("https://baska.ornek/resim.png")]
+    [InlineData("//baska.ornek/resim.png")]
+    [InlineData("https://alt.sunucu.ornek/resim.png")]
+    [InlineData("https://sunucu.ornek@baska.ornek/resim.png")]
+    [InlineData("https://sunucu.ornek:8443/resim.png")]
+    [InlineData("http://sunucu.ornek/resim.png")]
+    public Task What_a_screen_asks_of_another_server_goes_without_the_token(string address) => ui.RunAsync(async () =>
+    {
+        var session = Open(1);
+        using var http = new HttpClient(new CurrentSessionHandler(() => session)) { BaseAddress = FakeServer.Address };
+
+        using var answer = await http.GetAsync(address, Ct);
+
+        Assert.Null(Assert.Single(server.Requests).Authorization);
+    });
+
+    [Fact]
+    public Task Its_own_server_gets_the_token_however_the_address_is_written() => ui.RunAsync(async () =>
+    {
+        var session = Open(1);
+        using var http = new HttpClient(new CurrentSessionHandler(() => session)) { BaseAddress = FakeServer.Address };
+
+        using var answer = await http.GetAsync("HTTPS://SUNUCU.ornek:443/api/stock", Ct);
+
+        Assert.Equal("Bearer GIZLI-OTURUM-1", Assert.Single(server.Requests).Authorization);
+    });
+
     [Fact]
     public Task An_answer_of_401_ends_it_once_and_on_the_ui_thread_however_many_calls_were_on_their_way() => ui.RunAsync(async () =>
     {
