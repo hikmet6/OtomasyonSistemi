@@ -67,7 +67,8 @@
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{StaticResource SwitchedOffTextBrush}" />
-                            <Setter TargetName="Picture" Property="Foreground" Value="{StaticResource SwitchedOffTextBrush}" />
+                            <Setter TargetName="Picture" Property="Foreground" Value="{StaticResource SwitchedOffIconBrush}" />
+                            <Setter TargetName="Arrow" Property="Foreground" Value="{StaticResource SwitchedOffIconBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

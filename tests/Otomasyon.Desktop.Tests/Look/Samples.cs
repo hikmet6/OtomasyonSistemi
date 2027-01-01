@@ -22,6 +22,7 @@ internal sealed record Sample(Func<FrameworkElement> Make, params string[] Groun
         ["ordinary button"] = new(() => new Button { Content = "Yeniden dene" }, Light),
         ["quiet button"] = new(() => Button("QuietButton", "Başka kullanıcı"), Light),
         ["button as a row"] = new(() => Button("RowButton", "Ali Veli"), Light),
+        ["button as a row, with an icon"] = new(() => RowWithIcon("Ali Veli"), Light),
         ["icon button"] = new(() => Button("IconButton", Icons.Material.Filled.Close), Light),
         ["button on navy"] = new(() => Button("ButtonOnNavy", "Ali Veli"), Navy),
         ["icon button on navy"] = new(() => Button("IconButtonOnNavy", Icons.Material.Filled.Add), Navy),
@@ -53,6 +54,13 @@ internal sealed record Sample(Func<FrameworkElement> Make, params string[] Groun
     };
 
     private static Button Button(string style, string content) => new() { Style = (Style)Themed.Theme[style], Content = content, ToolTip = "Kapat" };
+
+    private static Button RowWithIcon(string name)
+    {
+        var button = Button("RowButton", "");
+        button.Content = new DockPanel { Children = { new MaterialIcon { Width = 18, Icon = Icons.Material.Filled.Person }, new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center } } };
+        return button;
+    }
 
     private static RailButton Rail(bool? panelOpen) => new() { Content = "Görevler", Icon = Icons.Material.Filled.Checklist, Count = 12, PanelOpen = panelOpen };
 

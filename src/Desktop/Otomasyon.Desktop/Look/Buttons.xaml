@@ -96,6 +96,16 @@
         <Setter Property="Padding" Value="10,0" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Style.Resources>
+            <!-- An icon before the words. Otherwise it has their colour. -->
+            <Style TargetType="look:MaterialIcon">
+                <Style.Triggers>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Foreground" Value="{StaticResource SwitchedOffIconBrush}" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+        </Style.Resources>
     </Style>
 
     <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">

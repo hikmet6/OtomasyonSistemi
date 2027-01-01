@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using Otomasyon.Desktop.Look;
 
 namespace Otomasyon.Desktop.Tests.Look;
@@ -108,6 +109,24 @@ public sealed class StatesTests
         var (usual, marked) = await LookThread.RunAsync(() => (Drawn(one, State.Usual), Drawn(other, State.Usual)));
 
         Assert.InRange(usual.Difference(marked), Alike + 1, 255);
+    }
+
+    /// <summary>The words beside it have a tone of their own, in which an icon would look nearly as it does when it works.</summary>
+    [Theory]
+    [InlineData("row of a menu")]
+    [InlineData("button as a row, with an icon")]
+    [InlineData("icon button")]
+    public async Task An_icon_that_is_switched_off_has_the_tone_for_that(string name)
+    {
+        var (icons, tone) = await LookThread.RunAsync(() =>
+        {
+            var stage = Themed.Show(Sample.All[name].Make());
+            States.Put((FrameworkElement)stage.Children[0], State.SwitchedOff);
+            return (Themed.Parts<MaterialIcon>(stage).Select(icon => ((SolidColorBrush)icon.Foreground).Color).ToList(), Themed.Colour("SwitchedOffIconBrush"));
+        });
+
+        Assert.NotEmpty(icons);
+        Assert.All(icons, icon => Assert.Equal(tone, icon));
     }
 
     /// <summary>It would say that all is done.</summary>
