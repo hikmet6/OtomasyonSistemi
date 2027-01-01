@@ -54,9 +54,10 @@ public sealed class QuoteListTests(OtomasyonApiFactory factory) : IClassFixture<
         {
             Lines = [new(offer.Current.Lines[0].Id, 10), new(offer.Current.Lines[1].Alternatives[0].Id, 2)],
         }));
-        // R1 took 8, more than the 4 that R2 holds: added over the whole quote they would fill R2.
         var next = await admin.SentAsync(await RevisedAsync(await OrderedAsync(await SentAsync(), 8, 0)));
         Add(QuoteStatus.PartlyOrdered, next);
+        // R1 took 8 and R2 holds 4: added over the whole quote, the 1 of R2 would be enough to fill it.
+        Add(QuoteStatus.PartlyOrdered, await OrderedAsync(await admin.SentAsync(await RevisedAsync(await OrderedAsync(await SentAsync(), 8, 0))), 1, 0));
         Add(QuoteStatus.Ordered, await OrderedAsync(await admin.SentAsync(await RevisedAsync(await OrderedAsync(await SentAsync(), 4, 0)))));
 
         // Two orders of one revision fill it together, and the first of them alone does not.
