@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Modules.Identity.Authorization;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Identity.Desktop;
 using Otomasyon.Modules.Identity.Devices;
 using Otomasyon.Modules.Identity.Persistence;
 using Otomasyon.Modules.Organization.Contracts;
@@ -21,7 +22,9 @@ internal sealed partial class SignInFlow(
     SignInManager<AppUser> signIn,
     PermissionEvaluator permissions,
     IRequestChannel channel,
+    RequestDevice requestDevice,
     DeviceRegistry devices,
+    DesktopDeviceToken deviceTokens,
     IBranchDirectory branches,
     StrangerAttempts strangers,
     ILoggerFactory logs)
@@ -35,9 +38,11 @@ internal sealed partial class SignInFlow(
     /// <summary>The owner looks for these lines under this name in the service's log.</summary>
     private readonly ILogger log = logs.CreateLogger(typeof(AuthEndpoints));
 
-    /// <param name="open">Opens the session of a user who may come in, and answers with it.</param>
+    /// <param name="open">
+    /// Opens the session of a user who may come in on the device, and answers with it; null when the device was revoked at that moment.
+    /// </param>
     public async Task<IResult> RunAsync(
-        HttpContext http, string? userName, string? password, Func<AppUser, Task<IResult>> open, CancellationToken cancellationToken)
+        HttpContext http, string? userName, string? password, Func<AppUser, Guid, Task<IResult?>> open, CancellationToken cancellationToken)
     {
         if (userName is not { Length: > 0 and <= UserNameLength } || password is null)
         {
@@ -70,7 +75,7 @@ internal sealed partial class SignInFlow(
             return InvalidCredentials();
         }
 
-        // The device cookie is a bearer token someone could copy to a home browser, so a user flagged
+        // The device cookie (or the app's device token) is a bearer token someone could copy to a home browser, so a user flagged
         // "Yalnızca işyeri ağından" must also come from a location's network. Fails closed: an unknown
         // address, or no location with a range at all, refuses the sign-in. Checked before the device
         // step, so a refused attempt registers no device, issues no device cookie and approves nothing.
@@ -88,13 +93,7 @@ internal sealed partial class SignInFlow(
         var current = await channel.ForUserAsync(user.Id, cancellationToken);
         if (current == Channels.None && device.Status != DeviceStatus.Approved)
         {
-            SignInRefused(log, "şifre doğru, cihaz onaysız", Plain(userName), address);
-            return Results.Problem(
-                statusCode: StatusCodes.Status403Forbidden,
-                title: device.Status == DeviceStatus.Revoked
-                    ? "Bu cihazın kaydı iptal edildi. Yöneticinize başvurun."
-                    : "Bu cihaz yönetici onayı bekliyor. Onaylandıktan sonra tekrar giriş yapın.",
-                extensions: new Dictionary<string, object?> { [LoginProblem.DeviceStatus] = device.Status.ToString() });
+            return NotApproved(device.Id, device.Status);
         }
 
         // The login permission decides whether this channel may open a session.
@@ -105,7 +104,25 @@ internal sealed partial class SignInFlow(
                 title: "Bu cihazdan giriş yetkiniz yok. Yöneticinize başvurun.");
         }
 
-        return await open(user);
+        return await open(user, device.Id) ?? NotApproved(device.Id, DeviceStatus.Revoked);
+
+        IResult NotApproved(Guid deviceId, DeviceStatus status)
+        {
+            SignInRefused(log, "şifre doğru, cihaz onaysız", Plain(userName), address);
+            var extensions = new Dictionary<string, object?> { [LoginProblem.DeviceStatus] = status.ToString() };
+            if (requestDevice.IsDesktopApp)
+            {
+                // A browser has its cookie by now; the app is known again only by what stands in the answer.
+                extensions[LoginProblem.DeviceToken] = deviceTokens.For(deviceId);
+            }
+
+            return Results.Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: status == DeviceStatus.Revoked
+                    ? "Bu cihazın kaydı iptal edildi. Yöneticinize başvurun."
+                    : "Bu cihaz yönetici onayı bekliyor. Onaylandıktan sonra tekrar giriş yapın.",
+                extensions: extensions);
+        }
     }
 
     /// <summary>

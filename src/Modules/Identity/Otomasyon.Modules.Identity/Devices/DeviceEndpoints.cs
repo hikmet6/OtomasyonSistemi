@@ -29,7 +29,7 @@ internal static class DeviceEndpoints
 
     /// <summary>
     /// The device this request comes from, if it is approved and open to the caller (any signed-in user may ask; a device
-    /// the caller may not use, a pending or revoked one, or no device cookie: every field null).
+    /// the caller may not use, a pending or revoked one, or no genuine device: every field null).
     /// </summary>
     private static async Task<IResult> CurrentAsync(RequestDevice current, ClaimsPrincipal user, IdentityModuleDbContext db, CancellationToken cancellationToken)
     {
@@ -139,7 +139,15 @@ internal static class DeviceEndpoints
             return ApiProblems.Validation("name", $"Cihaz adı en fazla {NameLength} karakter olabilir.");
         }
 
-        if (request.Kind is not (Channels.Phone or Channels.Computer))
+        // What the app's device may be was settled when it was registered: otherwise a browser could be given the app's permissions, or the app a browser's.
+        if (device.Kind == Channels.DesktopApp)
+        {
+            if (request.Kind != Channels.DesktopApp)
+            {
+                return ApiProblems.Validation("kind", "Bu cihaz masaüstü uygulaması; türü değiştirilemez.");
+            }
+        }
+        else if (request.Kind is not (Channels.Phone or Channels.Computer))
         {
             return ApiProblems.Validation("kind", "Cihaz türü Telefon ya da Bilgisayar olmalı.");
         }
@@ -224,6 +232,9 @@ internal static class DeviceEndpoints
 
         device.Status = DeviceStatus.Revoked;
         await db.SaveChangesAsync(cancellationToken);
+
+        // Of the desktop app; approved again one day, the device starts without any. A browser's sessions are in no table and fail on the device.
+        await db.DesktopSessions.Where(s => s.DeviceId == id).ExecuteDeleteAsync(cancellationToken);
         return Results.NoContent();
     }
 

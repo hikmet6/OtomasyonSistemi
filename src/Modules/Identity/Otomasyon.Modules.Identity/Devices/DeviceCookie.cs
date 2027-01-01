@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 
@@ -42,7 +41,7 @@ internal sealed class DeviceCookie(IHttpContextAccessor accessor, IDataProtectio
         var response = accessor.HttpContext?.Response
             ?? throw new InvalidOperationException("The device cookie can only be issued during a request.");
 
-        response.Cookies.Append(Name, _protector.Protect(deviceId.ToString("N")), new CookieOptions
+        response.Cookies.Append(Name, _protector.ProtectDevice(deviceId), new CookieOptions
         {
             HttpOnly = true,
             Secure = true,
@@ -59,19 +58,6 @@ internal sealed class DeviceCookie(IHttpContextAccessor accessor, IDataProtectio
     private Guid? Read()
     {
         var value = accessor.HttpContext?.Request.Cookies[Name];
-        if (string.IsNullOrEmpty(value))
-        {
-            return null;
-        }
-
-        try
-        {
-            return Guid.TryParseExact(_protector.Unprotect(value), "N", out var id) ? id : null;
-        }
-        catch (CryptographicException)
-        {
-            // Tampered with, made by another key ring, or not ours at all.
-            return null;
-        }
+        return string.IsNullOrEmpty(value) ? null : _protector.UnprotectDevice(value);
     }
 }

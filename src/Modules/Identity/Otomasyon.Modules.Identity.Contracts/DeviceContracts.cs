@@ -18,8 +18,8 @@ public sealed record UserReference(Guid Id, string UserName, string FullName);
 
 /// <summary>
 /// A registered device as administrators see it. <see cref="Kind"/> is the channel its requests count
-/// as once approved (Phone or Computer; None while pending). <see cref="UserAgent"/> only helps people
-/// recognise the device; it never decides the channel.
+/// as once approved (Phone or Computer for a browser, None while it is pending; DesktopApp for the desktop app, from the start).
+/// <see cref="UserAgent"/> only helps people recognise the device; it never decides the channel.
 /// </summary>
 public sealed record RegisteredDeviceSummary(
     Guid Id,
@@ -42,8 +42,8 @@ public sealed record RegisteredDeviceSummary(
 public sealed record CurrentDeviceResponse(Guid? DeviceId, string? Name, Channels Kind, Guid? BranchId);
 
 /// <summary>
-/// Approves a device, or changes an approved one: its name, kind (Phone or Computer), optional
-/// location and who may use it (everyone, or only <see cref="AllowedUserIds"/>). <see cref="Opened"/> is the device as the
+/// Approves a device, or changes an approved one: its name, kind (Phone or Computer; of the desktop app's device DesktopApp and
+/// nothing else), optional location and who may use it (everyone, or only <see cref="AllowedUserIds"/>). <see cref="Opened"/> is the device as the
 /// editor opened it; when a colleague has approved, revoked or changed it since, the save is refused with 409. The time a device
 /// was last seen is no such change.
 /// </summary>
@@ -72,4 +72,10 @@ public static class LoginProblem
     /// <c>Revoked</c>), so the client can show the "Cihaz onay bekliyor" screen.
     /// </summary>
     public const string DeviceStatus = "deviceStatus";
+
+    /// <summary>
+    /// Beside <see cref="DeviceStatus"/> in an answer to the desktop app: the token the waiting or revoked device is known by, for its
+    /// next sign-in. A browser has its device cookie for that.
+    /// </summary>
+    public const string DeviceToken = "deviceToken";
 }

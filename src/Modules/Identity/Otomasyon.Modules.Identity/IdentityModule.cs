@@ -9,9 +9,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Otomasyon.Infrastructure.Auditing;
 using Otomasyon.Modules.Identity.Authorization;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Identity.Desktop;
 using Otomasyon.Modules.Identity.Devices;
 using Otomasyon.Modules.Identity.Persistence;
 
@@ -19,6 +21,9 @@ namespace Otomasyon.Modules.Identity;
 
 public static class IdentityModule
 {
+    /// <summary>The default scheme: whichever session the request has.</summary>
+    private const string SessionScheme = "Otomasyon.Session";
+
     public static IServiceCollection AddIdentityModule(this IServiceCollection services, IConfiguration configuration)
     {
         var connectionString = configuration.GetConnectionString("Otomasyon")
@@ -62,8 +67,14 @@ public static class IdentityModule
                 title: "Bu bağlantıdan çok fazla giriş denemesi yapıldı. Bir dakika sonra tekrar deneyin.").ExecuteAsync(rejected.HttpContext));
         });
 
+        // The desktop app's requests go to its own scheme and nowhere else, every other request to the cookie as ever. Each request has
+        // one of the two, also where nothing names a scheme (the policies, a challenge).
         services
-            .AddAuthentication(IdentityConstants.ApplicationScheme)
+            .AddAuthentication(SessionScheme)
+            .AddPolicyScheme(SessionScheme, displayName: null, options => options.ForwardDefaultSelector =
+                http => DesktopRequest.Is(http) ? DesktopSessionHandler.SchemeName : IdentityConstants.ApplicationScheme)
+            .AddScheme<DesktopSessionOptions, DesktopSessionHandler>(
+                DesktopSessionHandler.SchemeName, options => options.Lifetime = TimeSpan.FromHours(sessionHours))
             .AddIdentityCookies(cookies => cookies.ApplicationCookie!.Configure(options =>
             {
                 options.Cookie.Name = "otomasyon.oturum";
@@ -88,6 +99,11 @@ public static class IdentityModule
                 };
             }));
 
+        // Its base class writes a line for every request it turns away; the cookie's does so under a name the settings keep quiet.
+        services.AddLogging(logging => logging.AddFilter(typeof(DesktopSessionHandler).FullName, LogLevel.Warning));
+        services.AddScoped<DesktopSessions>();
+        services.AddSingleton<DesktopDeviceToken>();
+
         // Check each session against the user's security stamp on every request, so deactivation and
         // password resets end open sessions at once. Cheap at this scale (a handful of users).
         services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.Zero);
@@ -99,7 +115,7 @@ public static class IdentityModule
         services.AddScoped<PermissionEvaluator>();
         services.AddScoped<EscalationGuard>();
 
-        // The device cookie is protected with the same Data Protection key ring as the session cookie.
+        // The device cookie and the device token are protected with the same Data Protection key ring as the session cookie.
         services.AddDataProtection();
         services.AddHttpContextAccessor();
         services.AddScoped<DeviceCookie>();
