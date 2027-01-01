@@ -11,14 +11,19 @@ namespace Otomasyon.Desktop.Shell;
 internal sealed partial class BottomBar : UserControl, IDisposable
 {
     private ITimer? untilShown;
+    private StatusWay? way;
 
-    public BottomBar() => InitializeComponent();
+    public BottomBar()
+    {
+        InitializeComponent();
+        Way.Click += (_, _) => way?.Go();
+    }
 
     public void Show(StatusLine messages, LiveUpdates live, TimeProvider clock, string server, string version)
     {
         Server.Text = server;
         Version.Text = ProgramTexts.Version(version);
-        messages.Said += (text, warning) => ShowMessage(clock.GetLocalNow(), text, warning);
+        messages.Said += (text, warning, offered) => ShowMessage(clock.GetLocalNow(), text, warning, offered);
         untilShown = clock.CreateTimer(_ => ShowConnection(live, clock.GetUtcNow()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         live.StateChanged += () => ShowConnection(live, clock.GetUtcNow());
         ShowConnection(live, clock.GetUtcNow());
@@ -26,8 +31,11 @@ internal sealed partial class BottomBar : UserControl, IDisposable
 
     public void Dispose() => untilShown?.Dispose();
 
-    private void ShowMessage(DateTimeOffset when, string text, bool warning)
+    private void ShowMessage(DateTimeOffset when, string text, bool warning, StatusWay? offered)
     {
+        way = offered;
+        Way.Content = offered?.Words;
+        Way.Visibility = offered is null ? Visibility.Collapsed : Visibility.Visible;
         MessageTime.Text = when.ToString("HH:mm", CultureInfo.InvariantCulture);
         Message.Text = text;
         // Where there is no room for all of it.

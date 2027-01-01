@@ -1,0 +1,79 @@
+using System.IO;
+using System.Windows.Threading;
+using Otomasyon.Desktop.Core.Tabs;
+using Otomasyon.Desktop.Shell;
+using Otomasyon.Desktop.Tabs;
+using Otomasyon.Desktop.Windows;
+using Otomasyon.Web.Ui.Excel;
+
+namespace Otomasyon.Desktop.Files;
+
+/// <summary>
+/// Hands files to the person at work in one workspace. To keep: at the place they choose, and nowhere else does the program write one. To read: in a tab.
+/// Nothing is asked and no file name is shown while somebody else is at the computer.
+/// </summary>
+/// <param name="askPlace">Shows the window that asks for a place, and returns the path when it is closed.</param>
+internal sealed class FileHandover(WorkspaceTabs tabs, StatusLine status, IOutsidePrograms outside, Questions questions, Func<SaveRequest, string?> askPlace)
+    : IFileDownloader
+{
+    /// <summary>The one that is being saved. Two tabs may have made a file at the same time.</summary>
+    private Task last = Task.CompletedTask;
+
+    private bool IsPersonHere => tabs.Active.IsShown;
+
+    public Task DownloadAsync(string fileName, byte[] content, string contentType) =>
+        last = SaveAsync(last, FileNames.Clean(fileName), content, FileKind.Of(contentType));
+
+    public async Task OpenAsync(string contentType, Func<Task<ExcelFile?>> file)
+    {
+        if (await file() is not { } found)
+        {
+            return;
+        }
+
+        // Without room for one more tab the tabs have said so.
+        if (contentType != FileKind.PdfType || tabs.OpenDocument(found) is null)
+        {
+            await DownloadAsync(found.FileName, found.Content, contentType);
+        }
+    }
+
+    private async Task SaveAsync(Task before, string name, byte[] content, FileKind kind)
+    {
+        await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+        // Out of the event it is wanted in: a web view does not bear a window that waits inside one of its own.
+        await Dispatcher.Yield();
+        string path;
+        while (true)
+        {
+            var chosen = IsPersonHere ? askPlace(new(name, kind, () => IsPersonHere)) : null;
+            if (!IsPersonHere)
+            {
+                status.Say(FileTexts.NotAskedFor(name), warning: true);
+                return;
+            }
+
+            if (chosen is null)
+            {
+                return;
+            }
+
+            path = chosen;
+            name = Path.GetFileName(path);
+            if (!File.Exists(path) || await questions.AskAsync(new(FileTexts.ReplaceQuestion, FileTexts.IsReplaced, FileTexts.Replace, name)))
+            {
+                break;
+            }
+        }
+
+        if (await Task.Run(() => FileWriter.Write(path, content)) is { } refused)
+        {
+            status.Say(FileTexts.NotSaved(name, refused), warning: true);
+            return;
+        }
+
+        // With its last slash: without it Windows would rather start a program that is called as the folder is.
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(path)!) + Path.DirectorySeparatorChar;
+        status.Say(FileTexts.Saved(name), way: new(FileTexts.OpenFolder, () => outside.Open(folder)));
+    }
+}

@@ -7,6 +7,7 @@ using Otomasyon.Desktop.Core;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Core.Sessions;
 using Otomasyon.Desktop.Core.Tabs;
+using Otomasyon.Desktop.Files;
 using Otomasyon.Desktop.Shell;
 using Otomasyon.Desktop.Start;
 using Otomasyon.Desktop.Tabs;
@@ -33,6 +34,7 @@ internal sealed class ProgramStage : IDisposable
     {
         // The feeds note when they read by the real clock, and the age of that is measured with this one.
         Clock.Advance(DateTimeOffset.UtcNow - Clock.GetUtcNow());
+        Questions = new Questions(Answer);
         Core = new DesktopCore(
             new DesktopHost
             {
@@ -42,7 +44,7 @@ internal sealed class ProgramStage : IDisposable
                 Ui = new WindowThread(Dispatcher.CurrentDispatcher),
                 Clock = Clock,
                 Logs = Logs,
-                AddTabServices = TabServices.Add,
+                AddTabServices = services => TabServices.Add(services, Questions, AskPlace),
             },
             new ConnectionPool("Otomasyon-Masaustu/1.2.3 (Windows 10.0.19045; MAGAZA-PC)", Server),
             session =>
@@ -51,7 +53,6 @@ internal sealed class ProgramStage : IDisposable
                 return Lines[^1];
             });
         Core.Settings.Server = FakeServer.Address;
-        Questions = new Questions(Answer);
     }
 
     public TempFolder Folder { get; } = new();
@@ -81,6 +82,12 @@ internal sealed class ProgramStage : IDisposable
 
     /// <summary>What the person does in such a window instead of pressing one button.</summary>
     public Action<Window>? InOver { get; set; }
+
+    /// <summary>What the window of Windows that asks for the place of a file was opened with.</summary>
+    public List<SaveRequest> PlacesAsked { get; } = [];
+
+    /// <summary>The path the person chooses there; null is its cross.</summary>
+    public Func<SaveRequest, string?> Place { get; set; } = _ => null;
 
     /// <summary>What comes of making the browser behind the tabs ready; it is there unless the test says otherwise.</summary>
     public Func<Task> Browser { get; set; } = () => Task.CompletedTask;
@@ -159,6 +166,12 @@ internal sealed class ProgramStage : IDisposable
         Core.Dispose();
         Logs.Dispose();
         Folder.Dispose();
+    }
+
+    private string? AskPlace(SaveRequest request)
+    {
+        PlacesAsked.Add(request);
+        return Place(request);
     }
 
     private void Answer(Window window)

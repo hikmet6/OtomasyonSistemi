@@ -24,7 +24,7 @@ public sealed partial class WorkspaceView : UserControl
     private bool menuFromKeyboard;
 
     public WorkspaceView(DesktopCore core, Workspace workspace, WebEnvironment browser, string version)
-        : this(core, workspace, version, tab => new TabView(browser, workspace.TabServices, tab))
+        : this(core, workspace, version, tab => tab.IsDocument ? new DocumentView(browser, workspace.TabServices, tab) : new TabView(browser, workspace.TabServices, tab))
     {
     }
 

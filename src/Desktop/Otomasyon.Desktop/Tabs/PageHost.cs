@@ -34,13 +34,6 @@ internal interface IPageOwner
 internal sealed class PageHost(WebEnvironment environment, IServiceProvider services, ITabFrame frame, IPageOwner owner, ILogger log)
     : WebViewManager(services, new UiDispatcher(System.Windows.Threading.Dispatcher.CurrentDispatcher), PageLink.App, new PageFiles(), new JSComponentConfigurationStore(), "index.html")
 {
-    /// <summary>
-    /// Three turns of the page's own drawing. The browser begins with a picture while the one before is still on its way to the screen: only the third says
-    /// that the first has arrived. After two, one change of 27 still showed a page half drawn; after three, none.
-    /// </summary>
-    private const string ThreePictures =
-        """{"expression":"new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))))","awaitPromise":true}""";
-
     private static readonly TimeSpan CloseLimit = TimeSpan.FromSeconds(3);
 
     private readonly IOutsidePrograms outside = services.GetRequiredService<IOutsidePrograms>();
@@ -62,32 +55,9 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
     /// <summary>Starts the browser where it is not running yet, and goes to the tab's address. A start that fails ends the host and says why.</summary>
     public async Task StartAsync()
     {
-        browser = environment.GetAsync();
-        try
+        if (await environment.StartViewAsync(OpenAsync, log, closing.Token) is { } reason)
         {
-            // Closing ends this wait. The control does not always end a start in which it is disposed: the limit would run out, and a browser that is well
-            // would be taken for one that does not start.
-            await OpenAsync(browser).WaitAsync(WebEnvironment.StartLimit, closing.Token);
-        }
-        catch (OperationCanceledException) when (Closed)
-        {
-        }
-        catch (TimeoutException)
-        {
-            environment.NotInTime(browser);
-            await GiveUpAsync(TabProblem.NotStartedInTime);
-        }
-        catch (WebStartException exception)
-        {
-            log.LogError(exception, "A tab cannot start.");
-            await GiveUpAsync(exception.Problem);
-        }
-        catch (Exception exception)
-        {
-            log.LogError(exception, "A tab cannot start.");
-            // It may be the browser's environment that is broken. The next start makes one of its own.
-            environment.Ended(browser);
-            await GiveUpAsync(TabProblem.NotStarted);
+            await GiveUpAsync(reason);
         }
     }
 
@@ -100,22 +70,6 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
     {
         closing.Cancel();
         return ending ??= EndAsync();
-    }
-
-    /// <summary>See <see cref="TabView.SeenAsync"/>. A page that is hidden has no turn to draw, so this waits until it is shown.</summary>
-    public async Task SeenAsync()
-    {
-        try
-        {
-            if (View.CoreWebView2 is { } web)
-            {
-                await web.CallDevToolsProtocolMethodAsync("Runtime.evaluate", ThreePictures);
-            }
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or COMException)
-        {
-            // It ended: there is nothing to wait for.
-        }
     }
 
     protected override void NavigateCore(Uri absoluteUri) => View.CoreWebView2.Navigate(absoluteUri.AbsoluteUri);
@@ -149,6 +103,7 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
 
     private async Task OpenAsync(Task<CoreWebView2Environment> starting)
     {
+        browser = starting;
         var made = await starting;
         if (Closed)
         {
@@ -247,7 +202,8 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
     private void AnswerInPlaceOfPage(long call) =>
         View.Dispatcher.BeginInvoke(() => MessageReceived(PageLink.App, BlazorMessage.EmptyAnswer(call)));
 
-    private static void Set(CoreWebView2Settings settings)
+    /// <summary>What holds for every web view of the program.</summary>
+    internal static void Set(CoreWebView2Settings settings)
     {
         // Ctrl+P, F5 and the like belong to a browser: they would print past our settings and throw away what was typed.
         settings.AreBrowserAcceleratorKeysEnabled = false;
@@ -276,6 +232,7 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
             window.Handled = true;
             Go(PageLink.Of(window.Uri), behind: false);
         };
+        web.DownloadStarting += (_, download) => Refuse(download);
         web.ContextMenuRequested += (_, menu) => PageMenu.CutDown(menu);
         web.ScriptDialogOpening += (_, dialog) =>
         {
@@ -291,6 +248,9 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
         };
         web.ProcessFailed += (_, failed) => ProcessFailed(failed);
     }
+
+    /// <summary>The browser would write by itself, and show its own bubble. Files reach the disk only through <see cref="Files.FileHandover"/>.</summary>
+    internal static void Refuse(CoreWebView2DownloadStartingEventArgs download) => (download.Cancel, download.Handled) = (true, true);
 
     /// <summary>A hidden page goes on running, but its memory may be given to others. Hidden is also a tab in a part of the window that is not shown.</summary>
     private void FollowVisibility()

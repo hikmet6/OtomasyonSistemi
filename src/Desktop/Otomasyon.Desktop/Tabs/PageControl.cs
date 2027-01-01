@@ -11,6 +11,13 @@ internal sealed partial class PageControl : WebView2
 {
     private const uint OnlyTheOrder = 0x0013;
 
+    /// <summary>
+    /// Three turns of the page's own drawing. The browser begins with a picture while the one before is still on its way to the screen: only the third says
+    /// that the first has arrived. After two, one change of 27 still showed a page half drawn; after three, none.
+    /// </summary>
+    private const string ThreePictures =
+        """{"expression":"new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))))","awaitPromise":true}""";
+
     public PageControl()
     {
         // What stands there until the page is drawn.
@@ -33,6 +40,22 @@ internal sealed partial class PageControl : WebView2
         if (Handle != 0)
         {
             SetWindowPos(Handle, 0, 0, 0, 0, 0, OnlyTheOrder);
+        }
+    }
+
+    /// <summary>See <see cref="TabView.SeenAsync"/>. A page that is hidden has no turn to draw, so this waits until it is shown.</summary>
+    public async Task SeenAsync()
+    {
+        try
+        {
+            if (CoreWebView2 is { } web)
+            {
+                await web.CallDevToolsProtocolMethodAsync("Runtime.evaluate", ThreePictures);
+            }
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or COMException)
+        {
+            // It ended: there is nothing to wait for.
         }
     }
 

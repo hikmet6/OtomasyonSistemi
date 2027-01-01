@@ -1,4 +1,5 @@
 using System.Windows;
+using Otomasyon.Desktop.Files;
 using Otomasyon.Desktop.Tabs;
 using Otomasyon.Desktop.Windows;
 
@@ -33,6 +34,9 @@ internal sealed class Surroundings
         window.Owner = below;
         window.ShowDialog();
     };
+
+    /// <summary>Asks over a window for the place of a file.</summary>
+    public Func<SaveRequest, Window, string?> AskPlace { get; init; } = SaveWindow.Ask;
 
     /// <summary>Ends the program.</summary>
     public required Action End { get; init; }
