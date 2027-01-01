@@ -1,0 +1,121 @@
+using System.Globalization;
+using System.IO;
+
+namespace Otomasyon.Desktop.Logging;
+
+/// <summary>
+/// The files of the log: one a day ("2027-01-01.log"), 14 days and 20 MB together at most, and the oldest go first. For one thread; what the disk refuses is
+/// thrown, and the writer above tries again.
+/// </summary>
+internal sealed class LogFolder(string folder)
+{
+    private const int MostDays = 14;
+    private const long MostBytes = 20 * 1024 * 1024;
+    private const string DayFormat = "yyyy-MM-dd";
+    private const string Extension = ".log";
+
+    private FileStream? file;
+    private DateOnly day;
+    private long others;
+
+    public void Append(DateOnly today, ReadOnlySpan<byte> text)
+    {
+        if (file is null || day != today)
+        {
+            file = Open(today);
+            MakeRoom(file, text.Length);
+        }
+        else if (others + file.Length + text.Length > MostBytes)
+        {
+            MakeRoom(file, text.Length);
+        }
+
+        file.Write(text);
+    }
+
+    public void Close()
+    {
+        file?.Dispose();
+        file = null;
+    }
+
+    private FileStream Open(DateOnly today)
+    {
+        Close();
+        day = today;
+        Directory.CreateDirectory(folder);
+        var opened = new FileStream(
+            Path.Combine(folder, today.ToString(DayFormat, CultureInfo.InvariantCulture) + Extension),
+            FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, bufferSize: 0);
+        if (opened.Length > 0)
+        {
+            opened.Seek(-1, SeekOrigin.End);
+            if (opened.ReadByte() != '\n')
+            {
+                opened.WriteByte((byte)'\n'); // The program was killed in the middle of a line: the next one does not go on in it.
+            }
+        }
+
+        return opened;
+    }
+
+    /// <summary>Deletes what is too old, and then the oldest until there is room. A file somebody holds open stays, and counts.</summary>
+    private void MakeRoom(FileStream current, long needed)
+    {
+        var old = new DirectoryInfo(folder).EnumerateFiles("*" + Extension)
+            .Select(found => (File: found, Day: DayOf(found), found.Length))
+            .Where(found => found.Day is not null && found.Day != day)
+            .OrderBy(found => found.Day)
+            .ToList();
+        others = old.Sum(found => found.Length);
+        foreach (var (oldest, its, length) in old)
+        {
+            if (its > day.AddDays(-MostDays) && others + current.Length + needed <= MostBytes)
+            {
+                break;
+            }
+
+            if (TryDelete(oldest))
+            {
+                others -= length;
+            }
+        }
+
+        if (others + current.Length + needed > MostBytes)
+        {
+            // Half of what it may have, so the next lines do not each ask for room again.
+            KeepNewest(current, Math.Max(0, MostBytes - others - needed) / 2);
+        }
+    }
+
+    /// <summary>A day that alone writes more than all may have: its own oldest lines go.</summary>
+    private static void KeepNewest(FileStream current, long bytes)
+    {
+        var newest = new byte[bytes];
+        current.Seek(-bytes, SeekOrigin.End);
+        current.ReadExactly(newest);
+        var wholeLines = newest.AsSpan(newest.AsSpan().IndexOf((byte)'\n') + 1);
+
+        // Written over the front first and cut off then: killed in between, the program has lost nothing that was to stay.
+        current.Position = 0;
+        current.Write(wholeLines);
+        current.SetLength(wholeLines.Length);
+    }
+
+    /// <summary>Null for a file that is none of the log's: it is left alone.</summary>
+    private static DateOnly? DayOf(FileInfo found) =>
+        DateOnly.TryParseExact(Path.GetFileNameWithoutExtension(found.Name), DayFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out var its) ? its : null;
+
+    private static bool TryDelete(FileInfo old)
+    {
+        try
+        {
+            old.Delete();
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+}

@@ -1,0 +1,162 @@
+using System.Diagnostics;
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
+using Otomasyon.Desktop.Logging;
+using Otomasyon.Desktop.Tests.Start;
+
+namespace Otomasyon.Desktop.Tests.Logging;
+
+/// <summary>The log on a bad day: more than the disk takes, a disk that takes nothing, a program that dies.</summary>
+public sealed partial class LogUnderLoadTests : IDisposable
+{
+    private readonly TempFolder temp = new();
+
+    private string Folder => temp.Of("Gunluk");
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public void Dispose() => temp.Dispose();
+
+    [Fact]
+    public void A_flood_from_eight_threads_holds_nobody_up_and_what_is_missing_is_counted()
+    {
+        const int Each = 50_000;
+        var clock = new ManualClock();
+        var longest = new long[8];
+        using (var log = new LogFileProvider(Folder, clock))
+        {
+            var threads = Enumerable.Range(0, 8).Select(thread => new Thread(() =>
+            {
+                var logger = log.CreateLogger($"Thread{thread}");
+                for (var i = 0; i < Each; i++)
+                {
+                    var before = Stopwatch.GetTimestamp();
+                    logger.LogInformation("{Number}", i);
+                    longest[thread] = Math.Max(longest[thread], Stopwatch.GetTimestamp() - before);
+                }
+            })).ToList();
+            threads.ForEach(thread => thread.Start());
+            threads.ForEach(thread => thread.Join());
+        }
+
+        var (written, missing) = Count(LogReader.Lines(Path.Combine(Folder, "2027-01-01.log")));
+        TestContext.Current.TestOutputHelper!.WriteLine($"written {written}, missing {missing}, longest call {longest.Max() * 1000.0 / Stopwatch.Frequency:0.0} ms");
+        Assert.Equal(8 * Each, written + missing);
+        Assert.InRange(TimeSpan.FromSeconds((double)longest.Max() / Stopwatch.Frequency), TimeSpan.Zero, TimeSpan.FromSeconds(1));
+    }
+
+    /// <summary>Another program, a virus scanner say, has the file to itself for a while.</summary>
+    [Fact]
+    public async Task What_cannot_be_written_now_holds_nobody_up_and_is_written_later()
+    {
+        const int Said = 20_000;
+        var file = Path.Combine(Folder, "2027-01-01.log");
+        Directory.CreateDirectory(Folder);
+        using var log = new LogFileProvider(Folder, new ManualClock());
+        var logger = log.CreateLogger("Thread0");
+        TimeSpan took;
+        await using (new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            var clock = Stopwatch.StartNew();
+            for (var i = 0; i < Said; i++)
+            {
+                logger.LogInformation("{Number}", i);
+            }
+
+            took = clock.Elapsed;
+            log.WriteOut(); // Gives up after a while.
+        }
+
+        var lines = await LogReader.WaitForAsync(file, lines => lines.Any(line => line.Contains("missing", StringComparison.Ordinal)));
+        log.WriteOut();
+        var (written, missing) = Count(LogReader.Lines(file));
+
+        TestContext.Current.TestOutputHelper!.WriteLine($"written {written}, missing {missing}, all said in {took.TotalMilliseconds:0} ms");
+        Assert.Equal(Said, written + missing);
+        Assert.InRange(written, 10_000, Said - 1);
+        Assert.InRange(took, TimeSpan.Zero, TimeSpan.FromSeconds(1));
+        Assert.NotEmpty(lines);
+    }
+
+    [Fact]
+    public void Where_there_is_no_folder_to_be_had_the_program_goes_on()
+    {
+        File.WriteAllText(Folder, "a file in the way");
+        var clock = Stopwatch.StartNew();
+        using (var log = new LogFileProvider(Folder))
+        {
+            for (var i = 0; i < 20_000; i++)
+            {
+                log.CreateLogger("K").LogError("{Number}", i);
+            }
+        }
+
+        Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(6));
+        Assert.Equal("a file in the way", File.ReadAllText(Folder));
+    }
+
+    /// <summary>What it said until shortly before is there, every line whole but the one it died in, and the next start goes on below it.</summary>
+    [Fact]
+    public async Task A_program_that_is_killed_while_it_writes_leaves_whole_lines()
+    {
+        using var program = new ChildProgram(typeof(LogProgram), nameof(LogProgram.Writes_on_eight_threads_until_it_is_killed), temp.Path);
+        await program.HearAsync("hazir");
+        var file = Directory.GetFiles(temp.Path, "*.log").Single();
+        var before = LogReader.Lines(file).Length;
+        await Task.Delay(100, Ct);
+        await program.KillAsync();
+
+        var (written, missing) = Count(LogReader.Lines(file));
+        TestContext.Current.TestOutputHelper!.WriteLine($"{before} lines before, {written} after the kill, missing {missing}");
+        Assert.True(written > before);
+        Assert.Equal(0, missing);
+
+        using (var log = new LogFileProvider(temp.Path))
+        {
+            log.CreateLogger("K").LogInformation("Bir sonraki başlangıç");
+        }
+
+        Assert.EndsWith(" Information K: Bir sonraki başlangıç", LogReader.Lines(file)[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_program_that_ends_itself_without_a_word_to_the_log_has_everything_written()
+    {
+        using var program = new ChildProgram(typeof(LogProgram), nameof(LogProgram.Ends_in_the_middle_of_its_work), temp.Path);
+        await program.EndAsync();
+
+        Assert.Equal((5000, 0), Count(LogReader.Lines(Directory.GetFiles(temp.Path, "*.log").Single())));
+    }
+
+    /// <summary>Every line is whole, and each thread's numbers come in their order and without a gap the log does not own up to.</summary>
+    private static (int Written, int Missing) Count(string[] lines)
+    {
+        var missing = 0;
+        var next = new Dictionary<string, int>();
+        var gaps = 0;
+        foreach (var line in lines)
+        {
+            if (Missing().Match(line) is { Success: true } said)
+            {
+                missing += int.Parse(said.Groups[1].Value);
+                continue;
+            }
+
+            var entry = Entry().Match(line);
+            Assert.True(entry.Success, $"Not a whole line: \"{line}\"");
+            var (thread, number) = (entry.Groups[1].Value, int.Parse(entry.Groups[2].Value));
+            Assert.InRange(number, next.GetValueOrDefault(thread), int.MaxValue);
+            gaps += number - next.GetValueOrDefault(thread);
+            next[thread] = number + 1;
+        }
+
+        Assert.InRange(gaps, 0, missing);
+        return (lines.Length - lines.Count(line => Missing().IsMatch(line)), missing);
+    }
+
+    [GeneratedRegex(@"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} Information (\w+): (\d+)$")]
+    private static partial Regex Entry();
+
+    [GeneratedRegex(@"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} \((\d+) entries are missing here: ")]
+    private static partial Regex Missing();
+}
