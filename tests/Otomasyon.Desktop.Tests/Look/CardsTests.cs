@@ -18,6 +18,10 @@ public sealed class CardsTests
 
     public static MatrixTheoryData<bool, double> CardAndWindowAtEveryScale => new([true, false], [1, 1.25, 1.5, 1.75, 2]);
 
+    /// <summary>Rows that lost their last button, each at some of these scales. Windows lets one choose 120 % too, where the gap between two buttons ends within a pixel.</summary>
+    public static MatrixTheoryData<string, double> RowsAndScales => new(
+        ["Kaydet|Kaydetmeden kapat|Vazgeç", "Hepsini kapat|Yalnız bunu kapat|Vazgeç", "Kaydet|Yeniden dene|Kaydet ve kapat"], [1, 1.2, 1.25, 1.5, 1.75, 2]);
+
     [Theory]
     [MemberData(nameof(CardAndWindowAtEveryScale))]
     public async Task Nothing_is_cut_off_at_any_scale(bool card, double scale)
@@ -75,6 +79,21 @@ public sealed class CardsTests
         Assert.Equal(last.Left - 8, first.Right);
         Assert.Equal(text.Left, width - last.Right);
         Assert.Equal(first.Top, last.Top);
+    }
+
+    /// <summary>A small window is as wide as its row wants to be, but for what WPF takes off or adds when it puts that onto whole pixels.</summary>
+    [Theory]
+    [MemberData(nameof(RowsAndScales))]
+    public async Task A_window_that_is_made_for_a_row_of_buttons_has_them_all_in_one(string words, double scale)
+    {
+        var (buttons, height) = await LookThread.RunAsync(() =>
+        {
+            var shown = Shown(card: false, text: "Kaydedilmemiş değişiklikler var.", content: false, buttons: words.Split('|'), scale: scale);
+            return (words.Split('|').Select(word => Button(shown, word)).ToList(), shown.RenderSize.Height);
+        });
+
+        Assert.Single(buttons.Select(button => button.Top).Distinct());
+        Assert.All(buttons, button => Assert.InRange(button.Bottom, 0, height));
     }
 
     [Fact]
