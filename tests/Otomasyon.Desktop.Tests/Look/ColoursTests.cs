@@ -50,7 +50,7 @@ public sealed partial class ColoursTests
     }
 
     [Fact]
-    public void No_file_of_the_look_but_one_names_a_colour() => Assert.Equal(["Colours.xaml"], LookFiles.With(Colour()));
+    public void No_file_of_a_window_but_one_names_a_colour() => Assert.Equal(["Colours.xaml"], WindowFiles.With(Colour()));
 
     /// <summary>A number, one of the colours .NET and Windows have names for, or such a name as the value in a XAML file.</summary>
     [GeneratedRegex("""#[0-9A-Fa-f]{6}\b|\b(Colors|Brushes|SystemColors)\b|Color\.From|(Brush|Background|Foreground|Fill|Stroke|Color)"?( Value)?="(?!Transparent|\{)[A-Za-z]""")]
