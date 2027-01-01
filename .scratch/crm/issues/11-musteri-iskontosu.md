@@ -5,7 +5,7 @@ Blocked by: 04
 
 ## Kapsam
 
-- Teklif satırına liste fiyatı olan bir kart konunca müşterinin iskontosu kendiliğinden gelir; satırda görünür ve değiştirilebilir.
+- Teklif satırına kart konunca müşterinin iskontosu kendiliğinden gelir; kartın liste fiyatı yoksa fiyat yazıldığı anda gelir. Satırda görünür ve değiştirilebilir.
 - Müşteri başına bir genel yüzde; isteğe bağlı marka ya da kategori istisnaları. Sıra: marka istisnası, sonra kartın kategorisi (yoksa en yakın üst kategori), sonra genel yüzde.
 - Satırda yüzdenin nereden geldiği görünür (ör. "Marka: SKF"); PDF'e yazılmaz.
 
@@ -14,7 +14,7 @@ Blocked by: 04
 - [x] Genel %10, SKF %5 iken SKF kartı %5, öbürleri %10 alır; marka ile kategori çakışınca marka kazanır.
 - [x] Alt kategori kendi istisnasını, yoksa en yakın üst kategorininkini alır; %0 istisna iskontosuz demektir.
 - [x] Elle değiştirilen yüzde, müşteri ya da kural değişince korunur.
-- [x] Liste fiyatı olmayan karta iskonto gelmez.
+- [x] Liste fiyatı olmayan kartta iskonto bekler; liste fiyatı yazılınca kaynağıyla gelir (taslak kaydedilip yeniden açılsa da). Elle yazılan net fiyat ya da yüzde değişmez, serbest satıra iskonto gelmez.
 - [x] Kuralı yalnız `Crm.Discounts.Manage` izni olan görür ve değiştirir.
 
 ## Kararlar
