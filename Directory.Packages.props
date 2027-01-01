@@ -24,6 +24,11 @@
     <PackageVersion Include="ClosedXML" Version="0.105.1" />
     <PackageVersion Include="SixLabors.Fonts" Version="1.0.1" />
   </ItemGroup>
+  <ItemGroup Label="Quote PDF (server only, the Crm module; ADR 0031)">
+    <!-- NEVER RAISE: 6.2.4 is the last line under MIT; 6.5.0 and later are AGPL-3.0 or paid. ArchitectureTests check version and licence. -->
+    <PackageVersion Include="PDFsharp" Version="[6.2.4]" />
+    <PackageVersion Include="PDFsharp-MigraDoc" Version="[6.2.4]" />
+  </ItemGroup>
   <ItemGroup Label="UI">
     <PackageVersion Include="MudBlazor" Version="9.14.0" />
   </ItemGroup>

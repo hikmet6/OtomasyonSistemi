@@ -19,6 +19,9 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="PDFsharp" />
+    <PackageReference Include="PDFsharp-MigraDoc" />
+    <EmbeddedResource Include="Quotes\Pdf\Fonts\*.ttf;Quotes\Pdf\Fonts\OFL.txt" LogicalName="QuotePdf.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="Otomasyon.Modules.Crm.Tests" />
     <InternalsVisibleTo Include="Otomasyon.IntegrationTests" />
   </ItemGroup>

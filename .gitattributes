@@ -17,3 +17,5 @@ Caddyfile text eol=lf
 
 # Vendored third-party files keep their bytes as published, so their SHA-256 in the folder's README still holds.
 src/Web/Otomasyon.Web.Client/wwwroot/lib/** -text
+src/Modules/Crm/Otomasyon.Modules.Crm/Quotes/Pdf/Fonts/*.ttf binary
+src/Modules/Crm/Otomasyon.Modules.Crm/Quotes/Pdf/Fonts/OFL.txt -text
