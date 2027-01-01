@@ -19,6 +19,9 @@ internal sealed class LogWriter : IDisposable
 {
     private const int MostWaiting = 10_000;
 
+    /// <summary>Of the messages, 50 MB of memory. An exception is put into words only when it is written.</summary>
+    private const int MostCharactersWaiting = 25_000_000;
+
     /// <summary>Room that only the error gets that ends the program: the log is full exactly when something else goes wrong again and again.</summary>
     private const int ForTheEnd = 100;
 
@@ -38,8 +41,9 @@ internal sealed class LogWriter : IDisposable
     private readonly ITimer countIsDue;
     private readonly Thread thread;
 
-    /// <summary>For the count of those that found no room since the last one that did. Nobody has it for longer than a moment.</summary>
+    /// <summary>For what waits, and for the count of those that found no room since the last one that did. Nobody has it for longer than a moment.</summary>
     private readonly Lock gate = new();
+    private long characters;
     private int missing;
 
     // From here on the writer's thread alone.
@@ -68,6 +72,7 @@ internal sealed class LogWriter : IDisposable
             if (HasRoomFor(entry) && Offer(entry with { MissingBefore = missing }))
             {
                 missing = 0;
+                characters += entry.Message.Length;
             }
             else
             {
@@ -101,7 +106,8 @@ internal sealed class LogWriter : IDisposable
         }
 
         // Once it is full, nothing gets in until half is written: one gap and then many in a row, not a gap before every one.
-        return waiting.Count < (missing == 0 ? MostWaiting : MostWaiting / 2);
+        var share = missing == 0 ? 1 : 2;
+        return waiting.Count < MostWaiting / share && characters < MostCharactersWaiting / share;
     }
 
     private bool Offer(object next)
@@ -125,6 +131,10 @@ internal sealed class LogWriter : IDisposable
             if (next is LogEntry entry)
             {
                 Take(entry);
+                lock (gate)
+                {
+                    characters -= entry.Message.Length;
+                }
             }
 
             var isLast = waiting.Count == 0;

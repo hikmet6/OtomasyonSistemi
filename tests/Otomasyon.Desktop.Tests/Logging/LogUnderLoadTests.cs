@@ -72,6 +72,29 @@ public sealed partial class LogUnderLoadTests : IDisposable
         Assert.InRange(written, 10_000, Said - 1);
     }
 
+    /// <summary>Ten thousand entries of everyday size are little, ten thousand as long as an entry may be are four gigabytes.</summary>
+    [Fact]
+    public async Task What_waits_for_the_disk_is_bounded_by_its_size_too()
+    {
+        const int Said = 2_000;
+        var file = Path.Combine(Folder, "2027-01-01.log");
+        Directory.CreateDirectory(Folder);
+        using var log = new LogFileProvider(Folder, new ManualClock());
+        var logger = log.CreateLogger("K");
+        var page = new string('x', 200_000);
+        await using (new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            for (var i = 0; i < Said; i++)
+            {
+                logger.Log(LogLevel.Information, 0, page, exception: null, (words, _) => words);
+            }
+        }
+
+        string? missing = null;
+        await LogReader.WaitForAsync(file, lines => (missing = lines.FirstOrDefault(line => Missing().IsMatch(line))) is not null);
+        Assert.InRange(int.Parse(Missing().Match(missing!).Groups[1].Value), Said - 130, Said - 120);
+    }
+
     /// <summary>Whoever reads the log looks for what is missing where the line about it stands.</summary>
     [Fact]
     public async Task What_is_missing_is_said_where_it_is_missing()
