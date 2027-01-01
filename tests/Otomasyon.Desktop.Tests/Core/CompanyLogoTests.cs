@@ -81,6 +81,13 @@ public sealed class CompanyLogoTests : IDisposable
         var workspace = await desk.SignInAsync("ayse");
         desk.Server.Answer = (asked, _) => asked.Path == Path ? FakeServer.Status(HttpStatusCode.NotFound) : Task.FromResult<HttpResponseMessage?>(null);
         Assert.Null(await workspace.Logo.ReadAsync(Address));
+        // An answer with something in it, as the server says what went wrong, is no picture either.
+        foreach (var status in new[] { HttpStatusCode.NotFound, HttpStatusCode.InternalServerError })
+        {
+            desk.Server.Answer = (asked, _) => Task.FromResult<HttpResponseMessage?>(asked.Path == Path ? new(status) { Content = new StringContent("{}", null, "application/problem+json") } : null);
+            Assert.Null(await workspace.Logo.ReadAsync(Address));
+        }
+
         desk.Server.Answer = (_, _) => throw new HttpRequestException();
         Assert.Null(await workspace.Logo.ReadAsync(Address));
         desk.Server.Answer = (_, _) => throw new TaskCanceledException();
@@ -88,7 +95,7 @@ public sealed class CompanyLogoTests : IDisposable
 
         desk.Server.Answer = (asked, _) => Task.FromResult<HttpResponseMessage?>(asked.Path == Path ? Picture([1]) : null);
         Assert.NotNull(await workspace.Logo.ReadAsync(Address));
-        Assert.Equal(4, desk.Server.To(Path).Count);
+        Assert.Equal(6, desk.Server.To(Path).Count);
     });
 
     [Fact]
