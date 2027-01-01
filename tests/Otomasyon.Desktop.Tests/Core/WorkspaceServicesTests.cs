@@ -170,6 +170,8 @@ public sealed class WorkspaceServicesTests : IDisposable
         await desk.Workspaces.SignOutAsync();
 
         Assert.Throws<ObjectDisposedException>(() => workspace.TabServices.CreateScope().ServiceProvider.GetService<PendingWork>());
+        // What the window has of the workspace itself is no more use to anybody.
+        await Assert.ThrowsAsync<ObjectDisposedException>(workspace.Brand.RefreshAsync);
         // The web view lets its page go in its own time.
         await page.DisposeAsync();
         await Assert.ThrowsAsync<ObjectDisposedException>(() => http.GetAsync("api/deneme", TestContext.Current.CancellationToken));

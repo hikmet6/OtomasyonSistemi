@@ -431,11 +431,12 @@ public sealed class WorkspaceTabsTests : IDisposable
         Assert.Equal("Sipariş S-27-00012", tab.Title);
         Assert.Equal([nameof(tab.Title)], changed);
 
+        changed.Clear();
         page.Move("/stok-durumu");
+        Assert.Equal([nameof(tab.Address), nameof(tab.Title), nameof(tab.Icon)], changed);
         tab.Titled("Otomasyon");
         Assert.Equal("Stok Durumu", tab.Title);
         Assert.Equal(Screen("/stok-durumu").Icon, tab.Icon);
-        Assert.Contains(nameof(tab.Icon), changed);
         return Task.CompletedTask;
     });
 

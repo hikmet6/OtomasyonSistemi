@@ -132,7 +132,7 @@ public sealed class WorkspacesTests : IDisposable
     public Task Switching_the_user_locks_and_nobody_is_in_front_until_a_password_is_given() => desk.RunAsync(async () =>
     {
         var ayse = await desk.SignInAsync("ayse");
-        var page = FakePage.Load(ayse.Tabs.OpenNew("/stok-durumu")!, ayse.TabServices);
+        var page = Open(ayse, "/stok-durumu");
 
         Workspaces.SwitchUser();
 
@@ -140,6 +140,8 @@ public sealed class WorkspacesTests : IDisposable
         Assert.DoesNotContain(ayse.Tabs.All, tab => tab.IsShown);
         Assert.True(desk.Lines[0].Stopped);
         Assert.Equal(LiveConnectionState.Disconnected, ayse.Live.State);
+        // The screens were hidden before that: none of them shows a cut that is none.
+        Assert.Equal(LiveConnectionState.Connected, page.Services.GetRequiredService<LiveUpdates>().State);
 
         // Nothing that a page or the window does with its tabs opens it again.
         ayse.Tabs.Activate(ayse.Tabs.Home);

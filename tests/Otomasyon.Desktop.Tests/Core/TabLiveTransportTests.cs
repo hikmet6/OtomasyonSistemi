@@ -43,6 +43,18 @@ public sealed class TabLiveTransportTests : IDisposable
     });
 
     [Fact]
+    public Task Started_a_second_time_the_workspace_keeps_the_connection_it_has() => ui.RunAsync(async () =>
+    {
+        var tab = await ConnectedAsync();
+
+        await workspace.StartAsync();
+        await SendAsync();
+
+        Assert.Single(lines);
+        Assert.Equal((LiveConnectionState.Connected, 1), (tab.Transport.State, tab.Signals));
+    });
+
+    [Fact]
     public Task A_signal_that_came_while_it_was_hidden_is_read_once_when_it_is_shown() => ui.RunAsync(async () =>
     {
         var tab = await ConnectedAsync();
@@ -373,7 +385,9 @@ public sealed class TabLiveTransportTests : IDisposable
         gone.Transport.Show(true);
         await MissAsync(gone);
         gone.Transport.Show(true);
+        Assert.Equal(3, clock.Timers);
         gone.Transport.Dispose();
+        Assert.Equal(2, clock.Timers);
         other.Signals = 0;
         Assert.Equal(1, gone.Reads);
 
