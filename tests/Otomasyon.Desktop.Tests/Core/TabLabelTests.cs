@@ -16,7 +16,8 @@ public sealed class TabLabelTests
     [InlineData("0.0.0.1/siparisler", "/siparisler", "Siparişler ve Ayırmalar")]
     [InlineData("Otomasyon", "/", "Ana Sayfa")]
     [InlineData(null, "/?ne=olursa", "Ana Sayfa")]
-    [InlineData(null, "/gorevler", "Sayfa")]
+    [InlineData(null, "/gorevler", "Görevler")]
+    [InlineData("Otomasyon", "/Gorevler/?durum=acik", "Görevler")]
     [InlineData(null, "/siparislerim", "Sayfa")]
     public void A_tab_is_called_as_its_page_or_as_the_screen_the_page_belongs_to(string? pageTitle, string address, string title) =>
         Assert.Equal(title, TabLabel.Title(pageTitle, address));
@@ -29,7 +30,8 @@ public sealed class TabLabelTests
         Assert.Equal(Of("/sayim"), TabLabel.Icon("/sayim/tam/0193a5d2"));
         Assert.Equal(Of("/sayim/farklar"), TabLabel.Icon("/Sayim/Farklar/"));
         Assert.Equal(Icons.Material.Filled.Home, TabLabel.Icon("/"));
-        Assert.Equal(Icons.Material.Filled.InsertDriveFile, TabLabel.Icon("/gorevler"));
+        Assert.Equal(Icons.Material.Filled.PendingActions, TabLabel.Icon("/gorevler"));
+        Assert.Equal(Icons.Material.Filled.InsertDriveFile, TabLabel.Icon("/siparislerim"));
         Assert.NotEqual(Of("/sayim"), Of("/sayim/farklar"));
     }
 

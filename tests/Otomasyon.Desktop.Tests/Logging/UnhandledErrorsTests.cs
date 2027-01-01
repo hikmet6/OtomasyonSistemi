@@ -131,25 +131,27 @@ public sealed class UnhandledErrorsTests : IDisposable
         Assert.Equal((1, 1), (raised, other));
     }
 
+    /// <summary>It may have been the work of a page, whose errors can quote what somebody typed: the log gets its kind and its place.</summary>
     [Fact]
-    public async Task The_error_of_a_task_nobody_waited_for_is_logged()
+    public async Task The_error_of_a_task_nobody_waited_for_is_logged_without_its_text()
     {
-        var words = $"kayıp {Guid.NewGuid()}";
-        Lose(words);
+        Lose();
 
         using var late = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        while (!logger.Entries.Any(entry => entry.Exception!.InnerException?.Message == words))
+        while (!logger.Entries.Any(IsLost))
         {
             GC.Collect();
             GC.WaitForPendingFinalizers();
             await Task.Delay(20, late.Token);
         }
 
+        var (level, message, exception) = logger.Entries.Single(IsLost);
+        Assert.Equal((LogLevel.Error, null), (level, exception));
+        Assert.Contains("System.InvalidOperationException", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("müşterinin", message, StringComparison.Ordinal);
         Assert.Equal(0, raised);
 
-        // In a method of its own, so that nothing here still holds the task.
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        static void Lose(string words) => new Task(() => throw new InvalidOperationException(words)).RunSynchronously();
+        static bool IsLost((LogLevel Level, string Message, Exception? Exception) entry) => entry.Message.Contains(nameof(Lose), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -187,6 +189,19 @@ public sealed class UnhandledErrorsTests : IDisposable
         ui.Settle();
 
         Assert.Equal((false, 0), (handled, logger.Entries.Count));
+    }
+
+    /// <summary>Of its own, so no variable of the test keeps the task alive.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Lose()
+    {
+        _ = FailAsync();
+
+        static async Task FailAsync()
+        {
+            await Task.Yield();
+            throw new InvalidOperationException("müşterinin adı");
+        }
     }
 
     private sealed class Broken : FrameworkElement

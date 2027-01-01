@@ -1,5 +1,8 @@
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 namespace Otomasyon.Desktop.Tests.Core;
@@ -15,13 +18,16 @@ internal sealed class LoopbackServer : IDisposable
     private readonly Lock gate = new();
     private readonly List<string> heads = [];
     private readonly Func<string, byte[]> answer;
+    private readonly X509Certificate2? certificate;
 
     /// <param name="answer">From the head of a request to the whole answer as it goes out.</param>
-    public LoopbackServer(Func<string, byte[]> answer)
+    /// <param name="certificate">What it shows over https; null for plain http.</param>
+    public LoopbackServer(Func<string, byte[]> answer, X509Certificate2? certificate = null)
     {
         this.answer = answer;
+        this.certificate = certificate;
         listener.Start();
-        Address = new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/");
+        Address = new Uri($"{(certificate is null ? "http" : "https")}://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/");
         _ = AcceptAsync();
     }
 
@@ -85,7 +91,7 @@ internal sealed class LoopbackServer : IDisposable
         using var connection = client;
         try
         {
-            var stream = connection.GetStream();
+            await using var stream = await OpenAsync(connection);
             var head = await ReadHeadAsync(stream);
             lock (gate)
             {
@@ -94,13 +100,25 @@ internal sealed class LoopbackServer : IDisposable
 
             await stream.WriteAsync(answer(head), stopping.Token);
         }
-        catch (Exception exception) when (exception is IOException or OperationCanceledException or ObjectDisposedException)
+        catch (Exception exception) when (exception is IOException or AuthenticationException or OperationCanceledException or ObjectDisposedException)
         {
-            // The program went, or the test is over.
+            // The program went or refused the certificate, or the test is over.
         }
     }
 
-    private async Task<string> ReadHeadAsync(NetworkStream stream)
+    private async Task<Stream> OpenAsync(TcpClient connection)
+    {
+        if (certificate is null)
+        {
+            return connection.GetStream();
+        }
+
+        var secure = new SslStream(connection.GetStream());
+        await secure.AuthenticateAsServerAsync(certificate);
+        return secure;
+    }
+
+    private async Task<string> ReadHeadAsync(Stream stream)
     {
         var read = new StringBuilder();
         var part = new byte[1];

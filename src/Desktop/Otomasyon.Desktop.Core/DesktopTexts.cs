@@ -6,6 +6,9 @@ public static class DesktopTexts
     /// <summary>The tab of the home view, and every other tab while it shows that view.</summary>
     public const string Home = "Ana Sayfa";
 
+    /// <summary>What waits for somebody: the button of the rail, and its tab.</summary>
+    public const string Tasks = "Görevler";
+
     /// <summary>A tab at a page that is no screen of the menu and has not told its title yet.</summary>
     public const string SomePage = "Sayfa";
 
@@ -22,6 +25,11 @@ public static class DesktopTexts
     public const string MoreThanAddress = "Yalnız sunucunun adresini yazın; sayfa adresi ve kullanıcı adı olmadan. Örnek: sunucu.ornek.com";
 
     public const string ServerNotReached = "Sunucuya ulaşılamadı. Bağlantınızı ve sunucu adresini kontrol edip yeniden deneyin.";
+
+    public const string CertificateNotTrusted =
+        "Bu adresin güvenlik sertifikasına güvenilmiyor. Adresi ve bilgisayarın tarihini kontrol edin; ikisi de doğruysa yöneticinize haber verin.";
+
+    public const string OtherServer = "Bu adreste Otomasyon sunucusu yok, başka bir şey cevap veriyor. Adresi kontrol edip yeniden deneyin.";
 
     public const string NoAnswer = "Sunucu cevap vermedi. Biraz sonra yeniden deneyin.";
 

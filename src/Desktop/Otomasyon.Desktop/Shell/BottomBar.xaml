@@ -1,0 +1,27 @@
+<UserControl x:Class="Otomasyon.Desktop.Shell.BottomBar"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:icons="clr-namespace:MudBlazor;assembly=MudBlazor"
+             xmlns:look="clr-namespace:Otomasyon.Desktop.Look">
+
+    <look:SharpBorder Height="24" Background="{DynamicResource PageBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0">
+        <DockPanel Margin="12,0">
+            <StackPanel DockPanel.Dock="Right" Margin="24,0,0,0" VerticalAlignment="Center" Orientation="Horizontal">
+                <TextBlock x:Name="Server" Style="{DynamicResource QuietText}" />
+                <!-- The words beside it say the same: a colour alone tells some people nothing. -->
+                <StackPanel x:Name="Connection" Margin="16,0,0,0" Orientation="Horizontal" Visibility="Collapsed">
+                    <Ellipse x:Name="Dot" Width="8" Height="8" Margin="0,1,6,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="ConnectionText" Style="{DynamicResource QuietText}" />
+                </StackPanel>
+                <TextBlock x:Name="Version" Margin="16,0,0,0" Style="{DynamicResource QuietText}" />
+            </StackPanel>
+            <TextBlock x:Name="MessageTime" DockPanel.Dock="Left" Margin="0,0,8,0" VerticalAlignment="Center" Style="{DynamicResource QuietText}" />
+            <look:MaterialIcon x:Name="Warning" DockPanel.Dock="Left" Width="16" Margin="0,0,6,0" VerticalAlignment="Center" Foreground="{DynamicResource WarningBrush}"
+                               Icon="{x:Static icons:Icons+Material+Filled.Warning}" Visibility="Collapsed" />
+            <!-- A screen reader says a new message by itself. -->
+            <TextBlock x:Name="Message" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" FontSize="12" TextTrimming="CharacterEllipsis" />
+        </DockPanel>
+    </look:SharpBorder>
+
+</UserControl>

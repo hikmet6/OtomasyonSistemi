@@ -1,0 +1,16 @@
+<UserControl x:Class="Otomasyon.Desktop.Shell.PersonButton"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:icons="clr-namespace:MudBlazor;assembly=MudBlazor"
+             xmlns:look="clr-namespace:Otomasyon.Desktop.Look">
+
+    <Button x:Name="Opener" MaxWidth="240" Margin="8,6,8,0" VerticalAlignment="Top" Click="OnOpen" Style="{DynamicResource ButtonOnNavy}">
+        <DockPanel>
+            <look:MaterialIcon DockPanel.Dock="Left" Width="18" Margin="0,0,6,0" Icon="{x:Static icons:Icons+Material+Filled.AccountCircle}" />
+            <look:MaterialIcon DockPanel.Dock="Right" Width="18" Margin="4,0,-4,0" Icon="{x:Static icons:Icons+Material+Filled.ExpandMore}" />
+            <TextBlock x:Name="Person" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        </DockPanel>
+    </Button>
+
+</UserControl>

@@ -27,7 +27,7 @@ public sealed partial class SharpBorderTests
     }
 
     [Fact]
-    public void Every_line_of_the_look_is_one_of_its() => Assert.Empty(LookFiles.With(LineOfWpf()));
+    public void Every_line_in_a_window_is_one_of_its() => Assert.Empty(WindowFiles.With(LineOfWpf()));
 
     [GeneratedRegex("""<Border\b[^>]*\sBorderThickness=|TargetType="Border"|new Border\b""")]
     private static partial Regex LineOfWpf();

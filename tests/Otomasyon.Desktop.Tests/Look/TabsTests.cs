@@ -455,6 +455,27 @@ public sealed class TabsTests
         Assert.Empty(cut);
     }
 
+    /// <summary>Chosen it covers the line of the tab before it. The first has none before it, and what stands beside the strip is not its own.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    [InlineData(2)]
+    public async Task The_first_tab_does_not_stand_over_what_is_beside_the_strip(double scale)
+    {
+        var (beside, first, navy, page) = await LookThread.RunAsync(() =>
+        {
+            var rail = new Border { Width = 40, Background = Themed.Brush("NavyBrush") };
+            var stage = new DockPanel { Resources = Themed.Theme, Children = { rail, Strip(2, chosen: 0) } };
+            var picture = Picture.Of(stage, new Size(640, 36), scale);
+            var (edge, lowest) = ((int)(40 * scale), picture.Height - 1);
+            return (picture[edge - 1, lowest], picture[edge, lowest], Themed.Colour("NavyBrush"), Themed.Colour("PageBrush"));
+        });
+
+        Assert.Equal((navy, page), (beside, first));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(1.25)]

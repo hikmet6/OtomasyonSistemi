@@ -1,0 +1,98 @@
+using System.Windows;
+using System.Windows.Media;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Desktop.Shell;
+using Otomasyon.Desktop.Tests.Core;
+using Otomasyon.Desktop.Tests.Look;
+using Otomasyon.Web.Ui.Live;
+
+namespace Otomasyon.Desktop.Tests.Shell;
+
+public sealed class BottomBarTests
+{
+    [Fact]
+    public Task It_says_which_server_and_which_version() => ShellStage.RunAsync(async stage =>
+    {
+        var bar = (await stage.OpenAsync()).Bottom;
+        Assert.Equal(("sunucu.ornek", "Sürüm 1.2.3"), (bar.Server.Text, bar.Version.Text));
+        Assert.Equal(("", ""), (bar.MessageTime.Text, bar.Message.Text));
+    });
+
+    [Fact]
+    public Task The_last_message_stands_there_with_its_time_and_a_warning_with_its_mark() => ShellStage.RunAsync(async stage =>
+    {
+        var bar = (await stage.OpenAsync()).Bottom;
+        // As a service of a page says it.
+        await using var page = stage.Core.Workspaces.Front!.TabServices.CreateAsyncScope();
+        var line = page.ServiceProvider.GetRequiredService<StatusLine>();
+
+        line.Say("Sığmadı.", warning: true);
+        Assert.Equal(($"{stage.Clock.GetLocalNow():HH:mm}", "Sığmadı.", true), (bar.MessageTime.Text, bar.Message.Text, bar.Warning.IsVisible));
+
+        stage.Clock.Advance(TimeSpan.FromMinutes(61));
+        line.Say("Kaydedildi: teklif.pdf");
+        Assert.Equal(
+            ($"{stage.Clock.GetLocalNow():HH:mm}", "Kaydedildi: teklif.pdf", "Kaydedildi: teklif.pdf", false),
+            (bar.MessageTime.Text, bar.Message.Text, bar.Message.ToolTip, bar.Warning.IsVisible));
+    });
+
+    [Fact]
+    public Task A_message_of_one_person_is_not_in_the_bar_of_another() => ShellStage.RunAsync(async stage =>
+    {
+        var first = await stage.OpenAsync();
+        var services = stage.Core.Workspaces.Front!.TabServices;
+        var second = await stage.OpenAsync("mehmet");
+
+        services.GetRequiredService<StatusLine>().Say("Kaydedildi: teklif.pdf");
+        Assert.Equal(("Kaydedildi: teklif.pdf", ""), (first.Bottom.Message.Text, second.Bottom.Message.Text));
+    });
+
+    [Fact]
+    public Task The_connection_is_said_once_it_is_there_and_a_cut_only_after_eight_seconds() => ShellStage.RunAsync(async stage =>
+    {
+        var bar = (await stage.OpenAsync()).Bottom;
+        Assert.Equal(("Bağlı", "FineBrush"), Said(bar));
+
+        // A short cut is not worth a word.
+        Become(LiveConnectionState.Reconnecting);
+        stage.Clock.Advance(TimeSpan.FromSeconds(7.9));
+        Assert.Equal(("Bağlı", "FineBrush"), Said(bar));
+        Become(LiveConnectionState.Connected);
+        stage.Clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(("Bağlı", "FineBrush"), Said(bar));
+
+        Become(LiveConnectionState.Reconnecting);
+        stage.Clock.Advance(TimeSpan.FromSeconds(8));
+        Assert.Equal((LiveTexts.Cut, "WarningBrush"), Said(bar));
+        // It tries again and again, and that is no other news.
+        Become(LiveConnectionState.Connecting);
+        Assert.Equal((LiveTexts.Cut, "WarningBrush"), Said(bar));
+        Become(LiveConnectionState.Connected);
+        Assert.Equal(("Bağlı", "FineBrush"), Said(bar));
+
+        void Become(LiveConnectionState state)
+        {
+            stage.Line.Become(state);
+            stage.Settle();
+        }
+    });
+
+    [Fact]
+    public Task Until_the_first_connection_the_bar_says_nothing_of_it_unless_it_takes_too_long() => ShellStage.RunAsync(async stage =>
+    {
+        await stage.Core.Workspaces.SignInAsync("ayse", Desk.Password);
+        var bar = stage.Show(stage.Core.Workspaces.Front!).Bottom;
+        stage.Settle();
+        Assert.Equal(Visibility.Collapsed, bar.Connection.Visibility);
+
+        stage.Clock.Advance(TimeSpan.FromSeconds(8));
+        Assert.Equal((LiveTexts.Cut, "WarningBrush"), Said(bar));
+    });
+
+    private static (string Words, string Colour) Said(BottomBar bar)
+    {
+        Assert.Equal(Visibility.Visible, bar.Connection.Visibility);
+        var dot = ((SolidColorBrush)bar.Dot.Fill).Color;
+        return (bar.ConnectionText.Text, new[] { "FineBrush", "WarningBrush" }.Single(name => Themed.Colour(name) == dot));
+    }
+}

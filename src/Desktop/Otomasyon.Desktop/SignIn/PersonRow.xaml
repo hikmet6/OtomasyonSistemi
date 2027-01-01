@@ -1,0 +1,23 @@
+<UserControl x:Class="Otomasyon.Desktop.SignIn.PersonRow" x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:icons="clr-namespace:MudBlazor;assembly=MudBlazor"
+             xmlns:look="clr-namespace:Otomasyon.Desktop.Look">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <!-- In this order the keyboard and a screen reader come to them: after a name its own cross, and not that of the next one. -->
+        <Button x:Name="Choose" Style="{DynamicResource RowButton}">
+            <DockPanel>
+                <look:MaterialIcon Width="18" Margin="0,0,10,0" Icon="{x:Static icons:Icons+Material+Filled.Person}" />
+                <TextBlock x:Name="OpenText" Margin="10,0,0,0" VerticalAlignment="Center" DockPanel.Dock="Right" Style="{DynamicResource QuietText}" />
+                <TextBlock x:Name="NameText" VerticalAlignment="Center" FontSize="14" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Button>
+        <Button x:Name="Away" Grid.Column="1" Margin="4,0,0,0" Style="{DynamicResource IconButton}" />
+    </Grid>
+
+</UserControl>

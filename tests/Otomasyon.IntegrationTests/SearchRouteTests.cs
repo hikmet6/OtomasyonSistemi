@@ -68,6 +68,17 @@ public sealed class SearchRouteTests
     public void An_empty_box_goes_nowhere(string? text)
     {
         Assert.Null(SearchRoute.For(text, Screens));
+        Assert.Empty(SearchRoute.Matching(text, Screens));
+    }
+
+    /// <summary>The box suggests the first few; the desktop app's menu shows them all.</summary>
+    [Fact]
+    public void Every_screen_that_contains_the_text_is_found_and_the_first_five_are_suggested()
+    {
+        var found = SearchRoute.Matching("STOK", Screens).ToList();
+
+        Assert.Equal(Screens.Where(screen => screen.Title.Contains("Stok", StringComparison.Ordinal)), found);
+        Assert.Equal(found.Take(SearchRoute.MaxSuggestions), SearchRoute.Suggest("stok", Screens));
     }
 
     [Theory]

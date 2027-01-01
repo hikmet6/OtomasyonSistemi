@@ -34,6 +34,13 @@ internal interface IPageOwner
 internal sealed class PageHost(WebEnvironment environment, IServiceProvider services, ITabFrame frame, IPageOwner owner, ILogger log)
     : WebViewManager(services, new UiDispatcher(System.Windows.Threading.Dispatcher.CurrentDispatcher), PageLink.App, new PageFiles(), new JSComponentConfigurationStore(), "index.html")
 {
+    /// <summary>
+    /// Three turns of the page's own drawing. The browser begins with a picture while the one before is still on its way to the screen: only the third says
+    /// that the first has arrived. After two, one change of 27 still showed a page half drawn; after three, none.
+    /// </summary>
+    private const string ThreePictures =
+        """{"expression":"new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))))","awaitPromise":true}""";
+
     private static readonly TimeSpan CloseLimit = TimeSpan.FromSeconds(3);
 
     private readonly IOutsidePrograms outside = services.GetRequiredService<IOutsidePrograms>();
@@ -93,6 +100,22 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
     {
         closing.Cancel();
         return ending ??= EndAsync();
+    }
+
+    /// <summary>See <see cref="TabView.SeenAsync"/>. A page that is hidden has no turn to draw, so this waits until it is shown.</summary>
+    public async Task SeenAsync()
+    {
+        try
+        {
+            if (View.CoreWebView2 is { } web)
+            {
+                await web.CallDevToolsProtocolMethodAsync("Runtime.evaluate", ThreePictures);
+            }
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or COMException)
+        {
+            // It ended: there is nothing to wait for.
+        }
     }
 
     protected override void NavigateCore(Uri absoluteUri) => View.CoreWebView2.Navigate(absoluteUri.AbsoluteUri);

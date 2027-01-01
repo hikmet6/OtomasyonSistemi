@@ -17,6 +17,9 @@ internal static class LookThread
 
     public static Task<T> RunAsync<T>(Func<T> work) => Dispatcher.InvokeAsync(work).Task;
 
+    /// <summary>For a test that waits in between: every await in it comes back to this thread.</summary>
+    public static Task RunAsync(Func<Task> work) => Dispatcher.InvokeAsync(work).Task.Unwrap();
+
     /// <summary>Lets what is waiting on this thread run, in the middle of a test on it.</summary>
     public static void DoEvents() => Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
 

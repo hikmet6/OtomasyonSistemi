@@ -51,6 +51,33 @@ public sealed class RailTests
         Assert.Empty(cut);
     }
 
+    /// <summary>The icons the rail has. What is left of one below the longest number has to be enough to know it by.</summary>
+    [Theory]
+    [InlineData(Icons.Material.Filled.Notifications)]
+    [InlineData(Icons.Material.Filled.PendingActions)]
+    public async Task The_longest_number_leaves_most_of_the_icon(string icon)
+    {
+        var (alone, counted) = await LookThread.RunAsync(() => (Draw(null), Draw(100)));
+
+        var (drawn, left) = (0, 0);
+        for (var x = 20; x < 44; x++)
+        {
+            for (var y = 0; y < 32; y++)
+            {
+                if (alone[x, y] != alone[0, 0])
+                {
+                    drawn++;
+                    left += alone[x, y] == counted[x, y] ? 1 : 0;
+                }
+            }
+        }
+
+        Assert.InRange(left / (double)drawn, 0.75, 1);
+
+        Picture Draw(int? count) => Picture.Of(
+            new ContentControl { Resources = Themed.Theme, Style = (Style)Themed.Theme["Ground"], Content = new RailButton { Icon = icon, Content = "", Count = count } }, new Size(64, 56));
+    }
+
     [Theory]
     [InlineData(null, "Bildirimler")]
     [InlineData(0, "Bildirimler")]
