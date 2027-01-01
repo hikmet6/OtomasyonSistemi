@@ -222,8 +222,8 @@ internal sealed partial class LiveBroadcaster : BackgroundService, ILiveSignals
     }
 
     /// <summary>
-    /// Reads again the views older than the cache (all of them when <paramref name="force"/>), once per user, device and
-    /// stamp, and cuts the connections whose session no longer stands.
+    /// Reads again the views older than the cache (all of them when <paramref name="force"/>), once per user, device,
+    /// stamp and desktop session, and cuts the connections whose session no longer stands.
     /// </summary>
     private async Task RefreshAsync(IReadOnlyList<LiveConnection> open, DateTimeOffset now, long epoch, bool force, CancellationToken stoppingToken)
     {
