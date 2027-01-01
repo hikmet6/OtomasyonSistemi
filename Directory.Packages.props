@@ -38,6 +38,8 @@
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebView" Version="10.0.16" />
     <!-- BSD-3-Clause (Microsoft). Only the bridge: the browser itself is the WebView2 runtime of the computer. -->
     <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
+    <!-- MIT. Installs and updates the program (ADR 0035). The tool that makes the package, vpk in dotnet-tools.json, has the same version; ArchitectureTests check it. -->
+    <PackageVersion Include="Velopack" Version="1.2.161" />
   </ItemGroup>
   <ItemGroup Label="Data access and identity">
     <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
