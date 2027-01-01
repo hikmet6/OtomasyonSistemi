@@ -82,6 +82,19 @@ public sealed class PartyCandidateScreenTests
         Assert.Equal("role=candidate", place.Screen.Parts<ExcelExportButton>().Single().Query!()?.TrimStart('?'));
     }
 
+    /// <summary>A text shortened below what is searched leaves the list as it was read, and the file is the list.</summary>
+    [Fact]
+    public async Task The_export_is_made_for_the_text_the_list_was_read_with()
+    {
+        await using var place = new Place(customer: false, candidate: true);
+        await place.ShowAsync<PartiesPage>([]);
+        await place.Screen.TypeAsync("Ara", "çelik");
+        await place.Screen.TypeAsync("Ara", "çe");
+
+        Assert.Equal("çelik", place.Listed[^1].Query);
+        Assert.Equal("q=%C3%A7elik", place.Screen.Parts<ExcelExportButton>().Single().Query!()?.TrimStart('?'));
+    }
+
     [Fact]
     public async Task The_list_filters_by_role_with_the_search_and_the_export()
     {

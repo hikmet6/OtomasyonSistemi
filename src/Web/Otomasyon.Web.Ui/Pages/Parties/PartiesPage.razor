@@ -102,8 +102,8 @@
 </AuthorizeView>
 
 @code {
-    /// <summary>The list's current filters for "Excel'e aktar" (issue 13 fix round, platform I1).</summary>
-    private string? ExportQuery() => ExcelQuery.Of(("q", Searched), ("role", Role));
+    /// <summary>The filters of the rows shown, for "Excel'e aktar" (issue 13 fix round, platform I1): a text too short to search changes neither.</summary>
+    private string? ExportQuery() => ExcelQuery.Of(("q", listed), ("role", Role));
 
     private readonly Func<System.Security.Claims.ClaimsPrincipal, bool> canManage =
         user => user.HasPermission(PartiesPermissions.PartiesManage);
@@ -114,6 +114,9 @@
 
     private List<PartyListItem> parties = [];
     private string? query;
+
+    /// <summary>The text of the last read; null when it was of every card.</summary>
+    private string? listed;
 
     /// <summary>One of <see cref="PartyRoles"/>, or empty for every card.</summary>
     private string role = string.Empty;
@@ -143,7 +146,7 @@
 
     private string? Role => role.Length > 0 ? role : null;
 
-    /// <summary>The text the list and the export search for; null while it is too short.</summary>
+    /// <summary>The text the next read searches for; null while it is too short.</summary>
     private string? Searched => query?.Trim() is { Length: >= PartySearch.MinLength } text ? text : null;
 
     private Task RoleChangedAsync(string? chosen)
@@ -154,7 +157,7 @@
 
     private async Task LoadAsync()
     {
-        var text = Searched;
+        var text = listed = Searched;
         searching = text is not null;
         var request = ++latestRequest;
         loading = true;
