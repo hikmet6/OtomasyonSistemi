@@ -80,9 +80,9 @@ internal sealed class FileHandover(WorkspaceTabs tabs, StatusLine status, IOutsi
             }
         }
 
-        if (await Task.Run(() => FileWriter.Write(path, content)) is { } refused)
+        if (await Task.Run(() => FileWriter.Write(path, content)) is var (refused, left))
         {
-            status.Say(FileTexts.NotSaved(name, refused), warning: true);
+            status.Say(FileTexts.NotSaved(name, refused, left), warning: true);
             return;
         }
 

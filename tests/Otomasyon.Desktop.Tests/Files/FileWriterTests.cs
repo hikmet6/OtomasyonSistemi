@@ -56,17 +56,70 @@ public sealed class FileWriterTests : IDisposable
     [Fact]
     public void A_folder_that_takes_no_file_gets_none()
     {
-        var closed = new DirectoryInfo(folder.Of()).CreateSubdirectory("kapali");
-        var rule = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.CreateFiles, AccessControlType.Deny);
-        var rights = closed.GetAccessControl();
-        rights.AddAccessRule(rule);
-        closed.SetAccessControl(rights);
+        using (Forbidden(FileSystemRights.CreateFiles))
+        {
+            Refused("Windows bu dosyayı o klasöre yazmaya izin vermiyor. Başka bir klasör seçin.", "kapali", "liste.xlsx");
+        }
 
-        Refused("Windows bu dosyayı o klasöre yazmaya izin vermiyor. Başka bir klasör seçin.", "kapali", "liste.xlsx");
-
-        rights.RemoveAccessRule(rule);
-        closed.SetAccessControl(rights);
         Assert.Empty(folder.Files("kapali"));
+    }
+
+    /// <summary>It comes under another name first, and can neither get its own nor be taken away.</summary>
+    [Fact]
+    public void Where_nothing_may_be_deleted_the_person_is_told_what_was_left()
+    {
+        Refusal? refused;
+        using (Forbidden(FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles))
+        {
+            refused = FileWriter.Write(folder.Of("kapali", "liste.xlsx"), New);
+        }
+
+        var left = Assert.Single(folder.Files("kapali"));
+        Assert.Equal(left, refused!.Left);
+        Assert.Equal(
+            "Kaydedilemedi: liste.xlsx. Windows bu dosyayı o klasöre yazmaya izin vermiyor. Başka bir klasör seçin. "
+                + $"Klasörde “{left}” adında fazladan bir dosya kaldı; Windows silmeye izin vermedi.",
+            FileTexts.NotSaved("liste.xlsx", refused.Why, refused.Left));
+    }
+
+    /// <summary>The disk is full halfway, or the stick is pulled out.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void One_that_cannot_be_written_to_its_end_changes_nothing(bool isThere)
+    {
+        if (isThere)
+        {
+            File.WriteAllText(Target, "eski");
+        }
+
+        var refused = FileWriter.Write(Target, New, path => new FullDisk(path));
+
+        Assert.Equal("Kaydedilemedi: liste.xlsx. Diskte yer kalmadı. Yer açın ya da başka bir yer seçin.", FileTexts.NotSaved("liste.xlsx", refused!.Why, refused.Left));
+        Assert.Equal(isThere ? ["liste.xlsx"] : [], folder.Files());
+        Assert.Equal(isThere ? "eski" : null, isThere ? File.ReadAllText(Target) : null);
+    }
+
+    [Fact]
+    public void The_new_one_is_hidden_and_open_to_others_as_the_old_one_was()
+    {
+        File.WriteAllText(Target, "eski");
+        var file = new FileInfo(Target);
+        var everyone = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
+        var rights = file.GetAccessControl();
+        rights.AddAccessRule(new(everyone, FileSystemRights.Read, AccessControlType.Allow));
+        file.SetAccessControl(rights);
+        file.Attributes |= FileAttributes.Hidden;
+
+        Assert.Null(FileWriter.Write(Target, New));
+
+        Assert.Equal(New, File.ReadAllBytes(Target));
+        file.Refresh();
+        Assert.True(file.Attributes.HasFlag(FileAttributes.Hidden));
+        Assert.Contains(
+            file.GetAccessControl().GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>(),
+            rule => rule.IdentityReference == everyone);
+        Assert.Equal(["liste.xlsx"], folder.Files());
     }
 
     [Fact]
@@ -92,8 +145,39 @@ public sealed class FileWriterTests : IDisposable
         var refused = FileWriter.Write(folder.Of(place), New);
 
         Assert.NotNull(refused);
-        Assert.Equal("Kaydedilemedi: liste.xlsx. " + words, FileTexts.NotSaved("liste.xlsx", refused));
+        Assert.Equal("Kaydedilemedi: liste.xlsx. " + words, FileTexts.NotSaved("liste.xlsx", refused.Why, refused.Left));
         // Nothing half written lies beside it.
         Assert.DoesNotContain(Directory.EnumerateFiles(folder.Path, "*", SearchOption.AllDirectories), file => Path.GetFileName(file) != "liste.xlsx");
+    }
+
+    /// <summary>The folder "kapali", in which the one who runs the tests may not do this until it is over.</summary>
+    private Undo Forbidden(FileSystemRights what)
+    {
+        var closed = new DirectoryInfo(folder.Of()).CreateSubdirectory("kapali");
+        var rule = new FileSystemAccessRule(
+            WindowsIdentity.GetCurrent().User!, what, InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Deny);
+        var rights = closed.GetAccessControl();
+        rights.AddAccessRule(rule);
+        closed.SetAccessControl(rights);
+        return new(() =>
+        {
+            rights.RemoveAccessRule(rule);
+            closed.SetAccessControl(rights);
+        });
+    }
+
+    private sealed class Undo(Action work) : IDisposable
+    {
+        public void Dispose() => work();
+    }
+
+    /// <summary>Takes the first half, and then there is no room any more.</summary>
+    private sealed class FullDisk(string path) : FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None)
+    {
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            base.Write(buffer[..(buffer.Length / 2)]);
+            throw new IOException("", unchecked((int)0x80070070));
+        }
     }
 }

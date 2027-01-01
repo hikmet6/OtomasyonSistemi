@@ -38,7 +38,9 @@ internal static class FileTexts
 
     public static string NoPdf(string fileName) => $"Açılamadı: {fileName}. Sunucudan gelen dosya PDF değil; yeniden deneyin.";
 
-    public static string NotSaved(string fileName, Exception exception) => $"Kaydedilemedi: {fileName}. {Why(exception)}";
+    /// <param name="left">The name of a file that could not be taken away again.</param>
+    public static string NotSaved(string fileName, Exception exception, string? left = null) =>
+        $"Kaydedilemedi: {fileName}. {Why(exception)}" + (left is null ? "" : $" Klasörde “{left}” adında fazladan bir dosya kaldı; Windows silmeye izin vermedi.");
 
     /// <summary>Read by the person when they come back.</summary>
     public static string NotAskedFor(string fileName) => $"Kaydedilmedi: {fileName}. Yer seçilmeden çalışma alanı kilitlendi; dosyayı yeniden indirin.";
