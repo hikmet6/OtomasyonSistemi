@@ -383,16 +383,19 @@ public sealed class WorkspacesTests : IDisposable
     });
 
     [Fact]
-    public Task Everybody_is_signed_out_together_and_waited_for_three_seconds_at_most() => desk.RunAsync(async () =>
+    public Task Everybody_is_signed_out_together_unasked_and_waited_for_three_seconds_at_most() => desk.RunAsync(async () =>
     {
         await SignInAsync("ayse", "mehmet", "fatma");
+        // Whoever closes everything has asked before, or has no time for it: Windows is shutting down.
+        var page = Open(Workspaces.Front!, "/a");
+        page.Unsaved = new();
         var (first, others) = (new TaskCompletionSource<HttpResponseMessage?>(), new TaskCompletionSource<HttpResponseMessage?>());
         Server.Answer = (asked, _) => asked.Path != FakeServer.LogoutPath ? Task.FromResult<HttpResponseMessage?>(null)
             : asked.Authorization!.EndsWith('1') ? first.Task : others.Task;
 
         var leaving = Workspaces.CloseAllAsync();
         await desk.IdleAsync();
-        Assert.Equal(3, Server.To(FakeServer.LogoutPath).Count);
+        Assert.Equal((0, 3), (page.Questions, Server.To(FakeServer.LogoutPath).Count));
         Assert.Empty(Workspaces.All);
         others.SetResult(null);
         await desk.IdleAsync();

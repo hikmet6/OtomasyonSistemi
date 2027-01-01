@@ -185,7 +185,7 @@ public sealed class WorkspaceTabsTests : IDisposable
     public Task The_thirteenth_tab_is_refused_with_the_reason_whoever_asks_for_it() => ui.RunAsync(() =>
     {
         var home = Load(tabs.Home);
-        while (tabs.All.Count < 12)
+        for (var another = 2; another <= 12; another++)
         {
             Assert.NotNull(tabs.OpenNew("/stok-durumu"));
         }
@@ -241,13 +241,13 @@ public sealed class WorkspaceTabsTests : IDisposable
     [Fact]
     public Task Closing_a_tab_behind_leaves_the_front_alone() => ui.RunAsync(async () =>
     {
-        var (behind, front) = (tabs.OpenNew("/a")!, tabs.OpenNew("/b")!);
+        var (behind, between, front) = (tabs.OpenNew("/a")!, tabs.OpenNew("/b")!, tabs.OpenNew("/c")!);
         var page = Load(behind);
 
         Assert.True(await tabs.CloseAsync(behind));
 
         Assert.Equal(1, page.Questions);
-        Assert.Equal([tabs.Home, front], tabs.All);
+        Assert.Equal([tabs.Home, between, front], tabs.All);
         Assert.Same(front, tabs.Active);
     });
 

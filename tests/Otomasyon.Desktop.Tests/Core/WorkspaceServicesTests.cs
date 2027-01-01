@@ -87,6 +87,8 @@ public sealed class WorkspaceServicesTests : IDisposable
             ],
             type => Assert.NotSame(first.ServiceProvider.GetRequiredService(type), second.ServiceProvider.GetRequiredService(type)));
         Assert.NotSame(workspace.Live, first.ServiceProvider.GetRequiredService<LiveUpdates>());
+        // And nobody can hold one for all tabs: past a page's scope there is none.
+        Assert.Throws<InvalidOperationException>(() => workspace.TabServices.GetRequiredService<LiveUpdates>());
     });
 
     [Fact]
