@@ -1,4 +1,5 @@
 @inject IOrdersClient Orders
+@inject UnreadNumbers Unread
 
 @* Siparişe dönüştür (T2-03, K13): one way. The code, the goods in Ayrılanlar and the history stay. *@
 <MudDialog>
@@ -6,10 +7,9 @@
         <MudText Typo="Typo.body2" Class="mb-3">
             @Order.Header.Code siparişe dönüşür: numarası, Ayrılanlar'daki malı ve geçmişi aynı kalır, son günü kalkar. Bu işlem geri alınmaz.
         </MudText>
-        <MudDatePicker @bind-Date="deliveryDate" Label="Teslim tarihi" HelperText="İsteğe bağlı" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
-                       MinDate="ReservationDates.Picker(Today)" MaxDate="ReservationDates.Picker(Today.AddDays(OrderLimits.MaxDeliveryDays))"
-                       Variant="Variant.Outlined" Margin="Margin.Dense"
-                       Error="@(OperationTexts.FieldError(failure, "deliveryDate") is not null)" ErrorText="@OperationTexts.FieldError(failure, "deliveryDate")" />
+        <DayBox @bind-Date="deliveryDate" Label="Teslim tarihi" HelperText="İsteğe bağlı"
+                MinDate="ReservationDates.Picker(Today)" MaxDate="ReservationDates.Picker(Today.AddDays(OrderLimits.MaxDeliveryDays))"
+                Refused="@OperationTexts.FieldError(failure, "deliveryDate")" />
         <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" />
     </DialogContent>
     <DialogActions>
@@ -36,6 +36,11 @@
 
     private async Task SendAsync()
     {
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
         if (busy)
         {
             return;

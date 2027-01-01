@@ -2,7 +2,7 @@ using MudBlazor;
 
 namespace Otomasyon.Web.Ui.Operations;
 
-/// <summary>A box whose text may give no value: a number, or a shelf (T2-09).</summary>
+/// <summary>A box whose text may give no value: a number, a day, or a shelf (T2-09).</summary>
 internal interface IUnreadBox
 {
     IMudDialogInstance? Window { get; }

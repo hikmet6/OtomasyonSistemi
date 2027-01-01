@@ -32,10 +32,9 @@
         </MudSelect>
     </MudItem>
     <MudItem xs="12" sm="4" lg="3">
-        <MudDatePicker @bind-Date="deliveryDate" Label="Teslim tarihi" HelperText="İsteğe bağlı" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
-                       MinDate="ReservationDates.Picker(Today)" MaxDate="ReservationDates.Picker(Today.AddDays(OrderLimits.MaxDeliveryDays))"
-                       Variant="Variant.Outlined" Margin="Margin.Dense"
-                       Error="@(OperationTexts.FieldError(failure, "deliveryDate") is not null)" ErrorText="@OperationTexts.FieldError(failure, "deliveryDate")" />
+        <DayBox @bind-Date="deliveryDate" Label="Teslim tarihi" HelperText="İsteğe bağlı"
+                MinDate="ReservationDates.Picker(Today)" MaxDate="ReservationDates.Picker(Today.AddDays(OrderLimits.MaxDeliveryDays))"
+                Refused="@OperationTexts.FieldError(failure, "deliveryDate")" />
     </MudItem>
     <MudItem xs="12" sm="4" lg="6">
         <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="OrderLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense"

@@ -211,7 +211,7 @@ public sealed partial class FieldMessageTests
     [GeneratedRegex("<MudItem ([^>]*)>(?:\\s*@if [^\\r\\n]*\\s*\\{)?\\s*<BinPicker IsFilter=\"true\"")]
     private static partial Regex ShelfFilterInGrid();
 
-    [GeneratedRegex("<MudItem ([^>]*)>\\s*<MudDatePicker")]
+    [GeneratedRegex("<MudItem ([^>]*)>\\s*<(?:MudDatePicker|DayBox)")]
     private static partial Regex DayInGrid();
 
     [GeneratedRegex("<(MudNumericField|NumberBox).*?/>", RegexOptions.Singleline)]

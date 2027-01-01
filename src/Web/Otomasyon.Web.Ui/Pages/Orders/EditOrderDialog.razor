@@ -1,4 +1,5 @@
 @inject IOrdersClient Orders
+@inject UnreadNumbers Unread
 
 @* Bilgileri düzenle (T2-03): priority, delivery date (an order's) and note. The customer and the location never change. *@
 <MudDialog>
@@ -9,10 +10,9 @@
         </MudSelect>
         @if (Order.Header.Type == CustomerOrderType.Order)
         {
-            <MudDatePicker @bind-Date="deliveryDate" Label="Teslim tarihi" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
-                           MinDate="earliest" MaxDate="ReservationDates.Picker(Today.AddDays(OrderLimits.MaxDeliveryDays))"
-                           Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2"
-                           Error="@(OperationTexts.FieldError(failure, "deliveryDate") is not null)" ErrorText="@OperationTexts.FieldError(failure, "deliveryDate")" />
+            <DayBox @bind-Date="deliveryDate" Label="Teslim tarihi" Class="mt-2"
+                    MinDate="earliest" MaxDate="ReservationDates.Picker(Today.AddDays(OrderLimits.MaxDeliveryDays))"
+                    Refused="@OperationTexts.FieldError(failure, "deliveryDate")" />
         }
         <MudTextField T="string" @bind-Value="note" Label="Not" MaxLength="OrderLimits.NoteLength" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" />
         <OperationErrorBand Failure="failure" ShownElsewhere="shownElsewhere" />
@@ -55,6 +55,11 @@
 
     private async Task SendAsync()
     {
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
         if (busy)
         {
             return;

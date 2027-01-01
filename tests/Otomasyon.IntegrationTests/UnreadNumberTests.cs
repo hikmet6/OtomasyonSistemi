@@ -282,7 +282,7 @@ public sealed partial class UnreadNumberTests
     [GeneratedRegex("^(Get|List|Search|Preview|Parse|Resolve|Suggest|Templates|TemplateFile|ErrorReport|Export|Login)")]
     private static partial Regex Reads();
 
-    [GeneratedRegex("<(NumberBox|QuantityField|LinePriceFields|PutBackFields|BinPicker(?! IsFilter))\\b")]
+    [GeneratedRegex("<(NumberBox|QuantityField|LinePriceFields|PutBackFields|DayBox|BinPicker(?! IsFilter))\\b")]
     private static partial Regex Boxes();
 
     [GeneratedRegex(@"(?m)^    (?=(?:private|protected|public|internal) [^=;]*\([^\n]*\)\s*(?:=>|$))")]
