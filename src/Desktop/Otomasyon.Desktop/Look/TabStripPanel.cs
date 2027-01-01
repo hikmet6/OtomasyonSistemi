@@ -13,6 +13,8 @@ namespace Otomasyon.Desktop.Look;
 /// </summary>
 public sealed class TabStripPanel : Panel
 {
+    private const double Fading = 24;
+
     private TabStripLayout? _layout;
     private double _offset;
 
@@ -57,6 +59,7 @@ public sealed class TabStripPanel : Panel
         {
             var (left, right) = _layout.Place(index, _offset);
             tabs[index].Arrange(new Rect(left, 0, right - left, finalSize.Height));
+            tabs[index].OpacityMask = _layout.IsCut(right - left) ? FadingUpTo(right - left) : null;
         }
 
         var behind = _layout.View;
@@ -99,6 +102,10 @@ public sealed class TabStripPanel : Panel
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+    /// <summary>A tab that is not seen whole fades away: no word of it is cut hard, and one sees that there are more.</summary>
+    private static LinearGradientBrush FadingUpTo(double end) =>
+        new(new Color { ScA = 1 }, default, new Point(Math.Max(end - Fading, 0), 0), new Point(end, 0)) { MappingMode = BrushMappingMode.Absolute };
 
     private TabStripLayout LayOut(double width)
     {

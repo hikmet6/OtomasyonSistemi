@@ -63,8 +63,8 @@ public sealed class StatesTests
         Assert.NotEmpty(inks);
         Assert.All(inks, ink =>
         {
-            // What is switched off shows by its faint edge that there is nothing to press.
-            if (state != State.SwitchedOff || ink.Colour != line)
+            // What is switched off shows by its faint edge that there is nothing to press, and a line between two things nobody has to find.
+            if (!(state == State.SwitchedOff && ink.Colour == line) && ink.Where != "sign (Divider)")
             {
                 Assert.True(ink.Contrast >= (ink.IsText ? 4.5 : 3), $"{ink.Where}: {ink.Colour} on {ink.Ground} is {ink.Contrast:0.00}:1");
             }

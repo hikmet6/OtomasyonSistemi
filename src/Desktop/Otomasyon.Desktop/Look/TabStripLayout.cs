@@ -63,6 +63,9 @@ public sealed class TabStripLayout
         double At(int place) => OnPixel((place * TabWidth) - offset);
     }
 
+    /// <summary>Whether that is less than a whole tab. Two edges on whole pixels are a hair nearer or farther than they should be, by the division by the scale.</summary>
+    public bool IsCut(double width) => OnPixel(width) < OnPixel(TabWidth);
+
     /// <summary>The next lower whole pixel. What was a whole pixel already may come a hair below it out of a division by the scale.</summary>
     private double OnPixel(double units) => Math.Floor((units * _scale) + 0.001) / _scale;
 }

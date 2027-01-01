@@ -55,11 +55,31 @@ public sealed class TabsTests
             Tab(strip, 0).Title = "Gelenler & Mal Kabul & Sayım & Transferler";
             Lay(strip, 228);
             var tab = Tab(strip, 0);
-            return (Box(Themed.Part<TextBlock>(tab), tab), Box(Themed.Part<Button>(tab, "Cross"), tab), tab.ActualWidth);
+            return (Box(Themed.Part<TextBlock>(tab), tab), Box(Themed.Part<MaterialIcon>(Themed.Part<Button>(tab, "Cross")), tab), tab.ActualWidth);
         });
 
         Assert.Equal(200, width);
         Assert.True(name.Right <= cross.Left && cross.Right <= width, $"{name} {cross}");
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    [InlineData(2)]
+    public async Task The_narrowest_tab_still_shows_the_widest_letter_and_the_dots(double scale)
+    {
+        var (room, needed) = await LookThread.RunAsync(() =>
+        {
+            var tab = new TabHeader { Title = "Muhafaza Değiştir", Icon = Icons.Material.Filled.Inventory, IsSelected = true, Width = 72 };
+            var letters = new TextBlock { Text = "M…", HorizontalAlignment = HorizontalAlignment.Left };
+            var stage = new ContentControl { Resources = Themed.Theme, Style = (Style)Themed.Theme["Ground"], Content = new StackPanel { Children = { tab, letters } } };
+            Themed.Lay(stage, new Size(200, 100), scale);
+            return (Themed.Part<TextBlock>(tab).ActualWidth, letters.ActualWidth);
+        });
+
+        Assert.True(needed <= room, $"{needed} in {room}");
     }
 
     [Theory]
@@ -217,6 +237,46 @@ public sealed class TabsTests
         Assert.Equal([8, 9, 10, 11, 12, 13], first);
         Assert.Equal([0, 1, 2, 3, 4, 13], wheeled);
         Assert.Contains(7, back);
+    }
+
+    /// <summary>It shows that there are more, without a word that is cut hard.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    [InlineData(2)]
+    public async Task A_tab_fades_away_when_it_is_not_seen_whole_and_only_then(double scale)
+    {
+        var (roomy, full) = await LookThread.RunAsync(() => (Fading(8, 894), Fading(14, 500)));
+
+        Assert.Empty(roomy);
+        Assert.Equal([6], full);
+
+        List<int> Fading(int tabs, double width)
+        {
+            var strip = Strip(tabs, chosen: 1);
+            strip.Resources = Themed.Theme;
+            Themed.Lay(strip, new Size(width, 36), scale);
+            return [.. Enumerable.Range(0, tabs).Where(index => Tab(strip, index) is { OpacityMask: not null, ActualWidth: > 0 } tab && LayoutInformation.GetLayoutSlot(tab).Width > 0)];
+        }
+    }
+
+    [Theory]
+    [InlineData(State.Usual, false, true)]
+    [InlineData(State.UnderMouse, false, false)]
+    [InlineData(State.Usual, true, false)]
+    public async Task A_line_divides_a_tab_from_the_next_one_where_no_ground_of_its_own_does(State state, bool chosen, bool expected)
+    {
+        var seen = await LookThread.RunAsync(() =>
+        {
+            var tab = new TabHeader { Title = "Stok Kartları", IsSelected = chosen };
+            Themed.Show(tab);
+            States.Put(tab, state);
+            return Themed.Part<Border>(tab, "Divider").Visibility == Visibility.Visible;
+        });
+
+        Assert.Equal(expected, seen);
     }
 
     [Fact]

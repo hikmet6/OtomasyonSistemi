@@ -15,6 +15,7 @@
     <SolidColorBrush x:Key="WhiteBrush" Color="#FFFFFF" />
 
     <!-- A line only divides and may be faint. An edge says "here one can type or press" and is seen by weak eyes too. -->
+    <SolidColorBrush x:Key="LineOnNavyBrush" Color="#3B5A78" />
     <SolidColorBrush x:Key="EdgeBrush" Color="#788797" />
 
     <!-- States on light. -->
