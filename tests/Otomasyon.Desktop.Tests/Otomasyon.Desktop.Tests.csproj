@@ -6,6 +6,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- How this repository's tests draw a component and stand in for a client. -->
+    <Compile Include="..\Otomasyon.IntegrationTests\ComponentRenderer.cs" Link="Pages\ComponentRenderer.cs" />
+    <Compile Include="..\Otomasyon.IntegrationTests\Fake.cs" Link="Pages\Fake.cs" />
+    <Compile Include="..\Otomasyon.IntegrationTests\RepoFiles.cs" Link="RepoFiles.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Desktop\Otomasyon.Desktop\Otomasyon.Desktop.csproj" />
     <ProjectReference Include="..\..\src\Desktop\Otomasyon.Desktop.Core\Otomasyon.Desktop.Core.csproj" />
   </ItemGroup>

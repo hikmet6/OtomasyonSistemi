@@ -9,15 +9,34 @@
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>tr;en</SatelliteResourceLanguages>
+    <!-- The page's files are inside the program (below), not beside it. -->
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Components.WebView" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView" GeneratePathProperty="true" />
     <PackageReference Include="Microsoft.Web.WebView2" />
+    <PackageReference Include="MudBlazor" GeneratePathProperty="true" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Otomasyon.Desktop.Core\Otomasyon.Desktop.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Otomasyon.Desktop.Tests" />
+  </ItemGroup>
+
+  <!-- The files of the page in a tab: "page/" and the address the page asks for (Tabs/PageFiles.cs). Inside the program they are the same in a build, in a test
+       and in the installed app, and no address can reach a file of the computer. app.css is the web's own file, so a screen looks the same in both. -->
+  <ItemGroup>
+    <EmbeddedResource Include="wwwroot\index.html" LogicalName="page/index.html" />
+    <EmbeddedResource Include="wwwroot\css\desktop.css" LogicalName="page/css/desktop.css" />
+    <EmbeddedResource Include="..\..\Web\Otomasyon.Web.Client\wwwroot\css\app.css" LogicalName="page/css/app.css" />
+    <EmbeddedResource Include="$(PkgMudBlazor)\staticwebassets\MudBlazor.min.css" LogicalName="page/_content/MudBlazor/MudBlazor.min.css" />
+    <EmbeddedResource Include="$(PkgMudBlazor)\staticwebassets\MudBlazor.min.js" LogicalName="page/_content/MudBlazor/MudBlazor.min.js" />
+    <EmbeddedResource Include="$(PkgMicrosoft_AspNetCore_Components_WebView)\staticwebassets\blazor.webview.js" LogicalName="page/_framework/blazor.webview.js" />
+    <EmbeddedResource Include="$(PkgMicrosoft_AspNetCore_Components_WebView)\staticwebassets\blazor.modules.json" LogicalName="page/_framework/blazor.modules.json" />
   </ItemGroup>
 
 </Project>

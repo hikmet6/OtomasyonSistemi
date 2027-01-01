@@ -1,0 +1,169 @@
+using System.Text;
+using System.Windows;
+using Microsoft.Web.WebView2.Core;
+using Otomasyon.Desktop.Pages;
+using Otomasyon.Desktop.Tabs;
+
+namespace Otomasyon.Desktop.Tests.Tabs;
+
+/// <summary>A page in its web view: opened behind, kept private, its right mouse button, and a window in the middle of its code.</summary>
+[Collection(TabStage.Collection)]
+public sealed class TabViewTests
+{
+    [Fact]
+    public Task A_tab_opened_behind_loads_hidden_and_keeps_its_page_when_shown() => TabStage.RunAsync(async stage =>
+    {
+        var frame = new StageFrame("/gorevler");
+        var view = stage.Open(frame, Visibility.Collapsed);
+        var titles = new List<string>();
+        view.TitleChanged += titles.Add;
+        await stage.DrawnAsync(view, frame);
+        await TabStage.UntilAsync(() => titles.LastOrDefault() == "Görevler", "the title");
+
+        Assert.Equal("\"hidden\"", await TabStage.JsAsync(view, "document.visibilityState"));
+        // Drawn in the size it will be shown in.
+        Assert.Equal("[900,600]", await TabStage.JsAsync(view, "[innerWidth, innerHeight]"));
+        Assert.Equal(CoreWebView2MemoryUsageTargetLevel.Low, TabStage.Web(view).MemoryUsageTargetLevel);
+
+        view.Visibility = Visibility.Visible;
+        await TabStage.UntilAsync(async () => await TabStage.JsAsync(view, "document.visibilityState") == "\"visible\"", "the page on the screen");
+        Assert.Equal("[900,600]", await TabStage.JsAsync(view, "[innerWidth, innerHeight]"));
+        Assert.Equal(CoreWebView2MemoryUsageTargetLevel.Normal, TabStage.Web(view).MemoryUsageTargetLevel);
+
+        view.Visibility = Visibility.Collapsed;
+        Assert.Equal(CoreWebView2MemoryUsageTargetLevel.Low, TabStage.Web(view).MemoryUsageTargetLevel);
+        Assert.Single(frame.Loads);
+        Assert.Null(view.Problem);
+    });
+
+    /// <summary>What was typed and seen is in no file, neither while the program runs nor afterwards.</summary>
+    [Fact]
+    public Task Nothing_of_a_page_is_written_to_the_disk() => TabStage.RunAsync(async stage =>
+    {
+        // In two halves, so this very test does not stand in the folder as a whole.
+        var mark = "iz-" + Guid.NewGuid().ToString("N");
+        var frame = new StageFrame();
+        var view = await stage.OpenDrawnAsync(frame);
+        await TabStage.JsAsync(view, $$"""
+            localStorage.setItem('a', '{{mark}}');
+            sessionStorage.setItem('a', '{{mark}}');
+            document.cookie = 'a={{mark}}; max-age=86400; secure';
+            history.pushState(null, '', '/bildirimler?{{mark}}');
+            document.title = '{{mark}}';
+            """);
+        Assert.Equal($"\"{mark}\"", await TabStage.JsAsync(view, "localStorage.getItem('a')"));
+        await Task.Delay(1000);
+
+        var browser = TabStage.BrowserOf(view);
+        await stage.CloseAsync(view);
+        await TabStage.EndedAsync(browser);
+
+        var files = Directory.EnumerateFiles(stage.Folder, "*", SearchOption.AllDirectories).ToList();
+        Assert.NotEmpty(files);
+        Assert.DoesNotContain(files, file => file.Contains(mark, StringComparison.Ordinal) || Holds(File.ReadAllBytes(file), mark));
+    });
+
+    [Fact]
+    public Task The_right_button_offers_to_edit_and_nothing_else() => TabStage.RunAsync(async stage =>
+    {
+        var view = await stage.OpenDrawnAsync(new StageFrame());
+        await TabStage.JsAsync(view, """
+            document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;inset:0;z-index:99999;background:white">
+                <input id="kutu" value="6204 2RS"><p id="yazi">rulman</p><a id="link" href="/gorevler">Görevler</a></div>`);
+            """);
+        IReadOnlyList<string>? offered = null;
+        string? chosen = null;
+        // Hears of the menu after the tab has cut it down, chooses in place of a person, and keeps it from really opening.
+        TabStage.Web(view).ContextMenuRequested += (_, menu) =>
+        {
+            offered = menu.Handled ? [] : [.. menu.MenuItems.Select(item => item.Name)];
+            menu.SelectedCommandId = menu.MenuItems.FirstOrDefault(item => item.Name == chosen)?.CommandId ?? -1;
+            menu.Handled = true;
+        };
+
+        async Task<IReadOnlyList<string>> OfferedAt(string selector)
+        {
+            offered = null;
+            await TabStage.PressAsync(view, selector, "right");
+            await TabStage.UntilAsync(() => offered is not null, "the right button on " + selector);
+            return offered!;
+        }
+
+        Assert.Equal(["undo", "redo", "cut", "copy", "paste", "selectAll"], await OfferedAt("#kutu"));
+        // What is left of the menu works. Not tried here: the clipboard, which is the person's at this computer.
+        chosen = "selectAll";
+        await OfferedAt("#kutu");
+        await TabStage.UntilAsync(async () => await TabStage.JsAsync(view, "getSelection().toString()") == "\"6204 2RS\"", "the whole text selected");
+        chosen = null;
+        await TabStage.JsAsync(view, "getSelection().removeAllRanges()");
+        Assert.Empty(await OfferedAt("#link"));
+        Assert.Empty(await OfferedAt("#yazi"));
+        await TabStage.JsAsync(view, "getSelection().selectAllChildren(document.querySelector('#yazi'))");
+        Assert.Equal(["copy"], await OfferedAt("#yazi"));
+    });
+
+    /// <summary>
+    /// The code of a page opens windows that wait for an answer: to save, to print, to ask. It runs on a message of the web view, and inside the event
+    /// that brings the message WebView2 bears no such window: the page behind it would stand still.
+    /// </summary>
+    [Fact]
+    public Task The_code_of_a_page_may_open_a_window_that_waits() => TabStage.RunAsync(async stage =>
+    {
+        TabView? view = null;
+        string? behind = null;
+        var frame = new StageFrame
+        {
+            OnFollow = _ =>
+            {
+                var question = new Window { Left = -20000, Top = 0, Width = 200, Height = 100, WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false };
+                question.Loaded += async (_, _) =>
+                {
+                    // While it waits the page behind it goes on, and so does its talk with us.
+                    var answer = TabStage.JsAsync(view!, "1 + 1");
+                    behind = await Task.WhenAny(answer, Task.Delay(TimeSpan.FromSeconds(5))) == answer ? await answer : "stands still";
+                    question.Close();
+                };
+                question.ShowDialog();
+                return true;
+            },
+        };
+        view = await stage.OpenDrawnAsync(frame);
+
+        await TabStage.JsAsync(view, "Blazor.navigateTo('/gorevler')");
+        await TabStage.UntilAsync(() => frame.Heard.Contains("went /gorevler"), "the move after the window");
+
+        Assert.Equal("2", behind);
+        Assert.Null(view.Problem);
+    });
+
+    /// <summary>A screen that throws: the tab hears of it, the page says it in our words, and its button opens it anew.</summary>
+    [Fact]
+    public Task A_page_that_failed_can_be_opened_anew() => TabStage.RunAsync(async stage =>
+    {
+        var works = stage.Server;
+        stage.Server = () => throw new InvalidOperationException("müşterinin adı");
+        var frame = new StageFrame("/bildirimler?a=1");
+        var view = stage.Open(frame);
+        var problems = new List<TabProblem?>();
+        view.ProblemChanged += () => problems.Add(view.Problem);
+        await TabStage.UntilAsync(() => view.Problem is not null, "the failure");
+
+        Assert.Equal([TabProblem.PageFailed], problems);
+        Assert.Equal($"\"{PageTexts.Failed} {PageTexts.TypedIsLost} {PageTexts.OpenAnew}\"", await TabStage.JsAsync(view, "document.querySelector('#app').innerText.trim().replace(/\\s+/g, ' ')"));
+        Assert.Contains(typeof(InvalidOperationException).FullName!, Assert.Single(stage.Log), StringComparison.Ordinal);
+        Assert.DoesNotContain("müşterinin", Assert.Single(stage.Log), StringComparison.Ordinal);
+
+        stage.Server = works;
+        view.TakeFocus();
+        await TabStage.PressAsync(view, "#app button");
+        await stage.DrawnAsync(view, frame, load: 2);
+        await TabStage.UntilAsync(async () => await TabStage.JsAsync(view, "document.hasFocus()") == "true", "the keyboard in the new page");
+
+        Assert.Equal([TabProblem.PageFailed, null], problems);
+        Assert.Equal("/bildirimler?a=1", frame.Address);
+        Assert.True(frame.Loads[0].Disposed);
+    });
+
+    private static bool Holds(byte[] file, string mark) =>
+        file.AsSpan().IndexOf(Encoding.UTF8.GetBytes(mark)) >= 0 || file.AsSpan().IndexOf(Encoding.Unicode.GetBytes(mark)) >= 0;
+}

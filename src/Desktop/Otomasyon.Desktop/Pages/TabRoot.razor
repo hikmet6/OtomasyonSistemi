@@ -1,0 +1,122 @@
+@using Otomasyon.Web.Ui.Pages
+@implements ITabPage
+@implements IDisposable
+
+@* The root of the page in a tab, what App.razor is in the browser. Everything that can throw stands inside the boundary, the router and MudBlazor's
+   providers (in the layout) too: what is thrown outside it leaves a dead page. *@
+<PageBoundary Failed="Fail">
+    <ChildContent>
+        <Router AppAssembly="typeof(MainLayout).Assembly" NotFoundPage="typeof(NotFound)">
+            <Found Context="route">
+                <AuthorizeRouteView RouteData="InDesktop(route)" DefaultLayout="typeof(DesktopLayout)">
+                    <NotAuthorized>
+                        @* Also without a session: signing in belongs to the window, not to a page. *@
+                        <p role="alert">@PageTexts.NotAllowed</p>
+                    </NotAuthorized>
+                </AuthorizeRouteView>
+                @if (route.PageType != typeof(Home))
+                {
+                    @* The home view gives the focus to its search box. *@
+                    <FocusOnNavigate RouteData="route" Selector="h1" />
+                }
+            </Found>
+        </Router>
+    </ChildContent>
+    <ErrorContent>
+        @* Plain HTML: MudBlazor may be what broke. *@
+        <div class="page-failed" role="alert">
+            <strong>@PageTexts.Failed</strong>
+            <span>@PageTexts.TypedIsLost</span>
+            <button type="button" @onclick="() => navigation.Refresh(forceReload: true)">@PageTexts.OpenAnew</button>
+        </div>
+    </ErrorContent>
+</PageBoundary>
+
+@code {
+    private NavigationManager navigation = default!;
+    private UnsavedChanges unsaved = default!;
+    private IDisposable? asking;
+    private bool movedByTab;
+    private bool failed;
+
+    /// <summary>Nothing else is injected: the tab tells the scope whose it is in <see cref="ITabFrame.Attach"/>, and a service made before that would not know.</summary>
+    [Inject]
+    private IServiceProvider Services { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public ITabFrame Frame { get; set; } = default!;
+
+    /// <summary>The page threw and shows that instead of itself.</summary>
+    [Parameter, EditorRequired]
+    public Action<Exception> Failed { get; set; } = default!;
+
+    /// <summary>The page stands in the web view for the first time.</summary>
+    [Parameter, EditorRequired]
+    public Action Drawn { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        Frame.Attach(this, Services);
+        navigation = Services.GetRequiredService<NavigationManager>();
+        unsaved = Services.GetRequiredService<UnsavedChanges>();
+        // Before any page can ask its own question: where the tab opens the address elsewhere, this page stays and has nothing to ask.
+        asking = navigation.RegisterLocationChangingHandler(AskTab);
+        navigation.LocationChanged += TellTab;
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && !failed)
+        {
+            Drawn();
+        }
+    }
+
+    public Task<bool> MayLeaveAsync() => unsaved.MayLeaveAsync();
+
+    public void GoTo(string address)
+    {
+        // The handlers are asked before NavigateTo returns.
+        movedByTab = true;
+        try
+        {
+            navigation.NavigateTo(address);
+        }
+        finally
+        {
+            movedByTab = false;
+        }
+    }
+
+    private ValueTask AskTab(LocationChangingContext move)
+    {
+        // Absolute from a link, as it was written from code.
+        var link = PageLink.Of(navigation.ToAbsoluteUri(move.TargetLocation).AbsoluteUri);
+        if (link.Target == LinkTarget.App && !movedByTab && !Frame.Follow(link.Address))
+        {
+            move.PreventNavigation();
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    private void TellTab(object? sender, LocationChangedEventArgs move) => Frame.Went(PageLink.Of(move.Location).Address);
+
+    private void Fail(Exception exception)
+    {
+        failed = true;
+        Failed(exception);
+    }
+
+    /// <summary>The shared screens as they are, but the home view is ours, and there is no sign-in page: signing in belongs to the window.</summary>
+    private static RouteData InDesktop(RouteData route) =>
+        route.PageType == typeof(Home) ? new RouteData(typeof(DesktopHome), route.RouteValues)
+        : route.PageType == typeof(Login) ? new RouteData(typeof(NotFound), route.RouteValues)
+        : route;
+
+    public void Dispose()
+    {
+        asking?.Dispose();
+        navigation.LocationChanged -= TellTab;
+    }
+}

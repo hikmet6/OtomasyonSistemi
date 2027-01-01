@@ -1,0 +1,14 @@
+@inherits LayoutComponentBase
+
+<MudThemeProvider />
+<div class="no-print">
+    <MudPopoverProvider />
+    <MudDialogProvider />
+    <MudSnackbarProvider />
+</div>
+<div class="page-bar no-print">
+    <GlobalSearch />
+    <LocationPicker />
+    <LiveStatus />
+</div>
+<main class="app-content">@Body</main>
