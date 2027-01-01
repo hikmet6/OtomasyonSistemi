@@ -1,16 +1,19 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Otomasyon.Desktop.Core;
 using Otomasyon.Desktop.Look;
 using Otomasyon.Desktop.Settings;
+using Otomasyon.Desktop.Shell;
 using Otomasyon.Desktop.SignIn;
 using Otomasyon.Desktop.Start;
 using Otomasyon.Desktop.Tabs;
 using Otomasyon.Desktop.Tests.Core;
 using Otomasyon.Desktop.Tests.Look;
 using Otomasyon.Desktop.Tests.Shell;
+using Otomasyon.Desktop.Update;
 using Otomasyon.Web.Ui.Auth;
 
 namespace Otomasyon.Desktop.Tests;
@@ -52,6 +55,12 @@ public sealed class ScreensTests
             form.Say(DesktopTexts.CertificateNotTrusted);
             return new Card { Title = ProgramTexts.ServerAddress, Text = ProgramTexts.ServerText, Content = form };
         },
+        ["sign-in and a download"] = stage => SigningIn(stage, new UpdateStatus(UpdateState.Downloading, "2027.101.903", 100), ready: null),
+        ["sign-in and a new version"] = stage => SigningIn(stage, new UpdateStatus(UpdateState.Ready, "2027.101.903"), UpdateTexts.Offer(triedInVain: false)),
+        ["sign-in and a version tried in vain"] = stage => SigningIn(stage, new UpdateStatus(UpdateState.Ready, "2027.101.903"), UpdateTexts.Offer(triedInVain: true)),
+        ["new version"] = _ => new UpdateLine { Words = { Text = UpdateTexts.Offer(triedInVain: false) } },
+        ["version tried in vain"] = _ => new UpdateLine { Words = { Text = UpdateTexts.Offer(triedInVain: true) } },
+        ["restarting"] = _ => new Card { Title = UpdateTexts.Restarting, Text = UpdateTexts.RestartingText },
         ["closing"] = _ => new Card { Title = ProgramTexts.Closing, Text = ProgramTexts.ClosingText },
         ["runtime missing"] = _ => Problems(Problem.Of(TabProblem.RuntimeMissing, Folder)),
         ["runtime too old"] = _ => Problems(Problem.Of(TabProblem.RuntimeTooOld, Folder)),
@@ -140,6 +149,50 @@ public sealed class ScreensTests
         Rect PlaceOf(FrameworkElement part) => part.TransformToAncestor(screen).TransformBounds(new Rect(part.RenderSize));
     });
 
+    [Theory]
+    [InlineData("sign-in and a download")]
+    [InlineData("sign-in and a new version")]
+    [InlineData("sign-in and a version tried in vain")]
+    public Task What_is_said_of_a_new_version_stands_beside_the_cards_on_a_small_screen_too(string name) => ProgramStage.RunAsync(stage =>
+    {
+        var screen = All[name](stage);
+        _ = new Seen(screen, Small);
+
+        Assert.True(RightOf("Update") < RightOf("Place") - Themed.Part<Card>(screen).ActualWidth);
+        return Task.CompletedTask;
+
+        double RightOf(string part)
+        {
+            var element = (FrameworkElement)screen.FindName(part);
+            return element.TranslatePoint(new Point(element.ActualWidth, 0), screen).X;
+        }
+    });
+
+    /// <summary>The keyboard is in the password then, or in a page.</summary>
+    [Fact]
+    public Task A_screen_reader_says_that_a_new_version_is_there_and_not_each_percent_before() => ProgramStage.RunAsync(stage =>
+    {
+        var view = new SignInView(stage.Core, stage.Questions, () => true);
+        var line = new UpdateLine { Visibility = Visibility.Collapsed };
+        _ = new Seen(new StackPanel { Children = { view, line } });
+        ScreenReader.Listens(() =>
+        {
+            view.ShowUpdate(new UpdateStatus(UpdateState.Downloading, "2027.101.903", 40), ready: null);
+            view.ShowUpdate(new UpdateStatus(UpdateState.Downloading, "2027.101.903", 41), ready: null);
+            Assert.False(ScreenReader.Heard(view.UpdateWords));
+
+            view.ShowUpdate(new UpdateStatus(UpdateState.Ready, "2027.101.903"), UpdateTexts.Offer(triedInVain: false));
+            line.Visibility = Visibility.Visible;
+        });
+
+        Assert.All([view.UpdateWords, line.Words], words =>
+        {
+            Assert.True(ScreenReader.Heard(words));
+            Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(words));
+        });
+        return Task.CompletedTask;
+    });
+
     private static ProblemCard Problems(Problem problem)
     {
         var card = new ProblemCard(problem);
@@ -147,9 +200,20 @@ public sealed class ScreensTests
         return card;
     }
 
+    /// <summary>The largest card of them all stands over the line.</summary>
+    private static SignInView SigningIn(ProgramStage stage, UpdateStatus status, string? ready)
+    {
+        var view = new SignInView(stage.Core, stage.Questions, () => true);
+        var card = new WaitingCard(stage.Core.SignIn.ComputerName);
+        card.Say(LoginTexts.StillWaiting + Environment.NewLine + DesktopTexts.ComputerNotKept, NoteKind.Warning);
+        ((Border)view.FindName("Place")).Child = card;
+        view.ShowUpdate(status, ready);
+        return view;
+    }
+
     private static FrameworkElement Settings(ProgramStage stage, int section)
     {
-        var window = new SettingsWindow(stage.Core, stage.Questions, "1.2.3", () => { });
+        var window = new SettingsWindow(stage.Core, stage.Questions, "1.2.3", stage.Updates, () => { });
         ((ListBox)window.FindName("Sections")).SelectedIndex = section;
         var inside = (FrameworkElement)window.Content;
         window.Content = null;

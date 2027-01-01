@@ -15,6 +15,9 @@ internal sealed partial class MainWindow
 
     /// <summary>While the pages are asked; after them the window asks about the others itself.</summary>
     private bool areAskingPages;
+
+    /// <summary>What the person wanted last: to close the program, or to start it again. They may change their mind while a page still asks.</summary>
+    private LeaveWish? wish;
     private bool mayClose;
     private bool isClosed;
     private Task? ending;
@@ -40,7 +43,7 @@ internal sealed partial class MainWindow
         }
 
         e.Cancel = true;
-        Leave();
+        Leave(new LeaveWish(ProgramTexts.LeaveQuestion, ProgramTexts.Close, MayEnd: () => true));
     }
 
     protected override void OnClosed(EventArgs e)
@@ -53,13 +56,14 @@ internal sealed partial class MainWindow
     /// Pressed twice it is still one question. It may stand in a tab the person has left since, where they do not see it, and the cross would seem dead:
     /// the second time brings it to the front.
     /// </summary>
-    private async void Leave()
+    private async void Leave(LeaveWish wanted)
     {
         if (ending is not null)
         {
             return;
         }
 
+        wish = wanted;
         if (isAsking)
         {
             if (areAskingPages)
@@ -76,7 +80,14 @@ internal sealed partial class MainWindow
         {
             await Dispatcher.Yield();
             CloseOver();
-            if (!await MayLeaveAsync(ProgramTexts.LeaveQuestion, ProgramTexts.Close))
+            if (!await PagesMayLeaveAsync())
+            {
+                return;
+            }
+
+            // What the others are asked about is also what is done.
+            wanted = wish;
+            if (!await OthersMayLeaveAsync(wanted.Title, wanted.Yes))
             {
                 return;
             }
@@ -86,6 +97,15 @@ internal sealed partial class MainWindow
             isAsking = false;
         }
 
+        // Windows may be shutting down by now: then only the end counts.
+        if (ending is not null || wanted.MayEnd())
+        {
+            await LeaveForGoodAsync();
+        }
+    }
+
+    private async Task LeaveForGoodAsync()
+    {
         try
         {
             await EndAsync();
@@ -111,7 +131,8 @@ internal sealed partial class MainWindow
         isAsking = true;
         try
         {
-            if (address != parts.Core.Settings.Server && !await MayLeaveAsync(ProgramTexts.ChangeServerQuestion, ProgramTexts.ChangeServer))
+            if (address != parts.Core.Settings.Server
+                && !(await PagesMayLeaveAsync() && await OthersMayLeaveAsync(ProgramTexts.ChangeServerQuestion, ProgramTexts.ChangeServer)))
             {
                 return;
             }
@@ -129,25 +150,28 @@ internal sealed partial class MainWindow
         isAddressWanted = false;
         var signingOut = parts.Core.UseServerAsync(address);
         Follow();
+        // The version of the new one counts from now on.
+        parts.Updates.Check();
         await signingOut;
     }
 
-    /// <summary>The pages of the person in front ask themselves. For the others, whom nobody can ask, the person in front is.</summary>
-    private async Task<bool> MayLeaveAsync(string title, string yes)
+    /// <summary>The pages of the person in front ask themselves.</summary>
+    private async Task<bool> PagesMayLeaveAsync()
     {
         areAskingPages = true;
         try
         {
-            if (!await AskPagesAsync())
-            {
-                return false;
-            }
+            return await AskPagesAsync();
         }
         finally
         {
             areAskingPages = false;
         }
+    }
 
+    /// <summary>The others nobody can ask, so the person in front is.</summary>
+    private async Task<bool> OthersMayLeaveAsync(string title, string yes)
+    {
         var others = Workspaces.LockedWithTabs;
         return others.Count == 0 || await questions.AskAsync(new Question(
             title, ProgramTexts.OthersAreLost, yes,
@@ -197,4 +221,9 @@ internal sealed partial class MainWindow
             Views.Children.Remove(view);
         }
     }
+
+    /// <param name="Title">What is asked when others have something open.</param>
+    /// <param name="Yes">The word for it.</param>
+    /// <param name="MayEnd">The last word, when nobody has anything against it any more.</param>
+    private sealed record LeaveWish(string Title, string Yes, Func<bool> MayEnd);
 }

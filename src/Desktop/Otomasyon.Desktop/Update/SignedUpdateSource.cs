@@ -23,6 +23,7 @@ internal sealed partial class SignedUpdateSource : IUpdateSource, IDisposable
     private readonly FeedKey _key;
     private readonly TimeSpan _patience;
     private readonly HttpClient _http;
+    private readonly CancellationTokenSource _end = new();
 
     /// <param name="server">The address of the server, as the person entered it or the package brought it.</param>
     /// <param name="key">The key that has to have signed the feed.</param>
@@ -91,7 +92,7 @@ internal sealed partial class SignedUpdateSource : IUpdateSource, IDisposable
             PreallocationSize = releaseEntry.Size,
         });
 
-        using var silence = CancellationTokenSource.CreateLinkedTokenSource(cancelToken);
+        using var silence = CancellationTokenSource.CreateLinkedTokenSource(cancelToken, _end.Token);
         // Each time is for a whole buffer, or a server that sends a byte now and then would hold the download without end. This gives up on less than
         // 17 KB a second.
         var buffer = new byte[512 * 1024];
@@ -117,7 +118,12 @@ internal sealed partial class SignedUpdateSource : IUpdateSource, IDisposable
         }
     }
 
-    public void Dispose() => _http.Dispose();
+    /// <summary>Breaks off a download that is under way, too.</summary>
+    public void Dispose()
+    {
+        _end.Cancel();
+        _http.Dispose();
+    }
 
     /// <summary>The bytes of the feed; null when our key did not sign them.</summary>
     private async Task<byte[]?> ReadFeedIfSignedAsync()

@@ -51,6 +51,22 @@ public sealed class StartOptionsTests
         Assert.Equal(["-x", "son"], options.Ignored);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Started_again_it_works_in_the_same_folder_and_only_then_stays_behind(bool staysBehind)
+    {
+        // It has restarted by itself once already.
+        var options = StartOptions.Read(["--arkada", "--veri", @"C:\Deneme Verisi", "son"]);
+        Assert.True(options.StaysBehind);
+
+        var again = StartOptions.Read(options.ForRestart(staysBehind));
+
+        Assert.Equal((@"C:\Deneme Verisi", staysBehind), (again.DataFolder, again.StaysBehind));
+        Assert.Empty(again.Ignored);
+        Assert.Equal(staysBehind ? ["--arkada"] : [], StartOptions.Read([]).ForRestart(staysBehind));
+    }
+
     [Fact]
     public void What_was_ignored_is_named_in_the_log()
     {

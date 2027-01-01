@@ -4,15 +4,18 @@ using Microsoft.Extensions.Logging;
 namespace Otomasyon.Desktop.Start;
 
 /// <summary>
-/// What the program was started with. It knows one thing, another data folder ("--veri" and the folder behind it): tests and trials need one of their own.
+/// What the program was started with: another data folder ("--veri" and the folder behind it), which tests and trials need, and a word it only says to itself.
 /// </summary>
-public sealed record StartOptions(string? DataFolder, IReadOnlyList<string> Ignored)
+/// <param name="StaysBehind">It restarted by itself while the person was in another program, and is not to come in between there.</param>
+public sealed record StartOptions(string? DataFolder, bool StaysBehind, IReadOnlyList<string> Ignored)
 {
     private const string DataFolderWord = "--veri";
+    private const string BehindWord = "--arkada";
 
     public static StartOptions Read(IReadOnlyList<string> arguments)
     {
         string? folder = null;
+        var staysBehind = false;
         var ignored = new List<string>();
         for (var i = 0; i < arguments.Count; i++)
         {
@@ -21,14 +24,22 @@ public sealed record StartOptions(string? DataFolder, IReadOnlyList<string> Igno
                 // Made whole now: by the time the folder is used the current one may be another.
                 folder = Path.GetFullPath(arguments[++i]);
             }
+            else if (arguments[i] == BehindWord)
+            {
+                staysBehind = true;
+            }
             else
             {
                 ignored.Add(arguments[i]);
             }
         }
 
-        return new StartOptions(folder, ignored);
+        return new StartOptions(folder, staysBehind, ignored);
     }
+
+    /// <summary>What to start the program with again, so that it works in the same folder.</summary>
+    public string[] ForRestart(bool staysBehind) =>
+        [.. DataFolder is null ? [] : new[] { DataFolderWord, DataFolder }, .. staysBehind ? [BehindWord] : Array.Empty<string>()];
 
     /// <summary>Said as soon as there is a log: it lies in the folder that is read here.</summary>
     public void LogIgnored(ILogger logger)

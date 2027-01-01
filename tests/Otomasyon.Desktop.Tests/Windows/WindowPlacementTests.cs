@@ -93,6 +93,55 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
         });
     }
 
+    /// <summary>The program restarted by itself, perhaps more than once before somebody comes back to it.</summary>
+    [Fact]
+    public void One_that_began_in_the_taskbar_and_was_never_looked_at_keeps_the_place_of_the_last_one()
+    {
+        Close(WindowState.Maximized);
+        var kept = File.ReadAllText(Path);
+
+        ui.Run(() =>
+        {
+            var window = Designed();
+            placement.RestoreToTaskbar(window);
+            Assert.Equal((WindowState.Minimized, false), (window.WindowState, window.ShowActivated));
+            Assert.False(IsWindowVisible(new WindowInteropHelper(window).Handle));
+            placement.Save(window);
+            window.Close();
+        });
+
+        Assert.Equal(kept, File.ReadAllText(Path));
+    }
+
+    /// <summary>Explicit, as it shows a window for a moment: that it does not come to the front by itself, and fills the screen when somebody wants to see it.</summary>
+    [Theory(Explicit = true)]
+    [InlineData(WindowState.Normal)]
+    [InlineData(WindowState.Maximized)]
+    public void On_the_screen_one_that_begins_in_the_taskbar_leaves_the_keyboard_and_comes_to_its_place_when_it_is_wanted(WindowState before)
+    {
+        Close(before);
+        var window = ui.Run(() =>
+        {
+            var made = Designed();
+            placement.RestoreToTaskbar(made);
+            made.Show();
+            return made;
+        });
+        ui.Settle();
+        ui.Run(() => Assert.Equal((WindowState.Minimized, false), (window.WindowState, window.IsActive)));
+
+        ui.Run(() => InFront.Bring(window));
+        ui.Settle();
+
+        ui.Run(() =>
+        {
+            Assert.Equal((before, new Rect(137, 41, 1311, 777)), (window.WindowState, window.RestoreBounds));
+            window.Closing += (_, _) => placement.Save(window);
+            window.Close();
+        });
+        Assert.Contains($"\"IsMaximised\":{(before == WindowState.Maximized ? "true" : "false")}", File.ReadAllText(Path));
+    }
+
     [Theory]
     [InlineData(WindowState.Normal)]
     [InlineData(WindowState.Maximized)]

@@ -19,6 +19,9 @@ internal sealed partial class NotReachedCard : SignInStep
 
     public event Action? Back;
 
+    /// <summary>It keeps the password for the next try.</summary>
+    public override bool IsInUse => true;
+
     protected override Note Outcome => Note;
 
     public void SayReason(string text)

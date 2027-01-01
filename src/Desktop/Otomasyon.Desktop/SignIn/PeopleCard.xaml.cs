@@ -28,6 +28,8 @@ internal sealed partial class PeopleCard : SignInStep
 
     public event Action? OtherChosen;
 
+    public override bool IsInUse => false;
+
     protected override Note Outcome => Note;
 
     public override void TakeFocus()
