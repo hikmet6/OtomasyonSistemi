@@ -11,6 +11,12 @@ internal static class FrameTexts
 {
     public const string Program = "Otomasyon";
 
+    public const string Menu = "Menü";
+
+    public const string SearchMenu = "Menüde ara";
+
+    public const string NoSuchScreen = "Bu adda bir ekran yok.";
+
     public const string Tasks = "Görevler";
 
     public const string NewTab = "Yeni sekme";

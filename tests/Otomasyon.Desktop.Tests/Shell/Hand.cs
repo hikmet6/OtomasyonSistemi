@@ -4,6 +4,7 @@ using System.Windows.Automation.Provider;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using Otomasyon.Desktop.Tests.Look;
+using WpfMouse = System.Windows.Input.Mouse;
 
 namespace Otomasyon.Desktop.Tests.Shell;
 
@@ -24,11 +25,34 @@ internal static class Hand
         }
     });
 
-    public static void MiddleClick(UIElement element) => Do(element, () =>
+    public static void MiddleClick(UIElement element) => Mouse(element, element, MouseButton.Middle);
+
+    /// <summary>Presses a button of the mouse over one element and lets go of it over another, or over the same.</summary>
+    public static void Mouse(UIElement down, UIElement up, MouseButton button = MouseButton.Left) => Do(down, () =>
     {
-        foreach (var what in new[] { Mouse.MouseDownEvent, Mouse.MouseUpEvent })
+        Raise(down, WpfMouse.PreviewMouseDownEvent, WpfMouse.MouseDownEvent);
+        Raise(up, WpfMouse.PreviewMouseUpEvent, WpfMouse.MouseUpEvent);
+
+        void Raise(UIElement over, params RoutedEvent[] events)
         {
-            element.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Middle) { RoutedEvent = what });
+            foreach (var what in events)
+            {
+                over.RaiseEvent(new MouseButtonEventArgs(WpfMouse.PrimaryDevice, 0, button) { RoutedEvent = what });
+            }
+        }
+    });
+
+    /// <summary>Presses a key on an element that has the keyboard.</summary>
+    public static void Press(Key key, UIElement element) => Do(element, () =>
+    {
+        foreach (var what in new[] { Keyboard.PreviewKeyDownEvent, Keyboard.KeyDownEvent })
+        {
+            var press = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(element), 0, key) { RoutedEvent = what };
+            element.RaiseEvent(press);
+            if (press.Handled)
+            {
+                break;
+            }
         }
     });
 

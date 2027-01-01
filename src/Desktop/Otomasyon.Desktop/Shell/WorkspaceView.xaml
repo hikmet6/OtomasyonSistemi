@@ -17,6 +17,8 @@
         <shell:Rail x:Name="Rail" Grid.RowSpan="2" />
 
         <DockPanel Grid.Column="1">
+            <!-- Nothing can lie over a page: open, it takes its room from the pages. -->
+            <shell:MenuPanel x:Name="Menu" DockPanel.Dock="Left" Visibility="Collapsed" />
             <Grid DockPanel.Dock="Top" Height="36" Background="{DynamicResource NavyBrush}">
                 <shell:Strip x:Name="Strip" />
             </Grid>

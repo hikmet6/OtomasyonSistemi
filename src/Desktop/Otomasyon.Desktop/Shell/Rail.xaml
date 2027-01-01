@@ -16,6 +16,7 @@
             <TextBlock x:Name="Time" HorizontalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource WhiteBrush}" />
         </StackPanel>
         <StackPanel>
+            <look:RailButton x:Name="Menu" Click="OnMenu" Content="{x:Static shell:FrameTexts.Menu}" Icon="{x:Static icons:Icons+Material+Filled.Menu}" PanelOpen="False" />
             <look:RailButton x:Name="Notifications" Click="OnNotifications" Content="{x:Static notifications:NotificationTexts.Title}" Icon="{x:Static icons:Icons+Material+Filled.Notifications}" />
             <look:RailButton x:Name="Tasks" Click="OnTasks" Content="{x:Static shell:FrameTexts.Tasks}" Icon="{x:Static icons:Icons+Material+Filled.PendingActions}" />
         </StackPanel>

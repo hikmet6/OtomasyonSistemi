@@ -31,11 +31,17 @@ public sealed partial class ColoursTests
         Assert.True(ink.Contrast >= 4.5, $"{ink.Contrast:0.00}:1");
     }
 
-    /// <summary>The ring of the keyboard lies on rows that are chosen or under the mouse too.</summary>
+    /// <summary>The ring of the keyboard lies on rows that are chosen or under the mouse too, and so do the icons of the menu. Of the grounds of a row the chosen one is the darkest.</summary>
     [Theory]
     [InlineData("AccentBrush", "ChosenBrush")]
     [InlineData("AccentBrush", "UnderMouseBrush")]
     [InlineData("WhiteBrush", "PressedOnNavyBrush")]
+    [InlineData("StokBrush", "ChosenBrush")]
+    [InlineData("DepoIslemleriBrush", "ChosenBrush")]
+    [InlineData("MusteriBrush", "ChosenBrush")]
+    [InlineData("EsdegerlikBrush", "ChosenBrush")]
+    [InlineData("TanimlarBrush", "ChosenBrush")]
+    [InlineData("SistemBrush", "ChosenBrush")]
     public async Task A_sign_of_the_one_colour_is_seen_on_the_other(string sign, string ground)
     {
         var ink = await LookThread.RunAsync(() => new Ink(sign, Themed.Colour(sign), Themed.Colour(ground), IsText: false));

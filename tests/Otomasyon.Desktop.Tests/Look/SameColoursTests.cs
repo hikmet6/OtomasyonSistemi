@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Otomasyon.Desktop.Pages;
 using Otomasyon.Desktop.Tests.Pages;
+using Otomasyon.Web.Ui.Navigation;
 
 namespace Otomasyon.Desktop.Tests.Look;
 
@@ -39,6 +40,18 @@ public sealed class SameColoursTests
         foreach (var (name, brush) in windows)
         {
             Assert.Equal((name, await OfTheWindowsAsync(brush)), (name, sheet[name]));
+        }
+    }
+
+    /// <summary>The icon of a group in the menu tells where on the home view its screens stand.</summary>
+    [Fact]
+    public async Task Each_group_of_screens_has_one_colour_in_the_menu_and_on_the_home_view()
+    {
+        var sheet = Regex.Matches(PageStage.File("css/desktop.css"), """\[data-group="(\w+)"\] \{\s+--group: (#[0-9A-F]{6});""").ToDictionary(match => match.Groups[1].Value, match => match.Groups[2].Value);
+        Assert.Equal(Enum.GetNames<ScreenGroup>().Order(), sheet.Keys.Order());
+        foreach (var (group, colour) in sheet)
+        {
+            Assert.Equal((group, colour), (group, await OfTheWindowsAsync($"{group}Brush")));
         }
     }
 

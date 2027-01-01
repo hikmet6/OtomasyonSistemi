@@ -1,11 +1,15 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Desktop.Core;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Core.Tabs;
 using Otomasyon.Desktop.Tabs;
+using Otomasyon.Web.Http;
+using Otomasyon.Web.Ui.Auth;
+using Otomasyon.Web.Ui.Navigation;
 
 namespace Otomasyon.Desktop.Shell;
 
@@ -16,6 +20,7 @@ namespace Otomasyon.Desktop.Shell;
 public sealed partial class WorkspaceView : UserControl
 {
     private readonly Workspace workspace;
+    private bool menuFromKeyboard;
 
     public WorkspaceView(DesktopCore core, Workspace workspace, WebEnvironment browser, string version)
         : this(core, workspace, version, tab => new TabView(browser, workspace.TabServices, tab))
@@ -38,6 +43,11 @@ public sealed partial class WorkspaceView : UserControl
             tabs.ShowScreen(route);
             TakeFocusSoon();
         };
+        Rail.MenuRequested += ToggleMenu;
+        Rail.KeyDown += CloseMenuOnEscape;
+        Menu.KeyDown += CloseMenuOnEscape;
+        Menu.Chosen += Open;
+        ShowMenu();
         Bottom.Show(messages, workspace.Live, clock, core.Settings.Server?.Authority ?? "", version);
         tabs.Refused += sentence => messages.Say(sentence, warning: true);
 
@@ -49,7 +59,15 @@ public sealed partial class WorkspaceView : UserControl
         Pages.Show(tabs, open);
 
         tabs.PropertyChanged += (_, _) => TakeFocusSoon();
-        workspace.PropertyChanged += (_, _) => ShowLock();
+        workspace.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(Workspace.User))
+            {
+                ShowMenu();
+            }
+
+            ShowLock();
+        };
         ShowLock();
     }
 
@@ -64,16 +82,81 @@ public sealed partial class WorkspaceView : UserControl
         return Pages.CloseAsync();
     }
 
-    /// <summary>When what the person has just done is over: a button that is pressed takes the keyboard itself first, and a new page has to stand in the window.</summary>
-    private void TakeFocusSoon() => Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+    /// <summary>"Menü": opens the panel, or closes it.</summary>
+    internal void ToggleMenu(bool fromKeyboard)
+    {
+        if (Menu.Visibility == Visibility.Visible)
+        {
+            CloseMenu();
+            return;
+        }
+
+        menuFromKeyboard = fromKeyboard;
+        Menu.Reset();
+        Menu.Visibility = Visibility.Visible;
+        Rail.Menu.PanelOpen = true;
+        Soon(Menu.TakeFocus);
+    }
+
+    private void CloseMenuOnEscape(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && Menu.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            CloseMenu();
+        }
+    }
+
+    /// <summary>The keyboard goes back to where it was: to the button, or into the page for whoever came with the mouse.</summary>
+    private void CloseMenu()
+    {
+        HideMenu();
+        Soon(menuFromKeyboard ? () => Rail.Menu.Focus() : TakeFocus);
+    }
+
+    private void HideMenu()
+    {
+        Menu.Visibility = Visibility.Collapsed;
+        Rail.Menu.PanelOpen = false;
+    }
+
+    private void Open(ScreenEntry screen, bool behind)
+    {
+        if (behind)
+        {
+            workspace.Tabs.OpenNew(screen.Route, behind: true);
+        }
+        else if (workspace.Tabs.ShowScreen(screen) is not null)
+        {
+            // Without room for one more tab it stays open: closing a tab gives the room, and then the same click works.
+            HideMenu();
+            TakeFocusSoon();
+        }
+    }
+
+    /// <summary>The screens the person may see, as the last sign-in answered.</summary>
+    private void ShowMenu() => Menu.Show(workspace.User.ToPrincipal().HasPermission);
+
+    private void TakeFocusSoon() => Soon(TakeFocus);
+
+    /// <summary>When what the person has just done is over: a button that is pressed takes the keyboard itself first, and what is new has to stand in the window.</summary>
+    private void Soon(Action takeFocus) => Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
     {
         // Somebody who went to another program meanwhile types there.
         if (IsVisible && Window.GetWindow(this) is null or { IsActive: true })
         {
-            TakeFocus();
+            takeFocus();
         }
     });
 
     /// <summary>The window around it hides the workspace then. Nothing of it can be seen or reached even if it forgets to.</summary>
-    private void ShowLock() => Whole.Visibility = workspace.Locked is null ? Visibility.Visible : Visibility.Collapsed;
+    private void ShowLock()
+    {
+        var open = workspace.Locked is null;
+        Whole.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        if (!open)
+        {
+            HideMenu();
+        }
+    }
 }

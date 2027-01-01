@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Desktop.Core;
@@ -94,6 +95,17 @@ internal sealed class ShellStage : IDisposable
     }
 
     public StandInPage PageOf(WorkspaceTab tab) => pages[tab];
+
+    /// <summary>
+    /// Who wanted the keyboard first since this was asked the last time. Without a window nobody gets it; WPF only notes the first who asks for it.
+    /// </summary>
+    public static IInputElement? Asked(WorkspaceView view)
+    {
+        var scope = FocusManager.GetFocusScope(view);
+        var asked = FocusManager.GetFocusedElement(scope);
+        FocusManager.SetFocusedElement(scope, null);
+        return asked;
+    }
 
     /// <summary>What was begun comes to its end: what is being read, and then what waits for the thread.</summary>
     public async Task SettleAsync()

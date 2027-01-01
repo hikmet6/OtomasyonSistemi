@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Web.Ui.Notifications;
 using Otomasyon.Web.Ui.Pending;
@@ -16,6 +17,9 @@ internal sealed partial class Rail : UserControl, IDisposable
     private ITimer? nextMinute;
 
     public Rail() => InitializeComponent();
+
+    /// <summary>"Menü" was pressed: with the keyboard (true), or otherwise.</summary>
+    public event Action<bool>? MenuRequested;
 
     /// <summary>A screen was asked for, by its route.</summary>
     public event Action<string>? ScreenRequested;
@@ -79,6 +83,8 @@ internal sealed partial class Rail : UserControl, IDisposable
         Time.Text = now.ToString("HH:mm", CultureInfo.InvariantCulture);
         nextMinute!.Change(TimeSpan.FromTicks(TimeSpan.TicksPerMinute - (now.Ticks % TimeSpan.TicksPerMinute)), Timeout.InfiniteTimeSpan);
     }
+
+    private void OnMenu(object sender, RoutedEventArgs e) => MenuRequested?.Invoke(InputManager.Current.MostRecentInputDevice is KeyboardDevice);
 
     private void OnNotifications(object sender, RoutedEventArgs e) => ScreenRequested?.Invoke(NotificationTexts.Path);
 

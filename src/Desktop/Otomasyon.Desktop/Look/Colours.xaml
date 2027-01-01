@@ -40,4 +40,12 @@
     <SolidColorBrush x:Key="ErrorBrush" Color="#B3261E" />
     <SolidColorBrush x:Key="WarningOnNavyBrush" Color="#FFC857" />
 
+    <!-- The groups of the menu (ScreenGroup), each in the colour its screens have on the home view. -->
+    <SolidColorBrush x:Key="StokBrush" Color="#1F6FB2" />
+    <SolidColorBrush x:Key="DepoIslemleriBrush" Color="#C2570C" />
+    <SolidColorBrush x:Key="MusteriBrush" Color="#1E7A3C" />
+    <SolidColorBrush x:Key="EsdegerlikBrush" Color="#6D4BAF" />
+    <SolidColorBrush x:Key="TanimlarBrush" Color="#A23B5F" />
+    <SolidColorBrush x:Key="SistemBrush" Color="#56657A" />
+
 </ResourceDictionary>
