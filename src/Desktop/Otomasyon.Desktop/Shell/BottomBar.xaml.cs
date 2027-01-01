@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Shapes;
+using Otomasyon.Desktop.Look;
 using Otomasyon.Web.Ui.Live;
 
 namespace Otomasyon.Desktop.Shell;
@@ -16,7 +17,7 @@ internal sealed partial class BottomBar : UserControl, IDisposable
     public void Show(StatusLine messages, LiveUpdates live, TimeProvider clock, string server, string version)
     {
         Server.Text = server;
-        Version.Text = FrameTexts.Version(version);
+        Version.Text = ProgramTexts.Version(version);
         messages.Said += (text, warning) => ShowMessage(clock.GetLocalNow(), text, warning);
         untilShown = clock.CreateTimer(_ => ShowConnection(live, clock.GetUtcNow()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         live.StateChanged += () => ShowConnection(live, clock.GetUtcNow());

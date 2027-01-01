@@ -1,6 +1,8 @@
+using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
+using System.Windows.Controls;
 using System.Windows.Media;
 using Otomasyon.Desktop.Look;
 
@@ -48,6 +50,38 @@ public sealed class NoteTests
         var setting = await LookThread.RunAsync(() => UIElementAutomationPeer.CreatePeerForElement(new Note()).GetLiveSetting());
 
         Assert.Equal(AutomationLiveSetting.Assertive, setting);
+    }
+
+    /// <summary>
+    /// A screen reader that is at another place has not asked for the sentence, and without having been asked for WPF has nobody who could tell it. So whoever
+    /// speaks sees to that first. That one is listening WPF keeps to itself: it is said by reflection.
+    /// </summary>
+    [Fact]
+    public async Task Also_the_first_one_is_said_and_to_nobody_while_none_listens()
+    {
+        var heard = await LookThread.RunAsync(() =>
+        {
+            var (note, line, unheard, empty) = (new Note(), new TextBlock(), new Note(), new Note());
+            unheard.Say("Şifre gerekli.");
+            Listen("AddEvent");
+            try
+            {
+                note.Say("Şifre gerekli.");
+                line.SayAloud();
+                empty.Say(null);
+            }
+            finally
+            {
+                Listen("RemoveEvent");
+            }
+
+            return new UIElement[] { note, line, unheard, empty }.Select(words => UIElementAutomationPeer.FromElement(words) is not null).ToArray();
+        });
+
+        Assert.Equal([true, true, false, false], heard);
+
+        static void Listen(string how) => typeof(UIElementAutomationPeer).Assembly.GetType("MS.Internal.Automation.EventMap", throwOnError: true)!
+            .GetMethod(how, BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [AutomationElementIdentifiers.LiveRegionChangedEvent.Id]);
     }
 
     private static double Height(Note note, string? text)

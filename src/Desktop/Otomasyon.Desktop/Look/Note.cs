@@ -1,6 +1,5 @@
 using System.Windows;
 using System.Windows.Automation;
-using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 
 namespace Otomasyon.Desktop.Look;
@@ -39,6 +38,9 @@ public sealed class Note : TextBlock
             NoteKind.Error => "ErrorBrush",
             _ => "QuietTextBrush",
         });
-        UIElementAutomationPeer.FromElement(this)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        if (Visibility == Visibility.Visible)
+        {
+            this.SayAloud();
+        }
     }
 }
