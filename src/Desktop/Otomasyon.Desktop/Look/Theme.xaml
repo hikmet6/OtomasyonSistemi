@@ -6,6 +6,9 @@
         <ResourceDictionary Source="Buttons.xaml" />
         <ResourceDictionary Source="Fields.xaml" />
         <ResourceDictionary Source="Choices.xaml" />
+        <ResourceDictionary Source="Lists.xaml" />
+        <ResourceDictionary Source="Scrolling.xaml" />
+        <ResourceDictionary Source="Menus.xaml" />
         <ResourceDictionary Source="Progress.xaml" />
     </ResourceDictionary.MergedDictionaries>
 

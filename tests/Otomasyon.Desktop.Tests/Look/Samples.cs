@@ -33,6 +33,13 @@ internal sealed record Sample(Func<FrameworkElement> Make, params string[] Groun
         ["choice box"] = new(() => new ComboBox { ItemsSource = new[] { "A4 yazıcı" }, SelectedIndex = 0 }, Light),
         ["choice"] = new(() => new ComboBoxItem { Content = "A4 yazıcı" }, Sheet),
         ["choice, chosen"] = new(() => new ComboBoxItem { Content = "A4 yazıcı", IsSelected = true }, Sheet),
+        ["row of a list"] = new(() => new ListBoxItem { Content = "Ali Veli" }, Sheet),
+        ["row of a list, chosen"] = new(() => new ListBoxItem { Content = "Ali Veli", IsSelected = true }, Sheet) { Quiet = [State.UnderMouse, State.Pressed] },
+        ["row of a tree"] = new(() => new TreeViewItem { Header = "Stok Giriş" }, Light),
+        ["row of a tree, chosen"] = new(() => new TreeViewItem { Header = "Stok Giriş", IsSelected = true }, Light) { Quiet = [State.UnderMouse, State.Pressed] },
+        ["row of a tree with rows below it"] = new(() => new TreeViewItem { Header = "Stok", Items = { "Stok Kartları" } }, Light),
+        ["row of a menu"] = new(() => new MenuItem { Header = "Kapat", Icon = Icons.Material.Filled.Close }, Sheet),
+        ["handle of a scroll bar"] = new(() => new Thumb { Width = 10, Height = 40, Style = (Style)Themed.Theme["ScrollHandle"] }, Light) { Quiet = [State.Keyboard, State.SwitchedOff] },
         ["progress bar"] = new(() => new ProgressBar { Value = 40, Width = 100 }, Light) { Quiet = [State.UnderMouse, State.Pressed, State.Keyboard] },
     };
 
