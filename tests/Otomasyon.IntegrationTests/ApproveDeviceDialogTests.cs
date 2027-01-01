@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using MudBlazor.Extensions;
@@ -46,13 +47,68 @@ public sealed class ApproveDeviceDialogTests
         Assert.Equal(new[] { Ayse.Id, Mehmet.Id }.Order(), Assert.Single(sent).AllowedUserIds!.Order());
     }
 
+    /// <summary>What the desktop app's device is, is settled: the window names it, offers no other and sends it along as it is.</summary>
+    [Fact]
+    public async Task The_desktop_app_is_shown_as_what_it_is_and_approved_without_a_choice()
+    {
+        List<ApproveDeviceRequest> sent = [];
+        var (screen, window) = await OpenWindowAsync(Device(DeviceStatus.Pending, [], Ayse) with { Kind = Channels.DesktopApp }, [Ayse], sent);
+        await using var _ = screen;
+
+        Assert.Contains("Masaüstü uygulaması", await screen.HtmlAsync(window), StringComparison.Ordinal);
+        Assert.Empty(screen.Parts<MudRadio<Channels>>());
+
+        await screen.ClickAsync("Onayla");
+        Assert.Equal(Channels.DesktopApp, Assert.Single(sent).Kind);
+    }
+
+    [Fact]
+    public async Task A_browser_is_offered_a_phone_and_a_computer_and_not_the_app()
+    {
+        var (screen, window) = await OpenWindowAsync(Device(DeviceStatus.Pending, [], Ayse) with { Kind = Channels.None }, [Ayse], []);
+        await using var _ = screen;
+
+        Assert.Equal([Channels.Phone, Channels.Computer], screen.Parts<MudRadio<Channels>>().Select(r => r.GetState(x => x.Value)));
+        Assert.DoesNotContain("Masaüstü", await screen.HtmlAsync(window), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_list_names_the_app_in_full_and_its_computer()
+    {
+        var device = Device(DeviceStatus.Approved, [], Ayse) with { Kind = Channels.DesktopApp, UserAgent = DesktopClient.Agent };
+        await using var screen = ComponentRenderer.CreateFor([IdentityPermissions.DevicesView], services =>
+        {
+            services.AddSingleton(Fake.Of<IIdentityAdminClient>(
+                (_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<RegisteredDeviceSummary>>.Success([device]))));
+            services.AddSingleton(Fake.Of<IOrganizationClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<BranchInfo>>.Success([]))));
+        });
+
+        var page = await screen.HtmlAsync(await screen.ShowAsync<DevicesPage>([]));
+
+        Assert.Contains(">Masaüstü uygulaması<", page, StringComparison.Ordinal);
+        Assert.Contains("Masaüstü uygulaması · MAGAZA-PC", page, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Otomasyon-Masaustu/2027.101.903 (Windows 10.0.19045; MAGAZA-PC)", "Masaüstü uygulaması · MAGAZA-PC")]
+    [InlineData("Otomasyon-Masaustu/2027.101.903 (Windows 10.0.19045)", "Masaüstü uygulaması")]
+    [InlineData("Otomasyon-Masaustu/2027.101.903", "Masaüstü uygulaması")]
+    [InlineData("Otomasyon-Masaustu/2027.101.903 (Windows 10.0.19045; )", "Masaüstü uygulaması")]
+    [InlineData("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36", "Windows · Chrome")]
+    [InlineData(null, "Bilinmeyen tarayıcı")]
+    public void A_device_is_described_by_what_it_calls_itself(string? userAgent, string hint) => Assert.Equal(hint, DeviceNames.HintFrom(userAgent));
+
     private static List<(string? Label, bool Ticked)> People(ComponentRenderer screen) =>
         [.. screen.Parts<MudCheckBox<bool>>().Select(b => (b.Label, b.GetState(x => x.Value)))];
 
     private static RegisteredDeviceSummary Device(DeviceStatus status, IReadOnlyList<UserReference> allowed, UserReference requester) => new(
         Guid.NewGuid(), "Depo telefonu", Channels.Phone, null, status, AllowAllUsers: false, allowed, requester, null, DateTimeOffset.UnixEpoch, null, null);
 
-    private static async Task<ComponentRenderer> OpenAsync(RegisteredDeviceSummary device, IReadOnlyList<UserReference>? users, List<ApproveDeviceRequest> sent)
+    private static async Task<ComponentRenderer> OpenAsync(RegisteredDeviceSummary device, IReadOnlyList<UserReference>? users, List<ApproveDeviceRequest> sent) =>
+        (await OpenWindowAsync(device, users, sent)).Screen;
+
+    private static async Task<(ComponentRenderer Screen, HtmlRootComponent Window)> OpenWindowAsync(
+        RegisteredDeviceSummary device, IReadOnlyList<UserReference>? users, List<ApproveDeviceRequest> sent)
     {
         var screen = ComponentRenderer.CreateFor([IdentityPermissions.DevicesManage], services =>
         {
@@ -72,8 +128,8 @@ public sealed class ApproveDeviceDialogTests
             }));
             services.AddSingleton(Fake.Of<IOrganizationClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<BranchInfo>>.Success([]))));
         });
-        await screen.ShowAsync<MudDialogProvider>([]);
+        var window = await screen.ShowAsync<MudDialogProvider>([]);
         await screen.RunAsync(() => screen.Service<IDialogService>().ShowAsync<ApproveDeviceDialog>("Cihaz", new DialogParameters { ["Device"] = device }));
-        return screen;
+        return (screen, window);
     }
 }
