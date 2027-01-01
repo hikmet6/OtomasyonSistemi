@@ -1,6 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Crm.Contracts;
+using Otomasyon.Modules.Crm.Persistence;
+using Otomasyon.Modules.Crm.Quotes;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.SharedKernel;
@@ -200,6 +204,16 @@ public sealed class QuoteListTests(OtomasyonApiFactory factory) : IClassFixture<
         async Task<IEnumerable<string>> CodesAsync(string query) => (await ListAsync(admin, $"partyId={customer}&{query}")).Items.Select(i => i.Code);
     }
 
+    /// <summary>Read as text, since SQL Server mostly happens to answer equal dates in that order without being asked.</summary>
+    [Fact]
+    public async Task The_pages_are_cut_by_the_date_and_then_the_number()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var rows = QuoteListRows.Of(scope.ServiceProvider.GetRequiredService<CrmDbContext>(), Guid.NewGuid(), new(), Today);
+
+        Assert.Matches(@"ORDER BY \[\w+\]\.\[QuoteDate\] DESC, \[\w+\]\.\[Code\] DESC\s+OFFSET", QuoteListRows.Page(rows, 2, 2).Select(r => r.Quote.Id).ToQueryString());
+    }
+
     [Fact]
     public async Task The_file_holds_the_rows_of_the_list_with_columns_per_currency_and_the_reason_of_a_loss()
     {
@@ -265,5 +279,36 @@ public sealed class QuoteListTests(OtomasyonApiFactory factory) : IClassFixture<
              SELECT '{id}', QuoteId, Id, 0x00, 1, '{world.Branch.Id}', 1, N'Teklif', SYSUTCDATETIME() FROM crm.QuoteRevisions WHERE QuoteId = '{quote.Id}';
              {string.Concat(lines)} SELECT 1
              """);
+    }
+}
+
+/// <summary>The list on the last valid day of a quote: the day turns at midnight in Istanbul, which is 21:00 of the server's clock.</summary>
+public sealed class QuoteListDayTests(ClockApiFactory factory) : IClassFixture<ClockApiFactory>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task A_sent_quote_is_over_in_row_filter_and_counts_when_the_day_ends_in_Istanbul()
+    {
+        var last = Today.AddDays(1);
+        var midnight = new DateTimeOffset(last, new TimeOnly(21, 0), TimeSpan.Zero);
+        factory.Clock.Offset = midnight.AddMinutes(-1) - DateTimeOffset.UtcNow;
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var customer = await admin.CreateCustomerAsync();
+        await admin.SentAsync(await admin.CreateQuoteAsync(Form(customer, Text((await admin.CreateUnitAsync()).Id)) with { ValidUntil = last }));
+
+        await StandsAtAsync(QuoteStatus.Sent, QuoteListState.Expired);
+        factory.Clock.Offset = midnight.AddMinutes(1) - DateTimeOffset.UtcNow;
+        await StandsAtAsync(QuoteStatus.Expired, QuoteListState.Sent);
+
+        async Task StandsAtAsync(QuoteStatus status, QuoteListState not)
+        {
+            var row = Assert.Single((await ListAsync((QuoteListState)status)).Items);
+            Assert.Equal((status, status == QuoteStatus.Expired), (row.Status, row.Expired));
+            Assert.Equal(0, (await ListAsync(not)).Total);
+            Assert.Equal([new QuoteStatusCount(status, 1)], (await admin.GetFromJsonAsync<List<QuoteStatusCount>>($"{Quotes}/counts?partyId={customer}", Ct))!);
+        }
+
+        async Task<QuoteListPage> ListAsync(QuoteListState state) => (await admin.GetFromJsonAsync<QuoteListPage>($"{Quotes}?partyId={customer}&state={state}", Ct))!;
     }
 }
