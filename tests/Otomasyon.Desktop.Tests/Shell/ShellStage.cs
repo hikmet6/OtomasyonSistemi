@@ -3,11 +3,13 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Otomasyon.Desktop.Core;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Core.Sessions;
 using Otomasyon.Desktop.Core.Tabs;
 using Otomasyon.Desktop.Shell;
+using Otomasyon.Desktop.Tabs;
 using Otomasyon.Desktop.Tests.Core;
 using Otomasyon.Desktop.Tests.Look;
 using Otomasyon.IntegrationTests;
@@ -46,7 +48,7 @@ internal sealed class ShellStage : IDisposable
                 AddTabServices = services =>
                 {
                     FakeWindow.AddTabServices(services);
-                    services.AddSingleton<StatusLine>();
+                    services.AddTabViews().AddSingleton<StatusLine>();
                 },
             },
             new ConnectionPool("Otomasyon-Masaustu/1.2.3 (Windows 10.0.19045; MAGAZA-PC)", Server),
@@ -89,9 +91,11 @@ internal sealed class ShellStage : IDisposable
     }
 
     /// <summary>The view of a workspace as it stands in a window of this size.</summary>
-    public WorkspaceView Show(Workspace workspace, double width = 1366, double height = 736)
+    public WorkspaceView Show(Workspace workspace, double width = 1366, double height = 736) =>
+        Show(new WorkspaceView(Core, workspace, Version, tab => Make(tab, workspace)), width, height);
+
+    public WorkspaceView Show(WorkspaceView view, double width = 1366, double height = 736)
     {
-        var view = new WorkspaceView(Core, workspace, Version, tab => Make(tab, workspace));
         var ground = new ContentControl { Resources = Themed.Theme, Style = (Style)Themed.Theme["Ground"], Content = view };
         ground.AddHandler(Keyboard.PreviewGotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) => asked = e.NewFocus));
         _ = new NoWindow { RootVisual = ground };
@@ -101,6 +105,14 @@ internal sealed class ShellStage : IDisposable
     }
 
     public StandInPage PageOf(WorkspaceTab tab) => pages[tab];
+
+    /// <summary>The browser for real tabs, which is never started: where its folder would be there is a file. So they have no web view, and need no window.</summary>
+    public WebEnvironment MakeNoBrowser()
+    {
+        var taken = folder.File("tarayici");
+        System.IO.File.WriteAllText(taken, "");
+        return new WebEnvironment(taken, logs.CreateLogger<WebEnvironment>());
+    }
 
     /// <summary>Who wanted the keyboard last, and nobody any more once this was asked. Without a window WPF gives it to none, but it says each time who is to have it.</summary>
     public IInputElement? Asked()

@@ -75,6 +75,36 @@ public sealed class WorkspaceViewTests
         static string NameOf(UIElement stop) => UIElementAutomationPeer.CreatePeerForElement(stop).GetName();
     });
 
+    /// <summary>As the program makes it: with the real tabs, whose way to a page ends here before a browser is started.</summary>
+    [Fact]
+    public Task With_the_tabs_of_the_program_it_says_why_there_is_no_page_and_ends_them() => ShellStage.RunAsync(async stage =>
+    {
+        var workspace = await stage.SignInAsync("ayse");
+        var home = workspace.Tabs.Home;
+        var broken = new TaskCompletionSource();
+        home.PropertyChanged += (_, _) =>
+        {
+            if (home.IsBroken)
+            {
+                broken.TrySetResult();
+            }
+        };
+
+        var view = stage.Show(new WorkspaceView(stage.Core, workspace, stage.MakeNoBrowser(), ShellStage.Version));
+        var header = Assert.Single(view.Strip.Row.Children.OfType<TabHeader>());
+        Assert.Equal(TabMark.Starting, header.Mark);
+        Assert.DoesNotContain(Themed.Parts<Card>(view), card => card.IsVisible);
+
+        await broken.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        stage.Settle();
+        var card = Assert.Single(Themed.Parts<Card>(view), card => card.IsVisible);
+        Assert.Equal(FrameTexts.Card(TabProblem.FolderNotWritable), (card.Title, card.Text));
+        Assert.Equal(TabMark.Broken, header.Mark);
+
+        Assert.True(await stage.Core.Workspaces.SignOutAsync());
+        await view.CloseAsync().WaitAsync(TimeSpan.FromSeconds(30));
+    });
+
     /// <summary>In the smallest window there is, and with as much open as there can be.</summary>
     [Theory]
     [InlineData(1)]
