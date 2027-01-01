@@ -23,9 +23,12 @@ internal sealed class QuoteWriter(
     CrmDbContext db, ICompanyDirectory company, IPartyDirectory parties, IProductCatalog catalog, CrmAccess access, ICurrentUser user, TimeProvider clock)
 {
     public const string StaleMessage = "Teklif siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+
+    /// <summary>The same for a save: the editor offers "Son halini oku".</summary>
+    public const string DraftStaleMessage = "Teklif siz düzenlerken başka biri tarafından değiştirildi; son halini okuyun.";
     public const string KeyReusedMessage = "Bu işlem anahtarı başka bir işlem için kullanıldı.";
     public const string SentMessage = "Gönderilen teklif değiştirilemez; revize edin.";
-    public const string ClosedMessage = "Kapatılmış teklif değiştirilemez; önce yeniden açın.";
+    public const string ClosedMessage = "Teklif kapatıldı. Başka bir sekmede yeniden açıp burada Kaydet'e basabilirsiniz; yazdıklarınız duruyor.";
 
     /// <summary>A new quote with its first revision (201); the same form with the same key answers the one it made (200).</summary>
     public async Task<QuoteOutcome> CreateAsync(SaveQuoteRequest request, CancellationToken cancellationToken)
@@ -115,7 +118,7 @@ internal sealed class QuoteWriter(
 
         if (RowVersions.IsStale(request.RowVersion, revision.RowVersion))
         {
-            return QuoteOutcome.Conflict(StaleMessage);
+            return QuoteOutcome.Conflict(DraftStaleMessage);
         }
 
         if (QuoteRules.CheckShape(request) is { } unreadable)

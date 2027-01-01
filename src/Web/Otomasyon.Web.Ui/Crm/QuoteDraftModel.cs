@@ -12,6 +12,7 @@ public sealed class QuoteDraftModel
     [
         ("partyId", "Müşteri"), ("contactId", "İlgili kişi"), ("quoteDate", "Tarih"), ("validUntil", "Geçerlilik"), ("subject", "Konu"), ("paymentTerms", "Ödeme"),
         ("deliveryTerms", "Teslim"), ("notes", "Notlar"), ("internalNote", "İç not"), ("infoRateUsd", "USD kuru"), ("infoRateEur", "EUR kuru"),
+        ("lines", "Kalemler (en az bir satır gerekli)"),
     ];
 
     private readonly Dictionary<string, string> errors = new(StringComparer.Ordinal);
@@ -235,6 +236,11 @@ public sealed class QuoteDraftModel
             errors["validUntil"] = "Geçerlilik tarihi geçmiş; bugün ya da sonrası olmalı.";
         }
 
+        if (Lines.Count == 0)
+        {
+            errors["lines"] = "En az bir satır gerekli.";
+        }
+
         foreach (var offer in Offers.Where(o => o.NetPrice is null))
         {
             offer.SetError("netPrice", "Göndermek için net fiyat gerekli.");
@@ -243,7 +249,7 @@ public sealed class QuoteDraftModel
         return errors.Count == 0 && !Offers.Any(o => o.HasErrors);
     }
 
-    /// <summary>The boxes of the head with a message, by their labels.</summary>
+    /// <summary>The boxes of the head with a message, by their labels; the lines too when there is none to hold a message.</summary>
     public IReadOnlyList<string> WrongHead => [.. headNames.Where(n => errors.ContainsKey(n.Field)).Select(n => n.Label)];
 
     /// <summary>Where the messages stand: "Satır 2 (alternatif)".</summary>
