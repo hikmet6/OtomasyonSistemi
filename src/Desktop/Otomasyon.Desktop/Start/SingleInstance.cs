@@ -33,13 +33,15 @@ public sealed partial class SingleInstance : IDisposable
     private readonly ManualResetEvent leave = new(false);
     private readonly TaskCompletionSource<OtherInstance?> decided = new();
     private readonly TimeSpan patience;
+    private readonly Func<int, bool> letToFront;
     private readonly Thread holder;
     private RegisteredWaitHandle? calls;
     private volatile bool left;
 
-    private SingleInstance(string name, TimeSpan patience)
+    private SingleInstance(string name, TimeSpan patience, Func<int, bool> letToFront)
     {
         this.patience = patience;
+        this.letToFront = letToFront;
         place = new Mutex(false, name + ".place");
         call = new EventWaitHandle(false, EventResetMode.AutoReset, name + ".call");
         answer = new EventWaitHandle(false, EventResetMode.ManualReset, name + ".answer");
@@ -53,14 +55,14 @@ public sealed partial class SingleInstance : IDisposable
     /// This program as the only one of the folder, which has to be there (<see cref="DataFolder.Prepare"/>). Null: another one is open, <paramref name="other"/>
     /// says what became of it, and this one ends. Waits while the other one is just closing, and then takes its place.
     /// </summary>
-    public static SingleInstance? Start(string dataFolder, out OtherInstance? other) => Start(dataFolder, Patience, out other);
+    public static SingleInstance? Start(string dataFolder, out OtherInstance? other) => Start(dataFolder, Patience, AllowSetForegroundWindow, out other);
 
-    internal static SingleInstance? Start(string dataFolder, TimeSpan patience, out OtherInstance? other)
+    internal static SingleInstance? Start(string dataFolder, TimeSpan patience, Func<int, bool> letToFront, out OtherInstance? other)
     {
         SingleInstance instance;
         try
         {
-            instance = new SingleInstance($@"Local\Otomasyon.Desktop.{FolderIdentity.Of(dataFolder)}", patience);
+            instance = new SingleInstance($@"Local\Otomasyon.Desktop.{FolderIdentity.Of(dataFolder)}", patience, letToFront);
         }
         catch (UnauthorizedAccessException)
         {
@@ -119,7 +121,7 @@ public sealed partial class SingleInstance : IDisposable
         if (other is not null)
         {
             // Before the call: Windows lets a program come to the front only if the person is at it, and that is this one, just started, not the one called.
-            AllowSetForegroundWindow(AnyProgram);
+            letToFront(AnyProgram);
             answer.Reset();
             call.Set();
             other = TryTake(patience);

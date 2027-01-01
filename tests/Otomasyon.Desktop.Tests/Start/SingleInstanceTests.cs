@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Otomasyon.Desktop.Start;
@@ -48,13 +49,37 @@ public sealed class SingleInstanceTests : IDisposable
         Assert.Equal([null, OtherInstance.Shown, OtherInstance.Shown], [none, other, again]);
     }
 
+    /// <summary>To Windows the person is at the second. Until that one lets it, the first would stay behind the other windows.</summary>
+    [Fact]
+    public void A_second_start_lets_the_first_come_to_the_front_before_it_calls_it()
+    {
+        var order = new ConcurrentQueue<string>();
+        using var first = Start("first");
+        first!.Answer(ui.Dispatcher, () =>
+        {
+            order.Enqueue("shown");
+            return true;
+        });
+
+        Assert.Null(Start("second"));
+
+        Assert.Equal(["second lets -1", "shown"], order); // ASFW_ANY: it does not know the other one's number.
+
+        SingleInstance? Start(string who) => SingleInstance.Start(temp.Path, Soon, program =>
+        {
+            Thread.Sleep(100); // Time enough for a first that was called too early.
+            order.Enqueue($"{who} lets {program}");
+            return true;
+        }, out _);
+    }
+
     /// <summary>Nothing came to the front then, and the person who started the program has to hear of it.</summary>
     [Fact]
     public void A_first_that_does_not_answer_is_told_from_one_that_did()
     {
         using var first = SingleInstance.Start(temp.Path, out _);
 
-        Assert.Null(SingleInstance.Start(temp.Path, TimeSpan.FromMilliseconds(200), out var other));
+        Assert.Null(SingleInstance.Start(temp.Path, TimeSpan.FromMilliseconds(200), _ => true, out var other));
 
         Assert.Equal(OtherInstance.NoAnswer, other);
     }
@@ -162,6 +187,34 @@ public sealed class SingleInstanceTests : IDisposable
 
         using var next = await second.WaitAsync(Soon, TestContext.Current.CancellationToken);
         Assert.NotNull(next);
+    }
+
+    /// <summary>The window is gone by then: there is nothing to show, and nobody may believe that something was shown.</summary>
+    [Fact]
+    public async Task A_call_that_still_waits_for_the_thread_of_the_window_when_the_first_ends_shows_nothing()
+    {
+        var first = SingleInstance.Start(temp.Path, out _)!;
+        var shown = 0;
+        first.Answer(ui.Dispatcher, () =>
+        {
+            shown++;
+            return false;
+        });
+        using var isCalled = new ManualResetEventSlim();
+
+        var second = ui.Run(() =>
+        {
+            ui.Dispatcher.Hooks.OperationPosted += (_, _) => isCalled.Set();
+            var start = Task.Run(() => SingleInstance.Start(temp.Path, out _), TestContext.Current.CancellationToken);
+            Assert.True(isCalled.Wait(Soon, TestContext.Current.CancellationToken));
+            first.Dispose();
+            return start;
+        });
+
+        using var next = await second.WaitAsync(Soon, TestContext.Current.CancellationToken);
+        ui.Settle();
+        Assert.NotNull(next);
+        Assert.Equal(0, shown);
     }
 
     [Fact]
