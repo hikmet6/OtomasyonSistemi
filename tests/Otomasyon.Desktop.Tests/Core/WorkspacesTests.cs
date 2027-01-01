@@ -570,12 +570,11 @@ public sealed class WorkspacesTests : IDisposable
     public Task Nobody_waits_for_a_sign_in_at_the_server_before_and_its_late_answer_changes_nothing() => desk.RunAsync(async () =>
     {
         var answer = new TaskCompletionSource<HttpResponseMessage?>();
-        Server.Answer = (_, _) => answer.Task;
+        Server.Answer = (asked, _) => asked.Body.Contains("ayse", StringComparison.Ordinal) ? answer.Task : Task.FromResult<HttpResponseMessage?>(null);
         var late = Workspaces.SignInAsync("ayse", Desk.Password);
 
         var closing = Workspaces.CloseAllAsync();
         desk.Core.Settings.Server = new Uri("https://baska-sunucu.ornek/");
-        Server.Answer = null;
         var mehmet = await desk.SignInAsync("mehmet");
         answer.SetResult(FakeServer.Json(new DesktopLoginResponse("GIZLI-SON", "GIZLI-BASKA", FakeServer.Person("ayse"))));
         await closing;
