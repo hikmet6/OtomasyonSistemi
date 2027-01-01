@@ -16,11 +16,16 @@ public sealed class DesktopSignOutTests(DesktopApiFactory factory) : IClassFixtu
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    /// <summary>The app sends its sign-out and ends: by the time the server first asks the database about the session, nobody waits for the answer.</summary>
-    [Fact]
-    public async Task A_sign_out_is_carried_out_though_the_app_has_gone_meanwhile()
+    /// <summary>
+    /// The app sends its sign-out and ends: nobody waits for the answer any more when the request arrives, or when the server first asks the
+    /// database about the session.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_sign_out_is_carried_out_though_the_app_has_gone_meanwhile(bool onArrival)
     {
-        var (app, _, user) = await SignedInAsync("cikip.giden");
+        var (app, _, user) = await SignedInAsync(onArrival ? "cikip.hemen.giden" : "cikip.giden");
         using var gone = new CancellationTokenSource();
         using var counter = new CommandCounter(factory, "IdentityModuleDbContext")
         {
@@ -32,6 +37,10 @@ public sealed class DesktopSignOutTests(DesktopApiFactory factory) : IClassFixtu
                 }
             },
         };
+        if (onArrival)
+        {
+            gone.Cancel();
+        }
 
         var status = await SignOutAsync([$"Bearer {app.AccessToken}"], gone.Token);
 
