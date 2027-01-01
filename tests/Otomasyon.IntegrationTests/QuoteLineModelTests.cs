@@ -9,6 +9,7 @@ public sealed class QuoteLineModelTests
 {
     private static readonly QuoteUnit Piece = new(Guid.NewGuid(), "Adet", 1m);
     private static readonly QuoteUnit Box = new(Guid.NewGuid(), "Kutu", 10m);
+    private static readonly QuoteUnit Thousand = new(Guid.NewGuid(), "Koli", 1000m);
     private static readonly QuoteCard Card = new(Guid.NewGuid(), "RLM-1", "6204 2RS", "SKF", true, [Piece, Box], 100m, "USD");
 
     [Fact]
@@ -90,11 +91,177 @@ public sealed class QuoteLineModelTests
 
         line.SetUnit(Box);
         Assert.Equal((1000m, 10m, 900m), (line.ListPrice, line.DiscountPercent, line.NetPrice));
-        Assert.Equal((500m, 40m), (same.ListPrice, text.NetPrice));
+        Assert.Equal((500m, 400m), (same.ListPrice, text.NetPrice)); // free text is counted as the card of its main line
         Assert.Contains("Kutu", none.ErrorOf("productId")!, StringComparison.Ordinal);
 
         line.SetUnit(Piece);
         Assert.Equal((100m, 90m, null), (line.ListPrice, line.NetPrice, none.ErrorOf("productId")));
+        Assert.Equal(40m, text.NetPrice);
+    }
+
+    /// <summary>3,00 at a net of 1,00 is 66,67 %, which alone would give 9,999 for ten.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_net_price_that_leads_is_the_same_money_in_another_unit(bool typed)
+    {
+        var card = Card with { ListPrice = 3m, Units = [Piece, Box, Thousand] };
+        var line = typed ? QuoteLineModel.Of(card, "TRY", 20m) : new QuoteLineModel(Stored(list: 3m, percent: 66.67m, net: 1m));
+        if (typed)
+        {
+            line.SetNetPrice(1m);
+        }
+
+        line.Know(card);
+        line.SetUnit(Box);
+        Assert.Equal((30m, 66.67m, 10m), (line.ListPrice, line.DiscountPercent, line.NetPrice));
+        line.SetUnit(Thousand);
+        Assert.Equal((3000m, 66.67m, 1000m), (line.ListPrice, line.DiscountPercent, line.NetPrice));
+        line.SetUnit(Piece);
+        Assert.Equal((3m, 66.67m, 1m), (line.ListPrice, line.DiscountPercent, line.NetPrice));
+    }
+
+    /// <summary>The numbers alone do not say what was typed: 10 % of 3,3333 is 3,00 too.</summary>
+    [Fact]
+    public void What_was_typed_last_leads()
+    {
+        var line = QuoteLineModel.Of(Card with { ListPrice = 3.3333m }, "TRY", 20m);
+        line.SetNetPrice(3m);
+        line.SetUnit(Box);
+        Assert.Equal((33.333m, 30m), (line.ListPrice, line.NetPrice));
+
+        line.SetUnit(Piece);
+        line.SetDiscount(12.5m);
+        line.SetUnit(Box);
+        Assert.Equal((12.5m, 29.1664m), (line.DiscountPercent, line.NetPrice));
+    }
+
+    [Fact]
+    public void A_typed_price_comes_back_exactly_from_a_smaller_unit()
+    {
+        var three = new QuoteUnit(Guid.NewGuid(), "Üçlü", 3m);
+        var line = QuoteLineModel.Of(Card with { ListPrice = null, Units = [three, Piece] }, "TRY", 20m);
+        line.SetNetPrice(1m);
+        line.SetUnit(Piece);
+        Assert.Equal(0.3333m, line.NetPrice);
+        line.SetUnit(three);
+        Assert.Equal(1m, line.NetPrice);
+    }
+
+    [Fact]
+    public void An_alternative_goes_through_a_unit_its_card_lacks()
+    {
+        var line = QuoteLineModel.Of(Card with { Units = [Piece, Box, Thousand] }, "TRY", 20m);
+        var other = line.AddAlternative(Card with { Id = Guid.NewGuid(), Units = [Piece, Thousand], ListPrice = 2m });
+        line.SetUnit(Box);
+        Assert.NotNull(other.ErrorOf("productId"));
+        line.SetUnit(Thousand);
+        Assert.Equal((2000m, null), (other.ListPrice, other.ErrorOf("productId")));
+    }
+
+    [Fact]
+    public void Prices_that_disagree_go_to_the_new_unit_too()
+    {
+        var line = QuoteLineModel.Of(Card, "TRY", 20m);
+        line.SetNetPrice(120m);
+        line.SetUnit(Box);
+        Assert.Equal((1000m, 1200m), (line.ListPrice, line.NetPrice));
+        Assert.NotNull(line.ErrorOf("netPrice"));
+        line.SetNetPrice(950m);
+        Assert.Equal((5m, null), (line.DiscountPercent, line.PriceProblem));
+    }
+
+    [Fact]
+    public void A_price_nobody_can_work_out_is_said_until_one_is_typed()
+    {
+        var line = new QuoteLineModel(Stored(3m, 0m, 3m) with { Alternatives = [Stored(null, null, 40m) with { ProductId = Guid.NewGuid() }] });
+        line.Know(Card);
+        line.SetUnit(Box);
+        var other = line.Alternatives[0];
+        Assert.Equal(40m, other.NetPrice);
+        Assert.StartsWith("Kart okunamadı", other.PriceWarning, StringComparison.Ordinal);
+        line.SetUnit(Piece);
+        Assert.Null(other.PriceWarning);
+        line.SetUnit(Box);
+        other.SetNetPrice(380m);
+        Assert.Null(other.PriceWarning);
+
+        var free = new QuoteLineModel("TRY", 20m);
+        free.SetNetPrice(5m);
+        free.SetUnit(Piece);
+        Assert.Null(free.PriceWarning); // it was the price per the first unit
+        free.SetUnit(Box);
+        Assert.Equal((5m, "Fiyatı yeni birime göre kontrol edin."), (free.NetPrice, free.PriceWarning));
+    }
+
+    [Theory]
+    [InlineData(null, 120.0)]
+    [InlineData(10.0, 108.0)]
+    public void The_discount_outlives_a_list_price_that_was_mistyped(double? percent, double net)
+    {
+        var line = QuoteLineModel.Of(Card, "TRY", 20m);
+        line.SetDiscount((decimal?)percent);
+        line.SetListPrice(null);
+        line.SetListPrice(120m);
+        Assert.Equal(((decimal?)percent, (decimal)net), (line.DiscountPercent, line.NetPrice));
+
+        line.SetListPrice(null);
+        line.SetNetPrice(60m); // typed since: it stands
+        line.SetListPrice(120m);
+        Assert.Equal((50m, 60m), (line.DiscountPercent, line.NetPrice));
+    }
+
+    [Fact]
+    public void A_card_under_a_line_without_a_unit_brings_its_price_with_the_first_one()
+    {
+        var line = new QuoteLineModel("TRY", 20m) { Description = "Serbest" };
+        var other = line.AddAlternative(Card);
+        Assert.Equal(("TRY", null), (other.Currency, other.ListPrice));
+        line.SetUnit(Box);
+        Assert.Equal(("USD", 1000m, 1000m), (other.Currency, other.ListPrice, other.NetPrice));
+    }
+
+    [Fact]
+    public void The_card_a_line_is_ordered_as_goes_back_until_the_line_has_its_own()
+    {
+        var tied = Guid.NewGuid();
+        var free = Stored(null, null, 5m) with { ProductId = null, OrderProductId = tied, OrderProductCode = "RLM-9" };
+        var line = new QuoteLineModel(free with { Alternatives = [free, free] });
+        line.Alternatives[1].Untie();
+        var form = Form();
+        form.Lines.Add(line);
+        var sent = form.ToRequest(true).Lines![0];
+        Assert.Equal((tied, tied, null), (sent.OrderProductId!.Value, sent.Alternatives![0].OrderProductId!.Value, sent.Alternatives[1].OrderProductId));
+
+        line.Take(Card);
+        sent = form.ToRequest(true).Lines![0];
+        Assert.Equal((Card.Id, null), (sent.ProductId!.Value, sent.OrderProductId));
+    }
+
+    [Fact]
+    public void What_was_said_about_the_quantity_of_a_card_goes_with_the_quantity()
+    {
+        var form = Form();
+        var line = form.Add(Card);
+        var other = line.AddAlternative(Card);
+        form.Place(Refused(("lines[0].alternatives[0].productId", "Ana satırın miktarı bu karta uymuyor.")), []);
+        Assert.NotNull(other.ErrorOf("productId"));
+        line.Quantity = 2m;
+        Assert.Null(other.ErrorOf("productId"));
+    }
+
+    [Fact]
+    public void The_customer_of_the_draft_brings_its_person_back()
+    {
+        var (party, person) = (Guid.NewGuid(), Guid.NewGuid());
+        var revision = new QuoteRevisionInfo(Guid.NewGuid(), 1, new(2027, 1, 1), new(2027, 1, 31), person, "Ali Veli", null, null, null, null, null, true, null, null, null, null, [], [1]);
+        var form = new QuoteDraftModel(new(
+            revision.QuoteId, "TK-1", party, "Çelik", QuoteStatus.Draft, false, null, true, null, null, null, null, null, default, null, revision, [], [], [1]), 20m);
+        var before = form.Party;
+        form.SetParty(null);
+        Assert.Null(form.ContactName);
+        form.SetParty(before);
+        Assert.Equal((person, "Ali Veli", true), (form.ContactId!.Value, form.ContactName, form.ToRequest(true).ShowDiscount));
     }
 
     [Fact]
@@ -111,6 +278,8 @@ public sealed class QuoteLineModelTests
         QuoteDraftModel.Move(form.Lines, second, -1);
 
         Assert.Equal(["Satır 1: Kod yanlış.", "Satır çok."], rest); // the code of a card has no box
+        Assert.Equal(["Konu"], form.WrongHead);
+        Assert.Equal("Satır 3 (alternatif)", QuoteLinePath.Read("lines[2].alternatives[0].code")!.Name);
         Assert.Equal(("Miktar yanlış.", "Fiyat yanlış.", "Konu uzun."), (form.Lines[0].ErrorOf("quantity"), other.ErrorOf("netPrice"), form.ErrorOf("subject")));
         Assert.Equal(["Satır 1", "Satır 2 (alternatif)"], form.WrongLines);
 

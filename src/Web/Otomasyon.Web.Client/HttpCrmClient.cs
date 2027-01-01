@@ -82,4 +82,7 @@ internal sealed class HttpCrmClient(HttpClient http) : ICrmClient
 
     public Task<ApiResult<ExcelFile>> GetSampleQuotePdfAsync(SaveQuoteSettingsRequest request) =>
         api.FileAsync("api/quotes/settings/sample", JsonContent.Create(request), "ornek-teklif.pdf");
+
+    public Task<ApiResult<QuoteRevisionInfo>> GetQuoteRevisionAsync(Guid quoteId, int no) =>
+        api.GetAsync<QuoteRevisionInfo>($"api/quotes/{quoteId}/revisions/{no}", notFound: "Revizyon bulunamadı.");
 }

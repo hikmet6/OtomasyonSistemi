@@ -167,10 +167,10 @@ public sealed class GeneralRateScreenTests
             .Select(f => (f.Name, f.Text, Boxes: Regex.Matches(f.Text, "<NumberBox .*?/>", RegexOptions.Singleline).Count(box => IsRate(box.Value)))).ToList();
         string[] Names(Func<(string Name, string Text, int Boxes), bool> which) => [.. files.Where(which).Select(f => f.Name).Order(StringComparer.Ordinal)];
 
-        Assert.Equal(7, files.Sum(f => f.Boxes)); // a new one is looked at here
+        Assert.Equal(9, files.Sum(f => f.Boxes)); // a new one is looked at here
         Assert.Equal(["GeneralRatesPage.razor"], Names(f => f.Boxes != Regex.Count(f.Text, "<RateSuggestion ")));
         Assert.Equal(["SalePriceDialog.razor", "SlipRatesDialog.razor"], Names(f => f.Text.Contains(" Prefills=", StringComparison.Ordinal)));
-        Assert.Equal(["GeneralRatesPage.razor", "SlipRatesDialog.razor"], Names(f => f.Boxes != Regex.Count(f.Text, "<CurrencySelect "))); // they ask for each currency
+        Assert.Equal(["GeneralRatesPage.razor", "QuoteEditorPage.razor", "SlipRatesDialog.razor"], Names(f => f.Boxes != Regex.Count(f.Text, "<CurrencySelect "))); // they ask for each currency
         Assert.Equal(["CurrencySelect.razor"], Names(f => Regex.IsMatch(f.Text, "<MudSelect [^\n]*Label=\"Para birimi\"")));
 
         static bool IsRate(string box) => Regex.IsMatch(box, "Label=\"[^\n]*\\b[Kk]ur(u|\\b)|Value=\"([A-Za-z.]*\\.)?[Rr]ate\"");

@@ -76,4 +76,7 @@ public interface ICrmClient
 
     /// <summary>An invented quote with these settings as a PDF; nothing is saved.</summary>
     Task<ApiResult<ExcelFile>> GetSampleQuotePdfAsync(SaveQuoteSettingsRequest request);
+
+    /// <summary>One revision of a quote by its number, to read an old one.</summary>
+    Task<ApiResult<QuoteRevisionInfo>> GetQuoteRevisionAsync(Guid quoteId, int no);
 }

@@ -13,12 +13,21 @@
             <span class="doc-code">@Offer.Code</span>
             @if (Offer.CardIsPassive)
             {
-                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined" Class="quote-passive" title="Bu stok kartı pasif; teklife yazılabilir.">Pasif</MudChip>
+                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined" title="Bu stok kartı pasif; teklife yazılabilir.">Pasif</MudChip>
             }
             @if (Offer.ErrorOf("productId") is { } refused)
             {
-                <MudText Typo="Typo.caption" Color="Color.Error" Class="quote-card-error">@refused</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@refused</MudText>
             }
+        }
+        @if (Offer.OrderProductId is not null)
+        {
+            <MudText Typo="Typo.caption" Class="d-block">Sipariş kartı: <span class="doc-code">@(Offer.OrderProductCode ?? "—")</span></MudText>
+            @if (Offer.ErrorOf("orderProductId") is { } wrongCard)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@wrongCard</MudText>
+            }
+            <MudButton Variant="Variant.Text" Size="Size.Small" Class="touch-target" OnClick="() => SetAsync(Offer.Untie)">Kart bağını kaldır</MudButton>
         }
     </div>
     <div class="quote-text">
@@ -71,8 +80,12 @@
     </div>
     <div class="quote-net">
         <NumberBox Value="Offer.NetPrice" ValueChanged="price => SetAsync(() => Offer.SetNetPrice(price))" Label="Net fiyat" Min="0" HideSpinButtons="true" Format="@PriceFormat" ShrinkLabel="true"
-                   Variant="Variant.Outlined" Margin="Margin.Dense"
+                   AutoFocus="FocusPrice" Variant="Variant.Outlined" Margin="Margin.Dense"
                    Error="@Wrong("netPrice")" ErrorText="@Offer.ErrorOf("netPrice")" Validation="@FieldMessage.Keep(() => Offer.ErrorOf("netPrice"))" />
+        @if (Offer.PriceWarning is { } warning)
+        {
+            <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block">@warning</MudText>
+        }
     </div>
     <div class="quote-currency">
         <MudSelect T="string" Value="Offer.Currency" ValueChanged="code => SetAsync(() => Offer.Currency = code!)" Label="Döviz" ShrinkLabel="true" Variant="Variant.Outlined" Margin="Margin.Dense"
@@ -105,7 +118,8 @@
 </div>
 
 @code {
-    private const string PriceFormat = "0.00##";
+    /// <summary>Two places more than a price may have: a fifth one typed is seen beside the message that refuses it.</summary>
+    private const string PriceFormat = "0.00####";
 
     [Parameter, EditorRequired]
     public QuoteLineModel Line { get; set; } = null!;
@@ -130,8 +144,18 @@
     [Parameter]
     public bool Focus { get; set; }
 
+    /// <summary>The user came to write the net price that is missing here.</summary>
+    [Parameter]
+    public bool FocusPrice { get; set; }
+
+    /// <summary>Only another line changed: this row is not drawn again, which a quote of 200 lines would feel at every box.</summary>
+    [Parameter]
+    public bool Still { get; set; }
+
     [Parameter]
     public RenderFragment? Menu { get; set; }
+
+    private bool drawn;
 
     private bool IsMain => ReferenceEquals(Offer, Line);
 
@@ -143,6 +167,18 @@
             var units = Line.ProductId is null ? Units : Line.Card?.Units ?? [];
             return Line.UnitId is { } chosen && units.All(u => u.Id != chosen) ? units.Append(new QuoteUnit(chosen, Line.UnitName ?? string.Empty, 1m)) : units;
         }
+    }
+
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        if (drawn && parameters.GetValueOrDefault<bool>(nameof(Still)))
+        {
+            parameters.SetParameterProperties(this);
+            return Task.CompletedTask;
+        }
+
+        drawn = true;
+        return base.SetParametersAsync(parameters);
     }
 
     private bool Wrong(string field) => Offer.ErrorOf(field) is not null;
