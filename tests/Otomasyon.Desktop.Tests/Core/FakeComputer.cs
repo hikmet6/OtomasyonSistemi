@@ -11,9 +11,20 @@ internal sealed class FakeComputer : IDeviceTokenStore
 
     public bool CannotWrite { get; set; }
 
-    public string? Read() => CannotRead ? throw new IOException("okunamadı") : Token;
+    /// <summary>Those it was read and written on.</summary>
+    public List<int> Threads { get; } = [];
 
-    public void Write(string token) => Token = CannotWrite ? throw new IOException("yazılamadı") : token;
+    public string? Read()
+    {
+        Threads.Add(Environment.CurrentManagedThreadId);
+        return CannotRead ? throw new IOException("okunamadı") : Token;
+    }
+
+    public void Write(string token)
+    {
+        Threads.Add(Environment.CurrentManagedThreadId);
+        Token = CannotWrite ? throw new IOException("yazılamadı") : token;
+    }
 
     public void Forget() => Token = CannotWrite ? throw new IOException("silinemedi") : null;
 }

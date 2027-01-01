@@ -63,9 +63,21 @@ public sealed class DesktopSignIn
 
         using var http = new HttpClient(pool.CreateHandler());
         using var limit = new CancellationTokenSource(Limit, clock);
+        string? known;
         try
         {
-            var request = new DesktopLoginRequest(userName, password, ReadComputer());
+            known = await Task.Run(computer.Read);
+        }
+        catch (Exception exception)
+        {
+            // Asked without it, the server would take this computer for a new one and give it a token in the place of the one that is approved.
+            logger.LogWarning(exception, "The token of this computer cannot be read just now; the server is not asked.");
+            return SignInResult.ComputerNotRead();
+        }
+
+        try
+        {
+            var request = new DesktopLoginRequest(userName, password, known);
             using var answer = await http.PostAsJsonAsync(new Uri(server, "api/auth/desktop/login"), request, limit.Token);
             return await ReadAsync(answer, server);
         }
@@ -86,7 +98,7 @@ public sealed class DesktopSignIn
     {
         var body = await ReadBodyAsync(answer);
         // Whatever the server says of the person, it says too what it knows this computer by.
-        var kept = body?.DeviceToken is not { Length: > 0 } token || WriteComputer(token);
+        var kept = body?.DeviceToken is not { Length: > 0 } token || await WriteComputerAsync(token);
         var outcome = await LoginAnswer.OutcomeAsync(answer);
         if (outcome != LoginOutcome.Succeeded)
         {
@@ -116,24 +128,11 @@ public sealed class DesktopSignIn
         }
     }
 
-    private string? ReadComputer()
+    private async Task<bool> WriteComputerAsync(string token)
     {
         try
         {
-            return computer.Read();
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning(exception, "The token of this computer cannot be read; the server will take it for a new one.");
-            return null;
-        }
-    }
-
-    private bool WriteComputer(string token)
-    {
-        try
-        {
-            computer.Write(token);
+            await Task.Run(() => computer.Write(token));
             return true;
         }
         catch (Exception exception)

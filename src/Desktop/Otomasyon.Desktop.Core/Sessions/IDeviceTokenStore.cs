@@ -6,7 +6,9 @@ namespace Otomasyon.Desktop.Core.Sessions;
 /// </summary>
 public interface IDeviceTokenStore
 {
-    /// <summary>Null when there is none.</summary>
+    /// <summary>
+    /// Null when there is none, or none that is worth anything. Throws when there is one that cannot be read just now. May take a moment, as writing may.
+    /// </summary>
     string? Read();
 
     void Write(string token);

@@ -29,6 +29,8 @@ public static class DesktopTexts
 
     public const string Busy = "Önceki giriş denemesi sürüyor. Cevabını bekleyin.";
 
+    public const string ComputerNotRead = "Bu bilgisayarın kaydı şu anda okunamıyor. Biraz sonra yeniden deneyin; olmazsa bilgisayarı yeniden başlatın.";
+
     /// <summary>Beside the outcome of a sign-in, whatever it is.</summary>
     public const string ComputerNotKept = "Bu bilgisayarın kaydı diske yazılamadı. Bir sonraki girişte yeniden yönetici onayı gerekebilir.";
 }
