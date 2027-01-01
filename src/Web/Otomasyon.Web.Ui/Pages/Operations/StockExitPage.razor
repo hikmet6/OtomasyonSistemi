@@ -74,10 +74,9 @@ else
             @if (tab == ExitTab.Reserve)
             {
                 <MudItem xs="12" sm="6" md="4" lg="3">
-                    <MudDatePicker @bind-Date="expiresAt" Label="Ayırma süresi (son gün)" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true"
-                                   MinDate="ReservationDates.Picker(Today)" MaxDate="ReservationDates.Picker(ReservationDates.LatestOpen(Today, canExtend))"
-                                   Variant="Variant.Outlined" Margin="Margin.Dense"
-                                   Error="@(OperationTexts.FieldError(failure, "expiresAt") is not null)" ErrorText="@OperationTexts.FieldError(failure, "expiresAt")" />
+                    <DayBox @bind-Date="expiresAt" Label="Ayırma süresi (son gün)"
+                            MinDate="ReservationDates.Picker(Today)" MaxDate="ReservationDates.Picker(ReservationDates.LatestOpen(Today, canExtend))"
+                            Refused="@OperationTexts.FieldError(failure, "expiresAt")" />
                 </MudItem>
             }
             @if (tab == ExitTab.Sale)
@@ -173,6 +172,9 @@ else
 
     /// <summary>Today as the server counts it, in Istanbul (review 11 fix round, R5).</summary>
     private static DateOnly Today => ReservationDates.Today(DateTimeOffset.UtcNow);
+
+    private static DateTime DefaultLastDay => ReservationDates.Picker(ReservationDates.DefaultOpen(Today));
+
     private string? note;
     private string? receivedBy;
     private List<OperationLineModel> lines = [];
@@ -243,6 +245,12 @@ else
     /// <summary>An unsaved form goes along to the other tab; one that was saved does not come back to be written again (T2-04, P-1).</summary>
     private async Task TabChangedAsync(int index)
     {
+        if (tab == ExitTab.Reserve && !Held)
+        {
+            // An unread text goes with its box: back on this tab, the day the server would write stands there, not nothing.
+            expiresAt ??= DefaultLastDay;
+        }
+
         tab = tabs[index];
         if (saved is not null)
         {
@@ -385,7 +393,7 @@ else
         reasonId = null;
         note = null;
         receivedBy = null;
-        expiresAt = ReservationDates.Picker(ReservationDates.DefaultOpen(Today));
+        expiresAt = DefaultLastDay;
         failure = null;
         saved = null;
         reservationId = null;

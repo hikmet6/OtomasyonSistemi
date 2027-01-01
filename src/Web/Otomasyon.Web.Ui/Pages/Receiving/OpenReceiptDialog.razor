@@ -1,4 +1,5 @@
 @inject IReceiptsClient Receipts
+@inject UnreadNumbers Unread
 
 @* Yeni mal kabul (T2-01, K1): the location, the supplier, the arrival day (today when left empty) and the supplier's
    document number. Nothing moves yet: the lines are counted on the receipt's page and the stock is posted by the control. *@
@@ -18,10 +19,8 @@
                 <PartyPicker Role="@PartyRoles.Supplier" Label="Tedarikçi" @bind-Value="supplier" Error="@Field("supplierId")" />
             </MudItem>
             <MudItem xs="12" sm="6">
-                <MudDatePicker @bind-Date="arrival" Label="Geliş tarihi" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
-                               MaxDate="ReservationDates.Picker(ReservationDates.Today(DateTimeOffset.UtcNow))"
-                               HelperText="Boş bırakılırsa bugün" Variant="Variant.Outlined" Margin="Margin.Dense"
-                               Error="@(Field("arrivalDate") is not null)" ErrorText="@Field("arrivalDate")" />
+                <DayBox @bind-Date="arrival" Label="Geliş tarihi" HelperText="Boş bırakılırsa bugün"
+                        MaxDate="ReservationDates.Picker(ReservationDates.Today(DateTimeOffset.UtcNow))" Refused="@Field("arrivalDate")" />
             </MudItem>
             <MudItem xs="12" sm="6">
                 <MudTextField T="string" @bind-Value="externalNo" Label="İrsaliye / fatura no" MaxLength="ReceiptLimits.ExternalNoLength"
@@ -71,6 +70,11 @@
 
     private async Task SendAsync()
     {
+        if (await Unread.StopAsync(MudDialog))
+        {
+            return;
+        }
+
         if (busy || branchId is not { } branch)
         {
             return;
