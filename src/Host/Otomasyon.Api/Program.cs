@@ -85,6 +85,8 @@ api.MapLiveHub();
 // An unknown API route is a real 404 for API callers, never the client shell.
 app.MapFallback("/api/{**path}", () => Results.NotFound());
 
+app.MapDesktopPackage();
+
 // Every other route belongs to the Blazor client's router. The page names the files of its version, so it is asked for again each time.
 app.MapFallbackToFile("index.html", new StaticFileOptions
 {
