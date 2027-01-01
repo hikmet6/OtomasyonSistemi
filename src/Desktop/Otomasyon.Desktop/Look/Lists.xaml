@@ -48,11 +48,11 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBox">
-                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4">
+                    <look:SharpBorder Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4">
                         <ScrollViewer Margin="{TemplateBinding Padding}" Focusable="False">
                             <ItemsPresenter />
                         </ScrollViewer>
-                    </Border>
+                    </look:SharpBorder>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -63,7 +63,7 @@
         <Setter Property="Control.Template">
             <Setter.Value>
                 <ControlTemplate>
-                    <Border Height="26" VerticalAlignment="Top" BorderBrush="{StaticResource AccentBrush}" BorderThickness="2" CornerRadius="4" />
+                    <look:SharpBorder Height="26" VerticalAlignment="Top" BorderBrush="{StaticResource AccentBrush}" BorderThickness="2" CornerRadius="4" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

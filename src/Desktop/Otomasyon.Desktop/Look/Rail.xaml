@@ -22,9 +22,9 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="look:Badge">
-                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10">
+                    <look:SharpBorder Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10">
                         <TextBlock Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{TemplateBinding Text}" />
-                    </Border>
+                    </look:SharpBorder>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

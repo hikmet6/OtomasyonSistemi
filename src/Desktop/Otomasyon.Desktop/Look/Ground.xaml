@@ -7,7 +7,7 @@
     </ResourceDictionary.MergedDictionaries>
 
     <!-- In the templates of the look the room around a part is its Margin and never the Padding of a Border: only margins are put onto whole pixels by
-         WPF, and after a padding of half a pixel it cuts a hair off what stands in it. -->
+         WPF, and after a padding of half a pixel it cuts a hair off what stands in it. What has a line is a SharpBorder. -->
 
     <!-- What everything of ours stands on: the style of a window. What is in it inherits the letters and the whole pixels. -->
     <Style x:Key="Ground" TargetType="Control">
@@ -26,7 +26,7 @@
     </Style>
 
     <!-- A sheet of its own above the window. Its letters are as sharp as the window's only because it says that nothing shines through. -->
-    <Style x:Key="Sheet" TargetType="Border">
+    <Style x:Key="Sheet" TargetType="look:SharpBorder">
         <Setter Property="Background" Value="{StaticResource WhiteBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource EdgeBrush}" />
         <Setter Property="BorderThickness" Value="1" />
@@ -39,7 +39,7 @@
         <Setter Property="Control.Template">
             <Setter.Value>
                 <ControlTemplate>
-                    <Border Margin="-3" BorderBrush="{StaticResource AccentBrush}" BorderThickness="2" CornerRadius="6" />
+                    <look:SharpBorder Margin="-3" BorderBrush="{StaticResource AccentBrush}" BorderThickness="2" CornerRadius="6" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -49,7 +49,7 @@
         <Setter Property="Control.Template">
             <Setter.Value>
                 <ControlTemplate>
-                    <Border BorderBrush="{StaticResource AccentBrush}" BorderThickness="2" CornerRadius="4" />
+                    <look:SharpBorder BorderBrush="{StaticResource AccentBrush}" BorderThickness="2" CornerRadius="4" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -59,7 +59,7 @@
         <Setter Property="Control.Template">
             <Setter.Value>
                 <ControlTemplate>
-                    <Border BorderBrush="{StaticResource WhiteBrush}" BorderThickness="2" CornerRadius="4" />
+                    <look:SharpBorder BorderBrush="{StaticResource WhiteBrush}" BorderThickness="2" CornerRadius="4" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

@@ -7,10 +7,10 @@
     </ResourceDictionary.MergedDictionaries>
 
     <ControlTemplate x:Key="ButtonShape" TargetType="ButtonBase">
-        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4">
+        <look:SharpBorder Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4">
             <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                               RecognizesAccessKey="True" />
-        </Border>
+        </look:SharpBorder>
     </ControlTemplate>
 
     <!-- The content of a button that is only an icon is the icon's text, and its tooltip is its name: a screen reader would read the drawing aloud. -->

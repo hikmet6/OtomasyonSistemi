@@ -44,27 +44,9 @@ public sealed partial class ColoursTests
     }
 
     [Fact]
-    public void No_file_of_the_look_but_one_names_a_colour()
-    {
-        var files = Directory.GetFiles(LookFolder(), "*.*", SearchOption.AllDirectories);
-
-        Assert.Equal(["Colours.xaml"], files.Where(file => Colour().IsMatch(File.ReadAllText(file))).Select(Path.GetFileName));
-    }
+    public void No_file_of_the_look_but_one_names_a_colour() => Assert.Equal(["Colours.xaml"], LookFiles.With(Colour()));
 
     /// <summary>A number, one of the colours .NET and Windows have names for, or such a name as the value in a XAML file.</summary>
     [GeneratedRegex("""#[0-9A-Fa-f]{6}\b|\b(Colors|Brushes|SystemColors)\b|Color\.From|(Brush|Background|Foreground|Fill|Stroke|Color)"?( Value)?="(?!Transparent|\{)[A-Za-z]""")]
     private static partial Regex Colour();
-
-    private static string LookFolder()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-        {
-            if (File.Exists(Path.Combine(folder.FullName, "Otomasyon.slnx")))
-            {
-                return Path.Combine(folder.FullName, "src", "Desktop", "Otomasyon.Desktop", "Look");
-            }
-        }
-
-        throw new InvalidOperationException("The repository (Otomasyon.slnx) was not found above the test's folder.");
-    }
 }

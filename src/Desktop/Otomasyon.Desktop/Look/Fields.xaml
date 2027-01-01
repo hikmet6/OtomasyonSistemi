@@ -9,7 +9,7 @@
     <!-- A box to type in, with or without an icon in front (Field.Icon) and a hint while it is empty (Field.Hint). -->
     <ControlTemplate x:Key="FieldShape" TargetType="Control">
         <Grid>
-            <Border x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4" />
+            <look:SharpBorder x:Name="Frame" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4" />
             <DockPanel>
                 <look:MaterialIcon x:Name="Icon" DockPanel.Dock="Left" Width="18" Margin="8,0,-2,0" Foreground="{StaticResource QuietTextBrush}"
                                    Icon="{TemplateBinding look:Field.Icon}" />
@@ -23,7 +23,7 @@
                 </Grid>
             </DockPanel>
             <!-- Over the edge and not in its place: a thicker edge would push the text. -->
-            <Border x:Name="Focus" BorderBrush="{StaticResource AccentBrush}" BorderThickness="2" CornerRadius="4" IsHitTestVisible="False" Visibility="Collapsed" />
+            <look:SharpBorder x:Name="Focus" BorderBrush="{StaticResource AccentBrush}" BorderThickness="2" CornerRadius="4" IsHitTestVisible="False" Visibility="Collapsed" />
         </Grid>
         <ControlTemplate.Triggers>
             <Trigger Property="look:Field.Icon" Value="{x:Null}">

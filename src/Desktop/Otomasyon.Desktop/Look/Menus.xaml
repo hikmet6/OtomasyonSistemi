@@ -15,11 +15,11 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
-                    <Border MinWidth="180" Style="{StaticResource Sheet}">
+                    <look:SharpBorder MinWidth="180" Style="{StaticResource Sheet}">
                         <ScrollViewer Margin="3" Focusable="False" VerticalScrollBarVisibility="Auto">
                             <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
                         </ScrollViewer>
-                    </Border>
+                    </look:SharpBorder>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -45,11 +45,11 @@
                             </DockPanel>
                             <Popup x:Name="PART_Popup" AllowsTransparency="True" Focusable="False" HorizontalOffset="3" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
                                    Placement="Right" PopupAnimation="None" VerticalOffset="-4">
-                                <Border MinWidth="160" Style="{StaticResource Sheet}">
+                                <look:SharpBorder MinWidth="160" Style="{StaticResource Sheet}">
                                     <ScrollViewer Margin="3" Focusable="False" VerticalScrollBarVisibility="Auto">
                                         <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
                                     </ScrollViewer>
-                                </Border>
+                                </look:SharpBorder>
                             </Popup>
                         </Grid>
                     </Border>
@@ -92,7 +92,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToolTip">
-                    <Border Style="{StaticResource Sheet}">
+                    <look:SharpBorder Style="{StaticResource Sheet}">
                         <ContentPresenter Margin="8,4">
                             <ContentPresenter.Resources>
                                 <Style TargetType="TextBlock">
@@ -100,7 +100,7 @@
                                 </Style>
                             </ContentPresenter.Resources>
                         </ContentPresenter>
-                    </Border>
+                    </look:SharpBorder>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

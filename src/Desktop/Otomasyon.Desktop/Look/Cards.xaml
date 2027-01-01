@@ -38,14 +38,14 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="look:Card">
-                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6">
+                    <look:SharpBorder Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6">
                         <StackPanel Margin="24,20,24,24">
                             <ContentPresenter x:Name="Title" Content="{TemplateBinding Title}" Style="{StaticResource TitlePlace}" />
                             <ContentPresenter x:Name="Text" Margin="0,8,0,0" Content="{TemplateBinding Text}" Style="{StaticResource TextPlace}" />
                             <ContentPresenter x:Name="More" Margin="0,16,0,0" />
                             <ContentPresenter x:Name="Buttons" Margin="0,20,0,0" Content="{TemplateBinding Buttons}" />
                         </StackPanel>
-                    </Border>
+                    </look:SharpBorder>
                     <ControlTemplate.Triggers>
                         <Trigger Property="Title" Value="{x:Null}">
                             <Setter TargetName="Title" Property="Visibility" Value="Collapsed" />
@@ -87,9 +87,9 @@
                                     <ContentPresenter x:Name="Text" Content="{TemplateBinding Text}" Style="{StaticResource TextPlace}" />
                                     <ContentPresenter x:Name="More" Margin="0,12,0,0" />
                                 </StackPanel>
-                                <Border x:Name="Foot" Grid.Row="1" Background="{StaticResource PageBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0">
+                                <look:SharpBorder x:Name="Foot" Grid.Row="1" Background="{StaticResource PageBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0">
                                     <ContentPresenter Margin="20,12" Content="{TemplateBinding Buttons}" />
-                                </Border>
+                                </look:SharpBorder>
                             </Grid>
                         </AdornerDecorator>
                     </Border>

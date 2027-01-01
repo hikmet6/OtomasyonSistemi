@@ -4,8 +4,30 @@ using System.Windows.Media;
 
 namespace Otomasyon.Desktop.Tests.Look;
 
+/// <summary>What the ground of a window gives to everything in it: letters that fit the screen, and edges on whole pixels.</summary>
 public sealed class SharpTextTests
 {
+    /// <summary>From above to below through a box, beside what is written in it: nothing, its edge, its ground, and no colour between them.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    [InlineData(2)]
+    public async Task An_edge_has_one_colour_on_every_screen(double scale)
+    {
+        var (seen, expected) = await LookThread.RunAsync(() =>
+        {
+            var box = new TextBox { Margin = new Thickness(5) };
+            var picture = Picture.Of(new ContentControl { Resources = Themed.Theme, Style = (Style)Themed.Theme["Ground"], Content = box, Background = null }, new Size(100, 40), scale);
+            return (
+                Enumerable.Range(0, picture.Height).Select(y => picture[picture.Width / 2, y]).Distinct().ToList(),
+                new[] { default, Themed.Colour("EdgeBrush"), Themed.Colour("WhiteBrush") });
+        });
+
+        Assert.Equal(expected, seen);
+    }
+
     [Theory]
     [InlineData(1, TextFormattingMode.Display)]
     [InlineData(1.25, TextFormattingMode.Ideal)]

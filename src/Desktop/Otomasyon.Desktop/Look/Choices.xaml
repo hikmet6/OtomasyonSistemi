@@ -19,11 +19,11 @@
                 <ControlTemplate TargetType="CheckBox">
                     <!-- The whole row answers to the mouse, the gap between box and word too. -->
                     <DockPanel Background="Transparent">
-                        <Border x:Name="Box" DockPanel.Dock="Left" Width="16" Height="16" VerticalAlignment="Center" Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="3">
+                        <look:SharpBorder x:Name="Box" DockPanel.Dock="Left" Width="16" Height="16" VerticalAlignment="Center" Background="{TemplateBinding Background}"
+                                          BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="3">
                             <look:MaterialIcon x:Name="Mark" Margin="-1" Foreground="{StaticResource WhiteBrush}" Icon="{x:Static icons:Icons+Material+Filled.Check}"
                                                Visibility="Collapsed" />
-                        </Border>
+                        </look:SharpBorder>
                         <ContentPresenter Margin="7,0,4,0" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True" />
                     </DockPanel>
                     <ControlTemplate.Triggers>
@@ -126,7 +126,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ComboBox">
                     <Grid>
-                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4" />
+                        <look:SharpBorder Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="4" />
                         <DockPanel>
                             <look:MaterialIcon DockPanel.Dock="Right" Width="18" Margin="0,0,6,0" Icon="{x:Static icons:Icons+Material+Filled.ExpandMore}" />
                             <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" Content="{TemplateBinding SelectionBoxItem}"
@@ -137,11 +137,11 @@
                                       Template="{StaticResource ChoiceOpener}" />
                         <Popup x:Name="PART_Popup" AllowsTransparency="True" Focusable="False" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" PopupAnimation="None"
                                VerticalOffset="2">
-                            <Border MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}" Style="{StaticResource Sheet}">
+                            <look:SharpBorder MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}" Style="{StaticResource Sheet}">
                                 <ScrollViewer Margin="3" Focusable="False">
                                     <ItemsPresenter />
                                 </ScrollViewer>
-                            </Border>
+                            </look:SharpBorder>
                         </Popup>
                     </Grid>
                 </ControlTemplate>
