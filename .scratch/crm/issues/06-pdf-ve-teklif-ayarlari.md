@@ -22,3 +22,8 @@ Blocked by: 05, 13
 - [ ] PNG/JPEG olmayan, 1 MB'ı ya da kenarda 3000 pikseli aşan logo reddedilir.
 - [ ] Firma unvanı boşken gönderme uyarır ama engellemez.
 - [ ] Açma ve indirme `Otomasyon.Web.Ui` içindeki tek arayüzden geçer.
+
+## Notlar
+
+- Linux ölçütü açık: Ubuntu 24.04'te `dotnet test --project tests/Otomasyon.Modules.Crm.Tests` bir kez çalıştırılır (veritabanı istemez, işletim sistemi koşulu yoktur) ve bir PDF'e gözle bakılır.
+- "PDF aç" sekmesinden kaydedilirse tarayıcı rastgele ad önerebilir (`blob:` adresi); doğru adla kaydeden düğme yanındaki "PDF indir"dir. Kabul edildi.
