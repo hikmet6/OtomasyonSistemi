@@ -32,13 +32,13 @@
         <div class="page-failed" role="alert">
             <strong>@PageTexts.Failed</strong>
             <span>@PageTexts.TypedIsLost</span>
-            <button type="button" @onclick="() => navigation.Refresh(forceReload: true)">@PageTexts.OpenAnew</button>
+            <button type="button" @onclick="() => navigation!.Refresh(forceReload: true)">@PageTexts.OpenAnew</button>
         </div>
     </ErrorContent>
 </PageBoundary>
 
 @code {
-    private NavigationManager navigation = default!;
+    private NavigationManager? navigation;
     private UnsavedChanges unsaved = default!;
     private IDisposable? asking;
     private bool movedByTab;
@@ -85,7 +85,7 @@
         movedByTab = true;
         try
         {
-            navigation.NavigateTo(address);
+            navigation!.NavigateTo(address);
         }
         finally
         {
@@ -96,7 +96,7 @@
     private ValueTask AskTab(LocationChangingContext move)
     {
         // Absolute from a link, as it was written from code.
-        var link = PageLink.Of(navigation.ToAbsoluteUri(move.TargetLocation).AbsoluteUri);
+        var link = PageLink.Of(navigation!.ToAbsoluteUri(move.TargetLocation).AbsoluteUri);
         if (link.Target == LinkTarget.App && !movedByTab && !Frame.Follow(link.Address))
         {
             move.PreventNavigation();
@@ -122,6 +122,10 @@
     public void Dispose()
     {
         asking?.Dispose();
-        navigation.LocationChanged -= TellTab;
+        // None where the tab refused the page, closed in the middle of its start.
+        if (navigation is not null)
+        {
+            navigation.LocationChanged -= TellTab;
+        }
     }
 }

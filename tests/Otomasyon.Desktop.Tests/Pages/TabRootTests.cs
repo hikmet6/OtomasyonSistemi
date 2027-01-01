@@ -186,6 +186,19 @@ public sealed class TabRootTests
         Assert.False(await frame.Page.MayLeaveAsync());
     }
 
+    /// <summary>What was wrong is heard, and not a second fault of our own that covers it.</summary>
+    [Fact]
+    public async Task A_page_its_tab_does_not_take_ends_without_a_fault_of_its_own()
+    {
+        var screen = PageStage.At("/gorevler");
+        var thrown = new ObjectDisposedException("the tab");
+
+        var heard = await Record.ExceptionAsync(() => ShowAsync(screen, new StageFrame { OnAttach = () => throw thrown }));
+
+        Assert.Same(thrown, heard?.GetBaseException());
+        await screen.DisposeAsync();
+    }
+
     /// <summary>A session ends after hours, and the window signs the same person in again. What was typed on the page must still be there.</summary>
     [Fact]
     public async Task Another_sign_in_leaves_the_page_as_it_is_while_the_person_may_see_it()
