@@ -1,0 +1,68 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:look="clr-namespace:Otomasyon.Desktop.Look">
+
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Colours.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
+    <!-- In the templates of the look the room around a part is its Margin and never the Padding of a Border: only margins are put onto whole pixels by
+         WPF, and after a padding of half a pixel it cuts a hair off what stands in it. What has a line is a SharpBorder. -->
+
+    <!-- What everything of ours stands on: the style of a window. What is in it inherits the letters and the whole pixels. -->
+    <Style x:Key="Ground" TargetType="Control">
+        <Setter Property="Background" Value="{StaticResource PageBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="UseLayoutRounding" Value="True" />
+        <Setter Property="look:SharpText.IsOn" Value="True" />
+    </Style>
+
+    <!-- The smaller text beside or below something: a label, a time, a note. -->
+    <Style x:Key="QuietText" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource QuietTextBrush}" />
+        <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <!-- A sheet of its own above the window. Its letters are as sharp as the window's only because it says that nothing shines through. -->
+    <Style x:Key="Sheet" TargetType="look:SharpBorder">
+        <Setter Property="Background" Value="{StaticResource WhiteBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource EdgeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="RenderOptions.ClearTypeHint" Value="Enabled" />
+    </Style>
+
+    <!-- Where the keyboard is; WPF shows these only to who came with the keyboard. Around a button, and within a row, where there is no room around. -->
+    <Style x:Key="FocusAround">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <look:SharpBorder Margin="-3" BorderBrush="{StaticResource AccentBrush}" BorderThickness="2" CornerRadius="6" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="FocusWithin">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <look:SharpBorder BorderBrush="{StaticResource AccentBrush}" BorderThickness="2" CornerRadius="4" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="FocusOnNavy">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <look:SharpBorder BorderBrush="{StaticResource WhiteBrush}" BorderThickness="2" CornerRadius="4" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+</ResourceDictionary>

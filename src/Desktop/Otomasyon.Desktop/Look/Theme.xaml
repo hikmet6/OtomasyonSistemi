@@ -1,0 +1,18 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+
+    <!-- The one way into the look: to be merged by the program, so that every window of it has it. -->
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Ground.xaml" />
+        <ResourceDictionary Source="Buttons.xaml" />
+        <ResourceDictionary Source="Fields.xaml" />
+        <ResourceDictionary Source="Choices.xaml" />
+        <ResourceDictionary Source="Lists.xaml" />
+        <ResourceDictionary Source="Scrolling.xaml" />
+        <ResourceDictionary Source="Menus.xaml" />
+        <ResourceDictionary Source="Progress.xaml" />
+        <ResourceDictionary Source="Rail.xaml" />
+        <ResourceDictionary Source="Tabs.xaml" />
+        <ResourceDictionary Source="Cards.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
+</ResourceDictionary>

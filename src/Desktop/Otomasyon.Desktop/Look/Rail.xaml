@@ -1,0 +1,83 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:look="clr-namespace:Otomasyon.Desktop.Look">
+
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Ground.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
+    <Style TargetType="look:Badge">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="Height" Value="20" />
+        <Setter Property="MinWidth" Value="20" />
+        <Setter Property="Padding" Value="3,0" />
+        <!-- In the colour of the ground it stands on, so that the lines of the icon below it end before the pill begins. Two pixels at 100 %, and never
+             so many that the number is cut. -->
+        <Setter Property="BorderThickness" Value="1.5" />
+        <Setter Property="Background" Value="{StaticResource WarningOnNavyBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="look:Badge">
+                    <look:SharpBorder Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10">
+                        <TextBlock Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{TemplateBinding Text}" />
+                    </look:SharpBorder>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="Text" Value="{x:Null}">
+                <Setter Property="Visibility" Value="Collapsed" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style TargetType="look:RailButton">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusOnNavy}" />
+        <Setter Property="Width" Value="64" />
+        <Setter Property="Height" Value="56" />
+        <Setter Property="Background" Value="{StaticResource NavyBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource QuietTextOnNavyBrush}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="look:RailButton">
+                    <Grid Background="{TemplateBinding Background}">
+                        <Border x:Name="Here" Width="3" HorizontalAlignment="Left" Background="{StaticResource WhiteBrush}" Visibility="Collapsed" />
+                        <StackPanel VerticalAlignment="Center">
+                            <look:MaterialIcon Width="24" Icon="{TemplateBinding Icon}" />
+                            <ContentPresenter Margin="0,2,0,0" HorizontalAlignment="Center" />
+                        </StackPanel>
+                        <!-- At the upper right corner of the icon, from where it can grow to "99+". -->
+                        <look:Badge Margin="31,3,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" BorderBrush="{TemplateBinding Background}" Count="{TemplateBinding Count}" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="PanelOpen" Value="True">
+                            <Setter TargetName="Here" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{StaticResource LighterNavyBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+            </Trigger>
+            <Trigger Property="PanelOpen" Value="True">
+                <Setter Property="Background" Value="{StaticResource LighterNavyBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Background" Value="{StaticResource PressedOnNavyBrush}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{StaticResource SwitchedOffTextOnNavyBrush}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+</ResourceDictionary>
