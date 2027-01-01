@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
@@ -37,7 +38,7 @@ public sealed class ExcelPermissionTests(OtomasyonApiFactory factory) : IClassFi
     [
         CatalogPermissions.ProductsExport, CatalogPermissions.DefinitionsExport, CatalogPermissions.EquivalenceExport,
         CatalogPermissions.EquivalenceExceptionsExport, PartiesPermissions.PartiesExport, InventoryPermissions.BinsExport,
-        InventoryPermissions.MovementsExport, InventoryPermissions.StockExport,
+        InventoryPermissions.MovementsExport, InventoryPermissions.StockExport, CrmPermissions.QuotesExport,
     ];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
@@ -28,6 +29,7 @@ public sealed class ExcelExportTests(OtomasyonApiFactory factory) : IClassFixtur
         ("kart-istisnalari", CatalogPermissions.EquivalenceExceptionsExport, CatalogPermissions.EquivalenceView),
         ("esdeger-gruplari", CatalogPermissions.EquivalenceExceptionsExport, CatalogPermissions.EquivalenceView),
         ("cariler", PartiesPermissions.PartiesExport, PartiesPermissions.PartiesView),
+        ("teklifler", CrmPermissions.QuotesExport, CrmPermissions.QuotesView),
         ("lokasyonlar", InventoryPermissions.BinsExport, OrganizationPermissions.BranchesView),
         ("raflar", InventoryPermissions.BinsExport, InventoryPermissions.BinsView),
         ("siparisler", InventoryPermissions.BinsExport, InventoryPermissions.ReservationsView),

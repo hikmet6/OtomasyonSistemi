@@ -1525,3 +1525,20 @@ code {
     margin: 8px 0;
     font-size: 1.0625rem;
 }
+
+/* Teklifler: the amounts stand under each other at the right, a currency on each line; the phone's card does so by itself. */
+.quote-list-sum.mud-table-cell {
+    text-align: right;
+}
+
+/* Text breaks anywhere, so a column of one short word would be made narrower than the word. */
+.quote-list-subject.mud-table-cell {
+    min-width: 130px;
+}
+
+/* The company card: the counts of its quotes, as many beside each other as fit. */
+.quote-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}

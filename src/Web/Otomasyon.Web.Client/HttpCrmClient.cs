@@ -85,4 +85,10 @@ internal sealed class HttpCrmClient(HttpClient http) : ICrmClient
 
     public Task<ApiResult<QuoteRevisionInfo>> GetQuoteRevisionAsync(Guid quoteId, int no) =>
         api.GetAsync<QuoteRevisionInfo>($"api/quotes/{quoteId}/revisions/{no}", notFound: "Revizyon bulunamadı.");
+
+    public Task<ApiResult<QuoteListPage>> ListQuotesAsync(QuoteListQuery query) => api.GetAsync<QuoteListPage>($"api/quotes?{query.ToQueryString()}");
+
+    public Task<ApiResult<IReadOnlyList<QuoteStatusCount>>> CountQuotesAsync(Guid partyId) => api.GetListAsync<QuoteStatusCount>($"api/quotes/counts?partyId={partyId}");
+
+    public Task<ApiResult<IReadOnlyList<QuotePreparer>>> GetQuotePreparersAsync() => api.GetListAsync<QuotePreparer>("api/quotes/preparers");
 }

@@ -24,17 +24,7 @@ public static class CrmTexts
 
     public static string QuoteEditAddress(Guid quoteId) => $"{QuoteAddress(quoteId)}/duzenle";
 
-    public static string StatusOf(QuoteStatus status) => status switch
-    {
-        QuoteStatus.Draft => "Taslak",
-        QuoteStatus.Sent => "Gönderildi",
-        QuoteStatus.Expired => "Süresi doldu",
-        QuoteStatus.PartlyOrdered => "Kısmen siparişe döndü",
-        QuoteStatus.Ordered => "Siparişe döndü",
-        QuoteStatus.Lost => "Kaybedildi",
-        QuoteStatus.Closed => "Kapatıldı",
-        _ => string.Empty,
-    };
+    public static string StatusOf(QuoteStatus status) => QuoteTexts.StatusOf(status);
 
     public static string EventOf(QuoteEventKind kind) => kind switch
     {

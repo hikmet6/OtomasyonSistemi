@@ -80,4 +80,13 @@ public interface ICrmClient
 
     /// <summary>One revision of a quote by its number, to read an old one.</summary>
     Task<ApiResult<QuoteRevisionInfo>> GetQuoteRevisionAsync(Guid quoteId, int no);
+
+    /// <summary>One page of the quotes under the filters, the newest first.</summary>
+    Task<ApiResult<QuoteListPage>> ListQuotesAsync(QuoteListQuery query);
+
+    /// <summary>How many quotes of the customer stand at each status; a status without one is left out.</summary>
+    Task<ApiResult<IReadOnlyList<QuoteStatusCount>>> CountQuotesAsync(Guid partyId);
+
+    /// <summary>Everybody who wrote a quote, for the filter.</summary>
+    Task<ApiResult<IReadOnlyList<QuotePreparer>>> GetQuotePreparersAsync();
 }

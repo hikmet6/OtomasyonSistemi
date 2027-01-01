@@ -80,6 +80,11 @@
             <ActivitiesSection @key="@($"aktiviteler-{shown.Id}")" PartyId="shown.Id" MayManage="user.HasPermission(CrmPermissions.ActivitiesManage)"
                                SeesContacts="user.HasPermission(CrmPermissions.ContactsView)" />
         }
+        @if (user.HasPermission(CrmPermissions.QuotesView))
+        {
+            <QuotesSection @key="@($"teklifler-{shown.Id}")" PartyId="shown.Id"
+                           MayWrite="user.HasPermission(CrmPermissions.QuotesManage) && shown.IsActive && (shown.IsCustomer || shown.IsCandidate)" />
+        }
     </AuthorizeView>
 }
 

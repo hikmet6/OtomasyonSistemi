@@ -12,7 +12,7 @@ using Otomasyon.Modules.Parties.Contracts;
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>
-/// The Excel files of shelves, cards, min-max levels, base codes and parties, read page by page: every page comes from one
+/// The Excel files of shelves, cards, min-max levels, base codes, parties and quotes, read page by page: every page comes from one
 /// snapshot, and rows with the same code stand in one order, so no row is in the file twice and none is missing.
 /// </summary>
 public sealed class CardExportSnapshotTests(OtomasyonApiFactory factory) : IClassFixture<OtomasyonApiFactory>
@@ -28,6 +28,7 @@ public sealed class CardExportSnapshotTests(OtomasyonApiFactory factory) : IClas
     [InlineData("ana-kodlar")]
     [InlineData("ana-kodlar", true)]
     [InlineData("cariler")]
+    [InlineData("teklifler")]
     public async Task The_lists_are_read_as_they_stood_at_the_first_page(string key, bool beltSearch = false)
     {
         var admin = await factory.SignedInAsAdministratorAsync();
@@ -48,6 +49,9 @@ public sealed class CardExportSnapshotTests(OtomasyonApiFactory factory) : IClas
                     break;
                 case "cariler":
                     await admin.PostAsync<PartySummary>("/api/parties", new SavePartyRequest($"{first} {mark}", PartyKind.Company, IsCustomer: true));
+                    break;
+                case "teklifler":
+                    await admin.CreateQuoteAsync(QuoteTestData.Form(await admin.CreateCustomerAsync()) with { Subject = $"{first} {mark}" });
                     break;
                 case "ana-kodlar" when !beltSearch:
                     await admin.PostAsync<BaseCodeSummary>("/api/base-codes", new SaveBaseCodeRequest(first + mark, setup.Category.Id));
@@ -77,7 +81,7 @@ public sealed class CardExportSnapshotTests(OtomasyonApiFactory factory) : IClas
         var asked = key switch
         {
             "raflar" => new Dictionary<string, string> { ["branchId"] = branch.Id.ToString() },
-            "cariler" => new() { ["q"] = mark },
+            "cariler" or "teklifler" => new() { ["q"] = mark },
             _ => new() { ["categoryId"] = setup.Category.Id.ToString() },
         };
         if (beltSearch)

@@ -31,6 +31,7 @@ public static class CrmModule
         services.AddScoped<QuoteSettingsStore>();
         services.AddScoped<QuotePdfs>();
         services.AddSingleton<IQuotePdf, QuotePdf>();
+        services.AddQuoteList();
 
         string[] sales = [StartingRoles.BranchManager, StartingRoles.Sales];
         services.AddSingleton(new PermissionDefinition(
@@ -68,6 +69,7 @@ public static class CrmModule
         ActivityEndpoints.Map(api);
         QuoteEndpoints.Map(api);
         QuotePdfEndpoints.Map(api);
+        QuoteListEndpoints.Map(api);
         return api;
     }
 
