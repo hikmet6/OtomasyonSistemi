@@ -5,7 +5,7 @@
 @* The box of one day in a form. The library takes a day it cannot read for no day at all, and the form would go without it; so such a
    text is said here, and UnreadNumbers keeps the form from being sent. *@
 <MudDatePicker @ref="box" Date="day" DateChanged="ChangedAsync" TextChanged="_ => StateHasChanged()" Label="@Label" HelperText="@HelperText" Culture="OperationTexts.Turkish" Converter="reading" DateFormat="@DayText.Format"
-               Editable="true" Clearable="true" MinDate="MinDate" MaxDate="MaxDate" Disabled="Disabled" Variant="Variant.Outlined" Margin="Margin.Dense" Class="@Class"
+               Editable="true" Clearable="Clearable" MinDate="MinDate" MaxDate="MaxDate" Disabled="Disabled" Variant="Variant.Outlined" Margin="Margin.Dense" Class="@Class"
                Error="@(Wrong is not null)" ErrorText="@Wrong" />
 
 @code {
@@ -35,6 +35,10 @@
 
     [Parameter]
     public DateTime? MaxDate { get; set; }
+
+    /// <summary>A button that empties the box; not where an empty box would be another day without saying so.</summary>
+    [Parameter]
+    public bool Clearable { get; set; } = true;
 
     [Parameter]
     public bool Disabled { get; set; }

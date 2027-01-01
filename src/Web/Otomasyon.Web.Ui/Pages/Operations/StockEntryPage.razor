@@ -109,7 +109,7 @@ else
                         </MudItem>
                     }
                     <MudItem xs="12" sm="6" md="4" lg="3">
-                        <DayBox @bind-Date="line.ReceiptDate" Label="Giriş tarihi" Refused="@OperationTexts.LineError(failure, index, "receiptDate")" />
+                        <DayBox @bind-Date="line.ReceiptDate" Label="Giriş tarihi" Clearable="false" Refused="@OperationTexts.LineError(failure, index, "receiptDate")" />
                     </MudItem>
                     @if (kind == StockOperationKind.Entry && canCost)
                     {

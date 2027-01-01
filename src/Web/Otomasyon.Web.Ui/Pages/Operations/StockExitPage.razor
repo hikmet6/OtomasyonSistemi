@@ -74,7 +74,7 @@ else
             @if (tab == ExitTab.Reserve)
             {
                 <MudItem xs="12" sm="6" md="4" lg="3">
-                    <DayBox @bind-Date="expiresAt" Label="Ayırma süresi (son gün)"
+                    <DayBox @bind-Date="expiresAt" Label="Ayırma süresi (son gün)" Clearable="false"
                             MinDate="ReservationDates.Picker(Today)" MaxDate="ReservationDates.Picker(ReservationDates.LatestOpen(Today, canExtend))"
                             Refused="@OperationTexts.FieldError(failure, "expiresAt")" />
                 </MudItem>

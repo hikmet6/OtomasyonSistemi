@@ -83,6 +83,7 @@ public sealed class StockDayScreenTests
             _ => (ReservationDates.Picker(Today), ReservationDates.Picker(ReservationDates.LatestOpen(Today, false)), null),
         };
         Assert.Equal(offers, (box.GetState(b => b.MinDate), box.GetState(b => b.MaxDate), box.HelperText));
+        Assert.Equal(form == Form.Receipt, box.Clearable); // only there does the box say what an empty one means
 
         await desk.SendAsync();
         Assert.Equal([begins], desk.Sent);
