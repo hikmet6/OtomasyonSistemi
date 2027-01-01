@@ -3,7 +3,7 @@
 
     <!-- The only place of a colour in the windows. Which may stand on which is checked by ColoursTests and StatesTests. -->
 
-    <!-- Ours. The pages in the tabs have the same ones in css/desktop.css. -->
+    <!-- Ours. The pages in the tabs have the same ones in css/desktop.css and Pages/DesktopTheme.cs; SameColoursTests holds them together. -->
     <SolidColorBrush x:Key="NavyBrush" Color="#17324D" />
     <SolidColorBrush x:Key="LighterNavyBrush" Color="#21456A" />
     <SolidColorBrush x:Key="AccentBrush" Color="#1F6FB2" />
@@ -39,5 +39,13 @@
     <SolidColorBrush x:Key="WarningBrush" Color="#8F5600" />
     <SolidColorBrush x:Key="ErrorBrush" Color="#B3261E" />
     <SolidColorBrush x:Key="WarningOnNavyBrush" Color="#FFC857" />
+
+    <!-- The groups of the menu (ScreenGroup), each in the colour its screens have on the home view. -->
+    <SolidColorBrush x:Key="StokBrush" Color="#1F6FB2" />
+    <SolidColorBrush x:Key="DepoIslemleriBrush" Color="#C2570C" />
+    <SolidColorBrush x:Key="MusteriBrush" Color="#1E7A3C" />
+    <SolidColorBrush x:Key="EsdegerlikBrush" Color="#6D4BAF" />
+    <SolidColorBrush x:Key="TanimlarBrush" Color="#A23B5F" />
+    <SolidColorBrush x:Key="SistemBrush" Color="#56657A" />
 
 </ResourceDictionary>

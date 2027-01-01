@@ -15,7 +15,7 @@ public sealed record TabLink(string Address, bool Behind);
 /// "Collapsed" being hidden; a page loads and goes on hidden too. The web view is a window of its own, so nothing of WPF can be drawn over it.
 /// Its events come when the web view's own are over, so a window that waits for an answer may be opened in them.
 /// </summary>
-public sealed class TabView : Decorator, IPageOwner
+public sealed class TabView : Decorator, ITabView, IPageOwner
 {
     private readonly WebEnvironment environment;
     private readonly IServiceProvider services;
@@ -46,8 +46,19 @@ public sealed class TabView : Decorator, IPageOwner
     /// <summary><see cref="Problem"/> has changed.</summary>
     public event Action? ProblemChanged;
 
-    /// <summary>Why the tab shows no living page; null while it does, or is on the way to its first.</summary>
+    /// <summary><see cref="IsStarting"/> has changed.</summary>
+    public event Action? StartingChanged;
+
+    /// <summary>
+    /// Why the tab shows no living page; null while it does, or is on the way to its first. What was wrong with the page before stands here until the new
+    /// one is drawn.
+    /// </summary>
     public TabProblem? Problem { get; private set; }
+
+    /// <summary>Whether a page is on its way: from the start, also of one that is loaded anew, to its first picture or to what keeps it from coming.</summary>
+    public bool IsStarting { get; private set; } = true;
+
+    FrameworkElement ITabView.Element => this;
 
     /// <summary>The keyboard goes to the page, to the field that had it there last.</summary>
     public void TakeFocus() => page?.View.Focus();
@@ -86,6 +97,7 @@ public sealed class TabView : Decorator, IPageOwner
     {
         // The person was in the page, where the button for this is: the keyboard goes to what comes in its place.
         var focused = page is { View.IsFocused: true };
+        Starts(true);
         await EndPageAsync();
         if (closed)
         {
@@ -123,10 +135,26 @@ public sealed class TabView : Decorator, IPageOwner
 
     void IPageOwner.Stands(TabProblem? problem)
     {
-        if (!closed && Problem != problem)
+        if (closed)
+        {
+            return;
+        }
+
+        if (Problem != problem)
         {
             Problem = problem;
             ProblemChanged?.Invoke();
+        }
+
+        Starts(false);
+    }
+
+    private void Starts(bool starting)
+    {
+        if (IsStarting != starting)
+        {
+            IsStarting = starting;
+            StartingChanged?.Invoke();
         }
     }
 }

@@ -1,0 +1,24 @@
+<UserControl x:Class="Otomasyon.Desktop.Shell.MenuPanel"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:icons="clr-namespace:MudBlazor;assembly=MudBlazor"
+             xmlns:look="clr-namespace:Otomasyon.Desktop.Look"
+             xmlns:shell="clr-namespace:Otomasyon.Desktop.Shell">
+
+    <look:SharpBorder Width="280" Background="{DynamicResource WhiteBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0">
+        <DockPanel>
+            <!-- As high as the strip of the tabs beside it. -->
+            <Border DockPanel.Dock="Top" Height="36" Background="{DynamicResource PanelHeadBrush}">
+                <TextBlock Margin="12,0" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource WhiteBrush}" Text="{x:Static shell:FrameTexts.Menu}" />
+            </Border>
+            <TextBox x:Name="Search" DockPanel.Dock="Top" Margin="8" look:Field.Hint="{x:Static shell:FrameTexts.SearchMenu}" look:Field.Icon="{x:Static icons:Icons+Material+Filled.Search}"
+                     PreviewKeyDown="OnSearchKey" TextChanged="OnSearch" />
+            <TextBlock x:Name="Nothing" DockPanel.Dock="Top" Margin="16,4" AutomationProperties.LiveSetting="Polite" Style="{DynamicResource QuietText}"
+                       Text="{x:Static shell:FrameTexts.NoSuchScreen}" Visibility="Collapsed" />
+            <TreeView x:Name="Tree" Margin="4,0,4,4" AutomationProperties.Name="{x:Static shell:FrameTexts.Menu}" GotKeyboardFocus="OnTreeFocus" KeyDown="OnTreeKey"
+                      MouseUp="OnRelease" PreviewMouseDown="OnPress" />
+        </DockPanel>
+    </look:SharpBorder>
+
+</UserControl>

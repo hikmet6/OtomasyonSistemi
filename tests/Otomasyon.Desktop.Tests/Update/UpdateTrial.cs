@@ -122,7 +122,7 @@ internal sealed class UpdateTrial : IDisposable
         _programs.ForEach(program => program.Dispose());
         Server.Dispose();
         _signer.Dispose();
-        Directory.Delete(_folder, recursive: true);
+        Core.TempFolder.Delete(_folder);
     }
 
     private sealed class Locator(UpdateTrial trial, string? installed)

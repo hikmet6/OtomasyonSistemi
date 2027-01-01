@@ -116,12 +116,13 @@ public static class SearchRoute
     public static string ProductUrl(string text) => SearchNames.SearchUrl(text) + "&ac=1";
 
     /// <summary>Up to five screens whose title contains the text, in catalog order.</summary>
-    public static IReadOnlyList<ScreenEntry> Suggest(string? text, IEnumerable<ScreenEntry> screens)
+    public static IReadOnlyList<ScreenEntry> Suggest(string? text, IEnumerable<ScreenEntry> screens) => [.. Matching(text, screens).Take(MaxSuggestions)];
+
+    /// <summary>Every screen whose title contains the text, in the order given; none for an empty text. The desktop app filters its menu by it.</summary>
+    public static IEnumerable<ScreenEntry> Matching(string? text, IEnumerable<ScreenEntry> screens)
     {
         var typed = Clip(text);
-        return typed.Length == 0
-            ? []
-            : [.. screens.Where(entry => Turkish.IndexOf(entry.Title, typed, CompareOptions.IgnoreCase) >= 0).Take(MaxSuggestions)];
+        return typed.Length == 0 ? [] : screens.Where(entry => Turkish.IndexOf(entry.Title, typed, CompareOptions.IgnoreCase) >= 0);
     }
 
     private static string Clip(string? text)

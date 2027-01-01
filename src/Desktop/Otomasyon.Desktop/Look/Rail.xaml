@@ -51,8 +51,8 @@
                             <look:MaterialIcon Width="24" Icon="{TemplateBinding Icon}" />
                             <ContentPresenter Margin="0,2,0,0" HorizontalAlignment="Center" />
                         </StackPanel>
-                        <!-- At the upper right corner of the icon, from where it can grow to "99+". -->
-                        <look:Badge Margin="31,3,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" BorderBrush="{TemplateBinding Background}" Count="{TemplateBinding Count}" />
+                        <!-- At the upper right corner of the icon, from where it can grow to "99+" and leaves enough of the icon to know it by. -->
+                        <look:Badge Margin="32,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" BorderBrush="{TemplateBinding Background}" Count="{TemplateBinding Count}" />
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="PanelOpen" Value="True">
