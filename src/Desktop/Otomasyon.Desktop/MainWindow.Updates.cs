@@ -61,7 +61,7 @@ internal sealed partial class MainWindow
     }
 
     /// <summary>The person wants it: asks what closing asks.</summary>
-    private void Restart() => Leave(UpdateTexts.RestartQuestion, UpdateTexts.Restart, mayEnd: () =>
+    private void Restart() => Leave(new LeaveWish(UpdateTexts.RestartQuestion, UpdateTexts.Restart, MayEnd: () =>
     {
         if (!TryRestart(staysBehind: false))
         {
@@ -69,7 +69,7 @@ internal sealed partial class MainWindow
         }
 
         return isRestarting;
-    });
+    }));
 
     /// <summary>Called whenever something happened after which nobody may be at work any more.</summary>
     private async void RestartByItself()

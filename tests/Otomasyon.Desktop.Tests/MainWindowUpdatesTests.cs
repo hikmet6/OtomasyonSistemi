@@ -304,6 +304,47 @@ public sealed class MainWindowUpdatesTests
         Assert.Null(workspace.Locked);
     });
 
+    /// <summary>A page still asks, and the person changes their mind.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task While_a_page_asks_the_last_wish_counts(bool isRestart) => RunAsync(async run =>
+    {
+        await run.Stage.SignInAsync("mehmet", tabs: 2);
+        var page = Unsaved(await run.Stage.SignInAsync("ayse"));
+        run.Open();
+        await run.ReadyAsync();
+        run.Stage.InOver = window => Seen.In(window).Press(Seen.In(window).Buttons[^1]);
+        Action restart = () => run.Seen.Press(UpdateTexts.Restart);
+        Action[] wishes = isRestart ? [run.Window.Close, restart] : [restart, run.Window.Close];
+
+        wishes[0]();
+        await ProgramStage.UntilAsync(() => page.Questions == 1, "the question");
+        wishes[1]();
+        page.Unsaved!.SetResult(true);
+
+        await ProgramStage.UntilAsync(() => run.IsClosed, "the end");
+        Assert.Equal(1, page.Questions);
+        Assert.Equal(isRestart ? UpdateTexts.RestartQuestion : ProgramTexts.LeaveQuestion, Assert.Single(run.Stage.Asked)[0]);
+        Assert.Equal(isRestart ? 1 : 0, run.Trial.Started.Count);
+    });
+
+    /// <summary>The password goes from the box in the moment the cross is pressed.</summary>
+    [Fact]
+    public Task A_program_that_is_being_closed_does_not_come_back() => RunAsync(async run =>
+    {
+        run.Updates.Begin();
+        var password = run.Seen.The<PasswordBox>();
+        password.Password = "x";
+        await run.ReadyAsync();
+
+        password.Clear();
+        run.Window.Close();
+
+        await ProgramStage.UntilAsync(() => run.IsClosed, "the end");
+        Assert.Empty(run.Trial.Started);
+    });
+
     [Fact]
     public Task When_Windows_shuts_down_meanwhile_no_updater_is_started() => RunAsync(async run =>
     {
@@ -316,6 +357,23 @@ public sealed class MainWindowUpdatesTests
         run.Window.EndNow();
         run.Window.Close(); // As WPF does it then.
         page.Unsaved!.TrySetResult(true);
+
+        await Task.Delay(50);
+        Assert.True(run.IsClosed);
+        Assert.Empty(run.Trial.Started);
+    });
+
+    /// <summary>Here no page is there that could say no.</summary>
+    [Fact]
+    public Task When_Windows_shuts_down_as_the_restart_is_pressed_on_the_sign_in_no_updater_is_started() => RunAsync(async run =>
+    {
+        run.Updates.Begin();
+        run.Seen.The<PasswordBox>().Password = "x";
+        await run.ReadyAsync();
+
+        run.Seen.Press(UpdateTexts.Restart);
+        run.Window.EndNow();
+        run.Window.Close(); // As WPF does it then.
 
         await Task.Delay(50);
         Assert.True(run.IsClosed);
@@ -344,6 +402,13 @@ public sealed class MainWindowUpdatesTests
         Assert.Equal(2, run.Checks);
         line.Become(LiveConnectionState.Connected);
         await ProgramStage.UntilAsync(() => run.Checks == 3, "the check after the cut");
+
+        // One cut is one check.
+        await run.CheckedAsync();
+        line.Become(LiveConnectionState.Connecting);
+        line.Become(LiveConnectionState.Connected);
+        await Task.Delay(50);
+        Assert.Equal(3, run.Checks);
 
         // Another person in front is no cut.
         await run.CheckedAsync();
