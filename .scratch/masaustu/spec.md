@@ -93,7 +93,7 @@ Karşılığı olmayan öğeler (sosyal medya, hesap makinesi, telefon, dönem) 
 
 ## Yazdırma
 
-- `Web.Ui`'de `IPagePrinter`: tarayıcı uyarlaması bugünkü gibi `print` çağırır; masaüstü, Ayarlar'da bir kez seçilen yazıcıya ve kâğıda pencere sormadan basar.
+- `Web.Ui`'de `IPagePrinter`: tarayıcı uyarlaması bugünkü gibi `print` çağırır; masaüstü, Ayarlar'da bir kez seçilen yazıcıya A4 olarak, pencere sormadan basar.
 - Sonuç sözle söylenir: "Yazıcıya gönderildi"; "çıktı" denmez (ADR 0037).
 - Kâğıt sayfaları: teslim fişi, sevk fişi, toplama listesi, dağıtım listesi, raflama listesi, raf etiketleri ve teklif PDF'i.
 - Teklif PDF'inin kendi "Yazdır" düğmesi yalnız dosya basılabilen yerde görünür.
@@ -106,7 +106,7 @@ Masaüstünde sayfayı sekmenin kendi WebView2'si basar; her iş yazıcının ad
 
 - Excel ve PDF "indir": kaydetme penceresi.
 - "PDF aç": uygulama içinde görüntüleyici.
-- Firma logosu: web, logoyu adresinden çerezle yükler; WebView'da çerez yoktur. Masaüstü `ICompanyClient`'ı sarar: logo baytlarını oturumla alır ve sayfaya `LogoAddress`'ten `data:` adresi verir. Ortak sayfalar değişmez.
+- Firma logosu: web, logoyu adresinden çerezle yükler; WebView'da çerez yoktur. Masaüstünde yalnız bu adresi program cevaplar: logo baytlarını kişinin oturumuyla alır ve bellekte tutar. Ortak sayfalar değişmez.
 - Stok verisi bilgisayarda saklanmaz: API verisi yalnız .NET belleğinden geçer. WebView gizli kipte çalışır ve program kapanınca sayfaların verisini unutur; ekranların hatırladıkları (son seçilen lokasyon, etiket sayfası) programın ayar dosyasındadır (ADR 0036).
 
 ## Kurulum ve güncelleme
