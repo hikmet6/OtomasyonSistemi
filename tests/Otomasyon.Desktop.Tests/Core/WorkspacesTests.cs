@@ -92,6 +92,38 @@ public sealed class WorkspacesTests : IDisposable
         });
     }
 
+    /// <summary>The window makes its view when it hears of the workspace.</summary>
+    [Theory]
+    [InlineData("front")]
+    [InlineData("all")]
+    public Task One_that_cannot_be_shown_is_taken_back_with_its_session(string listener) => desk.RunAsync(async () =>
+    {
+        var fails = true;
+        void FailOnce() => _ = fails ? throw new InvalidOperationException("Pencerede hata") : fails;
+        if (listener == "front")
+        {
+            Workspaces.PropertyChanged += (_, _) =>
+            {
+                if (Workspaces.Front is not null)
+                {
+                    FailOnce();
+                }
+            };
+        }
+        else
+        {
+            Workspaces.All.CollectionChangedOn(_ => FailOnce());
+        }
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Workspaces.SignInAsync("ayse", Desk.Password));
+        await desk.IdleAsync();
+        Assert.Equal((0, null), (Workspaces.All.Count, Workspaces.Front));
+        Assert.Empty(Server.Sessions);
+
+        fails = false;
+        Assert.Same(await desk.SignInAsync("ayse"), Assert.Single(Workspaces.All));
+    });
+
     [Fact]
     public Task A_person_is_known_by_the_id_and_not_by_the_name() => desk.RunAsync(async () =>
     {

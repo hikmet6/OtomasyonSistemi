@@ -183,17 +183,26 @@ public sealed class Workspaces : Observable
             Front?.Lock(LockReason.Switched);
         }
 
-        if (known is null)
-        {
-            all.Add(known = Create(session));
-        }
-        else
+        if (known is not null)
         {
             _ = Track(known.ResumeAsync(session));
+            Front = known;
+            return true;
         }
 
-        Front = known;
-        return true;
+        var opened = Create(session);
+        try
+        {
+            all.Add(opened);
+            Front = opened;
+            return true;
+        }
+        catch
+        {
+            // Whoever shows it cannot: it would stay in the list half made, and the person could neither work in it nor sign in to it.
+            _ = EndAsync(opened);
+            throw;
+        }
     }
 
     private async Task<SignInResult> AskAsync(string userName, string password)
