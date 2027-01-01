@@ -7,20 +7,29 @@
                   xmlns:look="clr-namespace:Otomasyon.Desktop.Look">
 
     <look:Card Title="{x:Static app:ProgramTexts.SignIn}" Text="{x:Static app:ProgramTexts.ChooseName}">
-        <StackPanel>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <look:Note x:Name="Note" Margin="0,0,0,12" />
 
-            <!-- No list of WPF's: a screen reader cannot press the buttons in the rows of one. The arrows go through them all the same. -->
-            <StackPanel x:Name="Rows" KeyboardNavigation.DirectionalNavigation="Contained" />
+            <!-- Ten names do not fit on every screen: then they scroll, and what is above and below them stays. -->
+            <ScrollViewer Grid.Row="1" Focusable="False" VerticalScrollBarVisibility="Auto">
+                <!-- No list of WPF's: a screen reader cannot press the buttons in the rows of one. The arrows go through them all the same. -->
+                <StackPanel x:Name="Rows" KeyboardNavigation.DirectionalNavigation="Contained" />
+            </ScrollViewer>
 
-            <look:SharpBorder Margin="0,6" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" />
-            <Button x:Name="Other" Style="{DynamicResource RowButton}">
+            <look:SharpBorder Grid.Row="2" Margin="0,6" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" />
+            <Button x:Name="Other" Grid.Row="3" Style="{DynamicResource RowButton}">
                 <DockPanel>
                     <look:MaterialIcon Width="18" Margin="0,0,10,0" Icon="{x:Static icons:Icons+Material+Filled.PersonAdd}" />
                     <TextBlock VerticalAlignment="Center" FontSize="14" Text="{x:Static app:ProgramTexts.OtherUser}" />
                 </DockPanel>
             </Button>
-        </StackPanel>
+        </Grid>
     </look:Card>
 
 </local:SignInStep>

@@ -3,6 +3,8 @@ using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Otomasyon.Desktop.Core;
+using Otomasyon.Desktop.Core.People;
+using Otomasyon.Desktop.Core.Settings;
 using Otomasyon.Desktop.Look;
 using Otomasyon.Desktop.Settings;
 using Otomasyon.Desktop.SignIn;
@@ -80,7 +82,7 @@ public sealed class ScreensTests
     public Task It_has_room_on_a_small_screen_at_any_scale(string name, double scale) => ProgramStage.RunAsync(stage =>
     {
         stage.Core.Settings.Remember("ayse");
-        var screen = All[name](stage);
+        var screen = Make(name, stage);
         _ = new Seen(screen, name.StartsWith("settings", StringComparison.Ordinal) ? InSettings : Small, scale);
 
         // A long name of a person ends in dots; it is there whole in the tooltip.
@@ -94,7 +96,7 @@ public sealed class ScreensTests
     public Task It_can_be_read(string name) => ProgramStage.RunAsync(stage =>
     {
         stage.Core.Settings.Remember("ayse");
-        var screen = All[name](stage);
+        var screen = Make(name, stage);
         _ = new Seen(screen, Small);
 
         Assert.All(
@@ -108,7 +110,7 @@ public sealed class ScreensTests
     public Task Each_part_one_can_reach_has_a_name(string name) => ProgramStage.RunAsync(stage =>
     {
         stage.Core.Settings.Remember("ayse");
-        var seen = new Seen(All[name](stage), Small);
+        var seen = new Seen(Make(name, stage), Small);
 
         Assert.All(seen.All<Control>().Where(part => part is Button or TextBox or PasswordBox or ListBox or ListBoxItem), part =>
         {
@@ -125,7 +127,7 @@ public sealed class ScreensTests
     public Task With_Tab_one_goes_down_or_to_the_right_and_comes_to_every_button_and_field(string name) => ProgramStage.RunAsync(stage =>
     {
         stage.Core.Settings.Remember("ayse");
-        var screen = All[name](stage);
+        var screen = Make(name, stage);
         var seen = new Seen(screen, Small);
 
         var stops = TabOrder.In(screen).Cast<FrameworkElement>().ToList();
@@ -139,6 +141,60 @@ public sealed class ScreensTests
 
         Rect PlaceOf(FrameworkElement part) => part.TransformToAncestor(screen).TransformBounds(new Rect(part.RenderSize));
     });
+
+    /// <summary>Three people with an open workspace, of whom the sign-in knows no name any more, and all the names it keeps.</summary>
+    [Theory]
+    [InlineData(1.25, false)]
+    [InlineData(1.5, false)]
+    [InlineData(1.5, true)]
+    public Task With_everybody_it_can_know_the_sign_in_lets_only_the_names_scroll(double scale, bool hasNote) => ProgramStage.RunAsync(async stage =>
+    {
+        foreach (var name in new[] { "ayse", "mehmet", "can" })
+        {
+            await stage.SignInAsync(name, tabs: 3);
+        }
+
+        stage.Workspaces.SwitchUser();
+        foreach (var number in Enumerable.Range(1, DesktopSettings.MostNames))
+        {
+            stage.Core.Settings.Remember($"kullanici.{number}");
+        }
+
+        var view = new SignInView(stage.Core, stage.Questions, () => false);
+        if (hasNote)
+        {
+            view.Say(DesktopTexts.NoRoom + Environment.NewLine + DesktopTexts.ComputerNotKept);
+        }
+
+        // A screen of 1366 x 768 at this scale, without the title bar and the taskbar.
+        var room = new Size(1366 / scale, (768 / scale) - 80);
+        var seen = new Seen(view, room, scale);
+
+        Assert.Equal(DesktopSettings.MostNames + Workspaces.Most, seen.All<PersonRow>().Count);
+        Assert.Empty(Themed.CutOff(view));
+        Assert.All([Place(seen.All<TextBlock>()[0]), Place(seen.Button("Başka kullanıcı")), Place(seen.Button("Ayarlar"))], place => Assert.True(new Rect(room).Contains(place), $"{place}"));
+
+        // Two rows at least, or nobody would see that there are more.
+        var scroll = seen.The<ScrollViewer>();
+        Assert.True(scroll.ViewportHeight >= 2 * seen.All<PersonRow>()[0].ActualHeight, $"{scroll.ViewportHeight}");
+        Assert.True(scroll.ScrollableHeight > 0);
+
+        Rect Place(FrameworkElement part) => part.TransformToAncestor(view).TransformBounds(new Rect(part.RenderSize));
+    });
+
+    /// <summary>A step of the sign-in stands in its view, which has a button more.</summary>
+    private static FrameworkElement Make(string name, ProgramStage stage)
+    {
+        var screen = All[name](stage);
+        if (screen is not SignInStep step)
+        {
+            return screen;
+        }
+
+        var view = new SignInView(stage.Core, stage.Questions, () => false);
+        view.Place.Child = step;
+        return view;
+    }
 
     private static ProblemCard Problems(Problem problem)
     {

@@ -3,9 +3,14 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:app="clr-namespace:Otomasyon.Desktop">
 
-    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+    <!-- On a small screen the card gives way, and the button stays. -->
+    <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Grid.RowDefinitions>
+            <RowDefinition />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
         <Border x:Name="Place" />
-        <Button x:Name="SettingsButton" Margin="0,12,0,0" HorizontalAlignment="Center" Content="{x:Static app:ProgramTexts.Settings}" Style="{DynamicResource QuietButton}" />
-    </StackPanel>
+        <Button x:Name="SettingsButton" Grid.Row="1" Margin="0,12,0,0" HorizontalAlignment="Center" Content="{x:Static app:ProgramTexts.Settings}" Style="{DynamicResource QuietButton}" />
+    </Grid>
 
 </UserControl>

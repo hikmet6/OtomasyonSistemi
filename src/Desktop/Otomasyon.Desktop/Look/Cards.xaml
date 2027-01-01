@@ -39,12 +39,19 @@
             <Setter.Value>
                 <ControlTemplate TargetType="look:Card">
                     <look:SharpBorder Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="6">
-                        <StackPanel Margin="24,20,24,24">
+                        <!-- Where there is too little room for all, the content is what gets less of it. -->
+                        <Grid Margin="24,20,24,24">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
                             <ContentPresenter x:Name="Title" Content="{TemplateBinding Title}" Style="{StaticResource TitlePlace}" />
-                            <ContentPresenter x:Name="Text" Margin="0,8,0,0" Content="{TemplateBinding Text}" Style="{StaticResource TextPlace}" />
-                            <ContentPresenter x:Name="More" Margin="0,16,0,0" />
-                            <ContentPresenter x:Name="Buttons" Margin="0,20,0,0" Content="{TemplateBinding Buttons}" />
-                        </StackPanel>
+                            <ContentPresenter x:Name="Text" Grid.Row="1" Margin="0,8,0,0" Content="{TemplateBinding Text}" Style="{StaticResource TextPlace}" />
+                            <ContentPresenter x:Name="More" Grid.Row="2" Margin="0,16,0,0" />
+                            <ContentPresenter x:Name="Buttons" Grid.Row="3" Margin="0,20,0,0" Content="{TemplateBinding Buttons}" />
+                        </Grid>
                     </look:SharpBorder>
                     <ControlTemplate.Triggers>
                         <Trigger Property="Title" Value="{x:Null}">
