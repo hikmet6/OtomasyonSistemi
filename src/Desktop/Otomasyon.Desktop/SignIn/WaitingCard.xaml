@@ -6,7 +6,7 @@
                   xmlns:local="clr-namespace:Otomasyon.Desktop.SignIn"
                   xmlns:look="clr-namespace:Otomasyon.Desktop.Look">
 
-    <look:Card Title="{x:Static auth:LoginTexts.WaitingTitle}" Text="{x:Static auth:LoginTexts.Waiting}">
+    <look:Card Title="{x:Static auth:LoginTexts.WaitingTitle}" Text="{x:Static app:ProgramTexts.WaitingForApproval}">
         <look:Card.Buttons>
             <look:ButtonRow>
                 <Button x:Name="OtherButton" Content="{x:Static app:ProgramTexts.SignInAsOther}" IsCancel="True" Style="{DynamicResource QuietButton}" />

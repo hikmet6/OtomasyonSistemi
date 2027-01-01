@@ -174,7 +174,8 @@ public sealed class SignInViewTests
 
         Assert.Equal(
             [
-                LoginTexts.WaitingTitle, LoginTexts.Waiting,
+                LoginTexts.WaitingTitle,
+                "Bu bilgisayar ilk kez kullanılıyor ve yönetici onayı bekliyor. Yöneticiniz onayladıktan sonra aşağıdaki düğmeye basın; şifreniz yeniden sorulmaz.",
                 "Yöneticinizin göreceği ad", "Masaüstü uygulaması · MAGAZA-PC",
                 "Onaylanacağı yer", "Web uygulaması, Cihazlar ekranı, “Onay bekleyenler”",
                 "Başka kullanıcıyla giriş", "Onaylandı, yeniden dene", "Ayarlar",

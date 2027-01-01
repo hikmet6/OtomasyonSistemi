@@ -60,6 +60,10 @@ internal static class ProgramTexts
     public const string Settings = "Ayarlar";
 
     // The computer that waits for its approval.
+    /// <summary>Not the web's sentence: that one says to sign in again, and here nobody types the password a second time.</summary>
+    public const string WaitingForApproval =
+        "Bu bilgisayar ilk kez kullanılıyor ve yönetici onayı bekliyor. Yöneticiniz onayladıktan sonra aşağıdaki düğmeye basın; şifreniz yeniden sorulmaz.";
+
     public const string NameForAdministrator = "Yöneticinizin göreceği ad";
 
     public const string PlaceOfApproval = "Onaylanacağı yer";
