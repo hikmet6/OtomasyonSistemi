@@ -55,6 +55,11 @@ public sealed class LoginScreenTests
         Assert.Contains("Cihaz henüz onaylanmadı.", second, StringComparison.Ordinal);
     }
 
+    /// <summary>The desktop app says them in a window of its own, without this page's own screen for a waiting device.</summary>
+    [Fact]
+    public void Every_outcome_but_success_has_a_sentence() =>
+        Assert.Equal([LoginOutcome.Succeeded], Enum.GetValues<LoginOutcome>().Where(outcome => LoginTexts.ForOutcome(outcome) is null));
+
     private static ComponentRenderer Open(HttpStatusCode status, string body)
     {
         var http = new HttpClient(new Answers(status, body)) { BaseAddress = new Uri("https://localhost") };
