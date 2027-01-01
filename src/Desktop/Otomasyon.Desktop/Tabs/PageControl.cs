@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
 using Microsoft.Web.WebView2.Wpf;
@@ -6,8 +7,10 @@ using Otomasyon.Desktop.Pages;
 namespace Otomasyon.Desktop.Tabs;
 
 /// <summary>The WebView2 control, which is a window of its own, with what a tab opened behind needs: a picture that is right the moment it is shown.</summary>
-internal sealed class PageControl : WebView2
+internal sealed partial class PageControl : WebView2
 {
+    private const uint OnlyTheOrder = 0x0013;
+
     public PageControl()
     {
         // What stands there until the page is drawn.
@@ -23,4 +26,17 @@ internal sealed class PageControl : WebView2
         var scale = VisualTreeHelper.GetDpi(this);
         OnWindowPositionChanged(new Rect(0, 0, room.Width * scale.DpiScaleX, room.Height * scale.DpiScaleY));
     }
+
+    /// <summary>Of several that stand in the same place one sees the uppermost. It takes neither the keyboard nor another size.</summary>
+    public void StandOver()
+    {
+        if (Handle != 0)
+        {
+            SetWindowPos(Handle, 0, 0, 0, 0, 0, OnlyTheOrder);
+        }
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(nint window, nint after, int left, int top, int width, int height, uint flags);
 }

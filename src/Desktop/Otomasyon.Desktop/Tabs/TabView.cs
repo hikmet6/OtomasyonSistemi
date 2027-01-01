@@ -63,6 +63,12 @@ public sealed class TabView : Decorator, ITabView, IPageOwner
     /// <summary>The keyboard goes to the page, to the field that had it there last.</summary>
     public void TakeFocus() => page?.View.Focus();
 
+    /// <summary>Puts the page over those of the other tabs, which stand in the same place.</summary>
+    public void StandOver() => page?.View.StandOver();
+
+    /// <summary>Ends when a page that is shown again is drawn, and at once where there is none. One that hangs draws nothing: for it this may never end.</summary>
+    public Task SeenAsync() => page?.SeenAsync() ?? Task.CompletedTask;
+
     /// <summary>
     /// Loads the page anew at the address the tab has now, in every state: with a new scope, a new web view and, where it ended, a new browser. What was
     /// typed is lost. Ends when the new page is on its way or cannot start; asked again before that, it is the same one.

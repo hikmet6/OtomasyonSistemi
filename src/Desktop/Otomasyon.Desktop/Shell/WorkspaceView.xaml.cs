@@ -63,7 +63,7 @@ public sealed partial class WorkspaceView : UserControl
         // After the strip: each page tells its tab there how it is.
         Pages.Marked += Strip.Mark;
         Pages.Used += TakeFocusSoon;
-        Pages.Show(tabs, open);
+        Pages.Show(tabs, open, clock);
 
         tabs.PropertyChanged += (_, _) => TakeFocusSoon();
         workspace.PropertyChanged += (_, change) =>

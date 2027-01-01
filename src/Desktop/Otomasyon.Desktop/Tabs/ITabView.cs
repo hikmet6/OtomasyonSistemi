@@ -25,6 +25,10 @@ internal interface ITabView
 
     void TakeFocus();
 
+    void StandOver();
+
+    Task SeenAsync();
+
     Task ReloadAsync();
 
     Task CloseAsync();

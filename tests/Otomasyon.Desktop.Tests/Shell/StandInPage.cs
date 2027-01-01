@@ -42,6 +42,12 @@ internal sealed class StandInPage : FrameworkElement, ITabView
 
     public bool Closed { get; private set; }
 
+    /// <summary>A page that takes its time to be drawn when it is shown; null draws it at once.</summary>
+    public TaskCompletionSource? Drawing { get; set; }
+
+    /// <summary>How often it was put over the others.</summary>
+    public int Raised { get; private set; }
+
     /// <summary>A page that takes its time to end; null ends it at once.</summary>
     public TaskCompletionSource? Ending { get; set; }
 
@@ -69,6 +75,10 @@ internal sealed class StandInPage : FrameworkElement, ITabView
     public void Ask(string address, bool behind) => OpenRequested?.Invoke(new TabLink(address, behind));
 
     public void TakeFocus() => Focused++;
+
+    public void StandOver() => Raised++;
+
+    public Task SeenAsync() => Drawing?.Task ?? Task.CompletedTask;
 
     public Task ReloadAsync()
     {

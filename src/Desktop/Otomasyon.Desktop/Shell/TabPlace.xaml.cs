@@ -8,7 +8,8 @@ namespace Otomasyon.Desktop.Shell;
 
 /// <summary>
 /// The place of a tab below the strip: its page, or a card where it has none that can live. All places lie above each other and fill the same room; only
-/// that of the tab in front shows something. The page is a window of its own, so what is to be seen with it takes room from it and never lies over it.
+/// that of the tab in front shows something, and for a moment the page before it (<see cref="Stays"/>). The page is a window of its own, so what is to be
+/// seen with it takes room from it and never lies over it.
 /// </summary>
 internal sealed partial class TabPlace : UserControl
 {
@@ -41,6 +42,23 @@ internal sealed partial class TabPlace : UserControl
 
     public TabMark Mark => view.IsStarting ? TabMark.Starting : tab.IsBroken ? TabMark.Broken : TabMark.None;
 
+    /// <summary>Its page is seen also while its tab is not in front any more: until the next one is drawn.</summary>
+    public bool Stays
+    {
+        get;
+        set
+        {
+            field = value;
+            Draw();
+        }
+    }
+
+    /// <summary>What is wrong with the page. While it is loaded anew, what was wrong before is no answer any more.</summary>
+    private TabProblem? Wrong => view.IsStarting ? null : view.Problem;
+
+    /// <summary>Also of one that threw: it says so itself, where the person is looking.</summary>
+    private bool HasPage => Wrong is null or TabProblem.PageFailed or TabProblem.NotResponding;
+
     /// <summary>To the page, or to what there is to do in its place.</summary>
     public void TakeFocus()
     {
@@ -53,6 +71,11 @@ internal sealed partial class TabPlace : UserControl
             view.TakeFocus();
         }
     }
+
+    public void StandOver() => view.StandOver();
+
+    /// <summary>Ends when its page is drawn. Nobody waits for a card, or for a page that is still on its way.</summary>
+    public Task SeenAsync() => view.IsStarting || !HasPage ? Task.CompletedTask : view.SeenAsync();
 
     /// <summary>Ends the page, in every state it may be in.</summary>
     public Task CloseAsync() => view.CloseAsync();
@@ -78,21 +101,17 @@ internal sealed partial class TabPlace : UserControl
 
     private void Draw()
     {
-        // While it is loaded anew, what was wrong before is no answer any more.
-        var problem = view.IsStarting ? null : view.Problem;
-        // A page that threw says so itself, where the person is looking.
-        var stays = problem is null or TabProblem.PageFailed or TabProblem.NotResponding;
-        if (!stays)
+        if (!HasPage)
         {
-            (Problem.Title, Problem.Text) = FrameTexts.Card(problem!.Value);
+            (Problem.Title, Problem.Text) = FrameTexts.Card(Wrong!.Value);
         }
 
-        Show(Waiting, problem == TabProblem.NotResponding);
-        Show(view.Element, stays);
-        Show(Problem, !stays);
+        Show(Waiting, tab.IsShown && Wrong == TabProblem.NotResponding);
+        Show(view.Element, (tab.IsShown || Stays) && HasPage);
+        Show(Problem, tab.IsShown && !HasPage);
         Marked?.Invoke(tab, Mark);
 
-        void Show(UIElement element, bool isThere) => element.Visibility = isThere && tab.IsShown ? Visibility.Visible : Visibility.Collapsed;
+        static void Show(UIElement element, bool isSeen) => element.Visibility = isSeen ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void OnReopen(object sender, RoutedEventArgs e)
