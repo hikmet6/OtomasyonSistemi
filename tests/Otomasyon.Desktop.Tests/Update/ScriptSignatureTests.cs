@@ -23,7 +23,7 @@ public sealed class ScriptSignatureTests : IDisposable
         Assert.False(key.Signed("""{"Assets":[{}]}"""u8.ToArray(), signature));
     }
 
-    public void Dispose() => Directory.Delete(_folder, recursive: true);
+    public void Dispose() => TemporaryFolder.Delete(_folder);
 
     private static string TestFile(string name) => Path.Combine(Repository.Root, "tests", "Otomasyon.Desktop.Tests", "Update", name);
 
