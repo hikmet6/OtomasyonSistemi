@@ -1,5 +1,7 @@
+using System.Net.Http.Json;
 using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Web.Ui.Crm;
+using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 
 namespace Otomasyon.Web.Client;
@@ -67,4 +69,17 @@ internal sealed class HttpCrmClient(HttpClient http) : ICrmClient
 
     public Task<ApiResult<QuoteDetail>> TieQuoteLineAsync(Guid quoteId, Guid lineId, TieQuoteLineRequest request) =>
         api.SendAsync<QuoteDetail>(HttpMethod.Put, $"api/quotes/{quoteId}/lines/{lineId}/card", request);
+
+    // ---- The PDF and Teklif Ayarları (CRM-06)
+
+    public Task<ApiResult<ExcelFile>> GetQuotePdfAsync(Guid quoteId, int revisionNo) =>
+        api.FileAsync($"api/quotes/{quoteId}/revisions/{revisionNo}/pdf", fallbackName: "teklif.pdf");
+
+    public Task<ApiResult<QuoteSettingsInfo>> GetQuoteSettingsAsync() => api.GetAsync<QuoteSettingsInfo>("api/quotes/settings");
+
+    public Task<ApiResult<QuoteSettingsInfo>> SaveQuoteSettingsAsync(SaveQuoteSettingsRequest request) =>
+        api.SendAsync<QuoteSettingsInfo>(HttpMethod.Put, "api/quotes/settings", request);
+
+    public Task<ApiResult<ExcelFile>> GetSampleQuotePdfAsync(SaveQuoteSettingsRequest request) =>
+        api.FileAsync("api/quotes/settings/sample", JsonContent.Create(request), "ornek-teklif.pdf");
 }

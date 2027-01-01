@@ -1,4 +1,5 @@
 using Otomasyon.Modules.Crm.Contracts;
+using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
 
 namespace Otomasyon.Web.Ui.Crm;
@@ -63,4 +64,16 @@ public interface ICrmClient
 
     /// <summary>Ties a free-text line of the sent revision to a card, or unties it; the version is the quote's.</summary>
     Task<ApiResult<QuoteDetail>> TieQuoteLineAsync(Guid quoteId, Guid lineId, TieQuoteLineRequest request);
+
+    // ---- The PDF and Teklif Ayarları (CRM-06)
+
+    /// <summary>The PDF of a revision: the kept file of a sent one, a fresh one marked TASLAK of a draft.</summary>
+    Task<ApiResult<ExcelFile>> GetQuotePdfAsync(Guid quoteId, int revisionNo);
+
+    Task<ApiResult<QuoteSettingsInfo>> GetQuoteSettingsAsync();
+
+    Task<ApiResult<QuoteSettingsInfo>> SaveQuoteSettingsAsync(SaveQuoteSettingsRequest request);
+
+    /// <summary>An invented quote with these settings as a PDF; nothing is saved.</summary>
+    Task<ApiResult<ExcelFile>> GetSampleQuotePdfAsync(SaveQuoteSettingsRequest request);
 }

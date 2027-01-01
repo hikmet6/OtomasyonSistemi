@@ -1,10 +1,12 @@
 using MudBlazor;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Jobs.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.Web.Ui.Crm;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Jobs;
 using Otomasyon.Web.Ui.Layout;
@@ -171,6 +173,8 @@ public static class ScreenCatalog
             has => has(OrganizationPermissions.RatesManage)),
         new("firma-bilgileri", CompanyTexts.Title, "/firma-bilgileri", Icons.Material.Filled.Business, ScreenGroup.Sistem, ScreenKind.Screen,
             has => has(OrganizationPermissions.CompanyManage)),
+        new("teklif-ayarlari", QuoteSettingsTexts.Title, QuoteSettingsTexts.Path, Icons.Material.Filled.RequestQuote, ScreenGroup.Sistem, ScreenKind.Screen,
+            has => has(CrmPermissions.QuoteSettingsManage)),
 
         // For everybody who is signed in: the server shows each person their own (T2-13).
         new("bildirimler", NotificationTexts.Title, NotificationTexts.Path, Icons.Material.Filled.Notifications, ScreenGroup.Sistem, ScreenKind.Screen,

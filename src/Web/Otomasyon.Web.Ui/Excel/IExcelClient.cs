@@ -28,8 +28,15 @@ public interface IExcelClient
     Task<ApiResult<ExcelFile>> ExportAsync(string key, string? query = null);
 }
 
-/// <summary>Hands a file to the user (the browser's download; the desktop app's save dialog).</summary>
+/// <summary>Hands a file to the user: to keep (the browser's download; the desktop app's save dialog) or to read and print.</summary>
 public interface IFileDownloader
 {
     Task DownloadAsync(string fileName, byte[] content, string contentType);
+
+    /// <summary>
+    /// Shows a file to read and to print (the browser: a new tab; the desktop app: the viewer of the computer). Called first thing after
+    /// the press: a browser opens the tab only then, and <paramref name="file"/> is asked for afterwards. Null from it, the caller having
+    /// said why, shows nothing. Where nothing can be opened the file is downloaded.
+    /// </summary>
+    Task OpenAsync(string contentType, Func<Task<ExcelFile?>> file);
 }

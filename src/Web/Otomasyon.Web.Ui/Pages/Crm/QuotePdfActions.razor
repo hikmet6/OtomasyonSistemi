@@ -1,0 +1,70 @@
+@inject ICrmClient Client
+@inject IFileDownloader Files
+@inject ISnackbar Snackbar
+
+@* The PDF of one revision: opened to read and print, or saved as a file. It carries the customer's address, so it shows only to who may see
+   the quotes and the details of a party. A draft is made anew with the mark TASLAK from what is saved; a sent revision answers its kept file. *@
+<AuthorizeView Context="auth">
+    @if (auth.User.HasPermission(CrmPermissions.QuotesView)
+        && (auth.User.HasPermission(PartiesPermissions.PartiesDetails) || auth.User.HasPermission(PartiesPermissions.PartiesManage)))
+    {
+        <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.PictureAsPdf" Disabled="@(busy || Disabled)" OnClick="OpenAsync">PDF aç</MudButton>
+        <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.FileDownload" Disabled="@(busy || Disabled)" OnClick="DownloadAsync">PDF indir</MudButton>
+    }
+</AuthorizeView>
+
+@code {
+    public const string ContentType = "application/pdf";
+
+    private bool busy;
+
+    [Parameter, EditorRequired]
+    public Guid QuoteId { get; set; }
+
+    /// <summary>The number of the revision, as <see cref="QuoteRevisionInfo.No"/> says it.</summary>
+    [Parameter, EditorRequired]
+    public int RevisionNo { get; set; }
+
+    /// <summary>The page is busy, or shows changes that are not saved: the file would say something else.</summary>
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    private Task OpenAsync() => RunAsync(() => Files.OpenAsync(ContentType, FileAsync));
+
+    private Task DownloadAsync() => RunAsync(async () =>
+    {
+        if (await FileAsync() is { } file)
+        {
+            await Files.DownloadAsync(file.FileName, file.Content, ContentType);
+        }
+    });
+
+    private async Task<ExcelFile?> FileAsync()
+    {
+        var result = await Client.GetQuotePdfAsync(QuoteId, RevisionNo);
+        if (!result.Succeeded)
+        {
+            Snackbar.Add(result.ErrorText, Severity.Error);
+        }
+
+        return result.Value;
+    }
+
+    private async Task RunAsync(Func<Task> work)
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            await work();
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

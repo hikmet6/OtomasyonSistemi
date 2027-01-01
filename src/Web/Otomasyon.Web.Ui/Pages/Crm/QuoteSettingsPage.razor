@@ -1,0 +1,176 @@
+@page "/teklif-ayarlari"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CrmPermissions.QuoteSettingsManage)]
+@inject ICrmClient Client
+@inject IFileDownloader Files
+@inject UnreadNumbers Unread
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+@* Teklif Ayarları: what a new quote starts with, and what the end of every quote's PDF says. *@
+<PageTitle>@QuoteSettingsTexts.Title</PageTitle>
+<UnsavedLock Unsaved="Unsaved" MayLeave="MayDropChangesAsync" />
+
+<MudText Typo="Typo.h4" Class="mb-3">@QuoteSettingsTexts.Title</MudText>
+
+@if (readError is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">@readError</MudAlert>
+    <MudButton Variant="Variant.Outlined" Class="touch-target" OnClick="ReadAsync">Yeniden dene</MudButton>
+}
+else if (saved is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else
+{
+    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">
+        Gönderilmiş tekliflerin PDF'i değişmez; buradaki değişiklik taslaklarda ve bundan sonra gönderilenlerde görünür.
+    </MudAlert>
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="6">
+            <MudPaper Outlined="true" Class="pa-4">
+                <MudText Typo="Typo.h6">Yeni teklifin başlangıcı</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">Her teklifte ayrıca değiştirilebilir.</MudText>
+                <MudGrid Spacing="3">
+                    <MudItem xs="6">
+                        <NumberBox @bind-Value="form.ValidityDays" Label="Geçerlilik (gün)" Min="0" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   Error="@(DaysError is not null)" ErrorText="@DaysError" Validation="@FieldMessage.Keep(() => DaysError)" />
+                    </MudItem>
+                    <MudItem xs="6">
+                        <NumberBox @bind-Value="form.VatRate" Label="KDV %" DotIsDecimal="true" Min="0" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   Error="@(VatError is not null)" ErrorText="@VatError" Validation="@FieldMessage.Keep(() => VatError)" />
+                    </MudItem>
+                </MudGrid>
+                <MudTextField @bind-Value="form.PaymentTerms" Label="Ödeme koşulu" Lines="2" Sizing="InputSizing.Auto" Immediate="true" MaxLength="QuoteLimits.Terms"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+                <MudTextField @bind-Value="form.DeliveryTerms" Label="Teslim koşulu" Lines="2" Sizing="InputSizing.Auto" Immediate="true" MaxLength="QuoteLimits.Terms"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudPaper Outlined="true" Class="pa-4">
+                <MudText Typo="Typo.h6">PDF'in sonu</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">Her teklifin PDF'inde toplamların altına basılır; boş bırakılan basılmaz.</MudText>
+                <MudTextField @bind-Value="form.GeneralTerms" Label="Genel koşullar" Lines="4" MaxLines="12" Sizing="InputSizing.Auto" Immediate="true" MaxLength="QuoteLimits.Notes"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+                <MudTextField @bind-Value="form.BankDetails" Label="Banka bilgileri" HelperText="Banka, şube, hesap adı ve IBAN; her hesap kendi satırında." Lines="3" MaxLines="12"
+                              Sizing="InputSizing.Auto" Immediate="true" MaxLength="QuoteLimits.Notes" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+                <AuthorizeView Context="auth">
+                    <MudText Typo="Typo.body2" Class="mt-3">
+                        PDF'in başındaki firma adı, adres, vergi bilgileri ve logo
+                        @if (auth.User.HasPermission(OrganizationPermissions.CompanyManage))
+                        {
+                            <MudLink Href="/firma-bilgileri">@CompanyTexts.Title</MudLink>
+                        }
+                        else
+                        {
+                            <b>@CompanyTexts.Title</b>
+                        }
+                        ekranından gelir.
+                    </MudText>
+                </AuthorizeView>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    @if (OperationTexts.OtherErrors(failure, ["validityDays", "vatRate"]) is { Count: > 0 } others)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3" role="alert">@string.Join(" ", others)</MudAlert>
+    }
+    <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2" Class="mt-3">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+        <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.PictureAsPdf" Disabled="busy" OnClick="ShowSampleAsync">Örnek PDF'i gör</MudButton>
+        @if (saved.ChangedAt is { } at)
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">Son değişiklik: @OperationTexts.Time(at) · @(saved.ChangedByName ?? "—")</MudText>
+        }
+    </MudStack>
+}
+
+@code {
+    private QuoteSettingsForm form = new();
+    private QuoteSettingsInfo? saved;
+    private ApiResult? failure;
+    private string? readError;
+    private bool tried;
+    private bool busy;
+
+    private bool Unsaved => saved is not null && !form.SaysTheSameAs(QuoteSettingsForm.Of(saved));
+
+    private string? DaysError => tried && form.DaysError is { } wrong ? wrong : OperationTexts.FieldError(failure, "validityDays");
+
+    private string? VatError => tried && form.VatError is { } wrong ? wrong : OperationTexts.FieldError(failure, "vatRate");
+
+    protected override Task OnInitializedAsync() => ReadAsync();
+
+    private async Task ReadAsync()
+    {
+        readError = null;
+        var read = await Client.GetQuoteSettingsAsync();
+        if (read.Value is { } settings)
+        {
+            Take(settings);
+        }
+        else
+        {
+            readError = read.ErrorText;
+        }
+    }
+
+    private void Take(QuoteSettingsInfo settings) => (saved, form, failure, tried) = (settings, QuoteSettingsForm.Of(settings), null, false);
+
+    private async Task SaveAsync()
+    {
+        if (await Unread.StopAsync(null) || busy || saved is null || !Sendable())
+        {
+            return;
+        }
+
+        busy = true;
+        var result = await Client.SaveQuoteSettingsAsync(form.Request(saved.RowVersion));
+        busy = false;
+        if (result.Value is { } settings)
+        {
+            Take(settings);
+            Snackbar.Add("Teklif ayarları kaydedildi.", Severity.Success);
+        }
+        else
+        {
+            failure = result;
+        }
+    }
+
+    /// <summary>What is typed, saved or not, on an invented quote.</summary>
+    private async Task ShowSampleAsync()
+    {
+        if (await Unread.StopAsync(null) || busy || !Sendable())
+        {
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            await Files.OpenAsync(QuotePdfActions.ContentType, async () =>
+            {
+                var result = await Client.GetSampleQuotePdfAsync(form.Request(null));
+                failure = result.Succeeded ? null : result;
+                return result.Value;
+            });
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private bool Sendable()
+    {
+        (failure, tried) = (null, true);
+        return form.DaysError is null && form.VatError is null;
+    }
+
+    private async Task<bool> MayDropChangesAsync() =>
+        await Dialogs.ShowMessageBoxAsync(
+            "Kaydedilmemiş değişiklikler", "Teklif ayarlarındaki değişiklikler kaydedilmedi. Bırakılsın mı?", yesText: "Bırak", cancelText: "Vazgeç") == true;
+}
