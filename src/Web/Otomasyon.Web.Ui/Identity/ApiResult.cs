@@ -41,6 +41,13 @@ public class ApiResult
 
     public string ErrorText => string.Join(" ", Errors);
 
+    /// <summary>
+    /// What happened, without what <see cref="ErrorText"/> advises to do: for a page that keeps what was sent and tells itself how to send
+    /// it again. Loading the page anew, the advice after an unreadable answer, would throw that away with its key. The whole text when it
+    /// advises nothing that could contradict.
+    /// </summary>
+    public string WhatHappened { get => field ?? ErrorText; init; }
+
     /// <summary>The messages of one field and of the fields under it (<c>lines[0]</c> takes <c>lines[0].quantity</c>).</summary>
     public IReadOnlyList<string> ErrorsOf(string field) =>
         [.. Fields.Where(f => f.Key == field || f.Key.StartsWith(field + ".", StringComparison.Ordinal)).SelectMany(f => f.Value)];
@@ -48,7 +55,7 @@ public class ApiResult
     public static ApiResult Failed(IEnumerable<string> errors) => new() { Errors = [.. errors] };
 
     public static ApiResult Failed(ApiResult failure) =>
-        new() { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, Orders = failure.Orders, NoAnswer = failure.NoAnswer, Forbidden = failure.Forbidden };
+        new() { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, Orders = failure.Orders, WhatHappened = failure.WhatHappened, NoAnswer = failure.NoAnswer, Forbidden = failure.Forbidden };
 }
 
 /// <summary>The outcome of a call that returns a value; <see cref="Value"/> is set when it worked.</summary>
@@ -61,5 +68,5 @@ public sealed class ApiResult<T> : ApiResult
     public static new ApiResult<T> Failed(IEnumerable<string> errors) => new() { Errors = [.. errors] };
 
     public static new ApiResult<T> Failed(ApiResult failure) =>
-        new() { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, Orders = failure.Orders, NoAnswer = failure.NoAnswer, Forbidden = failure.Forbidden };
+        new() { Errors = failure.Errors, Fields = failure.Fields, Available = failure.Available, Orders = failure.Orders, WhatHappened = failure.WhatHappened, NoAnswer = failure.NoAnswer, Forbidden = failure.Forbidden };
 }

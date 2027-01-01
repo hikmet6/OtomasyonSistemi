@@ -572,6 +572,21 @@ public sealed class QuoteOrderScreenTests
         Assert.DoesNotContain("yeniden basın", window, StringComparison.Ordinal); // as it is, it would be refused again
     }
 
+    /// <summary>An answer nobody could read: the window keeps the key that finds the order again, so the page is not to be loaded anew.</summary>
+    [Fact]
+    public async Task After_an_unreadable_answer_the_order_is_to_be_sent_again_from_its_window()
+    {
+        await using var desk = new Desk(Rights);
+        var unreadable = ApiResult<QuoteDetail>.Failed(await ApiHttpTests.AnsweredAsync(System.Net.HttpStatusCode.OK, "<html>Misafir ağı</html>"));
+        desk.Answers.Enqueue(() => unreadable);
+        await desk.OpenAsync();
+        await desk.Screen.ClickAsync(Send);
+
+        var window = await desk.WindowAsync();
+        Assert.All(["Sunucudan okunabilir bir yanıt gelmedi.", "Formu değiştirmeden yeniden basın"], text => Assert.Contains(text, window, StringComparison.Ordinal));
+        Assert.DoesNotContain("Sayfayı yenileyin", window, StringComparison.Ordinal);
+    }
+
     /// <summary>The library gives no day for a text it cannot read: the order would go without the day the window shows.</summary>
     [Theory]
     [InlineData("32.01.2027")]

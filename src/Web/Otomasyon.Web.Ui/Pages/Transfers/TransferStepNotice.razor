@@ -2,7 +2,7 @@
 @if (Lost)
 {
     <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
-        <div>@Failure?.ErrorText @TransferTexts.Lost</div>
+        <div>@Failure?.WhatHappened @TransferTexts.Lost</div>
         @if (Moved)
         {
             <div>@TransferTexts.Moved</div>

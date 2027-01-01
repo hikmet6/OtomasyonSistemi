@@ -18,13 +18,13 @@ internal sealed class ApiHttp(HttpClient http)
         try
         {
             using var response = await http.GetAsync(url);
-            return response.IsSuccessStatusCode
-                ? ApiResult<IReadOnlyList<T>>.Success(await response.Content.ReadFromJsonAsync<List<T>>() ?? [])
-                : ApiResult<IReadOnlyList<T>>.Failed(await FailureAsync(response));
-        }
-        catch (JsonException)
-        {
-            return ApiResult<IReadOnlyList<T>>.Failed(NoAnswer);
+            if (!response.IsSuccessStatusCode)
+            {
+                return ApiResult<IReadOnlyList<T>>.Failed(await FailureAsync(response));
+            }
+
+            var read = await ReadAsync<List<T>>(response);
+            return read.Value is { } list ? ApiResult<IReadOnlyList<T>>.Success(list) : ApiResult<IReadOnlyList<T>>.Failed(read);
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
@@ -149,7 +149,7 @@ internal sealed class ApiHttp(HttpClient http)
 
             if (IsPage(response))
             {
-                return ApiResult<Otomasyon.Web.Ui.Excel.ExcelFile>.Failed(NoAnswer);
+                return ApiResult<Otomasyon.Web.Ui.Excel.ExcelFile>.Failed(Unreadable);
             }
 
             var disposition = response.Content.Headers.ContentDisposition;
@@ -185,25 +185,26 @@ internal sealed class ApiHttp(HttpClient http)
         http.SendAsync(new HttpRequestMessage(method, url) { Content = JsonContent.Create(body, body.GetType()) });
 
     /// <summary>
-    /// The value of a successful answer. One that is empty or cannot be read (the sign-in page of a guest network) is no answer of the
-    /// API: what became of a write is as unknown as without one.
+    /// The value of a successful answer. One that is empty or cannot be read (the sign-in page of a guest network, perhaps in an encoding
+    /// .NET does not know, which is an <see cref="InvalidOperationException"/>) is no answer of the API: what became of a write is as
+    /// unknown as without one.
     /// </summary>
     private static async Task<ApiResult<T>> ReadAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken = default)
     {
         try
         {
             var value = await response.Content.ReadFromJsonAsync<T>(cancellationToken);
-            return value is null ? ApiResult<T>.Failed(NoAnswer) : ApiResult<T>.Success(value);
+            return value is null ? ApiResult<T>.Failed(Unreadable) : ApiResult<T>.Success(value);
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
-            return ApiResult<T>.Failed(NoAnswer);
+            return ApiResult<T>.Failed(Unreadable);
         }
     }
 
     /// <summary>What came of a call whose answer has nothing to read.</summary>
     private static async Task<ApiResult> DoneAsync(HttpResponseMessage response) =>
-        !response.IsSuccessStatusCode ? ApiResult.Failed(await FailureAsync(response)) : IsPage(response) ? NoAnswer : ApiResult.Ok;
+        !response.IsSuccessStatusCode ? ApiResult.Failed(await FailureAsync(response)) : IsPage(response) ? Unreadable : ApiResult.Ok;
 
     /// <summary>The API answers no call with a page: somebody else spoke for it, where no reading of JSON would notice.</summary>
     private static bool IsPage(HttpResponseMessage response) => response.Content.Headers.ContentType?.MediaType == MediaTypeNames.Text.Html;
@@ -218,8 +219,21 @@ internal sealed class ApiHttp(HttpClient http)
 
     private const string ConnectionError = "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.";
 
-    /// <summary>The answer to a call that got none, or an empty or unreadable one (<see cref="ApiResult.NoAnswer"/>): the server may have done the work.</summary>
+    private const string UnreadableAnswer = "Sunucudan okunabilir bir yanıt gelmedi.";
+
+    /// <summary>The answer to a call that got none (<see cref="ApiResult.NoAnswer"/>): the server may have done the work.</summary>
     private static readonly ApiResult NoAnswer = new() { Errors = [ConnectionError], NoAnswer = true };
+
+    /// <summary>
+    /// The answer to a call that got one nobody can read: the outcome is as unknown, but the connection is not to blame. Loading the page
+    /// anew brings the sign-in of the network that answered, and drops the key of the form; so what was saved is to be looked up first.
+    /// </summary>
+    private static readonly ApiResult Unreadable = new()
+    {
+        Errors = [$"{UnreadableAnswer} Sayfayı yenileyin; kayıt yapıyorduysanız önce kaydedilip kaydedilmediğine bakın."],
+        WhatHappened = UnreadableAnswer,
+        NoAnswer = true,
+    };
 
     /// <summary>
     /// The API's Turkish messages when it sent them, otherwise a message for the status; with the fields they belong to

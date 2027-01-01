@@ -303,6 +303,19 @@ public sealed class CounterFetchScreenTests
         Assert.Null(place.Screen.Parts<QuantityField>()[0].Quantity);
     }
 
+    /// <summary>An answer nobody could read: the request waits here to be sent again, so the page is not to be loaded anew.</summary>
+    [Fact]
+    public async Task An_unreadable_answer_does_not_send_the_user_away_from_the_kept_request()
+    {
+        await using var place = new Place { Answer = await ApiHttpTests.AnsweredAsync(System.Net.HttpStatusCode.OK, "<html>Misafir ağı</html>") };
+        await place.ShowAsync<CounterFetchPage>(Filled);
+        await place.Screen.ClickAsync("Depodan iste");
+
+        var html = await place.HtmlAsync();
+        Assert.Contains($"Sunucudan okunabilir bir yanıt gelmedi. {TransferTexts.Lost}", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Sayfayı yenileyin", html, StringComparison.Ordinal);
+    }
+
     /// <summary>F-9: after a lost answer the very same request goes again; until then nothing of it can be changed.</summary>
     [Fact]
     public async Task A_lost_answer_is_asked_again_with_the_same_request()

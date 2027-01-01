@@ -92,6 +92,20 @@ public sealed partial class QuoteScreenTests
         Assert.Equal(place.Created[0].IdempotencyKey, place.Created[1].IdempotencyKey);
     }
 
+    /// <summary>An answer nobody could read: the form keeps the key that finds the quote again, so the page is not to be loaded anew.</summary>
+    [Fact]
+    public async Task After_an_unreadable_answer_a_new_quote_is_to_be_saved_again_from_its_form()
+    {
+        await using var place = new Place(Everything);
+        place.Answers.Enqueue(ApiResult<QuoteDetail>.Failed(await ApiHttpTests.AnsweredAsync(System.Net.HttpStatusCode.OK, "<html>Misafir ağı</html>")));
+        await place.EditAsync(null, Party);
+        await place.Screen.ClickAsync("Kaydet");
+
+        var html = await place.HtmlAsync();
+        Assert.All(["Sunucudan okunabilir bir yanıt gelmedi.", "Teklif kaydedilmiş olabilir."], text => Assert.Contains(text, html, StringComparison.Ordinal));
+        Assert.DoesNotContain("Sayfayı yenileyin", html, StringComparison.Ordinal);
+    }
+
     /// <summary>Another form would be another quote, and none is ever deleted (M-9).</summary>
     [Fact]
     public async Task After_a_lost_answer_a_new_quote_may_be_there_already()

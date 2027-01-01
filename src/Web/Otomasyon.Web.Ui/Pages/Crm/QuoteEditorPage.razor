@@ -834,7 +834,7 @@ else if (draft is null)
         mayReadAgain = Id is not null && !result.NoAnswer && result.Fields.Count == 0;
         var others = form.Place(result, headBoxes);
         termsOpen |= form.HasErrorInTerms;
-        refusals = [.. others.Count > 0 ? others : [$"Kaydedilmedi; düzeltilecek yer: {Places(form)}."], .. Id is null && result.NoAnswer ? [MayExist] : Array.Empty<string>()];
+        refusals = Id is null && result.NoAnswer ? [result.WhatHappened, MayExist] : others.Count > 0 ? others : [$"Kaydedilmedi; düzeltilecek yer: {Places(form)}."];
     }
 
     /// <summary>The draft as somebody else left it: what was typed here goes, so it is asked first.</summary>

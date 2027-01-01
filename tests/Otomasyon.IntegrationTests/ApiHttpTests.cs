@@ -12,6 +12,7 @@ namespace Otomasyon.IntegrationTests;
 public sealed class ApiHttpTests
 {
     private const string ConnectionError = "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.";
+    private const string Unreadable = "Sunucudan okunabilir bir yanıt gelmedi. Sayfayı yenileyin; kayıt yapıyorduysanız önce kaydedilip kaydedilmediğine bakın.";
 
     private static readonly Type ApiHttp = Assembly.Load("Otomasyon.Web.Client").GetType("Otomasyon.Web.Client.ApiHttp", throwOnError: true)!;
 
@@ -44,10 +45,10 @@ public sealed class ApiHttpTests
     [InlineData(400, "", false, "İşlem tamamlanamadı. Tekrar deneyin.")]
     [InlineData(404, "", false, "Kayıt bulunamadı.")]
     [InlineData(409, """{"detail":"Mal yetmiyor.","status":409}""", false, "Mal yetmiyor.")]
-    [InlineData(200, "null", true, ConnectionError)]
-    [InlineData(200, "", true, ConnectionError)]
-    [InlineData(200, "<html>Misafir ağı</html>", true, ConnectionError)]
-    [InlineData(200, """{"id":1}""", true, ConnectionError)]
+    [InlineData(200, "null", true, Unreadable)]
+    [InlineData(200, "", true, Unreadable)]
+    [InlineData(200, "<html>Misafir ağı</html>", true, Unreadable)]
+    [InlineData(200, """{"id":1}""", true, Unreadable)]
     public async Task An_answer_that_does_not_say_what_was_written_leaves_the_outcome_unknown(int status, string body, bool unknown, string message)
     {
         var result = await AnsweredAsync((HttpStatusCode)status, body);
@@ -65,13 +66,40 @@ public sealed class ApiHttpTests
         var api = Create(new HttpClient(new Answering(HttpStatusCode.OK, "<html>Misafir ağı</html>", "text/html")) { BaseAddress = new Uri("http://localhost/") });
         foreach (var result in await EveryKindAsync(api))
         {
-            Assert.Equal((false, true, ConnectionError), (result.Succeeded, result.NoAnswer, result.ErrorText));
+            Assert.Equal((false, true, Unreadable), (result.Succeeded, result.NoAnswer, result.ErrorText));
         }
 
         var done = Create(new HttpClient(new Answering(HttpStatusCode.NoContent, string.Empty)) { BaseAddress = new Uri("http://localhost/") });
         Assert.True((await CallAsync(done, "SendAsync", [], HttpMethod.Post, "stock/sale", new { })).Succeeded);
         Assert.True((await CallAsync(done, "SendAsync", [], HttpMethod.Put, "favorites/1")).Succeeded);
         Assert.True((await CallAsync(done, "DeleteAsync", [], "bins/1")).Succeeded);
+    }
+
+    /// <summary>
+    /// A page in an encoding .NET does not know threw out of the call, and the screen with it. For a call that reads nothing it is the page
+    /// that counts, whatever its encoding.
+    /// </summary>
+    [Theory]
+    [InlineData("windows-1254")]
+    [InlineData("nonsense")]
+    public async Task An_answer_in_an_unknown_encoding_is_no_answer_for_any_kind_of_call(string charset)
+    {
+        var api = Create(new HttpClient(new Answering(HttpStatusCode.OK, "<html>Misafir ağı</html>", "text/html", charset)) { BaseAddress = new Uri("http://localhost/") });
+
+        Assert.All(await EveryKindAsync(api), result => Assert.Equal((false, true, Unreadable), (result.Succeeded, result.NoAnswer, result.ErrorText)));
+    }
+
+    /// <summary>A screen that keeps what was sent tells itself how to send it again; the advice to load the page anew would end that.</summary>
+    [Fact]
+    public async Task What_happened_is_said_without_the_advice_where_a_page_gives_its_own()
+    {
+        var unreadable = await AnsweredAsync(HttpStatusCode.OK, "<html>Misafir ağı</html>");
+        var refused = await AnsweredAsync(HttpStatusCode.Conflict, """{"detail":"Mal yetmiyor.","status":409}""");
+
+        Assert.Equal("Sunucudan okunabilir bir yanıt gelmedi.", unreadable.WhatHappened);
+        Assert.Equal("Sunucudan okunabilir bir yanıt gelmedi.", ApiResult.Failed(unreadable).WhatHappened);
+        Assert.Equal("Sunucudan okunabilir bir yanıt gelmedi.", ApiResult<int>.Failed(unreadable).WhatHappened);
+        Assert.Equal("Mal yetmiyor.", refused.WhatHappened);
     }
 
     private static async Task<IReadOnlyList<ApiResult>> EveryKindAsync(object api) =>
@@ -130,10 +158,14 @@ public sealed class ApiHttpTests
         return (ApiResult)task.GetType().GetProperty("Result")!.GetValue(task)!;
     }
 
-    private sealed class Answering(HttpStatusCode status, string body, string mediaType = "text/plain") : HttpMessageHandler
+    private sealed class Answering(HttpStatusCode status, string body, string mediaType = "text/plain", string? charset = null) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, mediaType) });
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var content = new StringContent(body, System.Text.Encoding.UTF8, mediaType);
+            content.Headers.ContentType!.CharSet = charset ?? content.Headers.ContentType.CharSet;
+            return Task.FromResult(new HttpResponseMessage(status) { Content = content });
+        }
     }
 
     private sealed class Waiting : HttpMessageHandler
