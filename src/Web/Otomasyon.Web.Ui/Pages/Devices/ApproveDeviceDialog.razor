@@ -4,7 +4,7 @@
 <MudDialog>
     <DialogContent>
         <MudText Typo="Typo.body2" Class="mb-3">
-            @DeviceNames.HintFrom(Device.UserAgent)
+            @DeviceNames.HintFrom(Device.Kind, Device.UserAgent)
             @if (Device.RequestedBy is { } requester)
             {
                 <span> · ilk giriş: @requester.FullName (@requester.UserName)</span>

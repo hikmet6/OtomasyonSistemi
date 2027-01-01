@@ -25,20 +25,22 @@ public static class DeviceNames
     };
 
     /// <summary>
-    /// A short guess like "iPhone · Safari", or "Masaüstü uygulaması · MAGAZA-PC" with the name of the computer, from the user agent,
-    /// only to help the administrator tell devices apart. It never decides the device's kind.
+    /// A short guess like "iPhone · Safari" from the user agent, only to help the administrator tell devices apart. It never decides the
+    /// device's kind. Any client can send any user agent, so only a device the server registered as the desktop app's is called that:
+    /// "Masaüstü uygulaması · MAGAZA-PC", with the name of the computer if the app gives one.
     /// </summary>
-    public static string HintFrom(string? userAgent)
+    public static string HintFrom(Channels kind, string? userAgent)
     {
-        if (string.IsNullOrWhiteSpace(userAgent))
+        var claimsApp = userAgent?.StartsWith(DesktopAgent, StringComparison.OrdinalIgnoreCase) == true;
+        if (kind == Channels.DesktopApp)
         {
-            return "Bilinmeyen tarayıcı";
+            var computer = claimsApp && userAgent!.Split(';', 2) is [_, var rest] ? rest.Trim().TrimEnd(')').Trim() : string.Empty;
+            return computer.Length == 0 ? DesktopApp : $"{DesktopApp} · {computer}";
         }
 
-        if (userAgent.StartsWith(DesktopAgent, StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(userAgent) || claimsApp)
         {
-            var computer = userAgent.Split(';', 2) is [_, var rest] ? rest.Trim().TrimEnd(')').Trim() : string.Empty;
-            return computer.Length == 0 ? DesktopApp : $"{DesktopApp} · {computer}";
+            return "Bilinmeyen tarayıcı";
         }
 
         string? Find(params (string Marker, string Name)[] candidates) =>

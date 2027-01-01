@@ -33,7 +33,7 @@
         </HeaderContent>
         <RowTemplate>
             <MudTd DataLabel="Cihaz">
-                <MudText Typo="Typo.body2">@DeviceNames.HintFrom(context.UserAgent)</MudText>
+                <MudText Typo="Typo.body2">@DeviceNames.HintFrom(context.Kind, context.UserAgent)</MudText>
                 <MudText Typo="Typo.caption" Style="word-break: break-all;">@context.UserAgent</MudText>
             </MudTd>
             <MudTd DataLabel="İlk giriş yapan">@PersonOf(context.RequestedBy)</MudTd>
@@ -92,7 +92,7 @@
                 }
             </MudTd>
             <MudTd DataLabel="Cihaz">
-                <MudText Typo="Typo.body2" title="@context.UserAgent">@DeviceNames.HintFrom(context.UserAgent)</MudText>
+                <MudText Typo="Typo.body2" title="@context.UserAgent">@DeviceNames.HintFrom(context.Kind, context.UserAgent)</MudText>
             </MudTd>
             <MudTd DataLabel="Son giriş">@When(context.LastSeenAt)</MudTd>
             @if (canManage(auth.User))
