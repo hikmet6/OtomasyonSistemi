@@ -7,11 +7,15 @@
 # enter git. Refuses a working tree that is dirty (--allow-dirty) or has commits GitHub does not have
 # (--allow-unpushed), so that what runs on the server can always be found again. --wait SECONDS is for a release
 # whose migrations need longer than the 300 seconds the server waits for its answer.
+#
+# The package of the desktop app goes along (masaustu-paket.sh), or the computers keep the one they have: with
+# --web-only, and as long as nobody has made the key that signs it.
 set -Eeuo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPOSITORY="$(cd "$HERE/.." && pwd)"
 PROJECT="src/Host/Otomasyon.Api/Otomasyon.Api.csproj"
+DESKTOP_KEY="src/Desktop/Otomasyon.Desktop/Update/masaustu-imza.pub.pem"
 
 say() { printf '%s\n' "$*"; }
 die() {
@@ -21,12 +25,14 @@ die() {
 
 ALLOW_DIRTY=0
 ALLOW_UNPUSHED=0
+WEB_ONLY=0
 TARGET=""
 WAIT=""
 while (($#)); do
   case "$1" in
     --allow-dirty) ALLOW_DIRTY=1 ;;
     --allow-unpushed) ALLOW_UNPUSHED=1 ;;
+    --web-only) WEB_ONLY=1 ;;
     --wait)
       WAIT="${2:-}"
       [[ "$WAIT" =~ ^[1-9][0-9]{0,4}$ ]] || die "--wait saniye ister, ör. --wait 1200"
@@ -74,6 +80,15 @@ rm -f "$OUTPUT/appsettings.Development.json"
   printf 'release=%s\ncommit=%s\n' "$STAMP" "$COMMIT"
   if [[ -n "$DIRTY" ]]; then printf 'uncommitted changes=yes\n'; fi
 } > "$OUTPUT/release.txt"
+
+if ((WEB_ONLY)); then
+  say "Masaüstü paketi bu yayında yok (--web-only); sunucuda önceki paket kalır."
+elif [[ ! -e "$DESKTOP_KEY" ]]; then
+  say "MASAÜSTÜ PAKETİ YOK: imza anahtarı henüz oluşturulmamış. Bir kez çalıştırın: deploy/masaustu-paket.sh --anahtar-olustur"
+else
+  "$HERE/masaustu-paket.sh" "$STAMP" "$OUTPUT/masaustu" \
+    || die "Masaüstü paketi hazırlanamadı; nedeni yukarıda. Sunucuya hiçbir şey gönderilmedi. Yalnız web'i yayınlamak için --web-only ekleyin."
+fi
 
 say "Paketleniyor..."
 tar -czf "$WORK_DIR/$ARCHIVE" --owner=0 --group=0 --numeric-owner -C "$OUTPUT" .

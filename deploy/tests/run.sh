@@ -1106,6 +1106,31 @@ release_keeps_five() {
     "20270101-100000 20270104-100000 20270105-100000 20270106-100000 20270107-100000 20270108-100000 "
 }
 
+release_keeps_desktop_package() {
+  local releases
+  setup_server
+  releases="$ROOT/opt/otomasyon/releases"
+  add_release 20270101-100000
+  upload_release
+  release 20270102-100000 # neither has one
+  expect_code 0
+  expect_no_file "$releases/20270102-100000/masaustu"
+  mkdir "$releases/20270102-100000/masaustu"
+  echo first > "$releases/20270102-100000/masaustu/releases.win.json"
+  upload_release
+  release 20270103-100000
+  expect_code 0
+  [[ "$releases/20270103-100000/masaustu/releases.win.json" -ef "$releases/20270102-100000/masaustu/releases.win.json" ]] \
+    || problem "the package was not taken over as a link"
+  mkdir "$FAKE/build/masaustu"
+  echo second > "$FAKE/build/masaustu/releases.win.json"
+  upload_release
+  release 20270104-100000 # brings its own
+  expect_code 0
+  expect_equal "$(cat "$releases"/2027010[34]-100000/masaustu/releases.win.json | tr '\n' ' ')" "first second "
+  expect_equal "$(ls "$releases/20270104-100000/masaustu")" releases.win.json
+}
+
 admin_command() {
   setup_server
   add_release 20270101-100000
@@ -1249,6 +1274,35 @@ publish_clean() {
   grep -qF "$(sha256sum "$FAKE/uploaded.tar.gz" | cut -d ' ' -f 1 | tr -d '\\')" "$FAKE/calls" || problem "wrong digest"
 }
 
+publish_desktop() {
+  local content
+  new_repository
+  run "$REPO/deploy/publish.sh" owner@server.example
+  expect_code 0 # the web does not wait for the key
+  expect_output "MASAÜSTÜ PAKETİ YOK"
+  expect_output "deploy/masaustu-paket.sh --anahtar-olustur"
+  add_desktop_key
+  run "$REPO/deploy/publish.sh" owner@server.example
+  expect_code 0
+  content="$(tar -tzf "$FAKE/uploaded.tar.gz")"
+  [[ "$content" == *./masaustu/Otomasyon-Kurulum.exe* && "$content" == *./masaustu/releases.win.json.sig* ]] || problem "no package in the archive"
+  run "$REPO/deploy/publish.sh" --web-only owner@server.example
+  expect_code 0
+  content="$(tar -tzf "$FAKE/uploaded.tar.gz")"
+  [[ "$content" == *Otomasyon.Api.dll* && "$content" != *masaustu* ]] || problem "--web-only sent the package"
+}
+
+publish_desktop_fails() {
+  new_repository
+  add_desktop_key
+  touch "$FAKE/fail-package"
+  run "$REPO/deploy/publish.sh" owner@server.example
+  expect_failure
+  expect_output "--web-only"
+  expect_no_call "scp"
+  expect_no_call "ssh"
+}
+
 publish_dirty() {
   new_repository
   echo change > "$REPO/new.txt"
@@ -1355,6 +1409,7 @@ check "release: archive cannot be unpacked" release_damaged_archive
 check "release: wrong clock" release_wrong_clock
 check "release: damaged upload" release_damaged_upload
 check "release: keeps five" release_keeps_five
+check "release: keeps the package of the desktop app" release_keeps_desktop_package
 check "admin: settings and user" admin_command
 check "every script asks for root" not_root
 check "desktop: key is made once" desktop_key
@@ -1362,6 +1417,8 @@ check "desktop: package" desktop_package
 check "desktop: package, address of the server" desktop_package_address
 check "desktop: package, no key or a wrong one" desktop_package_wrong_key
 check "publish: clean tree" publish_clean
+check "publish: package of the desktop app" publish_desktop
+check "publish: package of the desktop app fails" publish_desktop_fails
 check "publish: dirty tree" publish_dirty
 check "publish: unpushed commit" publish_unpushed
 check "publish: failure is reported" publish_reports_failure
