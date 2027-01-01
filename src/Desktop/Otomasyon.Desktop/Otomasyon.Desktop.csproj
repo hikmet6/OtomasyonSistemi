@@ -10,6 +10,8 @@
     <!-- App.xaml gets no Main of its own: the program starts in Program.cs, where Velopack comes first. -->
     <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Made of icon-512.png of the web application, 16 to 256 pixels. The package has the same one. -->
+    <ApplicationIcon>otomasyon.ico</ApplicationIcon>
     <SatelliteResourceLanguages>tr;en</SatelliteResourceLanguages>
     <!-- The public half of the key that signs updates, made by deploy/masaustu-paket.sh (ADR 0035). Without it the program runs, but does not update itself. -->
     <UpdateKeyFile Condition="'$(UpdateKeyFile)' == ''">$(MSBuildProjectDirectory)\Update\masaustu-imza.pub.pem</UpdateKeyFile>
