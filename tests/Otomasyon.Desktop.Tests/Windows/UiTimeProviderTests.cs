@@ -9,8 +9,13 @@ public sealed class UiTimeProviderTests : IDisposable
 
     private readonly UiThread ui = new();
     private readonly UiTimeProvider clock;
+    private int posted;
 
-    public UiTimeProviderTests() => clock = new UiTimeProvider(ui.Dispatcher);
+    public UiTimeProviderTests()
+    {
+        clock = new UiTimeProvider(ui.Dispatcher);
+        ui.Dispatcher.Hooks.OperationPosted += (_, _) => Interlocked.Increment(ref posted);
+    }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -92,8 +97,7 @@ public sealed class UiTimeProviderTests : IDisposable
         var ticks = new Ticks();
         ui.Run(() =>
         {
-            var timer = clock.CreateTimer(ticks.Count, null, TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(1));
-            Thread.Sleep(100);
+            var timer = MakeAndStayBusyUntilItsTickWaits(ticks);
             switch (how)
             {
                 case "Dispose": timer.Dispose(); break;
@@ -122,8 +126,8 @@ public sealed class UiTimeProviderTests : IDisposable
         var ticks = new Ticks();
         ui.Run(() =>
         {
-            var timer = clock.CreateTimer(ticks.Count, null, TimeSpan.Zero, TimeSpan.FromMilliseconds(10));
-            Thread.Sleep(300);
+            var timer = MakeAndStayBusyUntilItsTickWaits(ticks);
+            Thread.Sleep(200);
             ui.Dispatcher.BeginInvoke(timer.Dispose); // Its turn comes after everything that waits by now, and before any later tick.
         });
 
@@ -221,6 +225,15 @@ public sealed class UiTimeProviderTests : IDisposable
     {
         Assert.InRange(clock.GetUtcNow(), DateTimeOffset.UtcNow.AddSeconds(-5), DateTimeOffset.UtcNow.AddSeconds(5));
         Assert.Equal(TimeZoneInfo.Local, clock.LocalTimeZone);
+    }
+
+    /// <summary>On the thread of the window; nothing but the tick is posted to it meanwhile.</summary>
+    private ITimer MakeAndStayBusyUntilItsTickWaits(Ticks ticks)
+    {
+        var before = Volatile.Read(ref posted);
+        var timer = clock.CreateTimer(ticks.Count, null, TimeSpan.FromMilliseconds(1), TimeSpan.FromMilliseconds(10));
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref posted) > before, Soon));
+        return timer;
     }
 
     private sealed class Ticks
