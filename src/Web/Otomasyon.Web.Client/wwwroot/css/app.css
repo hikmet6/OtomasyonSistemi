@@ -1277,7 +1277,7 @@ code {
     }
 
     .quote-actions .op-action {
-        flex: 1 1 140px;
+        flex: 1 1 auto;
         width: auto;
     }
 }
