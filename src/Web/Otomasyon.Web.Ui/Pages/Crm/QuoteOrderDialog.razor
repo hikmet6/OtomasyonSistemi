@@ -304,7 +304,7 @@
         var ordered = string.Join(", ", earlier.Lines.Take(NamedLines).Select(l => $"{SearchNames.Number(l.Quantity)} {l.UnitName} {(l.Code is { } code ? $"{code} " : null)}{l.Description}"));
         var more = earlier.Lines.Count > NamedLines ? $" ve {earlier.Lines.Count - NamedLines} kalem daha" : null;
         found = $"Yanıtı gelmeyen önceki denemeniz {earlier.OrderCode} siparişini açmış: {ordered}{more}. Sonradan yaptığınız değişiklikler bu siparişe girmedi. "
-            + (form.Blocked is null ? "Başka sipariş istemiyorsanız pencereyi kapatın; istiyorsanız aşağıda kalanlardan seçin." : "Pencereyi kapatabilirsiniz.");
+            + (form.Blocked is null ? "Başka sipariş istemiyorsanız pencereyi kapatın; istiyorsanız kalan miktardan yeniden seçin." : "Pencereyi kapatabilirsiniz.");
         return true;
     }
 

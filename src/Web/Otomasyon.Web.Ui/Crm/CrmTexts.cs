@@ -34,7 +34,7 @@ public static class CrmTexts
         QuoteEventKind.RevisionDiscarded => "Revizyon taslağı silindi",
         QuoteEventKind.Closed => "Kapatıldı",
         QuoteEventKind.Reopened => "Yeniden açıldı",
-        QuoteEventKind.CardTied => "Satıra stok kartı bağlandı",
+        QuoteEventKind.CardTied => "Satırın stok kartı değişti",
         QuoteEventKind.Ordered => "Siparişe döndü",
         _ => string.Empty,
     };
