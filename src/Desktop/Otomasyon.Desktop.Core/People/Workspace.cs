@@ -81,11 +81,11 @@ public sealed class Workspace : Observable
 
     public CompanyBrand Brand { get; }
 
-    /// <summary>Whether the session is this person's, at the server this workspace works with.</summary>
-    internal bool IsOf(DesktopSession other) => (other.Server, other.User.Id) == (session.Server, User.Id);
-
     /// <summary>Whether it works with this very session.</summary>
     internal bool Has(DesktopSession other) => session == other;
+
+    /// <summary>Whether the session is this person's, at the server this workspace works with.</summary>
+    internal bool IsOf(DesktopSession other) => (other.Server, other.User.Id) == (session.Server, User.Id);
 
     /// <summary>Hides what is in it. The pages are not touched, whatever the reason.</summary>
     internal void Lock(LockReason reason)

@@ -65,11 +65,11 @@ public sealed class DesktopSignIn
             return SignInResult.NotReached(DesktopTexts.AddressMissing);
         }
 
+        var before = forgotten;
         using var http = new HttpClient(pool.CreateHandler());
         using var limit = new CancellationTokenSource(Limit, clock);
         try
         {
-            var before = forgotten;
             var request = new DesktopLoginRequest(userName, password, ReadComputer());
             using var answer = await http.PostAsJsonAsync(new Uri(server, "api/auth/desktop/login"), request, limit.Token);
             return await ReadAsync(answer, server, before);

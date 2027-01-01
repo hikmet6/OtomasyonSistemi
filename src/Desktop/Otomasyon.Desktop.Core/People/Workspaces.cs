@@ -159,6 +159,34 @@ public sealed class Workspaces : Observable
         }
     }
 
+    /// <returns>False when there is no room for one more person.</returns>
+    private bool TryOpen(DesktopSession session)
+    {
+        // By the id and not by the typed name: a name can have passed to another person.
+        var known = all.FirstOrDefault(workspace => workspace.IsOf(session));
+        if (known is null && all.Count == Most)
+        {
+            return false;
+        }
+
+        if (known != Front)
+        {
+            Front?.Lock(LockReason.Switched);
+        }
+
+        if (known is null)
+        {
+            all.Add(known = Create(session));
+        }
+        else
+        {
+            _ = Track(known.ResumeAsync(session));
+        }
+
+        Front = known;
+        return true;
+    }
+
     private async Task<SignInResult> AskAsync(string userName, string password)
     {
         var begun = turn;
@@ -187,34 +215,6 @@ public sealed class Workspaces : Observable
                 _ = Track(session.CloseAsync());
             }
         }
-    }
-
-    /// <returns>False when there is no room for one more person.</returns>
-    private bool TryOpen(DesktopSession session)
-    {
-        // By the id and not by the typed name: a name can have passed to another person.
-        var known = all.FirstOrDefault(workspace => workspace.IsOf(session));
-        if (known is null && all.Count == Most)
-        {
-            return false;
-        }
-
-        if (known != Front)
-        {
-            Front?.Lock(LockReason.Switched);
-        }
-
-        if (known is null)
-        {
-            all.Add(known = Create(session));
-        }
-        else
-        {
-            _ = Track(known.ResumeAsync(session));
-        }
-
-        Front = known;
-        return true;
     }
 
     private Workspace Create(DesktopSession session)
