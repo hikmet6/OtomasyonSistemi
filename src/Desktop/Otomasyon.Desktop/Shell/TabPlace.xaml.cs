@@ -25,7 +25,8 @@ internal sealed partial class TabPlace : UserControl
         view.ProblemChanged += Note;
         view.StartingChanged += Draw;
         tab.PropertyChanged += (_, _) => Draw();
-        Draw();
+        // Without its runtime the browser has said so already, before anybody could listen.
+        Note();
         Page.Child = view.Element;
     }
 

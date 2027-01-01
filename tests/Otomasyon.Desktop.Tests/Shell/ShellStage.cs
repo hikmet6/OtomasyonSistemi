@@ -63,6 +63,9 @@ internal sealed class ShellStage : IDisposable
     /// <summary>The live connection that was made last.</summary>
     public FakeLine Line { get; private set; } = null!;
 
+    /// <summary>What happens to a page as it is made, before anybody listens to it.</summary>
+    public Action<StandInPage>? Made { get; set; }
+
     /// <summary>Runs a test on the thread of the look. What it awaits lets the other tests there have their turn.</summary>
     public static Task RunAsync(Func<ShellStage, Task> test) => LookThread.RunAsync(async () =>
     {
@@ -88,7 +91,7 @@ internal sealed class ShellStage : IDisposable
     /// <summary>The view of a workspace as it stands in a window of this size.</summary>
     public WorkspaceView Show(Workspace workspace, double width = 1366, double height = 736)
     {
-        var view = new WorkspaceView(Core, workspace, Version, tab => pages[tab] = new StandInPage(tab, workspace.TabServices));
+        var view = new WorkspaceView(Core, workspace, Version, tab => Make(tab, workspace));
         var ground = new ContentControl { Resources = Themed.Theme, Style = (Style)Themed.Theme["Ground"], Content = view };
         ground.AddHandler(Keyboard.PreviewGotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) => asked = e.NewFocus));
         _ = new NoWindow { RootVisual = ground };
@@ -133,6 +136,13 @@ internal sealed class ShellStage : IDisposable
         Core.Dispose();
         logs.Dispose();
         folder.Dispose();
+    }
+
+    private StandInPage Make(WorkspaceTab tab, Workspace workspace)
+    {
+        var page = pages[tab] = new StandInPage(tab, workspace.TabServices);
+        Made?.Invoke(page);
+        return page;
     }
 
     private sealed class Thread(Dispatcher dispatcher) : IUiThread

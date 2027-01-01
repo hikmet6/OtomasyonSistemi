@@ -110,6 +110,19 @@ public sealed class PagesTests
         Assert.Equal((true, false, TabMark.None), (page.IsVisible, place.Problem.IsVisible, MarkOf(view, tab)));
     });
 
+    /// <summary>Without its runtime the browser says so at once.</summary>
+    [Fact]
+    public Task A_page_that_cannot_live_from_its_first_moment_has_a_card_and_a_mark_like_any_other() => ShellStage.RunAsync(async stage =>
+    {
+        stage.Made = page => page.Stand(TabProblem.RuntimeMissing);
+        var view = await stage.OpenAsync();
+        var tabs = stage.Core.Workspaces.Front!.Tabs;
+        tabs.OpenNew("/hareketler", behind: true);
+
+        Assert.True(PlaceOf(stage.PageOf(tabs.Home)).Problem.IsVisible);
+        Assert.All(tabs.All, tab => Assert.Equal((true, TabMark.Broken), (tab.IsBroken, MarkOf(view, tab))));
+    });
+
     /// <summary>The keyboard was in the page that is gone. What there is to do now has it, and only in the tab the person sees.</summary>
     [Fact]
     public Task When_a_page_dies_under_the_hands_of_the_person_the_keyboard_goes_to_the_card() => ShellStage.RunAsync(async stage =>
