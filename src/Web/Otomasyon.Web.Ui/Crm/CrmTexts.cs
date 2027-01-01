@@ -16,6 +16,9 @@ public static class CrmTexts
     /// <summary>The one place that writes the address of a quote.</summary>
     public static string QuoteAddress(Guid quoteId) => $"/teklifler/{quoteId}";
 
+    /// <summary>The mark in the editor's address that it is opened to mend what kept the quote from being sent.</summary>
+    public const string ForSending = "gonder";
+
     public static string QuoteEditAddress(Guid quoteId) => $"{QuoteAddress(quoteId)}/duzenle";
 
     public static string StatusOf(QuoteStatus status) => status switch

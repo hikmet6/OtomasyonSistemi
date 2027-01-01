@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Crm.Contracts;
+using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.SharedKernel;
 using Otomasyon.SharedKernel.Live;
@@ -14,6 +15,7 @@ using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Navigation;
 using Otomasyon.Web.Ui.Operations;
+using Otomasyon.Web.Ui.Organization;
 using Otomasyon.Web.Ui.Pages.Crm;
 using Otomasyon.Web.Ui.Parties;
 using Otomasyon.Web.Ui.Search;
@@ -27,6 +29,7 @@ public sealed class QuoteScreenTests
     private static readonly Guid Id = Guid.NewGuid();
     private static readonly Guid Party = Guid.NewGuid();
     private static readonly Guid Piece = Guid.NewGuid();
+    private static readonly Guid Box = Guid.NewGuid();
     private static readonly Guid Brand = Guid.NewGuid();
     private static readonly byte[] Opened = [1, 2, 3, 4, 5, 6, 7, 8];
     private static readonly byte[] Newer = [2, 2, 3, 4, 5, 6, 7, 8];
@@ -78,6 +81,177 @@ public sealed class QuoteScreenTests
         Assert.Equal(2, place.Created.Count);
         Assert.NotNull(place.Created[0].IdempotencyKey);
         Assert.Equal(place.Created[0].IdempotencyKey, place.Created[1].IdempotencyKey);
+    }
+
+    /// <summary>Another form would be another quote, and none is ever deleted (M-9).</summary>
+    [Fact]
+    public async Task After_a_lost_answer_a_new_quote_may_be_there_already()
+    {
+        await using var place = new Place(Everything);
+        place.Answers.Enqueue(Lost());
+        place.Answers.Enqueue(ApiResult<QuoteDetail>.Failed(["Olmaz."]));
+        await place.EditAsync(null, Party);
+        await place.Screen.ClickAsync("Kaydet");
+        Assert.Contains("Teklif kaydedilmiş olabilir.", await place.HtmlAsync(), StringComparison.Ordinal);
+        await place.Screen.ClickAsync("Kaydet");
+        Assert.DoesNotContain("Teklif kaydedilmiş olabilir.", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The second product is read first: the quote is not saved without the first, and the lines stand as they were chosen.</summary>
+    [Fact]
+    public async Task A_save_waits_for_the_products_that_are_still_read()
+    {
+        await using var place = new Place(Everything);
+        await place.EditAsync(null, Party);
+        var (first, second) = (place.Hold(Bearing.Id), place.Hold(Other.Id));
+        var one = place.AddAsync(Bearing.Id);
+        var two = place.AddAsync(Other.Id);
+        await place.Screen.ClickAsync("Kaydet");
+        Assert.Empty(place.Created);
+        Assert.Contains("Seçilen ürün okunuyor", await place.HtmlAsync(), StringComparison.Ordinal);
+
+        second.SetResult();
+        await place.Screen.ClickAsync("Kaydet");
+        Assert.Empty(place.Created);
+        first.SetResult();
+        await Task.WhenAll(one, two);
+        Assert.DoesNotContain("Seçilen ürün okunuyor", await place.HtmlAsync(), StringComparison.Ordinal);
+        await place.Screen.TypeAsync("Miktar", "1");
+        await place.Screen.TypeAsync("Miktar", "2", nth: 1);
+        await place.Screen.ClickAsync("Kaydet");
+        Assert.Equal([Bearing.Id, Other.Id], Assert.Single(place.Created).Lines!.Select(l => l.ProductId!.Value));
+    }
+
+    /// <summary>A product that comes while the form is on its way does not change it: sent again after a lost answer it is the same form.</summary>
+    [Fact]
+    public async Task A_product_chosen_during_a_save_does_not_change_the_sent_form()
+    {
+        await using var place = new Place(Everything);
+        place.Answers.Enqueue(Lost());
+        await place.EditAsync(null, Party);
+        var saving = place.Hold(nameof(ICrmClient.CreateQuoteAsync));
+        var save = place.Screen.ClickAsync("Kaydet");
+        await place.AddAsync(Bearing.Id);
+        saving.SetResult();
+        await save;
+        Assert.Contains("yeniden seçin", await place.HtmlAsync(), StringComparison.Ordinal);
+        await place.Screen.ClickAsync("Kaydet");
+        Assert.Equal(place.Created[0].IdempotencyKey, place.Created[1].IdempotencyKey);
+        Assert.All(place.Created, sent => Assert.Empty(sent.Lines!));
+    }
+
+    /// <summary>The quote was left, or another one opened, before the answer: nothing goes on for the one that is gone.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_answer_after_the_page_was_left_moves_nobody(bool save)
+    {
+        await using var place = new Place(Everything);
+        await place.EditAsync(Id);
+        var held = save ? place.Hold(nameof(ICrmClient.SaveQuoteDraftAsync)) : place.Hold(Other.Id);
+        var work = save ? place.Screen.ClickAsync("Kaydet") : place.AddAsync(Other.Id);
+        await place.Screen.LeaveAsync<QuoteEditorPage>();
+        held.SetResult();
+        await work;
+        Assert.EndsWith("/duzenle", place.Address, StringComparison.Ordinal);
+        Assert.Empty(place.Screen.Service<ISnackbar>().ShownSnackbars);
+    }
+
+    [Fact]
+    public async Task The_persons_of_the_customer_before_come_too_late()
+    {
+        await using var place = new Place(Everything);
+        await place.EditAsync(Id);
+        var late = place.Hold(nameof(ICrmClient.GetContactsAsync));
+        var picker = place.Screen.Parts<PartyPicker>().Single();
+        var chosen = place.Screen.RunAsync(() => picker.ValueChanged.InvokeAsync(new PartyListItem(Guid.NewGuid(), "C-9", "Başka", PartyKind.Company, true, false, true)));
+        await place.Screen.RunAsync(() => picker.ValueChanged.InvokeAsync(null));
+        late.SetResult();
+        await chosen;
+        Assert.DoesNotContain("Ali Veli", string.Join(' ', place.Screen.Parts<MudSelectItem<Guid?>>().Select(i => i.Value?.ToString())), StringComparison.Ordinal);
+        Assert.DoesNotContain(place.Screen.Parts<MudSelectItem<Guid?>>(), i => i.Value == Ali.Id);
+    }
+
+    [Fact]
+    public async Task An_alternative_is_added_through_the_page_and_follows_the_unit_of_its_line()
+    {
+        await using var place = new Place(Everything);
+        await place.EditAsync(null, Party);
+        await place.AddAsync(Bearing.Id);
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudMenu>()[^1].OpenMenuAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs()));
+        var adding = place.Screen.RunAsync(() => place.Screen.Parts<MudMenuItem>().First(i => i.Icon == Icons.Material.Filled.CompareArrows).OnClick.InvokeAsync(new()));
+        await place.Screen.RunAsync(() => place.Screen.Parts<ProductPicker>()[^1].Picked.InvokeAsync(Other.Id));
+        await adding;
+        for (var i = 0; i < 200 && place.Screen.Parts<QuoteLineRow>().Count < 2; i++)
+        {
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        await place.Screen.TypeAsync("Net fiyat", "7", nth: 1);
+        var unit = place.Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Birim");
+        await place.Screen.RunAsync(() => unit.ValueChanged.InvokeAsync(Box));
+        await place.Screen.TypeAsync("Miktar", "1");
+        await place.Screen.ClickAsync("Kaydet");
+
+        var line = Assert.Single(Assert.Single(place.Created).Lines!);
+        Assert.Equal((Box, 1000m, Other.Id, 70m), (line.UnitId, line.ListPrice, line.Alternatives!.Single().ProductId, line.Alternatives!.Single().NetPrice));
+    }
+
+    [Fact]
+    public async Task Free_text_takes_the_typed_name_and_the_discount_is_shown_on_the_pdf_when_ticked()
+    {
+        await using var place = new Place(Everything);
+        await place.EditAsync(Id);
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudCheckBox<bool>>().Single(b => b.Label == "PDF'te iskonto gösterilsin").ValueChanged.InvokeAsync(true));
+        await place.Screen.ClickAsync("Serbest satır");
+        Assert.Equal(4, place.Screen.Parts<QuoteLineRow>().Count);
+        await place.Screen.ClickAsync("Kaydet");
+        Assert.Contains("düzeltilecek yer: Satır 3.", await place.HtmlAsync(), StringComparison.Ordinal);
+        await place.Screen.RunAsync(() => { place.Screen.Parts<QuoteLineRow>()[^1].Line.Description = "Nakliye"; return Task.CompletedTask; });
+        await place.Screen.TypeAsync("Miktar", "1", nth: 2);
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudSelect<Guid?>>().Last(s => s.Label == "Birim").ValueChanged.InvokeAsync(Piece));
+        await place.Screen.ClickAsync("Kaydet");
+
+        var sent = Assert.Single(place.Saved);
+        Assert.Equal((true, "Nakliye"), (sent.ShowDiscount, sent.Lines![2].Description));
+    }
+
+    /// <summary>The customer box is far above the lines: both are named.</summary>
+    [Fact]
+    public async Task Everything_that_is_wrong_is_named()
+    {
+        await using var place = new Place(Everything);
+        await place.EditAsync(null, Party);
+        await place.Screen.RunAsync(() => place.Screen.Parts<PartyPicker>().Single().ValueChanged.InvokeAsync(null));
+        await place.AddAsync(Bearing.Id);
+        await place.Screen.ClickAsync("Kaydet");
+        Assert.Contains("düzeltilecek yer: Müşteri, Satır 1.", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_new_card_that_cannot_be_quoted_is_not_taken(bool quotable)
+    {
+        await using var place = new Place(Everything) { NewParty = Firm(Guid.NewGuid(), "Yeni Firma") with { IsCustomer = false, IsCandidate = quotable } };
+        await place.EditAsync(Id);
+        var adding = place.Screen.ClickAsync("Yeni aday");
+        await place.Screen.TypeAsync("Unvan", "Yeni Firma");
+        await place.PressInWindowAsync("Kaydet");
+        await adding;
+        Assert.Equal(quotable ? "Yeni Firma" : "Çelik Rulman", place.Screen.Parts<PartyPicker>().Single().Value!.Title);
+    }
+
+    [Fact]
+    public async Task The_general_rate_is_suggested_at_the_information_rates()
+    {
+        await using var place = new Place(Everything) { Rates = [new("USD", 41.2m, Now)] };
+        await place.EditAsync(Id);
+        Assert.Contains("Genel kur: 41,20 (01.01.2027)", await place.HtmlAsync(), StringComparison.Ordinal);
+        await place.Screen.ClickAsync("Kaydet");
+        await place.Screen.ClickAsync("Kullan");
+        await place.Screen.ClickAsync("Kaydet");
+        Assert.Equal([null, 41.2m], place.Saved.Select(s => s.InfoRateUsd));
     }
 
     [Fact]
@@ -151,6 +325,51 @@ public sealed class QuoteScreenTests
 
         await place.AnswerAsync("Teklifi yeniden aç", "Yeniden aç");
         Assert.DoesNotContain("Benim yazdığım", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>While the draft is read again the old form is gone, and a text nobody could read goes with it.</summary>
+    [Fact]
+    public async Task A_draft_opened_again_shows_nothing_of_the_old_form_meanwhile()
+    {
+        await using var place = new Place(Everything);
+        place.Answers.Enqueue(ApiResult<QuoteDetail>.Failed([Stale]));
+        await place.EditAsync(Id);
+        await place.Screen.ClickAsync("Kaydet");
+        await place.Screen.TypeAsync("USD kuru", "4o");
+        var reading = place.Hold(nameof(ICrmClient.GetQuoteAsync));
+        var opening = place.AnswerAsync("Teklifi yeniden aç", "Yeniden aç");
+        for (var i = 0; i < 200 && place.Calls.Count(c => c == nameof(ICrmClient.GetQuoteAsync)) < 2; i++)
+        {
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Empty(place.Screen.Buttons("Serbest satır"));
+        reading.SetResult();
+        await opening;
+        Assert.False(place.Screen.Service<UnreadNumbers>().Any(null));
+        await place.Screen.ClickAsync("Kaydet");
+        Assert.Equal(2, place.Saved.Count);
+    }
+
+    /// <summary>The first save arrived, the changed second one was refused, and neither answer came: nobody else changed the draft.</summary>
+    [Fact]
+    public async Task Two_lost_answers_in_a_row_are_both_remembered()
+    {
+        await using var place = new Place(Everything);
+        place.Answers.Enqueue(Lost());
+        place.Answers.Enqueue(Lost());
+        place.Answers.Enqueue(ApiResult<QuoteDetail>.Failed([Stale]));
+        await place.EditAsync(Id);
+        await place.Screen.TypeAsync("Konu", "Bakım");
+        await place.Screen.ClickAsync("Kaydet");
+        place.Stored = place.Stored with { Current = place.Stored.Current with { Subject = "Bakım", RowVersion = Newer } };
+        await place.Screen.TypeAsync("Konu", "Yıllık bakım");
+        await place.Screen.ClickAsync("Kaydet");
+        await place.Screen.ClickAsync("Kaydet");
+
+        Assert.Equal(4, place.Saved.Count);
+        Assert.Equal(("Yıllık bakım", Newer), (place.Saved[^1].Subject, place.Saved[^1].RowVersion));
+        Assert.EndsWith($"/teklifler/{Id}", place.Address, StringComparison.Ordinal);
     }
 
     /// <summary>The first save did arrive: the refusal is its own doing, not somebody else's.</summary>
@@ -274,7 +493,9 @@ public sealed class QuoteScreenTests
     private static ApiResult<QuoteDetail> Lost() => ApiResult<QuoteDetail>.Failed(new ApiResult { Errors = ["Sunucuya ulaşılamadı."], NoAnswer = true });
 
     private static ProductSummary Card(string code, string name, decimal? price, string? currency) => new(
-        Guid.NewGuid(), code, Guid.NewGuid(), null, Brand, name, name, name, Piece, TrackingType.None, null, price, currency, null, true, [], [], [], [], DateTimeOffset.UnixEpoch, null, [1]);
+        Guid.NewGuid(), code, Guid.NewGuid(), null, Brand, name, name, name, Piece, TrackingType.None, null, price, currency, null, true, [], [], [new ProductUnit(Box, 10m)], [], DateTimeOffset.UnixEpoch, null, [1]);
+
+    private static PartySummary Firm(Guid id, string title) => new(id, "C-000007", title, PartyKind.Company, null, null, null, null, null, true, false, true, Now, null, Opened);
 
     private static QuoteDetail Quote()
     {
@@ -301,13 +522,14 @@ public sealed class QuoteScreenTests
             services.AddSingleton<NavigationManager>(new Navigation());
             services.AddSingleton<TimeProvider>(new Standing());
             services.AddSingleton<ILiveTransport>(Live);
-            services.AddSingleton(Fake.Of<IPartiesClient>((_, args) => Task.FromResult<object>(ApiResult<PartySummary>.Success(
-                new((Guid)args[0]!, "C-000007", "Çelik Rulman", PartyKind.Company, null, null, null, null, null, true, false, true, Now, null, Opened)))));
-            services.AddSingleton(Fake.Of<ISearchClient>((name, args) => Task.FromResult<object>(name == nameof(ISearchClient.GetProductAsync)
-                ? ApiResult<ProductSummary>.Success((Guid)args[0]! == Other.Id ? Other : Bearing) : throw new NotSupportedException(name))));
+            services.AddSingleton(Fake.Of<IPartiesClient>((name, args) => Task.FromResult<object>(ApiResult<PartySummary>.Success(
+                name == nameof(IPartiesClient.CreateAsync) ? NewParty! : Firm((Guid)args[0]!, "Çelik Rulman")))));
+            services.AddSingleton(Fake.Of<IGeneralRatesClient>((_, _) => Task.FromResult<object>(ApiResult<IReadOnlyList<GeneralRateInfo>>.Success(Rates))));
+            services.AddSingleton(Fake.Of<ISearchClient>((name, args) => name == nameof(ISearchClient.GetProductAsync)
+                ? AfterAsync(args[0]!, ApiResult<ProductSummary>.Success((Guid)args[0]! == Other.Id ? Other : Bearing)) : throw new NotSupportedException(name)));
             services.AddSingleton(Fake.Of<ICatalogClient>((name, _) => Task.FromResult<object>(name switch
             {
-                nameof(ICatalogClient.GetUnitsAsync) => ApiResult<IReadOnlyList<UnitSummary>>.Success([new(Piece, "Adet", "ad")]),
+                nameof(ICatalogClient.GetUnitsAsync) => ApiResult<IReadOnlyList<UnitSummary>>.Success([new(Piece, "Adet", "ad"), new(Box, "Kutu", "kt")]),
                 nameof(ICatalogClient.GetBrandsAsync) => ApiResult<IReadOnlyList<BrandSummary>>.Success([new(Brand, "SKF", true)]),
                 _ => throw new NotSupportedException(name),
             })));
@@ -317,7 +539,7 @@ public sealed class QuoteScreenTests
             services.AddSingleton(Fake.Of<ICrmClient>((name, args) =>
             {
                 Calls.Add(name);
-                return Task.FromResult(Answer(name, args));
+                return AfterAsync(name, Answer(name, args));
             }));
         });
 
@@ -335,6 +557,26 @@ public sealed class QuoteScreenTests
         public Queue<ApiResult<QuoteDetail>> Answers { get; } = [];
 
         public QuoteDetail Stored { get; set; } = Quote();
+
+        /// <summary>The card "Yeni aday" comes back with.</summary>
+        public PartySummary? NewParty { get; init; }
+
+        public IReadOnlyList<GeneralRateInfo> Rates { get; init; } = [];
+
+        private readonly Dictionary<object, TaskCompletionSource> held = [];
+
+        /// <summary>The next answer to this method, or about this product, waits until the test lets it go.</summary>
+        public TaskCompletionSource Hold(object what) => held[what] = new();
+
+        private async Task<object> AfterAsync(object what, object answer)
+        {
+            if (held.Remove(what, out var gate))
+            {
+                await gate.Task;
+            }
+
+            return answer;
+        }
 
         public string Address => Screen.Service<NavigationManager>().Uri;
 
