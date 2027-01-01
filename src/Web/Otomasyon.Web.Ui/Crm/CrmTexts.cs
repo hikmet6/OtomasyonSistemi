@@ -59,7 +59,6 @@ public static class CrmTexts
     public static string Money(decimal amount, string currency) =>
         $"{amount.ToString("#,##0.00", OperationTexts.Turkish)} {OperationTexts.CurrencySymbol(currency)}";
 
-    /// <summary>"%20", "%12,5".</summary>
     /// <summary>Where the discount of a line comes from, in small beside it; null when it has none.</summary>
     public static string? DiscountSourceOf(DiscountSource source, string? text) => source switch
     {
@@ -68,6 +67,7 @@ public static class CrmTexts
         _ => text ?? "Müşteri iskontosu",
     };
 
+    /// <summary>"%20", "%12,5".</summary>
     public static string Percent(decimal percent) => $"%{percent.ToString("0.##", OperationTexts.Turkish)}";
 
     /// <summary>What is said under a TL equivalent, with the rates it was made with.</summary>

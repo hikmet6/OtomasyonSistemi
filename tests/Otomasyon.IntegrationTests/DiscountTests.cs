@@ -61,6 +61,23 @@ public sealed class DiscountTests(OtomasyonApiFactory factory) : IClassFixture<O
         Assert.Equal(stands.GeneralPercent, Assert.Single(stands.Exceptions).Percent);
     }
 
+    /// <summary>The rules are there already, and everybody adds the same brand to them.</summary>
+    [Fact]
+    public async Task Of_edits_at_once_that_add_the_same_brand_one_is_written_whole()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var (party, kept, added) = (await admin.CreateCustomerAsync(), (await admin.CreateBrandAsync()).Id, (await admin.CreateBrandAsync()).Id);
+        var opened = (await SavedAsync(admin, party, new(50, [new(kept, null, 50)]))).RowVersion;
+
+        var answers = await Task.WhenAll(Enumerable.Range(1, 6).Select(i => admin.PutAsJsonAsync(
+            Discounts(party), new SaveCustomerDiscountsRequest(i, [new(kept, null, i), new(added, null, i)], opened), Ct)));
+
+        Assert.Single(answers, a => a.StatusCode == HttpStatusCode.OK);
+        Assert.Equal(5, answers.Count(a => a.StatusCode == HttpStatusCode.Conflict));
+        var stands = await ReadAsync(admin, party);
+        Assert.Equal([stands.GeneralPercent!.Value, stands.GeneralPercent.Value], stands.Exceptions.Select(e => e.Percent));
+    }
+
     [Fact]
     public async Task Wrong_rules_are_refused_at_their_box()
     {

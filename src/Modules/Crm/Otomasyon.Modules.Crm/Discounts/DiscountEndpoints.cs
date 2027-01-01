@@ -14,7 +14,7 @@ internal static class DiscountEndpoints
     {
         var discounts = api.MapGroup("/crm/parties/{id:guid}/discounts").RequireAuthorization(PermissionPolicy.For(CrmPermissions.DiscountsManage));
         discounts.MapGet("/", ReadAsync);
-        discounts.MapPut("/", SaveAsync);
+        discounts.MapPut("/", SaveAsync); // No live signal: it would tell everybody who sees the card that the discounts changed. Editing reads afresh.
 
         // Beside the group of the quotes: it changes nothing, so it sends no live signal. A POST because 200 ids are too long for an address.
         api.MapPost("/quotes/discounts", ResolveAsync).RequireAuthorization(PermissionPolicy.For(CrmPermissions.QuotesManage));

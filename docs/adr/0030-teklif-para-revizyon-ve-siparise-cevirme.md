@@ -20,7 +20,8 @@ Dövizli, revizyonlu, alternatif kalemli ve tek tıkla siparişe dönen teklif (
 - Kurallar müşteri başına bir bütün olarak, tek sürümle saklanır; hiç yazılmamış olanın sürümü sıfırdır, böylece ilk kayıtta da ikinci yazan reddedilir.
 - İskonto satıra yalnız ekranda, kart eklenirken ya da "Müşteri iskontosunu uygula" ile gelir. Sunucu kaydederken yeniden hesaplamaz; müşterinin ya da kuralın değişmesi yazılmış satırı değiştirmez, revizyon satırı olduğu gibi kopyalar.
 - Satır yüzdenin kaynağını ve o günkü adını saklar (`DiscountSource`, "Marka: SKF"). Yüzdeyi ya da net fiyatı kullanıcı yazınca kaynak "Elle" olur ve o satıra bir daha dokunulmaz. Kaynağı olmayan eski bir iskonto elle yazılmış sayılır.
-- Teklif yazan, kuralları değil, yalnız teklifteki kartların yüzdelerini öğrenir. Kaynak PDF'e ve modeline hiç girmez.
+- Teklif yazan, kuralların kendisini değil, sorduğu kartların yüzdelerini öğrenir. Ekran yalnız teklife konan kartları sorar; uç ise `Crm.Quotes.Manage` yetkisi olana herhangi bir müşterinin ve istekte en çok 200 kartın yüzdesini, kaynağının adıyla söyler. Kayıttan önce sunucu teklifin kartlarını bilemez; bu bilerek kabul edildi.
+- Kaynak PDF'e ve modeline hiç girmez.
 
 ## Revizyon ve kilit
 
