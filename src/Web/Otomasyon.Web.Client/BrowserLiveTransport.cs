@@ -14,7 +14,7 @@ internal sealed class BrowserLiveTransport(IServiceProvider services, Navigation
 {
     private readonly SignalRLiveTransport live = new(
         new Uri(new Uri(navigation.BaseUri), LiveWire.Path.TrimStart('/')),
-        options => options.HttpMessageHandlerFactory = inner => new SessionExpiryHandler(services) { InnerHandler = inner });
+        options => options.HttpMessageHandlerFactory = inner => new SessionExpiryHandler(services.GetRequiredService<ISessionEndListener>) { InnerHandler = inner });
 
     private bool started;
     private IJSObjectReference? module;

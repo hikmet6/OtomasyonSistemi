@@ -1,7 +1,5 @@
-using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
-using System.Text.Json;
 using Microsoft.AspNetCore.Components.Authorization;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Web.Http;
@@ -28,7 +26,7 @@ internal sealed class CookieAuthenticationStateProvider(HttpClient http) : Authe
             }
 
             var user = await response.Content.ReadFromJsonAsync<CurrentUserResponse>();
-            return user is null ? Anonymous : new AuthenticationState(ToPrincipal(user));
+            return user is null ? Anonymous : new AuthenticationState(user.ToPrincipal());
         }
         catch (HttpRequestException)
         {
@@ -41,16 +39,7 @@ internal sealed class CookieAuthenticationStateProvider(HttpClient http) : Authe
         try
         {
             using var response = await http.PostAsJsonAsync("api/auth/login", new LoginRequest(userName, password));
-            var outcome = response.StatusCode switch
-            {
-                HttpStatusCode.OK => LoginOutcome.Succeeded,
-                HttpStatusCode.Unauthorized => LoginOutcome.InvalidCredentials,
-                HttpStatusCode.Locked => LoginOutcome.LockedOut,
-                HttpStatusCode.TooManyRequests => LoginOutcome.TooManyAttempts,
-                HttpStatusCode.Forbidden => await DeviceOutcomeAsync(response),
-                _ => LoginOutcome.Failed,
-            };
-
+            var outcome = await LoginAnswer.OutcomeAsync(response);
             if (outcome == LoginOutcome.Succeeded)
             {
                 NotifyAuthenticationStateChanged(GetAuthenticationStateAsync());
@@ -72,43 +61,4 @@ internal sealed class CookieAuthenticationStateProvider(HttpClient http) : Authe
 
     /// <summary>Called when the API rejects the session mid-use, so screens and the router see the user as signed out.</summary>
     public void MarkSignedOut() => NotifyAuthenticationStateChanged(Task.FromResult(Anonymous));
-
-    /// <summary>A refused sign-in with the right password: the device waits, was revoked, or is not for this user.</summary>
-    private static async Task<LoginOutcome> DeviceOutcomeAsync(HttpResponseMessage response)
-    {
-        try
-        {
-            using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
-            if (problem.RootElement.ValueKind == JsonValueKind.Object
-                && problem.RootElement.TryGetProperty(LoginProblem.DeviceStatus, out var status))
-            {
-                return status.GetString() switch
-                {
-                    nameof(DeviceStatus.Pending) => LoginOutcome.DevicePending,
-                    nameof(DeviceStatus.Revoked) => LoginOutcome.DeviceRevoked,
-                    _ => LoginOutcome.Failed,
-                };
-            }
-        }
-        catch (JsonException)
-        {
-            // Not the API's problem response; fall through.
-        }
-
-        return LoginOutcome.NotAllowedOnDevice;
-    }
-
-    private static ClaimsPrincipal ToPrincipal(CurrentUserResponse user)
-    {
-        List<Claim> claims =
-        [
-            new(ClaimTypes.NameIdentifier, user.Id.ToString()),
-            new(ClaimTypes.Name, user.UserName),
-            new(UserClaims.FullName, user.FullName),
-            .. user.Roles.Select(role => new Claim(ClaimTypes.Role, role)),
-            .. user.Permissions.Select(permission => new Claim(UserClaims.Permission, permission)),
-        ];
-
-        return new ClaimsPrincipal(new ClaimsIdentity(claims, authenticationType: "cookie"));
-    }
 }

@@ -1,6 +1,5 @@
 using System.Net;
 using Microsoft.AspNetCore.Http.Connections;
-using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui.Live;
@@ -70,10 +69,9 @@ public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClas
     public async Task A_refusal_signs_out_and_ends_the_tries_until_the_next_start()
     {
         var ended = new SessionEnd();
-        await using var services = new ServiceCollection().AddSingleton<ISessionEndListener>(ended).BuildServiceProvider();
         var signedIn = false;
         var refusals = 0;
-        await using var live = Watched(await ToTheHubAsync(server => new SessionExpiryHandler(services)
+        await using var live = Watched(await ToTheHubAsync(server => new SessionExpiryHandler(() => ended)
         {
             InnerHandler = signedIn ? server : new Answering(() =>
             {

@@ -123,6 +123,12 @@ public sealed class LabelSizeTests
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
         {
+            if (identifier.StartsWith("localStorage.", StringComparison.Ordinal))
+            {
+                // Every device that printed labels holds its settings under this name already.
+                Assert.Equal("otomasyon.etiket.ayar", args![0]);
+            }
+
             switch (identifier)
             {
                 case "localStorage.getItem":

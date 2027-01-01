@@ -4,7 +4,7 @@
 @inject IAuthClient Auth
 @inject NavigationManager Navigation
 
-<PageTitle>@(devicePending ? "Cihaz onay bekliyor" : "Giriş")</PageTitle>
+<PageTitle>@(devicePending ? LoginTexts.WaitingTitle : "Giriş")</PageTitle>
 
 @if (devicePending)
 {
@@ -12,11 +12,8 @@
     <MudPaper Class="pa-6" Elevation="2">
         <MudStack AlignItems="AlignItems.Center" Spacing="3">
             <MudIcon Icon="@Icons.Material.Filled.HourglassTop" Color="Color.Warning" Size="Size.Large" />
-            <MudText Typo="Typo.h4" Align="Align.Center">Cihaz onay bekliyor</MudText>
-            <MudText Align="Align.Center">
-                Bu cihaz ilk kez kullanılıyor ve yönetici onayı bekliyor. Yöneticiniz Cihazlar ekranından
-                onayladıktan sonra tekrar giriş yapın.
-            </MudText>
+            <MudText Typo="Typo.h4" Align="Align.Center">@LoginTexts.WaitingTitle</MudText>
+            <MudText Align="Align.Center">@LoginTexts.Waiting</MudText>
             <MudText Typo="Typo.body2" Align="Align.Center" Class="mud-text-secondary">
                 Telefonda tarayıcı ve ana ekrana eklenen uygulama ayrı cihaz sayılır; her biri ayrıca onaylanır.
             </MudText>
@@ -78,22 +75,13 @@ else
         if (outcome == LoginOutcome.DevicePending)
         {
             // A retry from the waiting screen that is still waiting says so; the first time, the screen says it all.
-            error = devicePending ? "Cihaz henüz onaylanmadı." : null;
+            error = devicePending ? LoginTexts.StillWaiting : null;
             devicePending = true;
             return;
         }
 
         devicePending = false;
-        error = outcome switch
-        {
-            LoginOutcome.Succeeded => null,
-            LoginOutcome.InvalidCredentials => "Kullanıcı adı veya şifre hatalı.",
-            LoginOutcome.LockedOut => "Çok fazla hatalı deneme yapıldı. Bir süre sonra tekrar deneyin ya da yöneticinize başvurun.",
-            LoginOutcome.TooManyAttempts => "Bu bağlantıdan çok fazla giriş denemesi yapıldı. Bir dakika sonra tekrar deneyin.",
-            LoginOutcome.DeviceRevoked => "Bu cihazın kaydı iptal edildi. Yöneticinize başvurun.",
-            LoginOutcome.NotAllowedOnDevice => "Bu cihazdan giriş yetkiniz yok. Yöneticinize başvurun.",
-            _ => "Giriş yapılamadı. Bağlantınızı kontrol edip tekrar deneyin.",
-        };
+        error = LoginTexts.ForOutcome(outcome);
 
         if (outcome == LoginOutcome.Succeeded)
         {

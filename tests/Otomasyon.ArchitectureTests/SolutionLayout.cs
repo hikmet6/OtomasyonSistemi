@@ -20,6 +20,8 @@ internal static class SolutionLayout
     public const string Infrastructure = "Otomasyon.Infrastructure";
     public const string WebUi = "Otomasyon.Web.Ui";
     public const string WebHttp = "Otomasyon.Web.Http";
+    public const string Desktop = "Otomasyon.Desktop";
+    public const string DesktopCore = "Otomasyon.Desktop.Core";
 
     /// <summary>The modules the plan defines; each one needs an implementation and a Contracts project.</summary>
     public static readonly IReadOnlyList<string> Modules =
@@ -41,6 +43,9 @@ internal static class SolutionLayout
 
     public static bool IsWeb(string projectName) =>
         projectName.StartsWith("Otomasyon.Web.", StringComparison.Ordinal);
+
+    public static bool IsDesktop(string projectName) =>
+        projectName == Desktop || projectName.StartsWith(Desktop + ".", StringComparison.Ordinal);
 
     private static string FindRepoRoot()
     {
