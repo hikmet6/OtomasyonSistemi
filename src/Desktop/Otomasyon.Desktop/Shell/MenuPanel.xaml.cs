@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Otomasyon.Desktop.Core.Tabs;
 using Otomasyon.Desktop.Look;
 using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Navigation;
@@ -61,7 +62,7 @@ internal sealed partial class MenuPanel : UserControl
 
     private static TreeViewItem MakeRow(ScreenEntry screen)
     {
-        var row = MakeRow(screen.Title, screen.Icon, screen.Group);
+        var row = MakeRow(screen.Title, DesktopIcons.For(screen), screen.Group);
         row.FontWeight = FontWeights.Normal;
         row.Tag = screen;
         return row;

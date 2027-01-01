@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using Otomasyon.Desktop.Core.Tabs;
 using Otomasyon.Desktop.Look;
 using Otomasyon.Web.Ui.Navigation;
 using Icons = MudBlazor.Icons;
@@ -12,7 +13,7 @@ public sealed class IconTextTests
     [Fact]
     public void Every_icon_of_the_menu_can_be_drawn()
     {
-        string[] icons = [.. ScreenCatalog.All.Select(screen => screen.Icon), .. Enum.GetValues<ScreenGroup>().Select(ScreenCatalog.GroupIcon)];
+        string[] icons = [.. ScreenCatalog.All.Select(DesktopIcons.For), .. Enum.GetValues<ScreenGroup>().Select(ScreenCatalog.GroupIcon)];
 
         Assert.All(icons, AssertDrawn);
     }

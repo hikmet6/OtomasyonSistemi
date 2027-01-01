@@ -25,7 +25,7 @@ internal static class TabLabel
 
     /// <summary>An SVG drawing, as <see cref="ScreenEntry.Icon"/>.</summary>
     public static string Icon(string address) =>
-        FromFrame(address)?.Icon ?? ScreenAt(address)?.Icon ?? Icons.Material.Filled.InsertDriveFile;
+        FromFrame(address)?.Icon ?? (ScreenAt(address) is { } screen ? DesktopIcons.For(screen) : Icons.Material.Filled.InsertDriveFile);
 
     /// <summary>The pages the frame around the tabs leads to without the menu, which does not have them.</summary>
     private static (string Title, string Icon)? FromFrame(string address) => TabAddress.PathOf(address) switch

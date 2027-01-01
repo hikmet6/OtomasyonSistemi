@@ -39,7 +39,7 @@ public sealed class TabLabelTests
     public void Every_screen_of_the_menu_has_its_own_name_and_icon_before_its_page_is_there() => Assert.All(ScreenCatalog.All, screen =>
     {
         Assert.Equal(screen.Title, TabLabel.Title(pageTitle: null, screen.Route));
-        Assert.Equal(screen.Icon, TabLabel.Icon(screen.Route));
+        Assert.Equal(DesktopIcons.For(screen), TabLabel.Icon(screen.Route));
     });
 
     [Theory]
@@ -60,5 +60,5 @@ public sealed class TabLabelTests
     [InlineData("/\r\n/baska.ornek", false)]
     public void Only_a_path_of_the_app_is_an_address(string address, bool isInApp) => Assert.Equal(isInApp, TabAddress.IsInApp(address));
 
-    private static string Of(string route) => ScreenCatalog.All.Single(screen => screen.Route == route).Icon;
+    private static string Of(string route) => DesktopIcons.For(ScreenCatalog.All.Single(screen => screen.Route == route));
 }

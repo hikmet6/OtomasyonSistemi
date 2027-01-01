@@ -533,7 +533,7 @@ public sealed class WorkspaceTabsTests : IDisposable
         Assert.Equal([nameof(tab.Address), nameof(tab.Title), nameof(tab.Icon)], changed);
         tab.Titled("Otomasyon");
         Assert.Equal("Stok Durumu", tab.Title);
-        Assert.Equal(Screen("/stok-durumu").Icon, tab.Icon);
+        Assert.Equal(DesktopIcons.For(Screen("/stok-durumu")), tab.Icon);
         return Task.CompletedTask;
     });
 

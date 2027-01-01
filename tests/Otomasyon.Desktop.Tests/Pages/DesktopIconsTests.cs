@@ -1,4 +1,4 @@
-using Otomasyon.Desktop.Pages;
+using Otomasyon.Desktop.Core.Tabs;
 using Otomasyon.Web.Ui.Navigation;
 
 namespace Otomasyon.Desktop.Tests.Pages;

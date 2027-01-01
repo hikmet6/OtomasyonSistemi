@@ -36,7 +36,7 @@ public sealed class MenuTests
         {
             var colour = Themed.Brush($"{group.Group}Brush");
             Assert.Equal((ScreenCatalog.GroupIcon(group.Group), colour), PictureOf(row));
-            Assert.Equal(group.Entries.Select(entry => (entry.Icon, colour)), row.Items.Cast<TreeViewItem>().Select(PictureOf));
+            Assert.Equal(group.Entries.Select(entry => (DesktopIcons.For(entry), colour)), row.Items.Cast<TreeViewItem>().Select(PictureOf));
         }
     });
 

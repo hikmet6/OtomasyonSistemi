@@ -1,11 +1,12 @@
 using MudBlazor;
 using Otomasyon.Web.Ui.Navigation;
 
-namespace Otomasyon.Desktop.Pages;
+namespace Otomasyon.Desktop.Core.Tabs;
 
 /// <summary>
-/// The icon of every screen in two tones. At 40 px the web's, which have one, are heavy blots, and two screens of a group share one there. Where the web's icon
-/// has no second tone this is another that says the same.
+/// The icon of every screen in two tones, the same on the home view, in the menu and on a tab: one finds a screen by it. At 40 px the
+/// web's, which have one, are heavy blots, and two screens of a group share one there. Where the web's icon has no second tone this is another that says
+/// the same.
 /// </summary>
 public static class DesktopIcons
 {
