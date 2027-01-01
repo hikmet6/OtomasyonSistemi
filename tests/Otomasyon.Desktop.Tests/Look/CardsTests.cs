@@ -113,6 +113,22 @@ public sealed class CardsTests
         Assert.All(buttons, button => Assert.InRange(button.Bottom, 0, height));
     }
 
+    /// <summary>Two buttons and the gap between them are 208 wide. A row that did not break where a pixel is missing would take it from the first button.</summary>
+    [Theory]
+    [InlineData(208, 28)]
+    [InlineData(207, 64)]
+    public async Task A_row_breaks_as_soon_as_a_whole_pixel_is_missing(double room, double expected)
+    {
+        var height = await LookThread.RunAsync(() =>
+        {
+            var row = new ButtonRow { Width = room, Children = { new Button { Width = 100 }, new Button { Width = 100 } } };
+            Themed.Show(row);
+            return row.ActualHeight;
+        });
+
+        Assert.Equal(expected, height);
+    }
+
     [Fact]
     public async Task A_button_there_is_no_room_for_stands_in_the_next_row_whole()
     {
