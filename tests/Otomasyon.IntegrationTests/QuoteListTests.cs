@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Crm.Persistence;
 using Otomasyon.Modules.Crm.Quotes;
@@ -53,17 +54,27 @@ public sealed class QuoteListTests(OtomasyonApiFactory factory) : IClassFixture<
         {
             Lines = [new(offer.Current.Lines[0].Id, 10), new(offer.Current.Lines[1].Alternatives[0].Id, 2)],
         }));
-        var next = await admin.SentAsync(await RevisedAsync(await OrderedAsync(await SentAsync(), 4, 0)));
+        // R1 took 8, more than the 4 that R2 holds: added over the whole quote they would fill R2.
+        var next = await admin.SentAsync(await RevisedAsync(await OrderedAsync(await SentAsync(), 8, 0)));
         Add(QuoteStatus.PartlyOrdered, next);
         Add(QuoteStatus.Ordered, await OrderedAsync(await admin.SentAsync(await RevisedAsync(await OrderedAsync(await SentAsync(), 4, 0)))));
+
+        // Two orders of one revision fill it together, and the first of them alone does not.
+        var metre = await admin.CreateMetreAsync();
+        var cable = await world.BearingAsync(units: [new ProductUnit(metre.Id, 100)]);
+        foreach (var (rest, status) in new[] { (7.5m, QuoteStatus.Ordered), (7.25m, QuoteStatus.PartlyOrdered) })
+        {
+            var inParts = await admin.SentAsync(await admin.CreateQuoteAsync(Form(customer, Line(world, cable) with { UnitId = metre.Id })));
+            Add(status, await OrderedAsync(await OrderedAsync(inParts, 2.5m), rest));
+        }
 
         // What is pending is no order yet.
         var pending = await SentAsync();
         await PendingAsync(world, pending);
         Add(QuoteStatus.Sent, pending);
-        var rest = await OrderedAsync(await SentAsync(), 4, 0);
-        await PendingAsync(world, rest);
-        Add(QuoteStatus.PartlyOrdered, rest);
+        var half = await OrderedAsync(await SentAsync(), 4, 0);
+        await PendingAsync(world, half);
+        Add(QuoteStatus.PartlyOrdered, half);
 
         Add(QuoteStatus.Lost, await ClosedAsync(await SentAsync(), new(QuoteCloseKind.Lost, QuoteLossReason.DeliveryTime)));
         Add(QuoteStatus.Lost, await ClosedAsync(await OrderedAsync(await SentAsync(-1), 4, 0), new(QuoteCloseKind.Lost)));
@@ -292,11 +303,13 @@ public sealed class QuoteListDayTests(ClockApiFactory factory) : IClassFixture<C
     {
         var last = Today.AddDays(1);
         var midnight = new DateTimeOffset(last, new TimeOnly(21, 0), TimeSpan.Zero);
-        factory.Clock.Offset = midnight.AddMinutes(-1) - DateTimeOffset.UtcNow;
+        // An hour for the start of the host and the quote; the clock runs on meanwhile.
+        factory.Clock.Offset = midnight.AddHours(-1) - DateTimeOffset.UtcNow;
         using var admin = await factory.SignedInAsAdministratorAsync();
         var customer = await admin.CreateCustomerAsync();
         await admin.SentAsync(await admin.CreateQuoteAsync(Form(customer, Text((await admin.CreateUnitAsync()).Id)) with { ValidUntil = last }));
 
+        factory.Clock.Offset = midnight.AddMinutes(-1) - DateTimeOffset.UtcNow;
         await StandsAtAsync(QuoteStatus.Sent, QuoteListState.Expired);
         factory.Clock.Offset = midnight.AddMinutes(1) - DateTimeOffset.UtcNow;
         await StandsAtAsync(QuoteStatus.Expired, QuoteListState.Sent);
