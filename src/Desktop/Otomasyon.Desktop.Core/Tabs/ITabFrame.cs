@@ -12,7 +12,10 @@ public interface ITabFrame
     /// </summary>
     void Attach(ITabPage page, IServiceProvider services);
 
-    /// <summary>A link was pressed in the page. False: the tab has opened it elsewhere, the page stays where it is.</summary>
+    /// <summary>
+    /// The page asks before every move inside the app that it starts itself, by a link or by code (the search box moves by code), and not for the
+    /// tab's own <see cref="ITabPage.GoTo"/>. False: the tab has opened the address elsewhere, the page stays where it is.
+    /// </summary>
     bool Follow(string address);
 
     /// <summary>The page has gone to this address.</summary>
