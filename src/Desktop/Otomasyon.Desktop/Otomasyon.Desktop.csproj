@@ -11,6 +11,8 @@
     <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>tr;en</SatelliteResourceLanguages>
+    <!-- The public half of the key that signs updates, made by deploy/masaustu-paket.sh (ADR 0035). Without it the program runs, but does not update itself. -->
+    <UpdateKeyFile Condition="'$(UpdateKeyFile)' == ''">$(MSBuildProjectDirectory)\Update\masaustu-imza.pub.pem</UpdateKeyFile>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,6 +23,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Otomasyon.Desktop.Core\Otomasyon.Desktop.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(UpdateKeyFile)" LogicalName="masaustu-imza.pub.pem" Condition="Exists('$(UpdateKeyFile)')" />
+    <InternalsVisibleTo Include="Otomasyon.Desktop.Tests" />
   </ItemGroup>
 
 </Project>
