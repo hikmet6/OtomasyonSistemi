@@ -21,6 +21,8 @@ internal sealed class IdentityModuleDbContext(DbContextOptions<IdentityModuleDbC
 
     public DbSet<RegisteredDevice> RegisteredDevices => Set<RegisteredDevice>();
 
+    public DbSet<DesktopSession> DesktopSessions => Set<DesktopSession>();
+
     public DbSet<UserBranchAccess> BranchAccess => Set<UserBranchAccess>();
 
     public DbSet<UserFavorite> UserFavorites => Set<UserFavorite>();
@@ -73,6 +75,16 @@ internal sealed class IdentityModuleDbContext(DbContextOptions<IdentityModuleDbC
             // Users are deactivated, never deleted; NO ACTION also keeps a single cascade path to the allowed-user rows.
             device.HasOne<AppUser>().WithMany().HasForeignKey(d => d.RequestedByUserId).OnDelete(DeleteBehavior.Restrict);
             device.HasMany(d => d.AllowedUsers).WithOne().HasForeignKey(u => u.DeviceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<DesktopSession>(session =>
+        {
+            session.HasKey(s => s.Id);
+            session.Property(s => s.TokenHash).HasMaxLength(32).IsFixedLength();
+            session.HasIndex(s => s.TokenHash).IsUnique();
+            session.Property(s => s.SecurityStamp).HasMaxLength(100).IsRequired();
+            session.HasOne<AppUser>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+            session.HasOne<RegisteredDevice>().WithMany().HasForeignKey(s => s.DeviceId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<UserBranchAccess>(access =>

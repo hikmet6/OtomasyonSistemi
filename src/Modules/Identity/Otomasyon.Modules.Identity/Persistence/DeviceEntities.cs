@@ -5,7 +5,7 @@ namespace Otomasyon.Modules.Identity.Persistence;
 
 /// <summary>
 /// A browser or app an administrator has approved, or is asked to approve (GLOSSARY: Kayıtlı Cihaz).
-/// Its <see cref="Kind"/> is the channel of every request that carries its cookie.
+/// Its <see cref="Kind"/> is the channel of every request that comes from it.
 /// </summary>
 internal sealed class RegisteredDevice : IAuditable
 {
@@ -14,7 +14,10 @@ internal sealed class RegisteredDevice : IAuditable
     /// <summary>Chosen at approval; empty while pending.</summary>
     public string? Name { get; set; }
 
-    /// <summary>Phone or Computer once approved; None while pending.</summary>
+    /// <summary>
+    /// Of a browser Phone or Computer once approved and None while pending; of the desktop app DesktopApp from its registration on,
+    /// which no approval gives or takes.
+    /// </summary>
     public Channels Kind { get; set; }
 
     /// <summary>The location (Lokasyon) the device stands in; checked against the Organization module's locations when the device is approved.</summary>

@@ -43,7 +43,7 @@ public sealed class ShortLivedHubApiFactory : LiveHubApiFactory
 
 /// <summary>
 /// One browser's connection to the live hub over the test server's WebSocket (or long polling), with the browser's
-/// cookies. Collects the signals it receives; <see cref="WaitForAsync"/> waits a bounded time for a match and
+/// cookies, or one of the desktop app's with its token in the header. Collects the signals it receives; <see cref="WaitForAsync"/> waits a bounded time for a match and
 /// <see cref="AssertNoneAsync"/> watches a short window for what must not arrive.
 /// </summary>
 internal sealed class LiveListener : IAsyncDisposable
@@ -112,19 +112,25 @@ internal sealed class LiveListener : IAsyncDisposable
     }
 
     /// <summary>A connection that is not started yet (for tests of a refused start).</summary>
-    public static LiveListener Create(OtomasyonApiFactory factory, BrowserClient browser, HttpTransportType transport = HttpTransportType.WebSockets)
+    public static LiveListener Create(OtomasyonApiFactory factory, BrowserClient browser, HttpTransportType transport = HttpTransportType.WebSockets) =>
+        Create(factory, "Cookie", browser.CookieHeader, transport);
+
+    /// <summary>As the desktop app connects: the token of its session in the header of every request of the connection.</summary>
+    public static LiveListener Create(OtomasyonApiFactory factory, DesktopClient app, HttpTransportType transport = HttpTransportType.WebSockets) =>
+        Create(factory, "Authorization", app.AccessToken is null ? null : $"Bearer {app.AccessToken}", transport);
+
+    private static LiveListener Create(OtomasyonApiFactory factory, string header, string? value, HttpTransportType transport)
     {
         var server = factory.Server;
-        var cookies = browser.CookieHeader;
         var connection = new HubConnectionBuilder()
             .WithUrl(new Uri(new Uri("https://localhost"), LiveWire.Path), options =>
             {
                 options.Transports = transport;
                 options.SkipNegotiation = false;
                 options.HttpMessageHandlerFactory = _ => server.CreateHandler();
-                if (cookies is not null)
+                if (value is not null)
                 {
-                    options.Headers["Cookie"] = cookies;
+                    options.Headers[header] = value;
                 }
 
                 options.WebSocketFactory = async (context, cancellationToken) =>
@@ -132,9 +138,9 @@ internal sealed class LiveListener : IAsyncDisposable
                     var client = server.CreateWebSocketClient();
                     client.ConfigureRequest = request =>
                     {
-                        if (cookies is not null)
+                        if (value is not null)
                         {
-                            request.Headers.Cookie = cookies;
+                            request.Headers[header] = value;
                         }
                     };
                     WebSocket socket = await client.ConnectAsync(context.Uri, cancellationToken);
@@ -147,10 +153,16 @@ internal sealed class LiveListener : IAsyncDisposable
     }
 
     /// <summary>Connects and waits until the hub has registered the connection, so nothing published after it is missed.</summary>
-    public static async Task<LiveListener> ConnectAsync(
-        OtomasyonApiFactory factory, BrowserClient browser, HttpTransportType transport = HttpTransportType.WebSockets)
+    public static Task<LiveListener> ConnectAsync(
+        OtomasyonApiFactory factory, BrowserClient browser, HttpTransportType transport = HttpTransportType.WebSockets) =>
+        ConnectAsync(factory, Create(factory, browser, transport));
+
+    public static Task<LiveListener> ConnectAsync(
+        OtomasyonApiFactory factory, DesktopClient app, HttpTransportType transport = HttpTransportType.WebSockets) =>
+        ConnectAsync(factory, Create(factory, app, transport));
+
+    private static async Task<LiveListener> ConnectAsync(OtomasyonApiFactory factory, LiveListener listener)
     {
-        var listener = Create(factory, browser, transport);
         await listener.Connection.StartAsync(Ct);
         var connections = factory.Services.GetRequiredService<LiveConnections>();
         var deadline = DateTime.UtcNow + Patience;

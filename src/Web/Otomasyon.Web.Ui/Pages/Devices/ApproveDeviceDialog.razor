@@ -4,7 +4,7 @@
 <MudDialog>
     <DialogContent>
         <MudText Typo="Typo.body2" Class="mb-3">
-            @DeviceNames.HintFrom(Device.UserAgent)
+            @DeviceNames.HintFrom(Device.Kind, Device.UserAgent)
             @if (Device.RequestedBy is { } requester)
             {
                 <span> · ilk giriş: @requester.FullName (@requester.UserName)</span>
@@ -16,12 +16,20 @@
 
         <MudText Typo="Typo.subtitle2" Class="mt-4">Tür</MudText>
         <MudText Typo="Typo.caption">Bu cihazdan gelen her istek bu kanalın izinleriyle değerlendirilir.</MudText>
-        <MudRadioGroup T="Channels" @bind-Value="kind">
-            @foreach (var option in DeviceNames.Kinds)
-            {
-                <MudRadio T="Channels" Value="option" Color="Color.Primary">@ChannelNames.Of(option)</MudRadio>
-            }
-        </MudRadioGroup>
+        @if (Device.Kind == Channels.DesktopApp)
+        {
+            @* Settled when the app signed in first; a browser is never offered it. *@
+            <MudText Typo="Typo.body1" Class="mt-1">@DeviceNames.KindOf(Device.Kind)</MudText>
+        }
+        else
+        {
+            <MudRadioGroup T="Channels" @bind-Value="kind">
+                @foreach (var option in DeviceNames.Kinds)
+                {
+                    <MudRadio T="Channels" Value="option" Color="Color.Primary">@ChannelNames.Of(option)</MudRadio>
+                }
+            </MudRadioGroup>
+        }
 
         <MudText Typo="Typo.subtitle2" Class="mt-4">Lokasyon</MudText>
         @if (branchesError is not null)

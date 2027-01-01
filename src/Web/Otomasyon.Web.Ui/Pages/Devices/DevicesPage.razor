@@ -33,7 +33,7 @@
         </HeaderContent>
         <RowTemplate>
             <MudTd DataLabel="Cihaz">
-                <MudText Typo="Typo.body2">@DeviceNames.HintFrom(context.UserAgent)</MudText>
+                <MudText Typo="Typo.body2">@DeviceNames.HintFrom(context.Kind, context.UserAgent)</MudText>
                 <MudText Typo="Typo.caption" Style="word-break: break-all;">@context.UserAgent</MudText>
             </MudTd>
             <MudTd DataLabel="İlk giriş yapan">@PersonOf(context.RequestedBy)</MudTd>
@@ -71,7 +71,7 @@
         </HeaderContent>
         <RowTemplate>
             <MudTd DataLabel="Ad">@context.Name</MudTd>
-            <MudTd DataLabel="Tür">@ChannelNames.Of(context.Kind)</MudTd>
+            <MudTd DataLabel="Tür">@DeviceNames.KindOf(context.Kind)</MudTd>
             <MudTd DataLabel="Lokasyon">@BranchOf(context.BranchId)</MudTd>
             <MudTd DataLabel="Durum">
                 <MudChip T="string" Size="Size.Small" Color="@(context.Status == DeviceStatus.Approved ? Color.Success : Color.Default)">
@@ -92,7 +92,7 @@
                 }
             </MudTd>
             <MudTd DataLabel="Cihaz">
-                <MudText Typo="Typo.body2" title="@context.UserAgent">@DeviceNames.HintFrom(context.UserAgent)</MudText>
+                <MudText Typo="Typo.body2" title="@context.UserAgent">@DeviceNames.HintFrom(context.Kind, context.UserAgent)</MudText>
             </MudTd>
             <MudTd DataLabel="Son giriş">@When(context.LastSeenAt)</MudTd>
             @if (canManage(auth.User))

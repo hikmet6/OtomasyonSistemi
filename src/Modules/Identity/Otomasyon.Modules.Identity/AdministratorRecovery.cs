@@ -57,16 +57,24 @@ internal sealed class AdministratorRecovery(IdentityModuleDbContext db, UserMana
                 return Refused($"Cihaz onay beklemiyor ({(device.Status == DeviceStatus.Approved ? "zaten onaylı" : "iptal edilmiş")}). {OtherBrowser}");
             }
 
-            if (kind is not (Channels.Phone or Channels.Computer))
+            var isApp = device.Kind == Channels.DesktopApp;
+            if (isApp != (kind == Channels.DesktopApp))
             {
-                return Refused("Cihaz türü telefon ya da bilgisayar olmalı.");
+                return Refused(isApp
+                    ? "Bu cihaz masaüstü uygulaması; türü telefon ya da bilgisayar olamaz. Onaylamak için: --kind app"
+                    : "Bu cihaz bir tarayıcı; türü masaüstü uygulaması olamaz. Onaylamak için: --kind phone ya da --kind desktop");
+            }
+
+            if (kind is not (Channels.Phone or Channels.Computer or Channels.DesktopApp))
+            {
+                return Refused("Cihaz türü telefon, bilgisayar ya da masaüstü uygulaması olmalı.");
             }
 
             var owner = device.RequestedByUserId is { } id ? await users.FindByIdAsync(id.ToString()) : null;
             if (owner is null || !await AdministratorGuard.IsAdministratorAsync(users, owner))
             {
                 return Refused(
-                    "Bu cihazdan giriş yapan kullanıcı Yönetici rolünde değil. Yönetici aynı tarayıcıda kendi adıyla bir kez giriş yapsın, "
+                    $"Bu cihazdan giriş yapan kullanıcı Yönetici rolünde değil. Yönetici aynı {(isApp ? "uygulamada" : "tarayıcıda")} kendi adıyla bir kez giriş yapsın, "
                     + "sonra komutu yeniden çalıştırın; cihaz yalnız onun için onaylanır.");
             }
 
@@ -79,7 +87,7 @@ internal sealed class AdministratorRecovery(IdentityModuleDbContext db, UserMana
             device.UpdatedAt = clock.GetUtcNow();
             device.UpdatedBy = null;
             await db.SaveChangesAsync(cancellationToken);
-            return Changed($"{deviceId} cihazı {(kind == Channels.Phone ? "telefon" : "bilgisayar")} olarak, yalnız {owner.UserName} için onaylandı.");
+            return Changed($"{deviceId} cihazı {NameOf(kind)} olarak, yalnız {owner.UserName} için onaylandı.");
         }, Refused("Böyle bir cihaz yok."), Stands, cancellationToken);
 
     public Task<RecoveryResult> ClearWorkNetworkAsync(string userName, CancellationToken cancellationToken = default) =>
@@ -155,6 +163,13 @@ internal sealed class AdministratorRecovery(IdentityModuleDbContext db, UserMana
             ? $"Şifre kabul edilmedi: en az {password.RequiredLength} karakter olmalı, içinde bir rakam ve bir küçük harf bulunmalı."
             : $"Değişiklik kaydedilmedi: {string.Join(' ', result.Errors.Select(e => e.Description))}");
     }
+
+    private static string NameOf(Channels kind) => kind switch
+    {
+        Channels.Phone => "telefon",
+        Channels.DesktopApp => "masaüstü uygulaması",
+        _ => "bilgisayar",
+    };
 
     private static bool Stands(RecoveryResult result) => result.Outcome == RecoveryOutcome.Changed;
 

@@ -8,7 +8,7 @@ namespace Otomasyon.Modules.Identity.Devices;
 
 /// <summary>Registers the devices people sign in from.</summary>
 internal sealed class DeviceRegistry(
-    IdentityModuleDbContext db, DeviceCookie cookie, UserManager<AppUser> users, TimeProvider clock, ILiveSignals live)
+    IdentityModuleDbContext db, RequestDevice request, UserManager<AppUser> users, TimeProvider clock, ILiveSignals live)
 {
     public const string FirstDeviceName = "İlk yönetici cihazı";
 
@@ -16,19 +16,23 @@ internal sealed class DeviceRegistry(
 
     /// <summary>
     /// The device a sign-in with a correct password comes from. A browser without a genuine device
-    /// cookie gets a new pending device and its cookie. While no device is approved at all, an
-    /// administrator's device, pending or revoked, is approved at once as a computer open to everyone:
+    /// cookie gets a new pending device and its cookie, the desktop app without a genuine device token one that is
+    /// <see cref="Channels.DesktopApp"/> from the start. While no device is approved at all, an
+    /// administrator's device, pending or revoked, is approved at once as a computer (or as the desktop app's) open to everyone:
     /// that starts the first setup and recovers a system whose every device was revoked.
     /// </summary>
     public async Task<RegisteredDevice> ForSignInAsync(AppUser user, string? userAgent, CancellationToken cancellationToken)
     {
-        var device = cookie.DeviceId is { } id ? await db.RegisteredDevices.FindAsync([id], cancellationToken) : null;
-        if (device is null)
+        var device = request.Id is { } id ? await db.RegisteredDevices.FindAsync([id], cancellationToken) : null;
+
+        // A browser's device and an app's are made apart and stay so; one that came the other way is not known here.
+        if (device is null || (device.Kind == Channels.DesktopApp) != request.IsDesktopApp)
         {
             device = new RegisteredDevice
             {
                 Id = Guid.CreateVersion7(),
                 Status = DeviceStatus.Pending,
+                Kind = request.IsDesktopApp ? Channels.DesktopApp : Channels.None,
                 RequestedByUserId = user.Id,
                 UserAgent = string.IsNullOrWhiteSpace(userAgent) ? null : userAgent[..Math.Min(userAgent.Length, UserAgentLength)],
             };
@@ -51,15 +55,15 @@ internal sealed class DeviceRegistry(
         if (administrator && !await db.RegisteredDevices.AnyAsync(d => d.Status == DeviceStatus.Approved, cancellationToken))
         {
             device.Status = DeviceStatus.Approved;
-            device.Kind = Channels.Computer;
+            device.Kind = request.IsDesktopApp ? Channels.DesktopApp : Channels.Computer;
             device.Name ??= FirstDeviceName;
             device.AllowAllUsers = true;
         }
 
         await db.SaveChangesAsync(cancellationToken);
 
-        // Written again on every sign-in, so the cookie of a device in use never runs out.
-        cookie.Issue(device.Id);
+        // Given again on every sign-in, so the cookie of a device in use never runs out.
+        request.Assign(device.Id);
         if (status != device.Status || requester != device.RequestedByUserId)
         {
             // A new device waiting for approval (or the first one approved at once, or now an administrator's): the Cihazlar screen and the bell (issue 17).

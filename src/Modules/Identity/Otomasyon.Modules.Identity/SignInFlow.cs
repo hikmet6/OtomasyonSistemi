@@ -1,0 +1,168 @@
+using System.Globalization;
+using System.Net;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging;
+using Otomasyon.Modules.Identity.Authorization;
+using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Identity.Desktop;
+using Otomasyon.Modules.Identity.Devices;
+using Otomasyon.Modules.Identity.Persistence;
+using Otomasyon.Modules.Organization.Contracts;
+using SignInResult = Microsoft.AspNetCore.Identity.SignInResult;
+
+namespace Otomasyon.Modules.Identity;
+
+/// <summary>
+/// A sign-in, the same for every door: who may come in, in which order that is asked, what the log says and what a refusal says.
+/// A door adds only what its session is; which device the request comes from, <see cref="RequestDevice"/> says for both.
+/// </summary>
+internal sealed partial class SignInFlow(
+    UserManager<AppUser> users,
+    SignInManager<AppUser> signIn,
+    PermissionEvaluator permissions,
+    IRequestChannel channel,
+    RequestDevice requestDevice,
+    DeviceRegistry devices,
+    DesktopDeviceToken deviceTokens,
+    IBranchDirectory branches,
+    StrangerAttempts strangers,
+    ILoggerFactory logs)
+{
+    /// <summary>What the column takes; no user has a longer name.</summary>
+    private const int UserNameLength = 256;
+
+    /// <summary>Hashed like a user's password, so a name nobody has takes as long to refuse as a wrong password.</summary>
+    private static readonly Lazy<string> NobodysHash = new(() => new PasswordHasher<AppUser>().HashPassword(new AppUser(), Guid.NewGuid().ToString()));
+
+    /// <summary>The owner looks for these lines under this name in the service's log.</summary>
+    private readonly ILogger log = logs.CreateLogger(typeof(AuthEndpoints));
+
+    /// <param name="open">
+    /// Opens the session of a user who may come in on the device, and answers with it; null when the device was revoked at that moment.
+    /// </param>
+    public async Task<IResult> RunAsync(
+        HttpContext http, string? userName, string? password, Func<AppUser, Guid, Task<IResult?>> open, CancellationToken cancellationToken)
+    {
+        if (userName is not { Length: > 0 and <= UserNameLength } || password is null)
+        {
+            return InvalidCredentials();
+        }
+
+        var address = http.Connection.RemoteIpAddress;
+        var user = await users.FindByNameAsync(userName);
+        if (user is { IsActive: false })
+        {
+            user = null;
+        }
+
+        // Wrong passwords lock the account only when they come from an approved device of the user; from anywhere else they are
+        // counted apart (StrangerAttempts), so nobody outside can lock the user out of those devices.
+        var result = user is not null && await channel.ForUserAsync(user.Id, cancellationToken) != Channels.None
+            ? await signIn.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true)
+            : await CheckStrangerAsync(user, userName, password, ClientNetwork.Of(address));
+        if (result.IsLockedOut)
+        {
+            SignInRefused(log, "çok deneme, bir süre kapalı", Plain(userName), address);
+            return Results.Problem(
+                statusCode: StatusCodes.Status423Locked,
+                title: "Çok fazla hatalı deneme yapıldı. Bir süre sonra tekrar deneyin ya da yöneticinize başvurun.");
+        }
+
+        if (!result.Succeeded || user is null)
+        {
+            SignInRefused(log, "kullanıcı adı veya şifre hatalı", Plain(userName), address);
+            return InvalidCredentials();
+        }
+
+        // The device cookie (or the app's device token) is a bearer token someone could copy to a home browser, so a user flagged
+        // "Yalnızca işyeri ağından" must also come from a location's network. Fails closed: an unknown
+        // address, or no location with a range at all, refuses the sign-in. Checked before the device
+        // step, so a refused attempt registers no device, issues no device cookie and approves nothing.
+        if (user.WorkNetworkOnly
+            && !await branches.IsInAnyAllowedNetworkAsync(http.Connection.RemoteIpAddress, cancellationToken))
+        {
+            SignInRefused(log, "şifre doğru, işyeri ağı dışından", Plain(userName), address);
+            return Results.Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: "Bu kullanıcı yalnızca işyeri ağından giriş yapabilir.");
+        }
+
+        // The password is right, so the device becomes known: a new one is registered as pending.
+        var device = await devices.ForSignInAsync(user, http.Request.Headers.UserAgent.ToString(), cancellationToken);
+        var current = await channel.ForUserAsync(user.Id, cancellationToken);
+        if (current == Channels.None && device.Status != DeviceStatus.Approved)
+        {
+            return NotApproved(device.Id, device.Status);
+        }
+
+        // The login permission decides whether this channel may open a session.
+        if (!await permissions.HasAsync(user.Id, IdentityPermissions.Login, current, cancellationToken))
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: "Bu cihazdan giriş yetkiniz yok. Yöneticinize başvurun.");
+        }
+
+        return await open(user, device.Id) ?? NotApproved(device.Id, DeviceStatus.Revoked);
+
+        IResult NotApproved(Guid deviceId, DeviceStatus status)
+        {
+            SignInRefused(log, "şifre doğru, cihaz onaysız", Plain(userName), address);
+            var extensions = new Dictionary<string, object?> { [LoginProblem.DeviceStatus] = status.ToString() };
+            if (requestDevice.IsDesktopApp)
+            {
+                // A browser has its cookie by now; the app is known again only by what stands in the answer.
+                extensions[LoginProblem.DeviceToken] = deviceTokens.For(deviceId);
+            }
+
+            return Results.Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: status == DeviceStatus.Revoked
+                    ? "Bu cihazın kaydı iptal edildi. Yöneticinize başvurun."
+                    : "Bu cihaz yönetici onayı bekliyor. Onaylandıktan sonra tekrar giriş yapın.",
+                extensions: extensions);
+        }
+    }
+
+    /// <summary>
+    /// The password from a device that is no approved one of the user, or for a name nobody has (<paramref name="user"/> null):
+    /// both are counted, looked at and answered alike, so the answer does not tell which names exist.
+    /// </summary>
+    private async Task<SignInResult> CheckStrangerAsync(AppUser? user, string userName, string password, string network)
+    {
+        var name = users.NormalizeName(userName);
+        if (strangers.Start(name, network) is not { } left)
+        {
+            return SignInResult.LockedOut;
+        }
+
+        if (user is null)
+        {
+            users.PasswordHasher.VerifyHashedPassword(new AppUser(), NobodysHash.Value, password);
+        }
+        else if (await users.CheckPasswordAsync(user, password))
+        {
+            strangers.Succeeded(name, network);
+            return SignInResult.Success;
+        }
+
+        return left == 0 ? SignInResult.LockedOut : SignInResult.Failed;
+    }
+
+    /// <summary>A name as somebody typed it, for one line of the log: without what would start another line or hide a part of this one.</summary>
+    private static string Plain(string text)
+    {
+        const int length = 64;
+        var plain = new string([.. text.Take(length).Select(c => char.GetUnicodeCategory(c) is UnicodeCategory.Control or UnicodeCategory.Format
+            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator ? '?' : c)]);
+        return text.Length > length ? plain + "…" : plain;
+    }
+
+    // Turkish, as the owner looks for it in the service's log.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Başarısız giriş ({Reason}): kullanıcı {UserName}, adres {Address}")]
+    private static partial void SignInRefused(ILogger logger, string reason, string userName, IPAddress? address);
+
+    private static IResult InvalidCredentials() =>
+        Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Kullanıcı adı veya şifre hatalı.");
+}

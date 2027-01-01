@@ -64,6 +64,52 @@ public sealed class AdminCommandTests(DeviceFlowApiFactory factory) : IClassFixt
         Assert.Equal(DeviceStatus.Pending, (await admin.GetFromJsonAsync<List<RegisteredDeviceSummary>>("/api/devices")).Single(d => d.Id == device.Id).Status);
     }
 
+    /// <summary>The desktop app's device has its own kind, which the command names and nobody has to guess.</summary>
+    [Fact]
+    public async Task A_waiting_desktop_app_is_approved_as_that_and_as_nothing_else()
+    {
+        var admin = await factory.AdministratorAsync();
+        var second = await AdministratorNamedAsync("uygulamasi.bekleyen");
+        var (app, deviceId) = await DesktopDevices.WaitingAsync(factory, admin, second.UserName);
+
+        var listed = await RunAsync("status");
+        var asComputer = await RunAsync("approve-device", deviceId.ToString(), "--kind", "desktop");
+        var asPhone = await RunAsync("approve-device", deviceId.ToString(), "--kind", "phone");
+        var approved = await RunAsync("approve-device", deviceId.ToString(), "--kind", "app");
+        var after = await RunAsync("status");
+
+        Assert.Contains("onay bekliyor, masaüstü uygulaması, giriş yapan: uygulamasi.bekleyen", listed.Out, StringComparison.Ordinal);
+        foreach (var refused in new[] { asComputer, asPhone })
+        {
+            Assert.Equal(1, refused.Code);
+            Assert.Contains("--kind app", refused.Error, StringComparison.Ordinal);
+            Assert.Empty(refused.Journal);
+        }
+
+        Assert.Equal(0, approved.Code);
+        Assert.Contains("masaüstü uygulaması olarak", approved.Out, StringComparison.Ordinal);
+        Assert.Contains(", masaüstü uygulaması, yalnız: uygulamasi.bekleyen", after.Out, StringComparison.Ordinal);
+        using var login = await app.LoginAsync(second.UserName, TestUsers.Password);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        app.Dispose();
+    }
+
+    [Fact]
+    public async Task A_waiting_browser_is_not_approved_as_the_desktop_app()
+    {
+        var admin = await factory.AdministratorAsync();
+        var second = await AdministratorNamedAsync("tarayicisi.bekleyen");
+        using var browser = new BrowserClient(factory);
+        using var waiting = await browser.LoginAsync(second.UserName, TestUsers.Password);
+        var device = await DeviceOfAsync(second.Id);
+
+        var refused = await RunAsync("approve-device", device.Id.ToString(), "--kind", "app");
+
+        Assert.Equal(1, refused.Code);
+        Assert.Contains("--kind phone ya da --kind desktop", refused.Error, StringComparison.Ordinal);
+        Assert.Equal((DeviceStatus.Pending, Channels.None), ((await DeviceOfAsync(second.Id)).Status, (await DeviceOfAsync(second.Id)).Kind));
+    }
+
     /// <summary>Lost keys: a salesperson tried the shop computer first, then the administrator on the same browser.</summary>
     [Fact]
     public async Task On_a_browser_somebody_else_used_first_the_administrator_gets_in()

@@ -30,7 +30,7 @@ sudo otomasyon-admin status
 ```
 | Durum | Komut |
 |---|---|
-| Cihaz onay bekliyor | `sudo otomasyon-admin approve-device CIHAZ_NO --kind desktop` (telefonda `phone`) |
+| Cihaz onay bekliyor | `sudo otomasyon-admin approve-device CIHAZ_NO --kind desktop` (telefonda `phone`, masaüstü uygulamasında `app`) |
 | Yalnız işyeri ağına kısıtlı | `sudo otomasyon-admin clear-work-network KULLANICI` |
 | Kilitli ya da pasif | `sudo otomasyon-admin activate KULLANICI` |
 | Şifre unutuldu | `sudo otomasyon-admin reset-password KULLANICI` |
