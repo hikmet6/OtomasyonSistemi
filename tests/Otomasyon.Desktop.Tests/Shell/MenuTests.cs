@@ -78,6 +78,8 @@ public sealed class MenuTests
     [InlineData("IÇERIĞI")]
     [InlineData("İÇERİĞİ", "Raf İçeriği")]
     [InlineData("  ikmal ", "İkmal Önerisi")]
+    // All of them: the search of the pages stops after the first five.
+    [InlineData("raf", "Raf Sorgula", "Raf Sayımı", "Raf İçeriği", "Raf Taşı / Düzelt", "Raflama Listeleri", "Rafa Geri Al", "Raflar")]
     public Task Typing_leaves_the_screens_with_that_in_their_name(string typed, params string[] left) => ShellStage.RunAsync(async stage =>
     {
         var view = await OpenAllAsync(stage);
