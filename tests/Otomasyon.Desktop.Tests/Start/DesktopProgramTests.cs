@@ -3,6 +3,8 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using Otomasyon.Desktop.Start;
 using Otomasyon.Desktop.Tabs;
+using Otomasyon.Desktop.Tests.Device;
+using Otomasyon.Desktop.Tests.Logging;
 using Otomasyon.Desktop.Tests.Look;
 using Otomasyon.Desktop.Tests.Update;
 using Otomasyon.Desktop.Tests.Windows;
@@ -11,6 +13,7 @@ using Otomasyon.Desktop.Update;
 namespace Otomasyon.Desktop.Tests.Start;
 
 /// <summary>The start in its order, and what stands on the screen when it does not get to its end. No window is opened, and no browser made.</summary>
+[Collection(BackAgainTests.Collection)]
 public sealed class DesktopProgramTests
 {
     private static readonly Uri Packaged = new("https://paket.ornek/");
@@ -51,9 +54,8 @@ public sealed class DesktopProgramTests
 
         Assert.Equal(["Kullanıcı adı", "Şifre"], Seen.In(run.Shown[0]).Texts.Intersect(["Kullanıcı adı", "Şifre"]));
         await ProgramStage.UntilAsync(() => !run.Trial.Server.Requests.IsEmpty, "the question");
-        Assert.Equal([Packaged], run.Asked);
         never.SetResult(true);
-    }, Packaged);
+    }, hasUpdates: true);
 
     [Fact]
     public Task Another_version_ends_the_program_and_starts_it_again_in_the_same_folder() => RunAsync(async run =>
@@ -64,7 +66,37 @@ public sealed class DesktopProgramTests
         await ProgramStage.UntilAsync(() => run.Ends == 1, "the end");
 
         Assert.Equal(["--veri", run.Data, "--arkada"], Assert.Single(run.Trial.Started).TakeLast(3));
-    }, Packaged);
+    }, hasUpdates: true);
+
+    /// <summary>Forgotten, every copy that was given out would stay as it is for ever.</summary>
+    [Fact]
+    public void The_program_itself_takes_the_key_it_was_built_with() =>
+        Assert.Equal(FeedKey.OfThisProgram, new Surroundings { End = () => { } }.UpdateKey);
+
+    /// <summary>It is where the person is sent who wants to know why.</summary>
+    [Fact]
+    public Task An_update_that_was_refused_stands_in_the_log() => RunAsync(async run =>
+    {
+        run.Trial.Offer(UpdateTrial.Newer);
+        run.Trial.Server.Files["releases.win.json"][^1] ^= 1;
+        run.Program.Start();
+
+        await LogReader.WaitForAsync(
+            run.Folder.Of("Gunluk", run.Folder.Files("Gunluk")[0]), lines => lines.Any(line => line.Contains("No update: WrongSignature.", StringComparison.Ordinal)));
+    }, hasUpdates: true);
+
+    /// <summary>The clock of the checks stood still as long as the computer slept.</summary>
+    [Fact]
+    public Task A_computer_that_wakes_up_asks_for_the_version_at_once() => RunAsync(async run =>
+    {
+        run.Trial.Offer(UpdateTrial.Installed);
+        run.Program.Start();
+        await ProgramStage.UntilAsync(() => run.Trial.Server.Requests.Count >= 2, "the first check");
+
+        await Task.Run(() => BackAgainTests.Power(BackAgainTests.ResumeForAPerson));
+
+        await ProgramStage.UntilAsync(() => run.Trial.Server.Requests.Count >= 4, "the check after it");
+    }, hasUpdates: true);
 
     [Theory]
     [InlineData(true)]
@@ -152,7 +184,7 @@ public sealed class DesktopProgramTests
 
         await LookThread.RunAsync(() =>
         {
-            using var run = new Run(folder, folder.Path, null, []);
+            using var run = new Run(folder, folder.Path, null, [], hasUpdates: false);
             run.Program.Start();
 
             Assert.Equal((0, 1), (run.Shown.Count, run.Ends));
@@ -210,22 +242,23 @@ public sealed class DesktopProgramTests
             return Task.CompletedTask;
         }, packaged, arguments, inFolder);
 
-    private static Task RunAsync(Func<Run, Task> test, Uri? packaged = null, string[]? arguments = null, string inFolder = "") => LookThread.RunAsync(async () =>
+    private static Task RunAsync(Func<Run, Task> test, Uri? packaged = null, string[]? arguments = null, string inFolder = "", bool hasUpdates = false) => LookThread.RunAsync(async () =>
     {
         using var folder = new TempFolder();
-        using var run = new Run(folder, folder.Of(inFolder), packaged, arguments ?? []);
+        using var run = new Run(folder, folder.Of(inFolder), packaged, arguments ?? [], hasUpdates);
         await test(run);
     });
 
     private sealed class Run : IDisposable
     {
-        public Run(TempFolder folder, string data, Uri? packaged, string[] arguments)
+        /// <param name="hasUpdates">It is an installed copy, whose package knows the server of <see cref="Trial"/>. Otherwise it is one without our key.</param>
+        public Run(TempFolder folder, string data, Uri? packaged, string[] arguments, bool hasUpdates)
         {
             (Folder, Data) = (folder, data);
             Program = new DesktopProgram(new Surroundings
             {
                 Arguments = ["--veri", data, .. arguments],
-                PackagedServer = packaged,
+                PackagedServer = hasUpdates ? Trial.Server.Address : packaged,
                 TakePlace = (string place, out OtherInstance? other) => (other = Other) is null ? SingleInstance.Start(place, out other) : null,
                 MakeBrowser = _ =>
                 {
@@ -247,11 +280,8 @@ public sealed class DesktopProgramTests
                     Shown.Add(window);
                 },
                 ShowOver = (_, _) => { },
-                MakeUpdates = (server, _) =>
-                {
-                    Asked.Add(server);
-                    return Trial.Start();
-                },
+                UpdateKey = () => hasUpdates ? Trial.Key : null,
+                Installation = () => Trial.LocatorFor(UpdateTrial.Installed),
                 End = () => Ends++,
             });
         }
@@ -269,9 +299,6 @@ public sealed class DesktopProgramTests
 
         /// <summary>The installed copy this program is, and the server it has its versions from.</summary>
         public UpdateTrial Trial { get; } = new();
-
-        /// <summary>The servers it wanted versions from.</summary>
-        public List<Uri> Asked { get; } = [];
 
         public int Browsers { get; private set; }
 

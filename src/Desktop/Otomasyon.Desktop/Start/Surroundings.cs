@@ -1,5 +1,4 @@
 using System.Windows;
-using Microsoft.Extensions.Logging;
 using Otomasyon.Desktop.Tabs;
 using Otomasyon.Desktop.Update;
 using Otomasyon.Desktop.Windows;
@@ -20,9 +19,11 @@ internal sealed class Surroundings
 
     public TakePlace TakePlace { get; init; } = SingleInstance.Start;
 
-    /// <summary>Makes what looks for updates at a server and starts the updater, for the copy of the program that runs here.</summary>
-    public Func<Uri, ILogger<ProgramUpdates>, ProgramUpdates> MakeUpdates { get; init; } =
-        (server, log) => new ProgramUpdates(server, FeedKey.OfThisProgram(), VelopackLocator.Current, log);
+    /// <summary>The key that signs the updates.</summary>
+    public Func<FeedKey?> UpdateKey { get; init; } = FeedKey.OfThisProgram;
+
+    /// <summary>Where the copy of the program that runs here is installed, and how its updater is started.</summary>
+    public Func<IVelopackLocator> Installation { get; init; } = () => VelopackLocator.Current;
 
     public Func<WebEnvironment, Task> MakeBrowser { get; init; } = browser => browser.GetAsync();
 

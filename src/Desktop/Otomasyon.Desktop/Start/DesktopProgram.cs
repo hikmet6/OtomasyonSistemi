@@ -105,7 +105,8 @@ internal sealed class DesktopProgram(Surroundings surroundings) : IDisposable
         }
 
         var updateLog = logs.CreateLogger<ProgramUpdates>();
-        var updates = new UpdateWatch(core.Settings, server => surroundings.MakeUpdates(server, updateLog), options, thread, clock);
+        var updates = new UpdateWatch(
+            core.Settings, server => new ProgramUpdates(server, surroundings.UpdateKey(), surroundings.Installation(), updateLog), options, thread, clock);
         made.Push(updates);
 
         var browser = new WebEnvironment(folder.WebView, logs.CreateLogger<WebEnvironment>());
