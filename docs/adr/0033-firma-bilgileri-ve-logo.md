@@ -20,12 +20,13 @@ Firma adı yalnız sunucu ayarındaydı ve ilk açılıştan sonra değiştirile
 ## Nerede görünür
 
 - Üst çubukta program adının yerine (telefonda ikisi de yoktur) ve firma adını taşıyan A4 kâğıtların başında: teslim fişi, sevk fişi, dağıtım listesi. Hepsi tek bileşenle basar (`CompanyHead`). Logo yoksa görünüm eskisi gibidir. "Yazdır" logo resmi gelene kadar açılmaz; gelemezse sayfa logosuz basılacağını söyler.
+- Teklif PDF'i (ADR 0031) adı ve logoyla birlikte adresi, iletişim ve vergi bilgilerini de basar; gönderilmiş revizyonun saklanan dosyası gönderildiği günkü bilgileri taşır.
 - Her açılışta yeniden okunur; değişiklik için yeniden başlatma gerekmez. Sunucuda belge üreten modüller `ICompanyProfile` ile okur.
 - Giriş sayfasında firma adı da logo da yoktur: giriş yapmamış birine firma söylenmez.
 
 ## Bilinen sınırlar
 
 - **Telefonun ana ekran simgesi logoyu izlemez**; uygulamayla yayınlanan sabit dosyadır. Değişmesi için logo dosyası sonraki yayına verilir, sonra telefonda uygulama ana ekrandan silinip yeniden eklenir.
-- Adres, telefon ve vergi bilgileri bugünkü fişlerde basılmaz.
+- Adres, telefon ve vergi bilgileri teslim fişi, sevk fişi ve dağıtım listesinde basılmaz.
 - Resmin tamamı çözülmez: başlığı doğru, gerisi bozuk bir dosya kabul edilir ve ekranda kırık görünür.
 - Eski bir fiş yeniden basılınca firmanın bugünkü adını ve logosunu taşır.
