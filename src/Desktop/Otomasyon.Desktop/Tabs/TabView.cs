@@ -98,13 +98,7 @@ public sealed class TabView : Decorator, ITabView, IPageOwner
     }
 
     /// <summary>While it starts, the control looks at its own visibility and at nobody's above it: the page of a hidden tab would believe that it is seen.</summary>
-    private void ShowPage()
-    {
-        if (page is not null)
-        {
-            page.View.Visibility = IsVisible ? Visibility.Visible : Visibility.Collapsed;
-        }
-    }
+    private void ShowPage() => page?.Show(IsVisible);
 
     private async Task StartAnewAsync()
     {

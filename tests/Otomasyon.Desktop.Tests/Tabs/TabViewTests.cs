@@ -1,6 +1,8 @@
 using System.Text;
 using System.Windows;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using Otomasyon.Desktop.Pages;
 using Otomasyon.Desktop.Tabs;
 
@@ -53,6 +55,33 @@ public sealed class TabViewTests
     });
 
     /// <summary>What was typed and seen is in no file, neither while the program runs nor afterwards.</summary>
+    /// <summary>The program itself may bring a tab to the front at any moment, when the one before it was closed.</summary>
+    [Theory(Explicit = true)]
+    [InlineData(Visibility.Visible)]
+    [InlineData(Visibility.Collapsed)]
+    public Task A_tab_shown_or_hidden_while_it_starts_knows_which(Visibility last) => TabStage.RunAsync(async stage =>
+    {
+        await stage.OpenDrawnAsync(new StageFrame());
+        var seen = new List<string>();
+        for (var turn = 0; turn < 5; turn++)
+        {
+            var frame = new StageFrame("/gorevler");
+            var view = stage.Open(frame, last == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible);
+            // The moment the browser's part of it is there, and the control has not come to listening yet.
+            while (((WebView2)view.Child!).CoreWebView2 is null)
+            {
+                await Dispatcher.Yield(DispatcherPriority.Normal);
+            }
+
+            view.Visibility = last;
+            await stage.DrawnAsync(view, frame);
+            seen.Add(await TabStage.JsAsync(view, "document.visibilityState"));
+            await stage.CloseAsync(view);
+        }
+
+        Assert.Equal(Enumerable.Repeat(last == Visibility.Visible ? "\"visible\"" : "\"hidden\"", 5), seen);
+    });
+
     [Fact(Explicit = true)]
     public Task Nothing_of_a_page_is_written_to_the_disk() => TabStage.RunAsync(async stage =>
     {

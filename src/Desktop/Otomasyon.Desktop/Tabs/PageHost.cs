@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Windows;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebView;
@@ -14,7 +15,7 @@ namespace Otomasyon.Desktop.Tabs;
 internal interface IPageOwner
 {
     /// <summary>The place the page has when it is shown.</summary>
-    System.Windows.Size Room { get; }
+    Size Room { get; }
 
     void Titled(string title);
 
@@ -53,6 +54,8 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
     private Task<CoreWebView2Environment>? browser;
     private TabProblem? problem;
     private bool loaded;
+    private bool shown;
+    private bool settling;
     private Task? ending;
 
     public PageControl View { get; } = new();
@@ -88,6 +91,19 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
             // It may be the browser's environment that is broken. The next start makes one of its own.
             environment.Ended(browser);
             await GiveUpAsync(TabProblem.NotStarted);
+        }
+    }
+
+    /// <summary>
+    /// The control is shown or hidden. While it starts it reads that once and follows it only a step later: what came between would be lost, and a page that is
+    /// seen would stand there empty. So it waits for the end of the start.
+    /// </summary>
+    public void Show(bool visible)
+    {
+        shown = visible;
+        if (!settling)
+        {
+            View.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 
@@ -158,6 +174,7 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
         var options = made.CreateCoreWebView2ControllerOptions();
         // Nothing of a page is written to the disk, and nothing of it is left when the program ends.
         options.IsInPrivateModeEnabled = true;
+        settling = true;
         try
         {
             await View.EnsureCoreWebView2Async(made, options);
@@ -167,11 +184,13 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
             // The control was disposed while it started, and gives up its start with one exception or another.
         }
 
+        settling = false;
         if (Closed)
         {
             return;
         }
 
+        Show(shown);
         if (!View.IsVisible)
         {
             View.SizeHidden(owner.Room);
