@@ -50,6 +50,13 @@ public sealed class BlazorMessageTests
         Assert.Null(BlazorMessage.AnsweredIn("sekme-arkada:https://0.0.0.1/"));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("12")]
+    [InlineData(",")]
+    [InlineData("\"on iki\",true]")]
+    public void An_answer_that_breaks_off_names_none(string rest) => Assert.Null(BlazorMessage.AnsweredIn("__bwv:[\"EndInvokeJS\"," + rest));
+
     private sealed class CallsAtItsEnd : ComponentBase, IAsyncDisposable
     {
         [Inject]

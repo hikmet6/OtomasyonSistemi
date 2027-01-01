@@ -37,8 +37,9 @@ internal static class BlazorMessage
             return null;
         }
 
+        // Any script in the page can send one that breaks off: the package answers for it, and the page alone fails.
         var rest = message.AsSpan(begin.Length);
-        return long.Parse(rest[..rest.IndexOf(',')], CultureInfo.InvariantCulture);
+        return rest.IndexOf(',') is var end and >= 0 && long.TryParse(rest[..end], CultureInfo.InvariantCulture, out var number) ? number : null;
     }
 
     private static string Begin(string kind) => $"{Mark}[\"{kind}\",";
