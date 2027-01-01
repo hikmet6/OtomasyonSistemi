@@ -82,7 +82,7 @@
             error = closed ? $"Teklif zaten kapatılmış: {CrmTexts.ClosedAs(now)}{(now.CloseNote is { } kept ? $" · “{kept}”" : null)}. Bu pencereden çıkabilirsiniz."
                 : now.PendingOrder is not null ? "Teklifte yarım kalan bir sipariş var; o tamamlanmadan teklif kapatılamaz."
                 : error == QuoteTexts.ChangedMeanwhile ? "Teklif bu arada değişti. Son hali okundu, yazdıklarınız duruyor. Yine de kapatmak için yeniden basın."
-                : error;
+                : $"{error} Teklif bu arada değişti; son hali okundu.";
         }
 
         busy = false;
