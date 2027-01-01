@@ -274,7 +274,7 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
         web.NewWindowRequested += (_, window) =>
         {
             window.Handled = true;
-            Go(PageLink.Of(window.Uri), behind: false);
+            Go(PageLink.Of(window.Uri), behind: false, window.IsUserInitiated);
         };
         web.ContextMenuRequested += (_, menu) => PageMenu.CutDown(menu);
         web.ScriptDialogOpening += (_, dialog) =>
@@ -365,7 +365,7 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
 
         if (PageScript.BehindIn(text) is { } address)
         {
-            Go(PageLink.Of(address), behind: true);
+            Go(PageLink.Of(address), behind: true, pressed: true);
             return;
         }
 
@@ -399,18 +399,19 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
         }
         else
         {
-            Go(link, behind: false);
+            Go(link, behind: false, move.IsUserInitiated);
         }
     }
 
-    private void Go(PageLink link, bool behind) => Later(() =>
+    /// <param name="pressed">A person asked for it. Without that no page starts another program.</param>
+    private void Go(PageLink link, bool behind, bool pressed) => Later(() =>
     {
         switch (link.Target)
         {
             case LinkTarget.App:
                 owner.Opens(new TabLink(link.Address, behind));
                 break;
-            case LinkTarget.Outside:
+            case LinkTarget.Outside when pressed:
                 outside.Open(link.Address);
                 break;
         }

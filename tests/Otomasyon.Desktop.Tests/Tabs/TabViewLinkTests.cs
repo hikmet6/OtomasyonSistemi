@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json;
 using System.Windows;
 using Microsoft.Web.WebView2.Core;
 using Otomasyon.Desktop.Tabs;
@@ -127,6 +128,32 @@ public sealed class TabViewLinkTests
         await view.ReloadAsync();
         await stage.DrawnAsync(view, frame, load: 2);
         Assert.Null(view.Problem);
+    });
+
+    /// <summary>Only a press of the person starts another program, also one that goes through the code of a page first.</summary>
+    [Fact(Explicit = true)]
+    public Task A_page_starts_no_other_program_by_itself() => TabStage.RunAsync(async stage =>
+    {
+        var view = await stage.OpenDrawnAsync(new StageFrame());
+
+        // For the browser a script of TabStage.JsAsync is a press of the person, and for some seconds after it every other one too.
+        Task<string> ByItself(string script) =>
+            TabStage.Web(view).CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new { expression = script }));
+        await TabStage.UntilAsync(async () => (await ByItself("navigator.userActivation.isActive")).Contains("false", StringComparison.Ordinal), "the end of the press");
+
+        await ByItself("void window.open('https://example.com/')");
+        await ByItself("location.href = 'mailto:deneme@example.com'");
+        await ByItself("Blazor.navigateTo('tel:+902120000000')");
+        await Task.Delay(500);
+        Assert.Empty(stage.Outside);
+
+        await TabStage.JsAsync(view, """
+            document.body.insertAdjacentHTML('beforeend', '<button id="deneme" style="position:fixed;top:0;left:0;z-index:99999">deneme</button>');
+            document.querySelector('#deneme').onclick = () => setTimeout(() => Blazor.navigateTo('https://example.com/'), 50);
+            """);
+        await TabStage.PressAsync(view, "#deneme");
+        await TabStage.UntilAsync(() => stage.Outside.Count > 0, "the page outside");
+        Assert.Equal("https://example.com/", Assert.Single(stage.Outside));
     });
 
     /// <summary>The tab may say no: the pinned Ana Sayfa opens everything elsewhere.</summary>
