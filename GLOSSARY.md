@@ -86,7 +86,7 @@ Bir kategorinin **Ana Kod**'larının nasıl yazılıp ayrıştırıldığını 
 ## Stok ve yerleşim
 
 **Firma Bilgileri** (Company profile, `CompanyDetails`, öbür modüller için `ICompanyProfile`):
-İşletmenin kendi adı, adresi, iletişim ve vergi bilgileri ile logosu; tektir. Yönetici yazar, giriş yapmış herkes okur. Ad ve logo üst çubukta ve firma adını taşıyan kâğıtların başında, ayrıca adres ve vergi bilgileriyle **Teklif** PDF'inde durur; `Organization:CompanyName` ayarı yalnız ilk açılışın adını verir (ADR 0033).
+İşletmenin kendi adı, adresi, iletişim ve vergi bilgileri ile logosu; tektir. Yönetici yazar, giriş yapmış herkes okur. Logo üst çubukta (logo yoksa orada "Otomasyon" yazar), ad ve logo firma adını taşıyan kâğıtların başında, ayrıca adres ve vergi bilgileriyle **Teklif** PDF'inde durur; `Organization:CompanyName` ayarı yalnız ilk açılışın adını verir (ADR 0033).
 _Avoid_: cari kartı, şirket ayarları
 
 **Lokasyon** (Branch):

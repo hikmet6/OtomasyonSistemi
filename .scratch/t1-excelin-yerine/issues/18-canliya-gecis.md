@@ -126,3 +126,5 @@ Kararlar ve bilgiler:
 - [x] sunucu dışı yedeğin yeri: Google Drive (2027-01-01); kurulumu `docs/yonetim-rehberi.md` 5. bölümde, gerçek hesapla denenmedi
 - [x] hareketi geri alma: Yönetici ve Şube Sorumlusu (2027-01-01; başlangıç rolleri zaten böyle)
 - [x] logo: geçici simgeyle başlanır, sahibi sonra ayarlardan değiştirir (CRM işinin firma ayarları ekranı)
+
+**2027-01-01 — giriş izni (CRM son denetimi).** İlk kullanıcılar açılmadan önce **Roller & İzinler** ekranında Satış Personeli, Depo Personeli ve Şube Sorumlusu görevlerinde **Giriş** izninin işaretli olduğuna bakılır. Program bu izni görevi ilk oluştururken verir; geliştirme verisinde üçünde de yoktu, kimin kaldırdığı kayıtlarda görünmüyor. İzin yoksa kullanıcı onaylı cihazdan bile "Bu cihazdan giriş yetkiniz yok" uyarısını alır.
