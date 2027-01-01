@@ -89,6 +89,48 @@ public sealed class MainWindowLeavingTests
             "the second question");
     });
 
+    /// <summary>The person has gone to another tab without answering: the cross would do nothing any more that they see.</summary>
+    [Fact]
+    public Task Pressed_again_it_brings_the_question_of_a_page_to_the_front() => ProgramStage.RunAsync(async stage =>
+    {
+        var window = Open(stage, out var isClosed);
+        var tabs = (await stage.SignInAsync("ayse")).Tabs;
+        var page = Unsaved(stage.Workspaces.Front!);
+        var asking = tabs.Active;
+        window.Close();
+        await ProgramStage.UntilAsync(() => page.Questions > 0, "the question");
+
+        tabs.Activate(tabs.Home);
+        window.Close();
+
+        Assert.Equal((asking, 1, false), (tabs.Active, page.Questions, isClosed()));
+        page.Unsaved!.SetResult(true);
+        await ProgramStage.UntilAsync(isClosed, "the end");
+        Assert.Equal(1, page.Questions);
+    });
+
+    /// <summary>The page has its answer then, and asked once more it would ask the person the same again.</summary>
+    [Fact]
+    public Task Pressed_again_while_it_asks_for_the_others_no_page_asks_a_second_time() => ProgramStage.RunAsync(async stage =>
+    {
+        var window = Open(stage, out var isClosed);
+        await stage.SignInAsync("ayse", tabs: 2);
+        var page = Unsaved(await stage.SignInAsync("mehmet"));
+        stage.InOver = question =>
+        {
+            window.Close();
+            Look.LookThread.DoEvents();
+            Seen.In(question).Press("Kapat");
+        };
+        window.Close();
+        await ProgramStage.UntilAsync(() => page.Questions > 0, "the question");
+
+        page.Unsaved!.SetResult(true);
+
+        await ProgramStage.UntilAsync(isClosed, "the end");
+        Assert.Equal((1, 1), (page.Questions, stage.Asked.Count));
+    });
+
     [Fact]
     public Task Pressed_again_while_it_asks_for_the_others_it_is_still_one_question() => ProgramStage.RunAsync(async stage =>
     {

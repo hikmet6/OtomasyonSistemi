@@ -12,6 +12,9 @@ internal sealed partial class MainWindow
 {
     private readonly List<Task> closingViews = [];
     private bool isAsking;
+
+    /// <summary>While the pages are asked; after them the window asks about the others itself.</summary>
+    private bool areAskingPages;
     private bool mayClose;
     private bool isClosed;
     private Task? ending;
@@ -46,11 +49,25 @@ internal sealed partial class MainWindow
         base.OnClosed(e);
     }
 
-    /// <summary>Pressed twice it is still one question: the second time changes nothing.</summary>
+    /// <summary>
+    /// Pressed twice it is still one question. It may stand in a tab the person has left since, where they do not see it, and the cross would seem dead:
+    /// the second time brings it to the front.
+    /// </summary>
     private async void Leave()
     {
-        if (isAsking || ending is not null)
+        if (ending is not null)
         {
+            return;
+        }
+
+        if (isAsking)
+        {
+            if (areAskingPages)
+            {
+                // Whoever asked first waits for the answer.
+                _ = AskPagesAsync();
+            }
+
             return;
         }
 
@@ -118,21 +135,34 @@ internal sealed partial class MainWindow
     /// <summary>The pages of the person in front ask themselves. For the others, whom nobody can ask, the person in front is.</summary>
     private async Task<bool> MayLeaveAsync(string title, string yes)
     {
-        if (WindowState == WindowState.Minimized)
+        areAskingPages = true;
+        try
         {
-            // Closed from the taskbar: a question in a window nobody sees would wait for ever.
-            InFront.Bring(this);
+            if (!await AskPagesAsync())
+            {
+                return false;
+            }
         }
-
-        if (!await Workspaces.MayLeaveAsync())
+        finally
         {
-            return false;
+            areAskingPages = false;
         }
 
         var others = Workspaces.LockedWithTabs;
         return others.Count == 0 || await questions.AskAsync(new Question(
             title, ProgramTexts.OthersAreLost, yes,
             [.. others.Select(workspace => ProgramTexts.Of(workspace.User.UserName, ProgramTexts.Open(workspace.Tabs.All.Count)))]));
+    }
+
+    private Task<bool> AskPagesAsync()
+    {
+        if (WindowState == WindowState.Minimized)
+        {
+            // Closed from the taskbar: a question in a window nobody sees would wait for ever.
+            InFront.Bring(this);
+        }
+
+        return Workspaces.MayLeaveAsync();
     }
 
     private Task EndAsync() => ending ??= SignEverybodyOutAsync();
