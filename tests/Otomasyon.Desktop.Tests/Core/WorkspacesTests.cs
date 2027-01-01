@@ -138,6 +138,23 @@ public sealed class WorkspacesTests : IDisposable
         Assert.Equal(0, page.Signals + page.Reads);
     });
 
+    [Theory]
+    [InlineData("tab")]
+    [InlineData("connection")]
+    [InlineData("workspace")]
+    [InlineData("front")]
+    public Task It_is_locked_also_when_a_listener_throws(string listener) => desk.RunAsync(async () =>
+    {
+        var ayse = await desk.SignInAsync("ayse");
+        ListenBadly(listener, ayse);
+
+        Assert.Throws<InvalidOperationException>(Workspaces.SwitchUser);
+
+        Assert.Equal((LockReason.Switched, null), (ayse.Locked, Workspaces.Front));
+        Assert.False(ayse.Tabs.Home.IsShown);
+        Assert.True(desk.Lines[0].Stopped);
+    });
+
     [Fact]
     public Task What_was_running_when_the_user_was_switched_ends_as_it_should() => desk.RunAsync(async () =>
     {
@@ -308,6 +325,25 @@ public sealed class WorkspacesTests : IDisposable
         Assert.True(desk.Lines[0].Stopped);
         Assert.Null(ayse.Notifications.Unread);
         Assert.False(await Workspaces.SignOutAsync());
+    });
+
+    [Theory]
+    [InlineData("tab")]
+    [InlineData("connection")]
+    [InlineData("tabs")]
+    [InlineData("all")]
+    [InlineData("front")]
+    public Task A_person_is_signed_out_also_when_a_listener_throws(string listener) => desk.RunAsync(async () =>
+    {
+        var ayse = await desk.SignInAsync("ayse");
+        ListenBadly(listener, ayse);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(Workspaces.SignOutAsync);
+        await desk.IdleAsync();
+
+        Assert.Empty(Server.Sessions);
+        Assert.Equal((0, null), (Workspaces.All.Count, Workspaces.Front));
+        Assert.True(desk.Lines[0].Stopped);
     });
 
     [Fact]
@@ -571,6 +607,34 @@ public sealed class WorkspacesTests : IDisposable
     }
 
     private static FakePage Open(Workspace workspace, string address) => FakePage.Load(workspace.Tabs.OpenNew(address)!, workspace.TabServices);
+
+    /// <summary>A window that fails at every news of the kind.</summary>
+    private void ListenBadly(string to, Workspace workspace)
+    {
+        switch (to)
+        {
+            case "tab":
+                workspace.Tabs.Home.PropertyChanged += (_, _) => Fail();
+                break;
+            case "connection":
+                workspace.Live.StateChanged += Fail;
+                break;
+            case "workspace":
+                workspace.PropertyChanged += (_, _) => Fail();
+                break;
+            case "front":
+                Workspaces.PropertyChanged += (_, _) => Fail();
+                break;
+            case "tabs":
+                workspace.Tabs.All.CollectionChangedOn(_ => Fail());
+                break;
+            case "all":
+                Workspaces.All.CollectionChangedOn(_ => Fail());
+                break;
+        }
+
+        static void Fail() => throw new InvalidOperationException("Pencerede hata");
+    }
 
     private async Task SignInAsync(params string[] names)
     {

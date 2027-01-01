@@ -87,9 +87,18 @@ public sealed class Workspace : Observable
     /// <summary>Hides what is in it. The pages are not touched, whatever the reason.</summary>
     internal void Lock(LockReason reason)
     {
-        if (Locked is null)
+        if (Locked is not null)
+        {
+            return;
+        }
+
+        try
         {
             Silence();
+        }
+        finally
+        {
+            // Whatever a listener makes of the news: it is not to stay open for whoever comes next.
             Locked = reason;
         }
     }
@@ -114,11 +123,19 @@ public sealed class Workspace : Observable
     /// <summary>Closes it for good, here in any case and on the server if that answers.</summary>
     internal async Task CloseAsync()
     {
-        Silence();
-        Shell.Stop();
-        Tabs.CloseAll();
-        await session.CloseAsync();
-        await services.DisposeAsync();
+        // First, as a listener that throws may end the rest.
+        var signingOut = session.CloseAsync();
+        try
+        {
+            Silence();
+            Shell.Stop();
+            Tabs.CloseAll();
+        }
+        finally
+        {
+            await signingOut;
+            await services.DisposeAsync();
+        }
     }
 
     private void Open()
@@ -133,8 +150,14 @@ public sealed class Workspace : Observable
     private void Silence()
     {
         // The tabs first: they are not to hear the connection end, which no person at a screen of theirs would have to be told.
-        Tabs.Show(false);
-        Live.Stop();
+        try
+        {
+            Tabs.Show(false);
+        }
+        finally
+        {
+            Live.Stop();
+        }
     }
 
     /// <summary>

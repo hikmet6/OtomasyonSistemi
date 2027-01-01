@@ -80,8 +80,14 @@ public sealed class Workspaces : Observable
     public void SwitchUser()
     {
         host.Ui.Verify();
-        Front?.Lock(LockReason.Switched);
-        Front = null;
+        try
+        {
+            Front?.Lock(LockReason.Switched);
+        }
+        finally
+        {
+            Front = null;
+        }
     }
 
     /// <summary>"Çıkış yap" of the person in front: after the questions of their tabs the session is signed out and everything of theirs is closed.</summary>
@@ -210,17 +216,26 @@ public sealed class Workspaces : Observable
 
     private async Task EndAsync(Workspace workspace)
     {
-        if (!all.Remove(workspace))
+        if (!all.Contains(workspace))
         {
             return;
         }
 
-        if (Front == workspace)
+        // Before anybody hears of it: a listener that throws is to keep nobody signed in.
+        var closed = Track(workspace.CloseAsync());
+        try
         {
-            Front = null;
+            all.Remove(workspace);
+        }
+        finally
+        {
+            if (Front == workspace)
+            {
+                Front = null;
+            }
         }
 
-        await Track(workspace.CloseAsync());
+        await closed;
     }
 
     private Task Track(Task task)
