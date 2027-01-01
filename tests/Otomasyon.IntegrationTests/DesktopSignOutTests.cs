@@ -2,13 +2,15 @@ using System.Buffers.Text;
 using System.Net;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Primitives;
 using Otomasyon.Modules.Identity.Contracts;
 
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>
-/// The desktop app's way out (ADR 0004): the token alone closes its session, whoever it belonged to and whoever has gone meanwhile.
+/// The desktop app's way out (ADR 0004): the token alone closes its session, whoever it belonged to, whoever has gone meanwhile and
+/// whatever else happens to that session at the same moment.
 /// </summary>
 public sealed class DesktopSignOutTests(DesktopApiFactory factory) : IClassFixture<DesktopApiFactory>
 {
@@ -89,6 +91,89 @@ public sealed class DesktopSignOutTests(DesktopApiFactory factory) : IClassFixtu
         Assert.Equal(204, await SignOutAsync([$"Bearer {token}"], Ct));
         Assert.Equal((HttpStatusCode.Unauthorized, 0), (await app.MeAsync(), await DesktopDevices.SessionsOfAsync(factory, user.Id)));
         app.Dispose();
+    }
+
+    /// <summary>
+    /// An administrator takes the device out of use in the same instant. Both are after the one row: coming to it over an index of its own
+    /// each, and then wanting the other's, one of them would be ended by SQL Server (deadlock 1205).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_sign_out_beside_the_revocation_of_its_device_is_carried_out_and_so_is_the_revocation(bool revokedFirst)
+    {
+        var admin = await factory.AdministratorAsync();
+        var (app, deviceId, user) = await SignedInAsync(revokedFirst ? "iptalden.sonra.cikan" : "iptalden.once.cikan");
+        Task<HttpResponseMessage> RevokeAsync() => admin.PostAsJsonAsync($"/api/devices/{deviceId}/revoke", new { });
+
+        var statuses = revokedFirst ? await AtOnceAsync(user.Id, RevokeAsync, app.LogoutAsync) : await AtOnceAsync(user.Id, app.LogoutAsync, RevokeAsync);
+
+        Assert.Equal([204, 204], statuses);
+        Assert.Equal((HttpStatusCode.Unauthorized, 0), (await app.MeAsync(), await DesktopDevices.SessionsOfAsync(factory, user.Id)));
+        app.Dispose();
+    }
+
+    /// <summary>The same with somebody's sign-in, which clears away the sessions that ran out, this one among them.</summary>
+    [Fact]
+    public async Task A_sign_out_beside_the_clearing_of_its_session_is_carried_out_and_so_is_the_sign_in()
+    {
+        var (app, _, user) = await SignedInAsync("suresi.dolunca.cikan");
+        var (other, _, colleague) = await SignedInAsync("o.sirada.giren");
+        try
+        {
+            factory.Clock.Offset = TimeSpan.FromHours(11);
+
+            var statuses = await AtOnceAsync(user.Id, () => other.LoginAsync(colleague.UserName, TestUsers.Password), app.LogoutAsync);
+
+            Assert.Equal([200, 204], statuses);
+            Assert.Equal(0, await DesktopDevices.SessionsOfAsync(factory, user.Id));
+        }
+        finally
+        {
+            factory.Clock.Offset = TimeSpan.Zero;
+            app.Dispose();
+            other.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The statuses of requests that meet at the user's session, whatever else the computer is doing: its row, but no index of it, is held
+    /// until each of them has come as far as it can, one after the other.
+    /// </summary>
+    private async Task<List<int>> AtOnceAsync(Guid userId, params Func<Task<HttpResponseMessage>>[] requests)
+    {
+        await using var connection = new SqlConnection(factory.DatabaseConnection);
+        await connection.OpenAsync(Ct);
+        await using var holding = (SqlTransaction)await connection.BeginTransactionAsync(Ct);
+        async Task<object?> SqlAsync(string sql)
+        {
+            await using var command = new SqlCommand(sql, connection, holding);
+            return await command.ExecuteScalarAsync(Ct);
+        }
+
+        var session = await SqlAsync($"SELECT [Id] FROM [identity].[DesktopSessions] WHERE [UserId] = '{userId}'");
+        Assert.NotNull(await SqlAsync($"SELECT [LastUsedAt] FROM [identity].[DesktopSessions] WITH (UPDLOCK, ROWLOCK, INDEX([PK_DesktopSessions])) WHERE [Id] = '{session}'"));
+        List<Task<HttpResponseMessage>> running = [];
+        foreach (var request in requests)
+        {
+            running.Add(request());
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            while (await DesktopDevices.HeldUpAsync(factory) < running.Count)
+            {
+                Assert.True(DateTime.UtcNow < deadline, $"Request {running.Count} never waited.");
+                await Task.Delay(20, Ct);
+            }
+        }
+
+        await holding.CommitAsync(Ct);
+        List<int> statuses = [];
+        foreach (var sent in running)
+        {
+            using var answer = await sent;
+            statuses.Add((int)answer.StatusCode);
+        }
+
+        return statuses;
     }
 
     private async Task<(DesktopClient App, Guid DeviceId, UserSummary User)> SignedInAsync(string userName)

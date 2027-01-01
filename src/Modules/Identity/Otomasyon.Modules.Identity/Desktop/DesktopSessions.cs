@@ -90,7 +90,27 @@ internal sealed partial class DesktopSessions(
     }
 
     /// <summary>The session is over at once and for good. Not given up when the caller is: the app may be closing.</summary>
-    public Task CloseAsync(byte[] tokenHash) => db.DesktopSessions.Where(s => s.TokenHash == tokenHash).ExecuteDeleteAsync(CancellationToken.None);
+    public async Task CloseAsync(byte[] tokenHash)
+    {
+        var session = await db.DesktopSessions
+            .Where(s => s.TokenHash == tokenHash)
+            .Select(s => new { s.Id, s.DeviceId })
+            .SingleOrDefaultAsync(CancellationToken.None);
+        if (session is null)
+        {
+            return;
+        }
+
+        // One at a time with the revocation of the device, which holds its row too, and by the session's own key, from which the clearing
+        // above starts as well. Found by its token, it would be locked from an index those two come to last, and SQL Server would end one
+        // of the two (deadlock 1205).
+        await db.OfDeviceAsync(
+            session.DeviceId,
+            () => db.DesktopSessions.Where(s => s.Id == session.Id).ExecuteDeleteAsync(CancellationToken.None),
+            missing: 0,
+            stands: _ => true,
+            CancellationToken.None);
+    }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The use of desktop session {SessionId} was not noted; it may end earlier than it should.")]
     private static partial void UseNotNoted(ILogger logger, Exception exception, Guid sessionId);
