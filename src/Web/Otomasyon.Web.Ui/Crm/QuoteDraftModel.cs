@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Text.RegularExpressions;
 using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Web.Ui.Identity;
@@ -8,11 +6,19 @@ using Otomasyon.Web.Ui.Operations;
 namespace Otomasyon.Web.Ui.Crm;
 
 /// <summary>The whole form of the quote editor: its head and its lines, what they come to and what is sent.</summary>
-public sealed partial class QuoteDraftModel
+public sealed class QuoteDraftModel
 {
+    private static readonly (string Field, string Label)[] headNames =
+    [
+        ("partyId", "Müşteri"), ("contactId", "İlgili kişi"), ("quoteDate", "Tarih"), ("validUntil", "Geçerlilik"), ("subject", "Konu"), ("paymentTerms", "Ödeme"),
+        ("deliveryTerms", "Teslim"), ("notes", "Notlar"), ("internalNote", "İç not"), ("infoRateUsd", "USD kuru"), ("infoRateEur", "EUR kuru"),
+    ];
+
     private readonly Dictionary<string, string> errors = new(StringComparer.Ordinal);
     private readonly decimal? vatRate;
-    private readonly bool showDiscount;
+
+    /// <summary>The customer and the person of the draft that was opened: taken out and put back, they are the same again.</summary>
+    private readonly (Guid Party, Guid? ContactId, string? ContactName)? stored;
 
     /// <summary>How long a new quote is valid, until the user chooses a last day.</summary>
     private int? validityDays;
@@ -35,7 +41,8 @@ public sealed partial class QuoteDraftModel
         (QuoteDate, ValidUntil) = (ReservationDates.Picker(draft.QuoteDate), ReservationDates.Picker(draft.ValidUntil));
         (ContactId, ContactName, Subject) = (draft.ContactId, draft.ContactName, draft.Subject);
         (PaymentTerms, DeliveryTerms, Notes, InternalNote) = (draft.PaymentTerms, draft.DeliveryTerms, draft.Notes, draft.InternalNote);
-        (InfoRateUsd, InfoRateEur, showDiscount) = (OperationTexts.Plain(draft.InfoRateUsd), OperationTexts.Plain(draft.InfoRateEur), draft.ShowDiscount);
+        stored = (quote.PartyId, draft.ContactId, draft.ContactName);
+        (InfoRateUsd, InfoRateEur, ShowDiscount) = (OperationTexts.Plain(draft.InfoRateUsd), OperationTexts.Plain(draft.InfoRateEur), draft.ShowDiscount);
         Lines = [.. draft.Lines.Select(l => new QuoteLineModel(l))];
     }
 
@@ -64,6 +71,9 @@ public sealed partial class QuoteDraftModel
 
     public decimal? InfoRateEur { get; set => Set(ref field, value, "infoRateEur"); }
 
+    /// <summary>Whether the PDF shows the list prices and the discounts.</summary>
+    public bool ShowDiscount { get; set; }
+
     public List<QuoteLineModel> Lines { get; } = [];
 
     /// <summary>The main lines and the alternatives, which share one limit.</summary>
@@ -84,12 +94,12 @@ public sealed partial class QuoteDraftModel
 
     public string? ErrorOf(string field) => errors.GetValueOrDefault(field);
 
-    /// <summary>Another customer: the person belonged to the one before.</summary>
+    /// <summary>Another customer: the person belonged to the one before. The customer of the opened draft brings its person back.</summary>
     public void SetParty(PartyListItem? party)
     {
         if (party?.Id != Party?.Id)
         {
-            (ContactId, ContactName) = (null, null);
+            (ContactId, ContactName) = stored is { } draft && draft.Party == party?.Id ? (draft.ContactId, draft.ContactName) : (null, null);
             errors.Remove("contactId");
         }
 
@@ -153,7 +163,7 @@ public sealed partial class QuoteDraftModel
     public SaveQuoteRequest ToRequest(bool mayChooseContact) => new(
         Party?.Id ?? Guid.Empty, Day(QuoteDate), Day(ValidUntil), [.. Lines.Select(l => l.ToLine())], mayChooseContact ? ContactId : null,
         QuoteOfferModel.Blank(Subject), QuoteOfferModel.Blank(PaymentTerms), QuoteOfferModel.Blank(DeliveryTerms), QuoteOfferModel.Blank(Notes),
-        QuoteOfferModel.Blank(InternalNote), showDiscount, OperationTexts.Plain(InfoRateUsd), OperationTexts.Plain(InfoRateEur));
+        QuoteOfferModel.Blank(InternalNote), ShowDiscount, OperationTexts.Plain(InfoRateUsd), OperationTexts.Plain(InfoRateEur));
 
     /// <summary>What can be seen to be missing or wrong without asking the server; true when there is none.</summary>
     public bool Check()
@@ -197,9 +207,10 @@ public sealed partial class QuoteDraftModel
         List<string> others = [];
         foreach (var (field, messages) in failure.Fields.Where(f => f.Value.Count > 0))
         {
-            if (LineField().Match(field) is { Success: true } path && At(path) is { } offer && IsBox(offer, path.Groups["name"].Value))
+            var path = QuoteLinePath.Read(field);
+            if (path is not null && At(path) is { } offer && IsBox(offer, path.Field))
             {
-                offer.SetError(path.Groups["name"].Value, messages[0]);
+                offer.SetError(path.Field, messages[0]);
             }
             else if (headBoxes.Contains(field))
             {
@@ -207,12 +218,33 @@ public sealed partial class QuoteDraftModel
             }
             else
             {
-                others.AddRange(OperationTexts.LineOf(field) is { } line ? messages.Select(m => $"Satır {line + 1}: {m}") : messages);
+                others.AddRange(path is not null ? messages.Select(m => $"{path.Name}: {m}") : messages);
             }
         }
 
         return others;
     }
+
+    /// <summary>
+    /// What keeps the quote from being sent, at its boxes: the server names only the first (QuoteRules.CheckSend). True when nothing does.
+    /// </summary>
+    public bool CheckSend(DateOnly today)
+    {
+        if (ValidUntil is { } last && DateOnly.FromDateTime(last) < today)
+        {
+            errors["validUntil"] = "Geçerlilik tarihi geçmiş; bugün ya da sonrası olmalı.";
+        }
+
+        foreach (var offer in Offers.Where(o => o.NetPrice is null))
+        {
+            offer.SetError("netPrice", "Göndermek için net fiyat gerekli.");
+        }
+
+        return errors.Count == 0 && !Offers.Any(o => o.HasErrors);
+    }
+
+    /// <summary>The boxes of the head with a message, by their labels.</summary>
+    public IReadOnlyList<string> WrongHead => [.. headNames.Where(n => errors.ContainsKey(n.Field)).Select(n => n.Label)];
 
     /// <summary>Where the messages stand: "Satır 2 (alternatif)".</summary>
     public IReadOnlyList<string> WrongLines =>
@@ -232,10 +264,10 @@ public sealed partial class QuoteDraftModel
         }
     }
 
-    private QuoteOfferModel? At(Match path)
+    private QuoteOfferModel? At(QuoteLinePath path)
     {
-        var line = Lines.ElementAtOrDefault(int.Parse(path.Groups["line"].Value, CultureInfo.InvariantCulture));
-        return path.Groups["other"] is { Success: true } other ? line?.Alternatives.ElementAtOrDefault(int.Parse(other.Value, CultureInfo.InvariantCulture)) : line;
+        var line = Lines.ElementAtOrDefault(path.Line);
+        return path.Alternative is { } other ? line?.Alternatives.ElementAtOrDefault(other) : line;
     }
 
     /// <summary>The boxes of a line. The code and the brand of a card are text; the card itself says what is wrong with it.</summary>
@@ -244,6 +276,7 @@ public sealed partial class QuoteDraftModel
         "description" or "listPrice" or "discountPercent" or "netPrice" or "currency" or "vatRate" or "deliveryNote" => true,
         "code" or "brandName" => offer.ProductId is null,
         "productId" => offer.ProductId is not null,
+        "orderProductId" => offer.OrderProductId is not null,
         "quantity" or "unitId" => offer is QuoteLineModel,
         _ => false,
     };
@@ -255,7 +288,4 @@ public sealed partial class QuoteDraftModel
         field = value;
         errors.Remove(name);
     }
-
-    [GeneratedRegex(@"^lines\[(?<line>\d{1,4})\](?:\.alternatives\[(?<other>\d{1,4})\])?\.(?<name>\w+)$", RegexOptions.CultureInvariant)]
-    private static partial Regex LineField();
 }

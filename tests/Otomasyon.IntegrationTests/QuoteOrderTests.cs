@@ -327,6 +327,10 @@ public sealed class QuoteOrderTests(OtomasyonApiFactory factory) : IClassFixture
             await ConflictAsync(draft, QuoteActions.TieInDraftMessage);
         }
 
+        // The editor sends both back as it read them.
+        revised = await world.Admin.SavedDraftAsync(revised, new Otomasyon.Web.Ui.Crm.QuoteDraftModel(revised, 20m).ToRequest(mayChooseContact: true));
+        Assert.Equal((card.Id, card.Id), (revised.Current.Lines[0].OrderProductId, revised.Current.Lines[0].Alternatives[0].OrderProductId));
+
         SaveQuoteLine Tied(Guid? main, Guid? alternative) =>
             form.Lines![0] with { Quantity = 3, OrderProductId = main, Alternatives = [form.Lines[0].Alternatives![0] with { OrderProductId = alternative }] };
         var saved = await world.Admin.SavedDraftAsync(revised, form with { Lines = [Tied(card.Id, null), form.Lines![1] with { OrderProductId = metric.Id }] });
