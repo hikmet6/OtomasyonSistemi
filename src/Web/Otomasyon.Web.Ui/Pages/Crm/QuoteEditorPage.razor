@@ -210,7 +210,7 @@ else if (draft is null)
         {
             <MudText Typo="Typo.body2" Color="Color.Error" Class="mb-2" role="status">@notAdded</MudText>
         }
-        @if (discountNotRead)
+        @if (discountNotRead || form.Offers.Any(o => unread.Contains(o) && o is { ListPrice: not null, IsByHand: false }))
         {
             <MudText Typo="Typo.body2" Color="Color.Warning" Class="mb-2" role="status">Müşteri iskontosu okunamadı; ürün iskontosuz eklendi. “Müşteri iskontosunu uygula” ile yeniden deneyin.</MudText>
         }
@@ -291,6 +291,9 @@ else if (draft is null)
     private bool discountsStayed;
     private bool discountNotRead;
 
+    /// <summary>The lines of the opened draft whose waiting discount nobody knows yet; a list price typed on one comes without it, and that is said.</summary>
+    private readonly HashSet<QuoteOfferModel> unread = [];
+
     /// <summary>The form as it was opened, to know what nobody saved yet.</summary>
     private string opened = string.Empty;
 
@@ -360,6 +363,7 @@ else if (draft is null)
         (refusals, mayReadAgain, saved, busy, chosenBefore, mayChangeParty) = ([], false, false, false, Task.CompletedTask, true);
         (discountsStayed, discountNotRead) = (false, false);
         lost.Clear();
+        unread.Clear();
         pickers++;
         StateHasChanged(); // the old form goes now, with every text in its boxes
         var (id, cari) = (Id, Cari);
@@ -407,8 +411,35 @@ else if (draft is null)
             refusals = [$"Göndermek için düzeltilecek yer: {Places(form)}."];
         }
 
+        unread.UnionWith(form.Offers.Where(o => o is { ProductId: not null, ListPrice: null, IsByHand: false }));
         StateHasChanged();
-        await Task.WhenAll(ReadContactsAsync(), IntroduceCardsAsync(form, turn));
+        await Task.WhenAll(ReadContactsAsync(), IntroduceCardsAsync(form, turn), ReadWaitingDiscountsAsync(form, turn));
+    }
+
+    /// <summary>
+    /// A draft does not say which discount waited for a list price: it is read again, beside the page, and changes no number. A line
+    /// that got a list price or a percent meanwhile stays as it was typed.
+    /// </summary>
+    private async Task ReadWaitingDiscountsAsync(QuoteDraftModel form, int turn)
+    {
+        if (unread.Count == 0 || form.Party is not { } party)
+        {
+            return;
+        }
+
+        var asked = unread.Select(o => o.ProductId!.Value).ToHashSet();
+        var answer = await picks.ReadAsync(() => Crm.GetQuoteDiscountsAsync(new(party.Id, [.. asked])), CancellationToken.None);
+        if (Left(turn) || form.Party?.Id != party.Id || answer.Value is not { } discounts)
+        {
+            return;
+        }
+
+        var found = discounts.ToDictionary(d => d.ProductId);
+        foreach (var offer in unread.Where(o => o is { ListPrice: null, DiscountPercent: null }).ToList())
+        {
+            offer.Apply(found.GetValueOrDefault(offer.ProductId!.Value));
+            unread.Remove(offer);
+        }
     }
 
     private async Task IntroduceCardsAsync(QuoteDraftModel form, int turn)
@@ -493,6 +524,7 @@ else if (draft is null)
         }
 
         discountsStayed = false;
+        unread.Clear();
         // A product added meanwhile was not asked for: it may still stand there without its discount.
         discountNotRead &= form.Offers.Any(o => o.ProductId is { } product && !asked.Contains(product));
         var byHand = form.Offers.Count(o => o.ProductId is not null && o.IsByHand);

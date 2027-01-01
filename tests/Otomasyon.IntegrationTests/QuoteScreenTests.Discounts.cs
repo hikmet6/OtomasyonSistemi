@@ -3,6 +3,7 @@ using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Web.Ui.Crm;
 using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Navigation;
 using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Pages.Crm;
 using Otomasyon.Web.Ui.Parties;
@@ -385,6 +386,183 @@ public sealed partial class QuoteScreenTests
 
         Assert.Contains("Kategori: Rulman", await place.ShowAsync(), StringComparison.Ordinal);
     }
+
+    /// <summary>A card without a list price was saved and opened again: the discount that waited for its price waits again, and nothing else changed.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_draft_opened_again_changes_nothing_by_itself_and_gives_the_discount_with_the_list_price(bool revision)
+    {
+        await using var place = Discounting();
+        List<QuoteDiscountsRequest> asked = [];
+        var answer = place.Discounts;
+        place.Discounts = request =>
+        {
+            asked.Add(request);
+            return answer(request);
+        };
+        place.Stored = Unpriced(revision ? Revised() : Quote());
+        await place.EditAsync(Id);
+        var request = Assert.Single(asked);
+        Assert.Equal(Party, request.PartyId);
+        Assert.Equal(new HashSet<Guid> { Bearing.Id, Priced.Id }, request.ProductIds!.ToHashSet());
+        Assert.False(place.Screen.Parts<UnsavedLock>().Single().Unsaved);
+        Assert.DoesNotContain(NoDiscount, await place.HtmlAsync(), StringComparison.Ordinal);
+
+        await place.Screen.ClickAsync("Kaydet");
+        var stored = Assert.Single(Assert.Single(place.Saved).Lines!);
+        Assert.Equal((null, null, null, DiscountSource.None, null), (stored.ListPrice, stored.DiscountPercent, stored.NetPrice, stored.DiscountSource, stored.DiscountSourceText));
+        var beside = Assert.Single(stored.Alternatives!);
+        Assert.Equal((null, null, null, DiscountSource.None, null), (beside.ListPrice, beside.DiscountPercent, beside.NetPrice, beside.DiscountSource, beside.DiscountSourceText));
+
+        await place.Screen.TypeAsync("Liste fiyatı", "200", nth: 0);
+        await place.Screen.TypeAsync("Liste fiyatı", "100", nth: 1);
+        Assert.Equal([(5m, 190m, "Marka: SKF"), (5m, 95m, "Marka: SKF")], Prices(place));
+        Assert.DoesNotContain(NoDiscount, await place.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Single(asked);
+    }
+
+    /// <summary>The hint comes with the price that stands there without its discount, and goes when that one is applied.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_discount_that_cannot_be_read_for_a_draft_opened_again_is_said_at_the_list_price(bool breaks)
+    {
+        await using var place = Discounting();
+        place.Stored = Unpriced(Quote());
+        var gate = place.Hold(nameof(ICrmClient.GetQuoteDiscountsAsync));
+        var answer = place.Discounts;
+        if (breaks)
+        {
+            gate.SetException(new InvalidOperationException());
+        }
+        else
+        {
+            place.Discounts = _ => ApiResult<IReadOnlyList<QuoteCardDiscount>>.Failed(["Olmadı."]);
+            gate.SetResult();
+        }
+
+        await place.EditAsync(Id);
+        place.Discounts = answer;
+        Assert.DoesNotContain(NoDiscount, await place.HtmlAsync(), StringComparison.Ordinal);
+        await place.Screen.TypeAsync("Liste fiyatı", "200", nth: 0);
+        Assert.Contains(NoDiscount, await place.HtmlAsync(), StringComparison.Ordinal);
+
+        await place.Screen.ClickAsync(Apply);
+        Assert.Equal((5m, 190m, "Marka: SKF"), Prices(place).First());
+        Assert.DoesNotContain(NoDiscount, await place.HtmlAsync(), StringComparison.Ordinal);
+        await place.Screen.TypeAsync("Liste fiyatı", "100", nth: 1);
+        Assert.Equal((5m, 95m, "Marka: SKF"), Prices(place).Last());
+        Assert.DoesNotContain(NoDiscount, await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The page is there before the answer, which then changes no price typed meanwhile; the line without one still gets its discount.</summary>
+    [Fact]
+    public async Task A_discount_that_comes_after_the_list_price_was_typed_is_said_and_changes_no_price()
+    {
+        await using var place = Discounting();
+        var (gate, opening) = await OpenHeldAsync(place);
+        await place.Screen.TypeAsync("Liste fiyatı", "200", nth: 0);
+        Assert.Contains(NoDiscount, await place.HtmlAsync(), StringComparison.Ordinal);
+
+        gate.SetResult();
+        await opening;
+        Assert.Equal((null, 200m, null), Prices(place).First());
+        Assert.Contains(NoDiscount, await place.HtmlAsync(), StringComparison.Ordinal);
+        await place.Screen.TypeAsync("Liste fiyatı", "100", nth: 1);
+        Assert.Equal((5m, 95m, "Marka: SKF"), Prices(place).Last());
+        await place.Screen.ClickAsync(Apply);
+        Assert.Equal((5m, 190m, "Marka: SKF"), Prices(place).First());
+        Assert.DoesNotContain(NoDiscount, await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_late_discount_leaves_a_percent_and_a_net_price_typed_by_hand()
+    {
+        await using var place = Discounting();
+        var (gate, opening) = await OpenHeldAsync(place);
+        await place.Screen.TypeAsync("İsk. %", "33", nth: 0);
+        await place.Screen.TypeAsync("Net fiyat", "60", nth: 1);
+        gate.SetResult();
+        await opening;
+        await place.Screen.TypeAsync("Liste fiyatı", "100", nth: 0);
+        await place.Screen.TypeAsync("Liste fiyatı", "100", nth: 1);
+
+        Assert.Equal([(33m, 67m, null), (40m, 60m, null)], Prices(place));
+        Assert.DoesNotContain(NoDiscount, await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The discount of the customer before is not given: the price typed then says that it has none.</summary>
+    [Fact]
+    public async Task A_late_discount_of_the_customer_before_is_dropped()
+    {
+        await using var place = Discounting();
+        var (gate, opening) = await OpenHeldAsync(place);
+        await ChooseAsync(place, SecondParty);
+        gate.SetResult();
+        await opening;
+        await place.Screen.TypeAsync("Liste fiyatı", "200", nth: 0);
+
+        Assert.Equal((null, 200m, null), Prices(place).First());
+        Assert.Contains(NoDiscount, await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>"uygula" was quicker: the answer of the opening does not go over it.</summary>
+    [Fact]
+    public async Task A_late_discount_does_not_replace_the_one_that_was_applied()
+    {
+        await using var place = Discounting();
+        var (gate, opening) = await OpenHeldAsync(place);
+        await ChooseAsync(place, SecondParty);
+        await place.Screen.ClickAsync(Apply).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await ChooseAsync(place, Party);
+        gate.SetResult();
+        await opening;
+        await place.Screen.TypeAsync("Liste fiyatı", "200", nth: 0);
+
+        Assert.Equal((20m, 160m, "Genel iskonto"), Prices(place).First());
+    }
+
+    /// <summary>Lines with a list price, with a net price alone, and free text wait for nothing.</summary>
+    [Fact]
+    public async Task A_draft_in_which_no_discount_waits_asks_for_none()
+    {
+        await using var place = Discounting();
+        var quote = Quote();
+        place.Stored = quote with
+        {
+            Current = quote.Current with { Lines = [.. quote.Current.Lines, quote.Current.Lines[0] with { Id = Guid.NewGuid(), ListPrice = null, DiscountPercent = null, NetPrice = 75m, Alternatives = [] }] },
+        };
+        await place.EditAsync(Id);
+
+        Assert.DoesNotContain(nameof(ICrmClient.GetQuoteDiscountsAsync), place.Calls);
+        Assert.Equal((null, 75m, null), Prices(place).Last());
+    }
+
+    private const string NoDiscount = "Müşteri iskontosu okunamadı";
+
+    /// <summary>One line of a card with an alternative of another one, both without any price.</summary>
+    private static QuoteDetail Unpriced(QuoteDetail quote)
+    {
+        var line = quote.Current.Lines[0] with { ListPrice = null, DiscountPercent = null, NetPrice = null };
+        var other = line with { Id = Guid.NewGuid(), ProductId = Priced.Id, Code = "RLM-3", Description = "6205", Alternatives = [] };
+        return quote with { Current = quote.Current with { Lines = [line with { Alternatives = [other] }] } };
+    }
+
+    /// <summary>The draft without prices stands on the page while the answer about its discounts is on its way.</summary>
+    private static async Task<(TaskCompletionSource Gate, Task Opening)> OpenHeldAsync(Place place)
+    {
+        await place.EditAsync(null, Party);
+        place.Stored = Unpriced(Quote());
+        var gate = place.Hold(nameof(ICrmClient.GetQuoteDiscountsAsync));
+        var opening = place.Screen.RunAsync(() => place.Screen.Root<QuoteEditorPage>().SetParametersAsync(
+            Microsoft.AspNetCore.Components.ParameterView.FromDictionary(new Dictionary<string, object?> { [nameof(QuoteEditorPage.Id)] = Id })));
+        await place.UntilAsync(() => place.Screen.Parts<QuoteLineRow>().Count == 2);
+        return (gate, opening);
+    }
+
+    private static IEnumerable<(decimal? Percent, decimal? Net, string? Source)> Prices(Place place) =>
+        place.Screen.Parts<QuoteLineRow>().Select(r => (r.Offer.DiscountPercent, r.Offer.NetPrice, r.Offer.DiscountSourceText));
 
     /// <summary>The first customer has 5 % on the brand, every other one 20 % on everything.</summary>
     private static Place Discounting() => new(Everything)
