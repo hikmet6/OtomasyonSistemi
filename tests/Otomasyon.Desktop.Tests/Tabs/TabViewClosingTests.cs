@@ -112,6 +112,22 @@ public sealed class TabViewClosingTests
         Assert.True(Assert.Single(frame.Loads).Disposed);
     });
 
+    /// <summary>It is not waited for for ever, and its web view is gone all the same.</summary>
+    [Fact(Explicit = true)]
+    public Task With_a_service_that_never_ends() => TabStage.RunAsync(async stage =>
+    {
+        var frame = new StageFrame();
+        var view = await stage.OpenDrawnAsync(frame);
+        await stage.OpenDrawnAsync(new StageFrame("/gorevler"));
+        var renderer = await RendererAsync(view, "/bildirimler");
+        frame.Loads[0].Ending = new TaskCompletionSource().Task;
+
+        await stage.CloseAsync(view).WaitAsync(TimeSpan.FromSeconds(10));
+
+        await TabStage.EndedAsync(renderer);
+        Assert.Contains(stage.Log, line => line.Contains("did not end within", StringComparison.Ordinal));
+    });
+
     [Fact(Explicit = true)]
     public Task In_an_endless_loop() => TabStage.RunAsync(async stage =>
     {

@@ -34,8 +34,10 @@ public sealed class TabStartingTests
         Assert.NotNull(view.Problem);
         Assert.Equal([false], heard);
 
-        // The same problem again is no news, but that it is not on the way any more is.
-        await view.ReloadAsync();
+        // The same problem again is no news, but that it is not on the way any more is. Who asks twice gets one page.
+        var loading = view.ReloadAsync();
+        Assert.Same(loading, view.ReloadAsync());
+        await loading;
         Assert.Equal([false, true, false], heard);
         // The tab hears of it first: what is said of the page from then on is not the old one's.
         Assert.Equal(["not on the way", "starts anew", "on the way", "not on the way"], frame.Heard);

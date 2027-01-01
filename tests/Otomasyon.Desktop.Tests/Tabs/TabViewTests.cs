@@ -114,6 +114,37 @@ public sealed class TabViewTests
         Assert.Null(view.Problem);
     });
 
+    /// <summary>F5 would throw away what was typed, and Ctrl+P would print past our settings. What is typed for one customer may not be offered for the next.</summary>
+    [Fact(Explicit = true)]
+    public Task It_has_nothing_of_a_browser() => TabStage.RunAsync(async stage =>
+    {
+        var view = await stage.OpenDrawnAsync(new StageFrame());
+        var settings = TabStage.Web(view).Settings;
+
+        Assert.False(settings.AreBrowserAcceleratorKeysEnabled);
+        Assert.False(settings.AreDevToolsEnabled);
+        Assert.False(settings.IsZoomControlEnabled);
+        Assert.False(settings.IsPinchZoomEnabled);
+        Assert.False(settings.IsSwipeNavigationEnabled);
+        Assert.False(settings.IsStatusBarEnabled);
+        Assert.False(settings.IsGeneralAutofillEnabled);
+        Assert.False(settings.IsPasswordAutosaveEnabled);
+        Assert.False(settings.IsReputationCheckingRequired);
+        Assert.False(settings.AreDefaultScriptDialogsEnabled);
+    });
+
+    /// <summary>Only the address of a screen gets the host page. Given for a script, the page would fail in a place that says nothing.</summary>
+    [Fact(Explicit = true)]
+    public Task A_file_that_is_not_there_is_missed() => TabStage.RunAsync(async stage =>
+    {
+        var view = await stage.OpenDrawnAsync(new StageFrame());
+
+        await TabStage.JsAsync(view, "fetch('/js/yok.js').then(answer => window.cevap = answer.status); void 0");
+        await TabStage.UntilAsync(async () => await TabStage.JsAsync(view, "window.cevap") != "null", "the answer");
+
+        Assert.Equal("404", await TabStage.JsAsync(view, "window.cevap"));
+    });
+
     [Fact(Explicit = true)]
     public Task Nothing_of_a_page_is_written_to_the_disk() => TabStage.RunAsync(async stage =>
     {

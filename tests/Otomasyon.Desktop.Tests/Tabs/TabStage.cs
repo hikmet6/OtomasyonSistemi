@@ -291,11 +291,18 @@ internal sealed class TabStage
     }
 
     /// <summary>One in every scope of a page; it knows whether the page has ended.</summary>
-    public sealed class Trace : IDisposable
+    public sealed class Trace : IAsyncDisposable
     {
         public bool Disposed { get; private set; }
 
-        public void Dispose() => Disposed = true;
+        /// <summary>How long it takes to its end.</summary>
+        public Task Ending { get; set; } = Task.CompletedTask;
+
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return new(Ending);
+        }
     }
 
     private sealed class Programs(List<string> outside) : IOutsidePrograms
