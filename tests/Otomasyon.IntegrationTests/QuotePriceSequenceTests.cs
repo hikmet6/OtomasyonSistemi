@@ -101,6 +101,9 @@ public sealed class QuotePriceSequenceTests
         /// <summary>The percent that was typed last beside a list price, until the user replaces it.</summary>
         private decimal? percent;
 
+        /// <summary>The percent by hand that a net price typed without a list price covers: it comes back when that one is emptied.</summary>
+        private decimal? covered;
+
         /// <summary>A percent typed without a list price comes with the next one; below it, whether the line was by hand before.</summary>
         private decimal? percentToCome;
         private bool byHandBelow;
@@ -116,7 +119,7 @@ public sealed class QuotePriceSequenceTests
             (main, twin) = (Begin(start), Begin(start));
             trace.Add(start);
             awaits = start == "first unit";
-            rule = start is "card" or "alternative" or "first unit" or "stored rule" ? 7.31m : null;
+            rule = start is "card" or "card without a price" or "alternative" or "first unit" or "stored rule" ? 7.31m : null;
             net = start switch { "stored net" => (1m, Units[0].Id), "stored alone" => (75m, Units[0].Id), _ => null };
             percent = start is "stored percent" or "stored draft" ? 10m : null;
             ruleStands = start is not ("stored net" or "stored percent" or "stored draft");
@@ -293,6 +296,7 @@ public sealed class QuotePriceSequenceTests
                 // Beside a wrong list price the percent it covered is seen again at once.
                 That(others.DiscountPercent == Offer.DiscountPercent || (NetStandsAlone && others.DiscountPercent is null), "an emptied net price changes nothing else");
                 byHandBelow = NetStandsAlone ? !ruleStands : byHandBelow;
+                percent = NetStandsAlone ? covered : percent;
                 net = null;
             }
             else if (!IsPrice(price))
@@ -304,6 +308,7 @@ public sealed class QuotePriceSequenceTests
                 That(Offer.IsByHand && Offer.DiscountSource is DiscountSource.Manual or DiscountSource.None, "a typed net price is by hand");
                 StopsWaiting();
                 ruleStands &= !hasList && percentToCome is null;
+                covered = hasList ? null : percentToCome ?? (NetStandsAlone ? covered : percent);
                 (net, percent, percentToCome) = ((price, Offer.UnitId), null, null);
                 list = hasList ? list : null;
             }

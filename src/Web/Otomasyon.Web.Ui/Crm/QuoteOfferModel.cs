@@ -263,8 +263,8 @@ public class QuoteOfferModel
         (awaitsUnit, waiting, percentBox, covered) = (UnitId is null && card.ListPrice is not null, discount, null, default);
         if (!TakeCardPrice() && !netLeads)
         {
-            // Before the first unit the discount stands ready already: the user may type a list price first.
-            (percent, origin) = awaitsUnit ? Filled(discount) : (percent, default);
+            // The discount stands ready for the list price the user types: the card has none, or not before the first unit.
+            (percent, origin) = Filled(discount);
         }
     }
 

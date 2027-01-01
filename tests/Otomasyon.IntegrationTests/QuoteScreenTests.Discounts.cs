@@ -272,6 +272,28 @@ public sealed partial class QuoteScreenTests
         Assert.Equal((20m, 160m, "Genel iskonto"), place.Screen.Parts<QuoteLineRow>().Single().Offer is var offer ? (offer.DiscountPercent, offer.NetPrice, offer.DiscountSourceText) : default);
     }
 
+    /// <summary>The price typed later comes with the discount of the customer before: that is said like for any other line. Free text has none.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Another_customer_is_said_to_change_no_discount_also_when_it_still_waits(bool card)
+    {
+        await using var place = Discounting();
+        await place.EditAsync(null, Party);
+        if (card)
+        {
+            await place.AddAsync(Bearing.Id);
+            await place.Screen.TypeAsync("Liste fiyatı", string.Empty);
+        }
+        else
+        {
+            await place.Screen.ClickAsync("Serbest satır");
+        }
+
+        await ChooseAsync(place, SecondParty);
+        Assert.Equal(card, (await place.HtmlAsync()).Contains("iskontolar olduğu gibi kaldı", StringComparison.Ordinal));
+    }
+
     /// <summary>The list price and then the net price were emptied: nothing was written by hand, and the line is named all the same.</summary>
     [Theory]
     [InlineData(false)]

@@ -99,6 +99,51 @@ public sealed class QuoteLineDiscountTests
         Assert.Equal((100m, null, 100m, DiscountSource.None, null), Said(text));
     }
 
+    /// <summary>The card has no list price of its own: the one typed gets the discount by itself, as on any other card.</summary>
+    [Fact]
+    public void A_list_price_typed_on_a_card_without_one_gets_the_discount_of_the_customer()
+    {
+        var line = Priceless(Skf);
+        Assert.True(line.DiscountWaits);
+        line.SetListPrice(200m);
+        Assert.Equal((200m, 5m, 190m, DiscountSource.Brand, "Marka: SKF"), Said(line));
+        line.SetUnit(Box);
+        Assert.Equal((2000m, 5m, 1900m, DiscountSource.Brand, "Marka: SKF"), Said(line));
+
+        line = Priceless(null);
+        line.SetListPrice(200m);
+        Assert.Equal((200m, null, 200m, DiscountSource.None, null), Said(line));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void What_is_typed_by_hand_on_a_card_without_a_list_price_stands(bool percent, bool listFirst)
+    {
+        var line = Priceless(Skf);
+        Action[] typing = [() => line.SetListPrice(200m), percent ? () => line.SetDiscount(20m) : () => line.SetNetPrice(160m)];
+        foreach (var type in listFirst ? typing : typing.Reverse())
+        {
+            type();
+        }
+
+        Assert.Equal((200m, 20m, 160m, DiscountSource.Manual, null), Said(line));
+    }
+
+    /// <summary>Nothing of a discount that waits is sent: without a list price there is none.</summary>
+    [Fact]
+    public void A_discount_that_waits_is_not_saved()
+    {
+        var form = new QuoteDraftModel(new QuoteDefaults(15, 20m, null, null), new(2027, 1, 1));
+        form.Lines.Add(Priceless(Skf));
+        var sent = form.ToRequest(true).Lines![0];
+        Assert.Equal((null, null, null, DiscountSource.None, null), (sent.ListPrice, sent.DiscountPercent, sent.NetPrice, sent.DiscountSource, sent.DiscountSourceText));
+    }
+
+    private static QuoteLineModel Priceless(QuoteCardDiscount? discount) => QuoteLineModel.Of(Card with { ListPrice = null, Currency = null }, "TRY", 20m, discount);
+
     /// <summary>A list price taken out and written again keeps the percent, so its source comes back with it.</summary>
     [Fact]
     public void The_source_goes_and_comes_with_the_list_price()

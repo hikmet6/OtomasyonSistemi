@@ -287,7 +287,7 @@ else if (draft is null)
     /// <summary>The discounts of the customer are on their way to the lines that are there.</summary>
     private WaitedReads applying = null!;
 
-    /// <summary>The customer changed under lines with a price: their discounts are still those from before.</summary>
+    /// <summary>The customer changed under lines of a card: their discounts are still those from before, also one that waits for its list price.</summary>
     private bool discountsStayed;
     private bool discountNotRead;
 
@@ -427,7 +427,7 @@ else if (draft is null)
     {
         if (party is not null && party.Id != draft!.Party?.Id)
         {
-            discountsStayed = draft.Offers.Any(o => o.ProductId is not null && o.ListPrice is not null);
+            discountsStayed = draft.Offers.Any(o => o.ProductId is not null && (o.ListPrice is not null || !o.IsByHand));
         }
 
         draft!.SetParty(party);
