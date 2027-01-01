@@ -15,7 +15,7 @@ internal static class QuotePdfLogo
     {
         try
         {
-            return QuotePdfPng.IsPng(content) ? QuotePdfPng.Shrunk(content) : content;
+            return QuotePdfPng.IsPng(content) ? QuotePdfPng.Shrunk(QuotePdfPng.Alone(content)) : content;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException) // Of a lack of memory the logo is not guilty: that one stops the quote.
         {

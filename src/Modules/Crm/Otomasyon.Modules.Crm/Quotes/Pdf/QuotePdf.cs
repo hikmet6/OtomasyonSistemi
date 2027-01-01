@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.Logging;
 using MigraDoc.DocumentObjectModel;
 using MigraDoc.DocumentObjectModel.Shapes;
 using MigraDoc.DocumentObjectModel.Tables;
@@ -11,7 +12,7 @@ using PdfSharp.Pdf;
 namespace Otomasyon.Modules.Crm.Quotes.Pdf;
 
 /// <summary>The quote on A4, upright (ADR 0031). The amounts are <see cref="QuoteMath"/>'s; nothing is counted here.</summary>
-internal sealed class QuotePdf : IQuotePdf
+internal sealed partial class QuotePdf(ILogger<QuotePdf> logger) : IQuotePdf
 {
     /// <summary>What follows the code on every page of a draft.</summary>
     public const string DraftMark = "TASLAK";
@@ -55,6 +56,9 @@ internal sealed class QuotePdf : IQuotePdf
     /// <summary>The logo of the company, ready to be drawn, by the hash of its bytes: there is one, so the last is enough.</summary>
     private (string? Hash, byte[]? Content) ready;
 
+    /// <summary>The hash of the last logo that could not be drawn: that is said once, not with every quote. Changed by who has the turn.</summary>
+    private string? leftOut;
+
     public async Task<byte[]> RenderAsync(QuotePdfModel quote, CancellationToken cancellationToken)
     {
         // Before the turn is taken: a large logo is worked on once, and the quotes of others need not wait for it.
@@ -63,7 +67,15 @@ internal sealed class QuotePdf : IQuotePdf
         try
         {
             QuotePdfFonts.Install();
-            return new Sheet(quote, logo).Make();
+            var sheet = new Sheet(quote, logo);
+            var file = sheet.Make();
+            if (quote.Company.Logo is { } wanted && !sheet.HasLogo && leftOut != wanted.Hash)
+            {
+                leftOut = wanted.Hash;
+                LogLogoLeftOut(wanted.Hash, wanted.ContentType, wanted.Content.Length);
+            }
+
+            return file;
         }
         finally
         {
@@ -89,6 +101,9 @@ internal sealed class QuotePdf : IQuotePdf
         }
     }
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The company logo {Hash} ({Type}, {Bytes} bytes) cannot be drawn; quotes are printed without it.")]
+    private partial void LogLogoLeftOut(string hash, string type, int bytes);
+
     internal static string Amount(decimal amount, string currency) => $"{amount.ToString("#,##0.00", Numbers)} {Symbol(currency)}";
 
     internal static string Price(decimal price, string currency) => $"{price.ToString("#,##0.00##", Numbers)} {Symbol(currency)}";
@@ -107,6 +122,8 @@ internal sealed class QuotePdf : IQuotePdf
     private sealed class Sheet(QuotePdfModel quote, byte[]? logoContent)
     {
         private readonly XGraphics measure = XGraphics.CreateMeasureContext(new XSize(1000, 1000), XGraphicsUnit.Point, XPageDirection.Downwards);
+
+        public bool HasLogo { get; private set; }
 
         private string Title => $"{quote.Code} / R{quote.RevisionNo}";
 
@@ -481,6 +498,7 @@ internal sealed class QuotePdf : IQuotePdf
                 return null;
             }
 
+            HasLogo = true;
             return ("base64:" + Convert.ToBase64String(logoContent), size.Width / size.Height > LogoWidth / LogoHeight);
         }
 
@@ -534,7 +552,7 @@ internal sealed class QuotePdf : IQuotePdf
         {
             var font = new XFont(QuotePdfFonts.Family, size, bold ? XFontStyleEx.Bold : XFontStyleEx.Regular);
             var width = Cm(centimetres).Point - CutMargin;
-            var lines = (text ?? string.Empty).ReplaceLineEndings("\n").Split('\n');
+            var lines = LinesOf(text);
             for (var i = 0; i < lines.Length; i++)
             {
                 if (i > 0)
@@ -587,11 +605,14 @@ internal sealed class QuotePdf : IQuotePdf
         }
 
         private static string? FewLines(string? address) =>
-            address?.ReplaceLineEndings("\n").Split('\n') is { Length: > AddressLines } lines
+            address is not null && LinesOf(address) is { Length: > AddressLines } lines
                 ? string.Join('\n', [.. lines[..(AddressLines - 1)], string.Join(", ", lines[(AddressLines - 1)..].Where(line => !string.IsNullOrWhiteSpace(line)))])
                 : address;
 
-        private static string? OneLine(string? text) => text?.ReplaceLineEndings(" ");
+        private static string OneLine(string? text) => string.Join(' ', LinesOf(text));
+
+        /// <summary>A vertical tab is a line break too: Word copies its own (Shift+Enter) as one.</summary>
+        private static string[] LinesOf(string? text) => (text ?? string.Empty).Replace('\v', '\n').ReplaceLineEndings("\n").Split('\n');
 
         private static string Short(string text, int length) => text.Length <= length ? text : text[..length] + "…";
 

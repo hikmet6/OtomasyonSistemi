@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Crm.Persistence;
 using Otomasyon.Modules.Crm.Quotes.Pdf;
@@ -26,7 +28,7 @@ public sealed class QuotePdfTests
 
     private static byte[] Render(QuotePdfModel quote) => RenderAsync(quote).GetAwaiter().GetResult();
 
-    private static Task<byte[]> RenderAsync(QuotePdfModel quote) => new QuotePdf().RenderAsync(quote, TestContext.Current.CancellationToken);
+    private static Task<byte[]> RenderAsync(QuotePdfModel quote) => new QuotePdf(NullLogger<QuotePdf>.Instance).RenderAsync(quote, TestContext.Current.CancellationToken);
 
     [Fact]
     public void It_says_everything_with_Turkish_letters_numbers_and_dates()
@@ -251,10 +253,12 @@ public sealed class QuotePdfTests
 
     public static TheoryData<string, bool> Logos => new()
     {
-        { "whole", true }, { "sixteen bits", true }, { "cut", false }, { "header only", false }, { "bytes changed", false }, { "too much inside", false }, { "nothing", false },
+        { "whole", true }, { "sixteen bits", true }, { "cut", false }, { "header only", false }, { "bytes changed", false }, { "too much inside", false }, { "nothing", false }, { "junk behind it", true }, { "large, junk behind it", true },
         { "jpeg without an end", false },
         { "large", true }, { "large, cut", false }, { "large, bytes changed", false }, { "larger than a logo", false },
     };
+
+    private static readonly byte[] Junk = [.. Enumerable.Range(1, 200).Select(i => (byte)((i * 37) | 1))];
 
     /// <summary>Saving a logo proves its header alone (ADR 0033): one that cannot be drawn is left out and the quote is made.</summary>
     [Theory]
@@ -270,6 +274,8 @@ public sealed class QuotePdfTests
             "header only" => png[..33],
             "bytes changed" => [.. png.Select((b, i) => i is > 50 and < 60 ? (byte)(b ^ 0x5A) : b)],
             "too much inside" => Png(60, 20, 8, 50_000_000),
+            "junk behind it" => [.. png, .. Junk],
+            "large, junk behind it" => [.. Png(1400, 20, 8, 1400 * 20 * 3), .. Junk],
             "large" => Png(1400, 20, 8, 1400 * 20 * 3),
             "large, cut" => Png(1400, 20, 8, 1400 * 20),
             "large, bytes changed" => [.. Png(1400, 20, 8, 1400 * 20 * 3).Select((b, i) => i is > 50 and < 60 ? (byte)(b ^ 0x5A) : b)],
@@ -299,7 +305,8 @@ public sealed class QuotePdfTests
     [Fact]
     public async Task A_logo_is_made_ready_once_until_there_is_another()
     {
-        var pdf = new QuotePdf();
+        var log = new Heard();
+        var pdf = new QuotePdf(log);
         async Task<int> PicturesAsync(byte[] content, string hash) => PdfText.Pictures(
             await pdf.RenderAsync(Quote(Line()) with { Company = Company with { Logo = new(content, "image/png", hash) } }, TestContext.Current.CancellationToken));
         var large = Png(1400, 20, 8, 1400 * 20 * 3);
@@ -307,7 +314,10 @@ public sealed class QuotePdfTests
         Assert.Equal(1, await PicturesAsync(large, "first"));
         // The same hash is the same logo: its bytes are not read again. Another hash is another one.
         Assert.Equal(1, await PicturesAsync(large[..^40], "first"));
+        Assert.Empty(log.Said);
         Assert.Equal(0, await PicturesAsync(large[..^40], "second"));
+        Assert.Equal(0, await PicturesAsync(large[..^40], "second"));
+        Assert.Contains("second", Assert.Single(log.Said), StringComparison.Ordinal); // told once, not with every quote
         Assert.Equal(1, await PicturesAsync(large, "third"));
     }
 
@@ -317,8 +327,102 @@ public sealed class QuotePdfTests
         using var given = new CancellationTokenSource();
         await given.CancelAsync();
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new QuotePdf().RenderAsync(Quote(Line()), given.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new QuotePdf(NullLogger<QuotePdf>.Instance).RenderAsync(Quote(Line()), given.Token));
         Assert.NotEmpty(await RenderAsync(Quote(Line())));
+    }
+
+    /// <summary>The first quote keeps its turn until the test lets it go: who gives up meanwhile goes at once, and the next one comes through.</summary>
+    [Fact]
+    public async Task Who_gives_up_while_waiting_leaves_the_queue()
+    {
+        using var begun = new ManualResetEventSlim();
+        using var go = new ManualResetEventSlim();
+        var ct = TestContext.Current.CancellationToken;
+        var first = Task.Run(() => RenderAsync(Quote() with
+        {
+            Lines = new Watched(() =>
+            {
+                begun.Set();
+                go.Wait(TimeSpan.FromSeconds(30), ct);
+            }),
+        }), ct);
+        try
+        {
+            Assert.True(begun.Wait(TimeSpan.FromSeconds(30), ct));
+            using var given = new CancellationTokenSource();
+            var second = new QuotePdf(NullLogger<QuotePdf>.Instance).RenderAsync(Quote(Line()), given.Token);
+            Assert.False(second.IsCompleted);
+            await given.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second.WaitAsync(TimeSpan.FromSeconds(10), ct));
+            Assert.False(first.IsCompleted);
+        }
+        finally
+        {
+            go.Set();
+        }
+
+        Assert.NotEmpty(await first);
+        Assert.NotEmpty(await RenderAsync(Quote(Line())).WaitAsync(TimeSpan.FromSeconds(30), ct));
+    }
+
+    [Fact]
+    public async Task A_quote_that_breaks_gives_its_turn_back()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RenderAsync(Quote() with { Lines = new Watched(() => throw new InvalidOperationException()) }));
+        Assert.NotEmpty(await RenderAsync(Quote(Line())).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+    }
+
+    /// <summary>Word copies its own line break (Shift+Enter) as a vertical tab, which the font would print as a box.</summary>
+    [Fact]
+    public void A_vertical_tab_is_a_line_break()
+    {
+        var file = Render(Quote(Line("Bir\viki")) with { Notes = "ilksatır\vsonsatır", CustomerAddress = string.Join('\v', Enumerable.Range(1, 12).Select(i => $"Adres{i}")) });
+
+        var pieces = PdfText.Pieces(file);
+        var (upper, lower) = (pieces.Single(p => p.Text == "ilksatır"), pieces.Single(p => p.Text == "sonsatır"));
+        Assert.Equal(upper.X, lower.X, 0.1);
+        Assert.True(upper.Y > lower.Y + 5);
+        Assert.Equal(pieces.Single(p => p.Text == "Bir").Y, pieces.Single(p => p.Text == "iki").Y, 0.1); // a cell of the lines is one line
+        Assert.Contains("Adres12", PdfText.All(file), StringComparison.Ordinal);
+        Assert.DoesNotContain("?", PdfText.All(file), StringComparison.Ordinal);
+    }
+
+    /// <summary>The lines of a quote; <paramref name="read"/> happens when they are read first.</summary>
+    private sealed class Watched(Action read) : IReadOnlyList<QuotePdfLine>
+    {
+        private readonly QuotePdfLine[] lines = [Line()];
+        private bool begun;
+
+        public int Count => Read().Length;
+
+        public QuotePdfLine this[int index] => Read()[index];
+
+        public IEnumerator<QuotePdfLine> GetEnumerator() => Read().AsEnumerable().GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+        private QuotePdfLine[] Read()
+        {
+            if (!begun)
+            {
+                begun = true;
+                read();
+            }
+
+            return lines;
+        }
+    }
+
+    private sealed class Heard : ILogger<QuotePdf>
+    {
+        public List<string> Said { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Said.Add(formatter(state, exception));
     }
 
     [Fact]

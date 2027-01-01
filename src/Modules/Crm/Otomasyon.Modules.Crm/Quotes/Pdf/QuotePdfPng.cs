@@ -24,6 +24,29 @@ internal static class QuotePdfPng
 
     public static bool IsPng(ReadOnlySpan<byte> content) => content.StartsWith(Signature);
 
+    /// <summary>The picture without what stands behind its end: browsers show such a file, the library does not read it.</summary>
+    public static byte[] Alone(byte[] content)
+    {
+        for (var at = Signature.Length; at + 12 <= content.Length;)
+        {
+            var length = BinaryPrimitives.ReadInt32BigEndian(content.AsSpan(at));
+            if (length < 0 || length > content.Length - at - 12)
+            {
+                break;
+            }
+
+            var end = at + length + 12;
+            if (content.AsSpan(at + 4, 4).SequenceEqual("IEND"u8))
+            {
+                return end == content.Length ? content : content[..end];
+            }
+
+            at = end;
+        }
+
+        return content;
+    }
+
     /// <summary>
     /// The picture within <see cref="Width"/> and <see cref="Height"/>, with 8 bits a channel; the same bytes when it is so already.
     /// A large one that is broken or larger than a logo may be throws.
