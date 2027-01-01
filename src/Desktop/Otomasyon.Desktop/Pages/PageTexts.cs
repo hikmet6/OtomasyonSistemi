@@ -10,4 +10,25 @@ internal static class PageTexts
     public const string TypedIsLost = "Kaydetmediğiniz bilgiler kayboldu.";
 
     public const string OpenAnew = "Sayfayı yeniden aç";
+
+    public const string Home = "Ana Sayfa";
+
+    public const string FavoriteScreens = "Favori Ekranlar";
+
+    public const string FavoriteReports = "Favori Raporlar";
+
+    public const string NoFavorites = "Simgenin köşesindeki yıldızla ekleyin.";
+
+    public const string RemoveHidden = "Kaldır";
+
+    public const string Refresh = "Yenile";
+
+    public const string TryAgain = "Yeniden dene";
+
+    /// <summary>The name of the arrow that folds the three panels of the home view.</summary>
+    public const string Panels = "Bekleyen işler ve favoriler";
+
+    public const string FoldPanels = "Panelleri gizle";
+
+    public const string UnfoldPanels = "Panelleri göster";
 }

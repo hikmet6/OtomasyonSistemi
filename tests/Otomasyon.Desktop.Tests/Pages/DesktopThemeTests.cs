@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Otomasyon.Desktop.Pages;
+using Otomasyon.Web.Ui.Navigation;
 
 namespace Otomasyon.Desktop.Tests.Pages;
 
@@ -9,7 +10,9 @@ public sealed class DesktopThemeTests
 {
     private const string White = "#FFFFFF";
 
-    private static readonly IReadOnlyDictionary<string, string> Sheet = Regex.Matches(PageStage.File("css/desktop.css"), "--desk-([a-z-]+): (#[0-9A-F]{6});")
+    private static readonly string Css = PageStage.File("css/desktop.css");
+
+    private static readonly IReadOnlyDictionary<string, string> Sheet = Regex.Matches(Css, "--desk-([a-z-]+): (#[0-9A-F]{6});")
         .ToDictionary(match => match.Groups[1].Value, match => match.Groups[2].Value, StringComparer.Ordinal);
 
     [Fact]
@@ -39,11 +42,33 @@ public sealed class DesktopThemeTests
         Assert.InRange(Contrast(colour, DesktopTheme.Page), 4.5, 21);
     }
 
+    [Theory]
+    [InlineData("navy")]
+    [InlineData("navy-light")]
+    [InlineData("panel-head")]
+    public void White_words_can_be_read_on_a_dark_ground(string ground) => Assert.InRange(Contrast(Sheet[ground], White), 4.5, 21);
+
     [Fact]
-    public void The_edge_of_a_field_can_be_seen()
+    public void The_edge_of_a_field_and_a_star_can_be_seen()
     {
-        Assert.InRange(Contrast(DesktopTheme.Edge, White), 3, 21);
-        Assert.InRange(Contrast(DesktopTheme.Edge, DesktopTheme.Page), 3, 21);
+        AssertSeen(DesktopTheme.Edge);
+        AssertSeen(Sheet["star"]);
+    }
+
+    [Fact]
+    public void Every_group_of_screens_has_a_colour_of_its_own_that_can_be_seen()
+    {
+        var colours = Enum.GetNames<ScreenGroup>().Select(group => Regex.Match(Css, $$"""\[data-group="{{group}}"\] \{\s*--group: (#[0-9A-F]{6});""").Groups[1].Value).ToList();
+
+        Assert.All(colours, AssertSeen);
+        Assert.Equal(colours.Count, colours.Distinct().Count());
+    }
+
+    /// <summary>3:1 is asked of an icon and of an edge.</summary>
+    private static void AssertSeen(string colour)
+    {
+        Assert.InRange(Contrast(colour, White), 3, 21);
+        Assert.InRange(Contrast(colour, DesktopTheme.Page), 3, 21);
     }
 
     /// <summary>The ratio of WCAG 2: the lighter of the two over the darker, as the eye takes them.</summary>

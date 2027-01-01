@@ -8,6 +8,7 @@ using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Web.Ui.Catalog;
 using Otomasyon.Web.Ui.Navigation;
 using Otomasyon.Web.Ui.Pages;
+using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.Desktop.Tests.Pages;
 
@@ -85,6 +86,21 @@ public sealed class TabRootTests
         await screen.RunAsync(() => { screen.Navigation().NavigateTo("/gorevler"); return Task.CompletedTask; });
         Assert.Equal("follow /gorevler", frame.Heard[^1]);
         Assert.Equal("/bildirimler", screen.Navigation().Address);
+    }
+
+    /// <summary>The search goes where it leads by code; the home view is pinned, so its tab sends that to another one.</summary>
+    [Fact]
+    public async Task A_choice_in_the_search_of_the_home_view_leaves_it_where_it_is()
+    {
+        await using var screen = PageStage.At("/", [CatalogPermissions.ProductsView]);
+        var frame = new StageFrame("/") { OnFollow = _ => false };
+        await ShowAsync(screen, frame);
+
+        await screen.RunAsync(() => Assert.Single(screen.Parts<ProductSearchBox>()).OnEnter.InvokeAsync("Ürün Kartları"));
+
+        Assert.Equal(["attach", "follow /urun-kartlari"], frame.Heard);
+        Assert.Equal("/", screen.Navigation().Address);
+        Assert.Single(screen.Parts<DesktopHome>());
     }
 
     [Theory]

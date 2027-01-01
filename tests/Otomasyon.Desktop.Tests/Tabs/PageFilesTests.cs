@@ -14,7 +14,7 @@ public sealed class PageFilesTests
         using var reader = new StreamReader(Files.GetFileInfo("index.html").CreateReadStream());
         var asked = Regex.Matches(reader.ReadToEnd(), """(?:src|href)="([^"]+\.(?:css|js))" """.Trim()).Select(match => match.Groups[1].Value).ToList();
 
-        Assert.Equal(5, asked.Count);
+        Assert.Equal(6, asked.Count);
         // Blazor's script asks for the list of the components' scripts by itself.
         Assert.All([.. asked, "_framework/blazor.modules.json"], address => Assert.NotEqual(0, Files.GetFileInfo(address).Length));
     }

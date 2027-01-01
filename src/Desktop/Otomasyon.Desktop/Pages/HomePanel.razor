@@ -1,0 +1,22 @@
+@* A panel of the home view: a dark head with its name, and rows that scroll by themselves. *@
+<section class="desk-panel" aria-labelledby="@id">
+    <header>
+        <h2 id="@id">@Title</h2>
+        @Head
+    </header>
+    <div class="desk-panel-rows">@ChildContent</div>
+</section>
+
+@code {
+    private readonly string id = $"panel-{Guid.NewGuid():N}";
+
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = default!;
+
+    /// <summary>What stands in the head beside the name.</summary>
+    [Parameter]
+    public RenderFragment? Head { get; set; }
+
+    [Parameter, EditorRequired]
+    public RenderFragment ChildContent { get; set; } = default!;
+}

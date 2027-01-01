@@ -12,6 +12,7 @@
     --desk-text: #1B2733;
     --desk-text-quiet: #51606F;
     --desk-error: #C0262D;
+    --desk-star: #C27803;
 }
 
 /* The slim bar stays at the top while the page moves under it. It is no box that scrolls by itself: a page that is printed must be able to grow. */
@@ -69,6 +70,12 @@ html {
 .desktop .mud-input.mud-input-outlined {
     border-radius: var(--mud-default-borderradius);
     background-color: var(--mud-palette-surface);
+}
+
+/* In MudBlazor's shade, 42 % of the letters' colour, the words of an empty field cannot be read. */
+.desktop .mud-input:not(.mud-disabled) > :is(input, textarea).mud-input-root::placeholder {
+    color: var(--desk-text-quiet);
+    opacity: 1;
 }
 
 /* The product search has no label above its edge; it stands level with the fields beside it that have one. */
@@ -185,6 +192,327 @@ html {
 .desktop :is(.op-save, .op-action, .op-product, .search-row, .search-stock, .search-facet, .search-more, .binquery-more, .binquery-row, .pick-line-action,
     .touch-target, .company-file, .notification-link, .pending-row, .quote-pick-new.mud-button-root) {
     min-height: 32px;
+}
+
+/* For a screen reader only. */
+.unseen {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* The home view: the search, every screen as an icon, and three panels that take the room that is left, so that all of it stands on one page of a large screen. */
+.app-content:has(> .desk-home) {
+    padding-bottom: 12px;
+}
+
+.desk-home {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    /* All of the window but the bar and the edges of the page. */
+    min-height: calc(100vh - 64px);
+}
+
+.desk-home :is(ul, p, h2) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.desk-search {
+    align-self: center;
+    width: min(100%, 560px);
+    margin-bottom: 10px;
+}
+
+.desk-search .search-box {
+    margin: 0;
+}
+
+.desk-search .mud-input > input.mud-input-root-outlined {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    font-size: 0.9375rem;
+}
+
+.desk-groups {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 24px;
+}
+
+.desk-groups h2 {
+    padding-left: 8px;
+    color: var(--desk-text-quiet);
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+
+.desk-groups ul {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+/* One colour for each group, in the cells and in the panels; a test looks for every group of the catalogue. */
+[data-group="Stok"] {
+    --group: #1F6FB2;
+}
+
+[data-group="DepoIslemleri"] {
+    --group: #C2570C;
+}
+
+[data-group="Musteri"] {
+    --group: #1E7A3C;
+}
+
+[data-group="Esdegerlik"] {
+    --group: #6D4BAF;
+}
+
+[data-group="Tanimlar"] {
+    --group: #A23B5F;
+}
+
+[data-group="Sistem"] {
+    --group: #56657A;
+}
+
+.desk-icon.mud-icon-root {
+    flex: none;
+    color: var(--group, var(--desk-text-quiet));
+}
+
+.desk-screen {
+    position: relative;
+    width: 96px;
+}
+
+.desk-screen a {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 6px 2px;
+    border-radius: 6px;
+    color: var(--desk-text);
+    font-size: 0.75rem;
+    line-height: 1.25;
+    text-align: center;
+    text-decoration: none;
+    /* "Min Altı /" and "Maks Üstü", not "Min Altı / Maks" and "Üstü". */
+    text-wrap: balance;
+}
+
+.desk-screen a:hover,
+.desk-row:is(a):hover {
+    background: color-mix(in srgb, var(--desk-accent) 10%, transparent);
+}
+
+.desk-screen .desk-icon {
+    font-size: 40px;
+}
+
+/* On the corner of the icon; there for the mouse that is over the cell and for the keyboard, and always when it is set. */
+.desk-star {
+    position: absolute;
+    top: 2px;
+    right: 10px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--desk-text-quiet);
+    cursor: pointer;
+    opacity: 0;
+}
+
+.desk-star .mud-icon-root {
+    font-size: 18px;
+}
+
+.desk-screen:hover .desk-star,
+.desk-screen:has(:focus-visible) .desk-star,
+.desk-star[aria-pressed="true"] {
+    opacity: 1;
+}
+
+.desk-star[aria-pressed="true"] {
+    color: var(--desk-star);
+}
+
+.desk-star:hover {
+    background: #fff;
+}
+
+.desk-fold {
+    display: flex;
+    justify-content: center;
+    margin-top: auto;
+}
+
+.desk-fold button {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--desk-text-quiet);
+    cursor: pointer;
+}
+
+.desk-fold button:hover {
+    color: var(--desk-accent);
+}
+
+.desk-panels {
+    display: grid;
+    flex: 1 0 210px;
+    grid-template: minmax(0, 1fr) / repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    min-height: 0;
+    max-height: 420px;
+}
+
+.desk-panels[hidden] {
+    display: none;
+}
+
+.desk-panel {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--desk-line);
+    border-radius: 6px;
+    background: #fff;
+}
+
+.desk-panel header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    padding: 0 4px 0 10px;
+    background: var(--desk-panel-head);
+    color: #fff;
+}
+
+.desk-panel h2 {
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
+.desk-panel-place {
+    margin-left: auto;
+    font-size: 0.75rem;
+}
+
+.desk-panel header button {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+}
+
+.desk-panel header button:hover {
+    background: rgba(255, 255, 255, 0.18);
+}
+
+.desk-panel header button[aria-busy="true"] {
+    opacity: 0.5;
+}
+
+.desktop .desk-panel header button:focus-visible {
+    outline-color: #fff;
+}
+
+.desk-panel header .mud-icon-root {
+    font-size: 18px;
+}
+
+.desk-panel-rows {
+    flex: 1 1 0;
+    overflow: auto;
+}
+
+.desk-panel-rows > p {
+    padding: 6px 10px;
+    color: var(--desk-text-quiet);
+}
+
+.desk-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 25px;
+    padding: 0 10px;
+    color: var(--desk-text);
+    text-decoration: none;
+}
+
+.desk-row .desk-icon {
+    font-size: 18px;
+}
+
+.desk-row-note {
+    overflow: hidden;
+    color: var(--desk-text-quiet);
+    font-size: 0.75rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.desk-row :is(.desk-count, .desk-small) {
+    margin-left: auto;
+}
+
+.desk-count {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.desk-red :is(.desk-row, .desk-row-note) {
+    color: var(--desk-error);
+}
+
+.desk-red {
+    --group: var(--desk-error);
+}
+
+.desk-panel-rows .desk-panel-error {
+    color: var(--desk-error);
+}
+
+.desk-small {
+    padding: 2px 6px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--desk-accent);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
 }
 
 /* What is said in place of a page: while it loads, when it threw, and when Blazor itself gave up. MudBlazor's theme may not be there, so these bring their own letters. */

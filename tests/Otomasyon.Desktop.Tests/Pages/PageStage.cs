@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.AspNetCore.Components.Web;
@@ -34,6 +35,9 @@ internal static class PageStage
         using var reader = new StreamReader(new PageFiles().GetFileInfo(address).CreateReadStream());
         return reader.ReadToEnd();
     }
+
+    /// <summary>What a person reads in this piece of a page.</summary>
+    public static string Words(string html) => Regex.Replace(Regex.Replace(html, "<[^>]*>", " "), @"\s+", " ").Trim();
 
     private sealed class NoBrowser : INavigationInterception, IScrollToLocationHash
     {

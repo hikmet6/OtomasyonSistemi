@@ -32,6 +32,7 @@
   <ItemGroup>
     <EmbeddedResource Include="wwwroot\index.html" LogicalName="page/index.html" />
     <EmbeddedResource Include="wwwroot\css\desktop.css" LogicalName="page/css/desktop.css" />
+    <EmbeddedResource Include="wwwroot\js\home.js" LogicalName="page/js/home.js" />
     <EmbeddedResource Include="..\..\Web\Otomasyon.Web.Client\wwwroot\css\app.css" LogicalName="page/css/app.css" />
     <EmbeddedResource Include="$(PkgMudBlazor)\staticwebassets\MudBlazor.min.css" LogicalName="page/_content/MudBlazor/MudBlazor.min.css" />
     <EmbeddedResource Include="$(PkgMudBlazor)\staticwebassets\MudBlazor.min.js" LogicalName="page/_content/MudBlazor/MudBlazor.min.js" />

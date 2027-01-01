@@ -1,0 +1,67 @@
+@inject FavoritesState Favorites
+@inject ISnackbar Snackbar
+
+@* The favorite screens or the favorite reports, in the order they were added. *@
+<HomePanel Title="@Title">
+    @if (Favorites.LoadError is { } loadError)
+    {
+        @* On the web the next visit asks again; this view stays open all day. *@
+        <p class="desk-panel-error" role="alert">@loadError <button type="button" class="desk-small" @onclick="OnTryAgain">@PageTexts.TryAgain</button></p>
+    }
+    else if (Entries.Count == 0)
+    {
+        <p>@PageTexts.NoFavorites</p>
+    }
+    else
+    {
+        <ul>
+            @foreach (var entry in Entries)
+            {
+                <li @key="entry.Key" data-group="@entry.Group">
+                    <a class="desk-row" href="@entry.Route">
+                        <MudIcon Icon="@DesktopIcons.For(entry)" Class="desk-icon" />
+                        <span>@entry.Title</span>
+                    </a>
+                </li>
+            }
+        </ul>
+    }
+    @if (Hidden.Count > 0)
+    {
+        @* They still count toward the limit, so the web offers to remove them too. *@
+        <p>@FavoriteLists.HiddenText(Hidden.Count) <button type="button" class="desk-small" disabled="@removing" @onclick="RemoveHiddenAsync">@PageTexts.RemoveHidden</button></p>
+    }
+</HomePanel>
+
+@code {
+    private bool removing;
+
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ScreenEntry> Entries { get; set; } = default!;
+
+    /// <summary>Stored favorites of this panel that cannot be shown: a right taken away, a screen that is gone.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<FavoriteItem> Hidden { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback OnTryAgain { get; set; }
+
+    private async Task RemoveHiddenAsync()
+    {
+        removing = true;
+        try
+        {
+            if (await Favorites.RemoveAllAsync(Hidden) is { } message)
+            {
+                Snackbar.Add(message, Severity.Warning);
+            }
+        }
+        finally
+        {
+            removing = false;
+        }
+    }
+}
