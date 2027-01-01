@@ -108,6 +108,9 @@ public sealed class GeneralRateScreenTests
 
         public decimal? Box(string label) => Screen.Parts<NumberBox>().Single(b => b.Label!.StartsWith(label, StringComparison.Ordinal)).GetState(b => b.Value);
 
+        /// <summary>What the first box with this label shows.</summary>
+        public string? Text(string label) => Screen.Parts<NumberBox>().First(b => b.Label!.StartsWith(label, StringComparison.Ordinal)).GetState(b => b.Text);
+
         public Task CurrencyAsync(string currency, int nth = 0) =>
             Screen.RunAsync(() => Screen.Parts<MudSelect<string>>().Where(s => s.Label == "Para birimi").ElementAt(nth).ValueChanged.InvokeAsync(currency));
 
@@ -193,6 +196,7 @@ public sealed class GeneralRateScreenTests
         await desk.Screen.TypeAsync("Fiyat (1 Adet)", "12");
         await desk.Screen.ClickAsync("Fiyatları kaydet");
         await desk.Screen.ClickAsync("Kullan");
+        Assert.Equal("41,2", desk.Text("Kur"));
         await desk.Screen.ClickAsync("Fiyatları kaydet");
 
         Assert.Equal([null, 41.2m], desk.Requests.Cast<ChangeOrderPricesRequest>().Select(r => Assert.Single(r.Lines!).Rate));
@@ -339,6 +343,7 @@ public sealed class GeneralRateScreenTests
         await desk.OpenAsync<SlipRatesDialog>(new() { [nameof(SlipRatesDialog.Note)] = Note(("USD", null), ("EUR", null), ("USD", null)) });
 
         Assert.Equal((41.2m, 48.5m, 1), (desk.Box("Kur (1 USD"), desk.Box("Kur (1 EUR"), desk.Reads));
+        Assert.Equal("41,2", desk.Text("Kur (1 USD"));
         Assert.Contains("bugünün kuru değil", await desk.HtmlAsync(), StringComparison.Ordinal);
         await desk.Screen.TypeAsync("Kur (1 EUR", "");
         Assert.Null(desk.Box("Kur (1 EUR")); // emptied by the user: it stays empty

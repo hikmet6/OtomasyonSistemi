@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
+using MudBlazor.Extensions;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
@@ -241,6 +242,29 @@ public sealed partial class QuoteScreenTests
         await place.PressInWindowAsync("Kaydet");
         await adding;
         Assert.Equal(quotable ? "Yeni Firma" : "Çelik Rulman", place.Screen.Parts<PartyPicker>().Single().Value!.Title);
+    }
+
+    /// <summary>The rate comes with the zeros it is stored with; the box says it as anybody would write it, and it is the same number.</summary>
+    [Theory]
+    [InlineData("43.250000", "43,25")]
+    [InlineData("43.123456", "43,123456")]
+    public async Task A_suggested_rate_stands_in_its_box_without_trailing_zeros(string stored, string shown)
+    {
+        var rate = decimal.Parse(stored, System.Globalization.CultureInfo.InvariantCulture);
+        await using var place = new Place(Everything) { Rates = [new("USD", rate, Now), new("EUR", rate, Now)] };
+        await place.EditAsync(Id);
+        await place.Screen.ClickAsync("Kullan");
+        await place.Screen.ClickAsync("Kullan");
+        Assert.Equal([shown, shown], Boxes(place));
+        await place.Screen.ClickAsync("Kaydet");
+        Assert.Equal((rate, rate), (Assert.Single(place.Saved).InfoRateUsd, place.Saved[0].InfoRateEur));
+
+        await using var again = new Place(Everything) { Stored = Quote() with { Current = Quote().Current with { InfoRateUsd = rate, InfoRateEur = rate } } };
+        await again.EditAsync(Id);
+        Assert.Equal([shown, shown], Boxes(again));
+
+        static string?[] Boxes(Place place) =>
+            [.. place.Screen.Parts<NumberBox>().Where(b => b.Label!.EndsWith("kuru (bilgi)", StringComparison.Ordinal)).Select(b => b.GetState(x => x.Text))];
     }
 
     [Fact]
