@@ -89,6 +89,26 @@ public sealed class DesktopLiveHubTests(QuickSweepHubApiFactory factory) : IClas
         app.Dispose();
     }
 
+    /// <summary>Nobody closed the session, its hours are over: a connection opened in time does not outlive it either.</summary>
+    [Theory]
+    [InlineData(HttpTransportType.WebSockets)]
+    [InlineData(HttpTransportType.LongPolling)]
+    public async Task A_connection_is_cut_soon_after_its_session_ran_out(HttpTransportType transport)
+    {
+        var admin = await factory.AdministratorAsync();
+        var user = await TestUsers.CreateAsync(admin.Http, $"canli.dolan.{transport}", []);
+        var (app, _) = await DesktopDevices.SignedInAsync(factory, admin, user.UserName);
+        await using var listener = await LiveListener.ConnectAsync(factory, app, transport);
+        await Task.Delay(LiveListener.Settle, Ct); // the request that holds the connection is with the server
+
+        await DesktopDevices.SqlAsync(
+            factory, $"UPDATE [identity].[DesktopSessions] SET [ExpiresAt] = DATEADD(second, -1, SYSUTCDATETIME()) WHERE [UserId] = '{user.Id}'");
+
+        await listener.AssertCutAsync();
+        Assert.Equal(1, await DesktopDevices.SessionsOfAsync(factory, user.Id)); // it ran out, and nobody has cleared it away
+        app.Dispose();
+    }
+
     [Fact]
     public async Task Revoking_the_device_cuts_the_connection()
     {

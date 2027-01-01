@@ -2,12 +2,25 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Primitives;
 using Otomasyon.Modules.Identity.Contracts;
 
 namespace Otomasyon.IntegrationTests;
+
+/// <summary>Sessions are shorter here than they are without the setting.</summary>
+public sealed class ShortSessionApiFactory : DesktopApiFactory
+{
+    public static readonly TimeSpan Lifetime = TimeSpan.FromHours(2);
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("Identity:SessionHours", $"{Lifetime.TotalHours}");
+    }
+}
 
 /// <summary>
 /// A session of the desktop app after its sign-in (ADR 0004): what counts as its token, how long it lasts, what ends it, and that it
@@ -114,6 +127,30 @@ public sealed class DesktopSessionTests(DesktopApiFactory factory) : IClassFixtu
             factory.Clock.Offset = TimeSpan.Zero;
             app.Dispose();
         }
+    }
+
+    /// <summary>How long a session lasts is one setting, for both ways in.</summary>
+    [Fact]
+    public async Task The_setting_says_how_long_a_session_lasts_the_apps_and_a_browsers()
+    {
+        await using var shorter = new ShortSessionApiFactory();
+        var browser = await shorter.AdministratorAsync();
+        var user = await TestUsers.CreateAsync(browser.Http, "kisa.oturum", []);
+        var (app, _) = await DesktopDevices.SignedInAsync(shorter, browser, user.UserName);
+        async Task<(HttpStatusCode App, HttpStatusCode Browser)> MeAsync()
+        {
+            using var me = await browser.GetAsync(Me);
+            return (await app.MeAsync(), me.StatusCode);
+        }
+
+        shorter.Clock.Offset = ShortSessionApiFactory.Lifetime * 0.9;
+        var within = await MeAsync();
+        shorter.Clock.Offset = ShortSessionApiFactory.Lifetime * 2; // it was used in between, which counts from there
+        var after = await MeAsync();
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), within);
+        Assert.Equal((HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized), after);
+        app.Dispose();
     }
 
     [Fact]
@@ -223,6 +260,33 @@ public sealed class DesktopSessionTests(DesktopApiFactory factory) : IClassFixtu
         app.Dispose();
     }
 
+    /// <summary>The password was right when it was looked at and is another by the time the session is there: the old one lets nobody in.</summary>
+    [Fact]
+    public async Task A_password_changed_while_its_user_signs_in_leaves_a_dead_session()
+    {
+        var admin = await factory.AdministratorAsync();
+        var (app, _) = await SignedInAsync("sifresi.yarisan");
+        var user = await UserAsync("sifresi.yarisan");
+        var resets = 0;
+        using var counter = new CommandCounter(factory, "IdentityModuleDbContext");
+        counter.Before = text =>
+        {
+            // The first thing written for a right password: the device was seen.
+            if (text.Contains("UPDATE [identity].[RegisteredDevices]", StringComparison.Ordinal) && Interlocked.Increment(ref resets) == 1)
+            {
+                using var reset = Task.Run(
+                    () => admin.PostAsJsonAsync($"/api/users/{user.Id}/password", new ResetPasswordRequest("Baska-sifre-1")), Ct).GetAwaiter().GetResult();
+                Assert.True(reset.IsSuccessStatusCode);
+            }
+        };
+
+        using var login = await app.LoginAsync(user.UserName, TestUsers.Password);
+
+        Assert.Equal((1, HttpStatusCode.OK), (resets, login.StatusCode));
+        Assert.Equal(HttpStatusCode.Unauthorized, await app.MeAsync());
+        app.Dispose();
+    }
+
     [Fact]
     public async Task A_deactivation_ends_the_session_for_good()
     {
@@ -294,6 +358,39 @@ public sealed class DesktopSessionTests(DesktopApiFactory factory) : IClassFixtu
         Assert.Equal(HttpStatusCode.Forbidden, login.StatusCode);
         Assert.Equal(nameof(DeviceStatus.Revoked), await DesktopClient.MemberAsync(login, LoginProblem.DeviceStatus));
         Assert.Equal(0, await DesktopDevices.SessionsOfAsync(factory, user.Id));
+        app.Dispose();
+    }
+
+    /// <summary>The other half: when the session is already being written, the revocation waits until it is there, and takes it away.</summary>
+    [Fact]
+    public async Task A_device_revoked_while_a_session_is_written_ends_it_for_good()
+    {
+        var admin = await factory.AdministratorAsync();
+        var (app, deviceId) = await SignedInAsync("yazilirken.iptal");
+        var user = await UserAsync("yazilirken.iptal");
+        Task<HttpResponseMessage>? revoking = null;
+        using var counter = new CommandCounter(factory, "IdentityModuleDbContext");
+        counter.Before = text =>
+        {
+            if (revoking is null && text.Contains("INSERT INTO [identity].[DesktopSessions]", StringComparison.Ordinal))
+            {
+                revoking = Task.Run(() => admin.PostAsJsonAsync($"/api/devices/{deviceId}/revoke", new { }), Ct);
+                var deadline = DateTime.UtcNow.AddSeconds(20);
+                while (!revoking.IsCompleted && DateTime.UtcNow < deadline && Task.Run(() => DesktopDevices.HeldUpAsync(factory), Ct).GetAwaiter().GetResult() == 0)
+                {
+                    Thread.Sleep(20);
+                }
+            }
+        };
+
+        using var login = await app.LoginAsync(user.UserName, TestUsers.Password);
+        using var revoked = await revoking!;
+        var (meanwhile, left) = (await app.MeAsync(), await DesktopDevices.SessionsOfAsync(factory, user.Id));
+        await LiveDevices.ApproveAsync(admin, deviceId, Channels.DesktopApp);
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.NoContent), (login.StatusCode, revoked.StatusCode));
+        Assert.Equal((HttpStatusCode.Unauthorized, 0), (meanwhile, left));
+        Assert.Equal(HttpStatusCode.Unauthorized, await app.MeAsync());
         app.Dispose();
     }
 
