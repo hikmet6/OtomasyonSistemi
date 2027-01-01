@@ -123,7 +123,7 @@ public sealed class SingleInstanceTests : IDisposable
     [Fact]
     public async Task A_program_that_was_killed_leaves_nothing_that_blocks()
     {
-        using var first = new ChildProgram(typeof(SingleInstanceProgram), nameof(SingleInstanceProgram.Shows_itself_until_it_is_killed), temp.Path);
+        using var first = new ChildProgram(SingleInstanceProgram.Shows_itself_until_it_is_killed, temp.Path);
         await first.HearAsync("hazir");
         Assert.Null(SingleInstance.Start(temp.Path));
         Assert.True(File.Exists(temp.Of("gosterildi")));
@@ -137,7 +137,7 @@ public sealed class SingleInstanceTests : IDisposable
     [Fact]
     public async Task A_first_that_dies_while_a_second_waits_for_it_gives_its_place_away()
     {
-        using var first = new ChildProgram(typeof(SingleInstanceProgram), nameof(SingleInstanceProgram.Never_answers), temp.Path);
+        using var first = new ChildProgram(SingleInstanceProgram.Never_answers, temp.Path);
         await first.HearAsync("hazir");
         var second = Task.Run(() => SingleInstance.Start(temp.Path), TestContext.Current.CancellationToken);
         await Task.Delay(300, TestContext.Current.CancellationToken);

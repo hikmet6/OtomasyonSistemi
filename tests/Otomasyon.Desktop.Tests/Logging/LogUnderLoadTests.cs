@@ -99,7 +99,7 @@ public sealed partial class LogUnderLoadTests : IDisposable
     [Fact]
     public async Task A_program_that_is_killed_while_it_writes_leaves_whole_lines()
     {
-        using var program = new ChildProgram(typeof(LogProgram), nameof(LogProgram.Writes_on_eight_threads_until_it_is_killed), temp.Path);
+        using var program = new ChildProgram(LogProgram.Writes_on_eight_threads_until_it_is_killed, temp.Path);
         await program.HearAsync("hazir");
         var file = Directory.GetFiles(temp.Path, "*.log").Single();
         var before = LogReader.Lines(file).Length;
@@ -122,7 +122,7 @@ public sealed partial class LogUnderLoadTests : IDisposable
     [Fact]
     public async Task A_program_that_ends_itself_without_a_word_to_the_log_has_everything_written()
     {
-        using var program = new ChildProgram(typeof(LogProgram), nameof(LogProgram.Ends_in_the_middle_of_its_work), temp.Path);
+        using var program = new ChildProgram(LogProgram.Ends_in_the_middle_of_its_work, temp.Path);
         await program.EndAsync();
 
         Assert.Equal((5000, 0), Count(LogReader.Lines(Directory.GetFiles(temp.Path, "*.log").Single())));

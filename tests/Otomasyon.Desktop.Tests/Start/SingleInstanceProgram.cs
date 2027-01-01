@@ -3,30 +3,21 @@ using Otomasyon.Desktop.Tests.Windows;
 
 namespace Otomasyon.Desktop.Tests.Start;
 
-/// <summary>The other program of <see cref="SingleInstanceTests"/>, each explicit "test" a different one.</summary>
-public sealed class SingleInstanceProgram
+/// <summary>The other program of <see cref="SingleInstanceTests"/>, each method a different one.</summary>
+internal static class SingleInstanceProgram
 {
-    [Fact(Explicit = true)]
-    public void Shows_itself_until_it_is_killed() => Play(only =>
+    public static void Shows_itself_until_it_is_killed() => Play(only => only.Answer(new UiThread().Dispatcher, () =>
     {
-        var ui = new UiThread();
-        only.Answer(ui.Dispatcher, () =>
-        {
-            ChildProgram.Say("gosterildi");
-            return true;
-        });
-    });
+        ChildProgram.Say("gosterildi");
+        return true;
+    }));
 
-    [Fact(Explicit = true)]
-    public void Never_answers() => Play(_ => { });
+    public static void Never_answers() => Play(_ => { });
 
     private static void Play(Action<SingleInstance> begin)
     {
-        if (ChildProgram.Folder is { } folder)
-        {
-            begin(SingleInstance.Start(folder)!);
-            ChildProgram.Say("hazir");
-            ChildProgram.StayUntilKilled();
-        }
+        begin(SingleInstance.Start(ChildProgram.Folder)!);
+        ChildProgram.Say("hazir");
+        ChildProgram.StayUntilKilled();
     }
 }

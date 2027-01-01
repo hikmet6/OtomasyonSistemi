@@ -4,18 +4,12 @@ using Otomasyon.Desktop.Tests.Start;
 
 namespace Otomasyon.Desktop.Tests.Logging;
 
-/// <summary>The programs of <see cref="LogUnderLoadTests"/> that end badly, each explicit "test" a different one.</summary>
-public sealed class LogProgram
+/// <summary>The programs of <see cref="LogUnderLoadTests"/> that end badly, each method a different one.</summary>
+internal static class LogProgram
 {
-    [Fact(Explicit = true)]
-    public void Writes_on_eight_threads_until_it_is_killed()
+    public static void Writes_on_eight_threads_until_it_is_killed()
     {
-        if (ChildProgram.Folder is not { } folder)
-        {
-            return;
-        }
-
-        var log = new LogFileProvider(folder);
+        var log = new LogFileProvider(ChildProgram.Folder);
         for (var thread = 0; thread < 8; thread++)
         {
             var logger = log.CreateLogger($"Thread{thread}");
@@ -38,20 +32,18 @@ public sealed class LogProgram
     }
 
     /// <summary>As the updater ends the program: without a Dispose anywhere.</summary>
-    [Fact(Explicit = true)]
-    public void Ends_in_the_middle_of_its_work()
+    public static void Ends_in_the_middle_of_its_work()
     {
-        if (ChildProgram.Folder is not { } folder)
-        {
-            return;
-        }
+        Say5000Lines(new LogFileProvider(ChildProgram.Folder));
+        Environment.Exit(0);
+    }
 
-        var logger = new LogFileProvider(folder).CreateLogger("K");
+    private static void Say5000Lines(LogFileProvider log)
+    {
+        var logger = log.CreateLogger("K");
         for (var i = 0; i < 5000; i++)
         {
             logger.LogInformation("{Number}", i);
         }
-
-        Environment.Exit(0);
     }
 }
