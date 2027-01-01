@@ -128,7 +128,9 @@ public sealed class TabRootTests
     {
         await using var screen = PageStage.At("/urun-kartlari");
 
-        Assert.Contains($"<p role=\"alert\">{PageTexts.NotAllowed}</p>", await ShowAsync(screen, new StageFrame("/urun-kartlari")), StringComparison.Ordinal);
+        var html = await ShowAsync(screen, new StageFrame("/urun-kartlari"));
+
+        Assert.Matches($"""<div role="alert">\s*<h4[^>]*>{PageTexts.NotAllowed}</h4>\s*<p[^>]*>{PageTexts.AskForPermission}</p>\s*</div>""", html);
     }
 
     [Fact]

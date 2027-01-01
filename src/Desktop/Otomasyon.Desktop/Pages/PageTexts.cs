@@ -6,7 +6,9 @@ internal static class PageTexts
     /// <summary>The web's sentence sends the person to "Yenile", which most pages here do not have.</summary>
     public const string Cut = "Canlı güncelleme kesildi; yeniden bağlanılıyor. Bağlanınca sayfalar kendiliğinden yenilenir.";
 
-    public const string NotAllowed = "Bu sayfayı görme yetkiniz yok.";
+    public const string NotAllowed = "Bu sayfayı görme yetkiniz yok";
+
+    public const string AskForPermission = "Gerekiyorsa yöneticinizden izin isteyin.";
 
     public const string Failed = "Bu sekmede beklenmeyen bir hata oluştu.";
 

@@ -11,7 +11,10 @@
                 <AuthorizeRouteView RouteData="InDesktop(route)" DefaultLayout="typeof(DesktopLayout)">
                     <NotAuthorized>
                         @* Also without a session: signing in belongs to the window, not to a page. *@
-                        <p role="alert">@PageTexts.NotAllowed</p>
+                        <div role="alert">
+                            <MudText Typo="Typo.h4" Class="mb-2">@PageTexts.NotAllowed</MudText>
+                            <MudText>@PageTexts.AskForPermission</MudText>
+                        </div>
                     </NotAuthorized>
                 </AuthorizeRouteView>
                 @if (route.PageType != typeof(Home))
