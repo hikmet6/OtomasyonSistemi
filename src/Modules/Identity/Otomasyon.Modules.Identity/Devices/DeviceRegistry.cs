@@ -8,7 +8,7 @@ namespace Otomasyon.Modules.Identity.Devices;
 
 /// <summary>Registers the devices people sign in from.</summary>
 internal sealed class DeviceRegistry(
-    IdentityModuleDbContext db, DeviceCookie cookie, UserManager<AppUser> users, TimeProvider clock, ILiveSignals live)
+    IdentityModuleDbContext db, RequestDevice request, UserManager<AppUser> users, TimeProvider clock, ILiveSignals live)
 {
     public const string FirstDeviceName = "İlk yönetici cihazı";
 
@@ -22,7 +22,7 @@ internal sealed class DeviceRegistry(
     /// </summary>
     public async Task<RegisteredDevice> ForSignInAsync(AppUser user, string? userAgent, CancellationToken cancellationToken)
     {
-        var device = cookie.DeviceId is { } id ? await db.RegisteredDevices.FindAsync([id], cancellationToken) : null;
+        var device = request.Id is { } id ? await db.RegisteredDevices.FindAsync([id], cancellationToken) : null;
         if (device is null)
         {
             device = new RegisteredDevice
@@ -59,7 +59,7 @@ internal sealed class DeviceRegistry(
         await db.SaveChangesAsync(cancellationToken);
 
         // Written again on every sign-in, so the cookie of a device in use never runs out.
-        cookie.Issue(device.Id);
+        request.Assign(device.Id);
         if (status != device.Status || requester != device.RequestedByUserId)
         {
             // A new device waiting for approval (or the first one approved at once, or now an administrator's): the Cihazlar screen and the bell (issue 17).

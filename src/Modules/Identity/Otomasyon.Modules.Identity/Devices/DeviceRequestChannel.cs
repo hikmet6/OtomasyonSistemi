@@ -11,13 +11,13 @@ namespace Otomasyon.Modules.Identity.Devices;
 /// permission. The user agent is never consulted. Read fresh on every request, so a revoked device's
 /// session fails its next request.
 /// </summary>
-internal sealed class DeviceRequestChannel(DeviceCookie cookie, IdentityModuleDbContext db) : IRequestChannel
+internal sealed class DeviceRequestChannel(RequestDevice request, IdentityModuleDbContext db) : IRequestChannel
 {
     private readonly Dictionary<(Guid DeviceId, Guid UserId), Channels> _known = [];
 
     public async Task<Channels> ForUserAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        if (cookie.DeviceId is not { } deviceId)
+        if (request.Id is not { } deviceId)
         {
             return Channels.None;
         }

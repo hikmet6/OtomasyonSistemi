@@ -19,7 +19,7 @@ namespace Otomasyon.Modules.Identity;
 /// </summary>
 internal sealed class LiveAccessReader(
     IHttpContextAccessor accessor,
-    DeviceCookie cookie,
+    RequestDevice device,
     IOptions<IdentityOptions> identityOptions,
     IdentityModuleDbContext db,
     PermissionEvaluator permissions,
@@ -30,7 +30,7 @@ internal sealed class LiveAccessReader(
         var user = accessor.HttpContext?.User;
         var stamp = user?.FindFirstValue(identityOptions.Value.ClaimsIdentity.SecurityStampClaimType);
         return Task.FromResult(
-            Guid.TryParse(user?.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) && !string.IsNullOrEmpty(stamp) && cookie.DeviceId is { } deviceId
+            Guid.TryParse(user?.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) && !string.IsNullOrEmpty(stamp) && device.Id is { } deviceId
                 ? new LiveIdentity(userId, deviceId, stamp)
                 : null);
     }

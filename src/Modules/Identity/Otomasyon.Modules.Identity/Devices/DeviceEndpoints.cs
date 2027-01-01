@@ -31,10 +31,10 @@ internal static class DeviceEndpoints
     /// The device this request comes from, if it is approved and open to the caller (any signed-in user may ask; a device
     /// the caller may not use, a pending or revoked one, or no device cookie: every field null).
     /// </summary>
-    private static async Task<IResult> CurrentAsync(DeviceCookie cookie, ClaimsPrincipal user, IdentityModuleDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> CurrentAsync(RequestDevice current, ClaimsPrincipal user, IdentityModuleDbContext db, CancellationToken cancellationToken)
     {
         var none = new CurrentDeviceResponse(null, null, Channels.None, null);
-        if (cookie.DeviceId is not { } deviceId || !Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+        if (current.Id is not { } deviceId || !Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
         {
             return Results.Ok(none);
         }
@@ -93,19 +93,19 @@ internal static class DeviceEndpoints
         Guid id,
         ApproveDeviceRequest request,
         ClaimsPrincipal principal,
-        DeviceCookie cookie,
+        RequestDevice current,
         IdentityModuleDbContext db,
         IBranchDirectory branches,
         EscalationGuard guard,
         PermissionEvaluator permissions,
         CancellationToken cancellationToken) =>
-        db.OfDeviceAsync(id, () => ApproveHeldAsync(id, request, principal, cookie, db, branches, guard, permissions, cancellationToken), cancellationToken);
+        db.OfDeviceAsync(id, () => ApproveHeldAsync(id, request, principal, current, db, branches, guard, permissions, cancellationToken), cancellationToken);
 
     private static async Task<IResult> ApproveHeldAsync(
         Guid id,
         ApproveDeviceRequest request,
         ClaimsPrincipal principal,
-        DeviceCookie cookie,
+        RequestDevice current,
         IdentityModuleDbContext db,
         IBranchDirectory branches,
         EscalationGuard guard,
@@ -145,7 +145,7 @@ internal static class DeviceEndpoints
         }
 
         // The kind is the channel: where the login permission does not reach the other one, the session in hand would end with the save.
-        if (cookie.DeviceId == id && request.Kind != device.Kind && CurrentUserId(principal) is { } caller
+        if (current.Id == id && request.Kind != device.Kind && CurrentUserId(principal) is { } caller
             && !await guard.CallerIsAdministratorAsync()
             && !await permissions.HasAsync(caller, IdentityPermissions.Login, request.Kind, cancellationToken))
         {
@@ -171,7 +171,7 @@ internal static class DeviceEndpoints
             }
 
             // Limiting the device in hand to others would lock its administrator out mid-session.
-            if (cookie.DeviceId == id && CurrentUserId(principal) is { } self && !allowed.Contains(self))
+            if (current.Id == id && CurrentUserId(principal) is { } self && !allowed.Contains(self))
             {
                 return ApiProblems.Validation("allowedUserIds", "Kullandığınız cihazda kendinizi izinli kullanıcılardan çıkaramazsınız.");
             }
@@ -200,11 +200,11 @@ internal static class DeviceEndpoints
 
     /// <summary>Takes a device out of use; its open sessions fail their next request.</summary>
     private static Task<IResult> RevokeAsync(
-        Guid id, DeviceCookie cookie, IdentityModuleDbContext db, EscalationGuard guard, CancellationToken cancellationToken) =>
-        db.OfDeviceAsync(id, () => RevokeHeldAsync(id, cookie, db, guard, cancellationToken), cancellationToken);
+        Guid id, RequestDevice current, IdentityModuleDbContext db, EscalationGuard guard, CancellationToken cancellationToken) =>
+        db.OfDeviceAsync(id, () => RevokeHeldAsync(id, current, db, guard, cancellationToken), cancellationToken);
 
     private static async Task<IResult> RevokeHeldAsync(
-        Guid id, DeviceCookie cookie, IdentityModuleDbContext db, EscalationGuard guard, CancellationToken cancellationToken)
+        Guid id, RequestDevice current, IdentityModuleDbContext db, EscalationGuard guard, CancellationToken cancellationToken)
     {
         var device = await db.RegisteredDevices.Include(d => d.AllowedUsers).SingleOrDefaultAsync(d => d.Id == id, cancellationToken);
         if (device is null)
@@ -217,7 +217,7 @@ internal static class DeviceEndpoints
             return refused;
         }
 
-        if (cookie.DeviceId == id)
+        if (current.Id == id)
         {
             return ApiProblems.Validation("id", "Kullandığınız cihazı iptal edemezsiniz; başka bir cihazdan iptal edin.");
         }

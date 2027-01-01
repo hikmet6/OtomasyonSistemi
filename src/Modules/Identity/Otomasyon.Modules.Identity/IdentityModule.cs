@@ -103,7 +103,9 @@ public static class IdentityModule
         services.AddDataProtection();
         services.AddHttpContextAccessor();
         services.AddScoped<DeviceCookie>();
+        services.AddScoped<RequestDevice>();
         services.AddScoped<DeviceRegistry>();
+        services.AddScoped<SignInFlow>();
         services.AddScoped<IBranchAccess, BranchAccess>();
         services.AddScoped<IUserDirectory, UserDirectory>();
         services.TryAddScoped<IRequestChannel, DeviceRequestChannel>();
