@@ -115,7 +115,7 @@ export MSYS2_ARG_CONV_EXCL="-p:"
 
 say "Masaüstü programı derleniyor (sürüm $VERSION${ADDRESS:+, sunucu $ADDRESS})..."
 [[ -n "$ADDRESS" ]] || say "Sunucunun adresi verilmedi; program ilk açılışta sorar (deploy/publish.env: OTOMASYON_ADRES)."
-# Ready to run: 7 MB more to fetch, a quarter of a second less at every start (ADR 0035).
+# Ready to run: 7 MB more to fetch, a fifth of a second less at every start and more on a slow processor (ADR 0035).
 dotnet publish "$PROJECT" -c Release -r win-x64 --self-contained true -o "$WORK_DIR/program" \
   -p:Version="$VERSION" -p:RuntimeFrameworkVersion="$RUNTIME" -p:PublishReadyToRun=true \
   -p:UpdateKeyFile="$(cygpath -m "$PUBLIC_KEY")" ${ADDRESS:+-p:ServerAddress="$ADDRESS"}
