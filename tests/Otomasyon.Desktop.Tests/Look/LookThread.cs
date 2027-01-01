@@ -1,0 +1,29 @@
+using System.Windows.Threading;
+
+namespace Otomasyon.Desktop.Tests.Look;
+
+/// <summary>
+/// The one thread the tests of the look make their elements on. WPF wants a single-threaded apartment with a dispatcher, which no thread of the
+/// test runner is, and an element belongs to the thread it was made on.
+/// </summary>
+internal static class LookThread
+{
+    private static readonly Dispatcher Dispatcher = Start();
+
+    public static Task RunAsync(Action work) => Dispatcher.InvokeAsync(work).Task;
+
+    public static Task<T> RunAsync<T>(Func<T> work) => Dispatcher.InvokeAsync(work).Task;
+
+    private static Dispatcher Start()
+    {
+        var started = new TaskCompletionSource<Dispatcher>();
+        var thread = new Thread(() =>
+        {
+            started.SetResult(Dispatcher.CurrentDispatcher);
+            Dispatcher.Run();
+        }) { IsBackground = true, Name = "Look" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return started.Task.GetAwaiter().GetResult();
+    }
+}
