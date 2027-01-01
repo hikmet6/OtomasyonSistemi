@@ -29,6 +29,14 @@ internal sealed partial class SignInView : UserControl
         InitializeComponent();
         SettingsButton.Click += (_, _) => SettingsWanted?.Invoke();
         RestartButton.Click += (_, _) => RestartWanted?.Invoke();
+        RestartButton.IsVisibleChanged += (_, _) =>
+        {
+            // Once, when it can be done; not each percent on the way there.
+            if (RestartButton.IsVisible)
+            {
+                UpdateWords.SayAloud();
+            }
+        };
         Begin();
     }
 

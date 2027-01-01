@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -165,6 +166,31 @@ public sealed class ScreensTests
             var element = (FrameworkElement)screen.FindName(part);
             return element.TranslatePoint(new Point(element.ActualWidth, 0), screen).X;
         }
+    });
+
+    /// <summary>The keyboard is in the password then, or in a page.</summary>
+    [Fact]
+    public Task A_screen_reader_says_that_a_new_version_is_there_and_not_each_percent_before() => ProgramStage.RunAsync(stage =>
+    {
+        var view = new SignInView(stage.Core, stage.Questions, () => true);
+        var line = new UpdateLine { Visibility = Visibility.Collapsed };
+        _ = new Seen(new StackPanel { Children = { view, line } });
+        ScreenReader.Listens(() =>
+        {
+            view.ShowUpdate(new UpdateStatus(UpdateState.Downloading, "2027.101.903", 40), ready: null);
+            view.ShowUpdate(new UpdateStatus(UpdateState.Downloading, "2027.101.903", 41), ready: null);
+            Assert.False(ScreenReader.Heard(view.UpdateWords));
+
+            view.ShowUpdate(new UpdateStatus(UpdateState.Ready, "2027.101.903"), UpdateTexts.Offer(triedInVain: false));
+            line.Visibility = Visibility.Visible;
+        });
+
+        Assert.All([view.UpdateWords, line.Words], words =>
+        {
+            Assert.True(ScreenReader.Heard(words));
+            Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(words));
+        });
+        return Task.CompletedTask;
     });
 
     private static ProblemCard Problems(Problem problem)

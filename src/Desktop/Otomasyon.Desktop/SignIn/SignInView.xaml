@@ -7,8 +7,8 @@
     <Grid>
         <!-- Beside the cards, where the status line stands at work: nothing moves under the mouse when a new version comes, and on a small screen the cards need the height. -->
         <WrapPanel x:Name="Update" Margin="16" MaxWidth="250" HorizontalAlignment="Left" VerticalAlignment="Bottom" Visibility="Collapsed">
-            <TextBlock x:Name="UpdateWords" Margin="0,8,12,0" VerticalAlignment="Center" TextWrapping="Wrap" />
-            <Button x:Name="RestartButton" Margin="0,8,0,0" Content="{x:Static update:UpdateTexts.Restart}" />
+            <TextBlock x:Name="UpdateWords" Margin="0,8,12,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+            <Button x:Name="RestartButton" Margin="0,8,0,0" Visibility="Collapsed" Content="{x:Static update:UpdateTexts.Restart}" />
         </WrapPanel>
 
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
