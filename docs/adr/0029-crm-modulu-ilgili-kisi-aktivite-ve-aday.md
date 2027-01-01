@@ -12,8 +12,8 @@ CRM için firma kartında ilgili kişiler, elle girilen aktiviteler ve kaydı ol
 ## İlgili kişi ve aktivite
 
 - Kişi silinmez, pasife alınır; alanları boşaltılabilir (KVKK).
-- Telefon, e-posta ve not ayrı izinle görülür (`Crm.Contacts.Details`).
-- Aktivite gizleyerek silinir; kişinin adı yazıldığı anki haliyle de saklanır. Tarihli görev ve hatırlatma yoktur.
+- Telefon, e-posta ve not ayrı izinle görülür (`Crm.Contacts.Details`; kişiyi düzenleyebilen `Crm.Contacts.Manage` de görür).
+- Aktivitede kişinin adı yazıldığı anki haliyle saklanır. Silme gizleyerektir; metin, kişi adı ve kişi bağı boşaltılır (KVKK). Tarihli görev ve hatırlatma yoktur.
 
 ## Aday
 

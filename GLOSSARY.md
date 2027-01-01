@@ -85,8 +85,8 @@ Bir kategorinin **Ana Kod**'larının nasıl yazılıp ayrıştırıldığını 
 
 ## Stok ve yerleşim
 
-**Firma Bilgileri** (Company profile, `CompanyDetails`):
-İşletmenin kendi adı, adresi, iletişim ve vergi bilgileri ile logosu; tektir. Yönetici yazar, giriş yapmış herkes okur. Ad ve logo basılan fişlerin başındadır; `Organization:CompanyName` ayarı yalnız ilk açılışın adını verir (ADR 0033).
+**Firma Bilgileri** (Company profile, `CompanyDetails`, öbür modüller için `ICompanyProfile`):
+İşletmenin kendi adı, adresi, iletişim ve vergi bilgileri ile logosu; tektir. Yönetici yazar, giriş yapmış herkes okur. Ad ve logo üst çubukta ve firma adını taşıyan kâğıtların başında, ayrıca adres ve vergi bilgileriyle **Teklif** PDF'inde durur; `Organization:CompanyName` ayarı yalnız ilk açılışın adını verir (ADR 0033).
 _Avoid_: cari kartı, şirket ayarları
 
 **Lokasyon** (Branch):
@@ -144,7 +144,7 @@ Bir **Parti**'nin alış fiyatını sonradan yazan, yalnız eklenen kayıt: yeni
 _Avoid_: fiyat güncelleme
 
 **Genel Kur** (General rate, `GeneralRate`):
-Yöneticinin girdiği, 1 USD ya da 1 EUR'nun kaç TL olduğu; yalnız eklenir, para biriminin son yazılanı geçerlidir. Kur yazılan yerlerde **öneridir**: "Kullan"a basılmadan siparişe ya da satışa yazılmaz, hiçbir tutarı çevirmez. Bugün girilmemişse "bugünün kuru değil" diye uyarır (ADR 0032).
+Yöneticinin girdiği, 1 USD ya da 1 EUR'nun kaç TL olduğu; yalnız eklenir, para biriminin son yazılanı geçerlidir. Kur yazılan yerlerde **öneridir**: "Kullan"a basılmadan siparişe ya da satışa yazılmaz, hiçbir tutarı çevirmez. Bugün girilmemişse "bugünün kuru değil" diye uyarır (ADR 0032). Giren ekran "Genel Kur"dur.
 _Avoid_: günlük kur, sistem kuru, TCMB kuru
 
 **Giriş Tarihi** (Receipt date):
@@ -258,7 +258,7 @@ Bir aracın dağıtacağı **Sipariş**'lerin numaralı, yazdırılan listesi (`
 _Avoid_: sevk fişi (o **Transfer** içindir), irsaliye
 
 **Satış Fiyatı Düzeltmesi** (Sale price correction):
-Yazılmış bir satışın ya da **Teslim**'in fiyatını sonradan yazan, yalnız eklenen kayıt; **Hareket** başına ürün için, temel birim fiyatıdır. Geçerli satış fiyatı son fiyat düzeltmesidir. Boş fiyatı fiyat gören doldurur; yazılmış fiyatı `Inventory.Price.Change` (başlangıçta Şube Sorumlusu ve Yönetici) değiştirir. **Kur gir**, bir **Teslim Fişi**'nin dövizli satırlarına fatura günündeki kuru toplu yazar: ürün ve para birimi başına fiyatsız bir **kur kaydı** (`RateOnly`) ekler; fiyat ve tutar hiç değişmez. Geçerli kur, geçerli fiyattan sonra yazılmış son kur kaydıdır, yoksa fiyatla yazılan kurdur. Kursuz dövizli fiyat "Kur yok" görünür.
+Yazılmış bir satışın ya da **Teslim**'in fiyatını sonradan yazan, yalnız eklenen kayıt; **Hareket** başına ürün için, temel birim fiyatıdır. Geçerli satış fiyatı son fiyat düzeltmesidir. Boş fiyatı fiyat gören doldurur; yazılmış fiyatı `Inventory.Price.Change` (başlangıçta Şube Sorumlusu ve Yönetici) değiştirir. **Kur gir**, bir **Teslim Fişi**'nin dövizli satırlarına fatura günündeki kuru toplu yazar: (`SetSlipRatesRequest`) ürün ve para birimi başına fiyatsız bir **kur kaydı** (`RateOnly`) ekler; fiyat ve tutar hiç değişmez. Geçerli kur, geçerli fiyattan sonra yazılmış son kur kaydıdır, yoksa fiyatla yazılan kurdur. Kursuz dövizli fiyat "Kur yok" görünür.
 _Avoid_: fiyat güncelleme
 
 **Transfer**:
@@ -320,50 +320,56 @@ _Avoid_: eksik bildirimi, stok düzeltme
 Henüz müşteri olmayan, teklif verilebilen **Cari**; ekranda "Aday müşteri". Aynı zamanda tedarikçi olabilir, aynı anda müşteri olamaz; satış ve siparişte seçilemez. Elle, "Müşteriye çevir" ile ya da tekliften açılan ilk siparişle müşteri olur; müşteri olmuş bir cari, müşteriliği kaldırılsa da bir daha aday olmaz (`Party.WasCustomer`).
 _Avoid_: potansiyel müşteri, lead
 
-**Firma Kartı** (Company card, `/cari-kartlar/{id}`):
-Bir **Cari**'nin sayfası: başlık bilgileri, **İlgili Kişi**'ler, **Aktivite**'ler ve **Teklif**'ler. Her bölüm kendi görme izniyle görünür.
+**Firma Kartı** (Company card, `PartyCardPage`, `/cari-kartlar/{id}`):
+Bir **Cari**'nin sayfası: başlık bilgileri, **İlgili Kişi**'ler, **Aktivite**'ler, **Teklif**'ler ve **Müşteri İskontosu** ("İskontolar"). Her bölüm kendi görme izniyle görünür.
 _Avoid_: müşteri kartı
 
-**İlgili Kişi** (Contact):
+**İlgili Kişi** (Contact, `Contact`):
 Bir **Cari**'de görüşülen kişi: adı, görevi, telefonları, e-postası, notu. Telefon, e-posta ve not ayrı **İzin**le görülür. Silinmez, pasife alınır.
 _Avoid_: yetkili, kontak
 
-**Aktivite** (Activity):
+**Aktivite** (Activity, `Activity`, türü `ActivityKind`):
 Bir **Cari** ile olanın elle yazılan kaydı: Telefon, Ziyaret, E-posta ya da Not; zamanı, isteğe bağlı **İlgili Kişi**'si ve metni vardır. Olmuş şeyi anlatır; görev ya da hatırlatma değildir.
 _Avoid_: görev (**Sayım Görevi** başkadır), hatırlatma
 
-**Teklif** (Quote):
+**Teklif** (Quote, `Quote`):
 Bir müşteriye ya da **Aday**'a verilen fiyat belgesi (`TK-000001`). Fiyatlar KDV hariçtir, para birimi satır başınadır, bağlayıcı kur yoktur ve stok ayırmaz. Seçilen satırlar **Sipariş**'e çevrilir. Durumu hesaplanır: Taslak, Gönderildi, Süresi doldu, Kısmen siparişe döndü, Siparişe döndü, Kaybedildi, Kapatıldı. Silinmez.
 _Avoid_: proforma
 
-**Teklif Satırı** (Quote line):
+**Teklif Satırı** (Quote line, `QuoteLine`):
 **Teklif**'in bir kalemi: **Stok Kartı** ya da serbest metin; açıklama, miktar, birim, liste fiyatı, iskonto yüzdesi, net fiyat, para birimi, KDV oranı ve teslim bilgisi. Serbest satır siparişe giderken bir karta bağlanır.
 
 **Müşteri İskontosu** (Customer discount, `CustomerDiscount`):
-Bir müşterinin ya da **Aday**'ın teklif satırına kendiliğinden gelen yüzdesi: bir genel yüzde, isteğe bağlı marka ve kategori istisnaları. Önce marka, sonra en yakın kategori, sonra genel yüzde geçerlidir; %0 istisna "iskonto yok" demektir. Yalnız liste fiyatı olan karta gelir.
+Bir müşterinin ya da **Aday**'ın teklif satırına kendiliğinden gelen yüzdesi: bir genel yüzde ("Genel iskonto"), isteğe bağlı marka ve kategori istisnaları (`CustomerDiscountException`). Önce marka, sonra kartın kategorisi, yoksa en yakın üst kategori, sonra genel yüzde geçerlidir; %0 istisna "iskonto yok" demektir. Yalnız liste fiyatı olan karta gelir.
 _Avoid_: kampanya, fiyat listesi
 
-**İskonto Kaynağı** (Discount source):
+**İskonto Kaynağı** (Discount source, `DiscountSource`):
 **Teklif Satırı**'ndaki yüzdenin nereden geldiği: Genel iskonto, Marka, Kategori ya da Elle. Elle yazılana program dokunmaz. Müşteriye gösterilmez.
 
-**Alternatif Kalem** (Alternative line):
+**Alternatif Kalem** (Alternative line, `QuoteLine.MainLineId`):
 Bir **Teklif Satırı**'nın yerine sunulan satır; miktarı ve birimi ana satırınkidir, toplama girmez. **Eşdeğer** olması gerekmez.
 _Avoid_: muadil
 
-**Revizyon** (Revision):
+**Revizyon** (Revision, `QuoteRevision`):
 **Teklif**'in numaralı hali (R1, R2…). Gönderilince kilitlenir; değişiklik yeni revizyondur ve eskisi okunur kalır.
 _Avoid_: versiyon
 
 **Siparişe çevirme** (QuoteOrder):
 **Teklif**'in geçerli **Revizyon**'undan seçilen satırların tek **Sipariş** olması. Arada kesilirse "Yarım kalan sipariş" (pending) olarak bekler ve "Tamamla" ile bitirilir; aldığı miktar o sırada da alınmış sayılır.
 
-**Açık miktar** (Open quantity):
+**Açık miktar** (Open quantity, `QuoteOpenQuantities`):
 Bir **Teklif Satırı**'nın, kendisinden ve alternatiflerinden henüz siparişe çevrilmemiş miktarı. İptal edilen sipariş onu yeniden açmaz.
 
-**Teklif Kaybı nedeni** (Loss reason):
+**Teklif kapatma** (Closing, `QuoteCloseKind`):
+**Teklif**'i "Kaybedildi" ya da "Kapatıldı" diye sona erdirmek; "Yeniden aç" geri alır.
+
+**Teklif Kaybı nedeni** (Loss reason, `QuoteLossReason`):
 "Kaybedildi" diye kapatılan **Teklif**'in isteğe bağlı nedeni: Fiyat, Teslim süresi, Stok yok, Diğer.
 
-**Teklif Ayarları** (Quote settings, `/teklif-ayarlari`):
+**Bilgi kuru** (Information rate, `InfoRateUsd`, `InfoRateEur`):
+**Teklif**'e isteğe bağlı yazılan USD ve EUR kuru; yalnız TL karşılığını gösterir. PDF'e ve **Sipariş**'e geçmez, bağlayıcı değildir.
+
+**Teklif Ayarları** (Quote settings, `QuoteSettings`, `/teklif-ayarlari`):
 **Teklif**'in varsayılan geçerlilik günü, KDV oranı, ödeme ve teslim koşulları, PDF'ine basılan genel koşullar ve banka bilgisi. Firma adı, adresi ve logosu burada değil, Firma Bilgileri'ndedir.
 
 ## Raporlar

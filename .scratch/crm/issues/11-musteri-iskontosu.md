@@ -1,6 +1,6 @@
 # 11 – Teklifte müşteriye özel iskonto
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 04
 
 ## Kapsam

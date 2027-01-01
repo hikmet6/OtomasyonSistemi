@@ -1,6 +1,6 @@
 # 05 – Gönderme, revizyon, kapatma
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 04
 
 ## Kapsam
@@ -13,12 +13,12 @@ Blocked by: 04
 
 ## Kabul ölçütleri
 
-- [ ] En az bir ana satır, alternatifler dahil her satırda net fiyat ve bugün ya da sonrası geçerlilik olmadan gönderilemez.
-- [ ] Gönderilmiş revizyonu sunucu değiştirtmez (karta bağlama dışında).
-- [ ] Bir teklifte en çok bir gönderilmemiş revizyon vardır.
-- [ ] Yeni revizyon açık miktarı olmayan kalemi almaz; kart metinleri yazıldığı gibi kalır.
-- [ ] R(n+1) gönderilince Rn'de açık kalan sona erer; eski revizyon okunur.
-- [ ] Kapalı teklif revize edilemez; yeniden açılınca edilir.
-- [ ] Açık taslak varken teklifte "Rn taslağı var" çipi görünür.
-- [ ] Her işlem önce teklif satırını kilitler; aynı anda iki gönderme ve iki revize testle denenir.
-- [ ] Eski sürümle yapılan işlem 409 alır; her işlem geçmişe kim ve ne zaman yazar.
+- [x] En az bir ana satır, alternatifler dahil her satırda net fiyat ve bugün ya da sonrası geçerlilik olmadan gönderilemez.
+- [x] Gönderilmiş revizyonu sunucu değiştirtmez (karta bağlama dışında).
+- [x] Bir teklifte en çok bir gönderilmemiş revizyon vardır.
+- [x] Yeni revizyon açık miktarı olmayan kalemi almaz; kart metinleri yazıldığı gibi kalır.
+- [x] R(n+1) gönderilince Rn'de açık kalan sona erer; eski revizyon okunur.
+- [x] Kapalı teklif revize edilemez; yeniden açılınca edilir.
+- [x] Açık taslak varken teklifte "Rn taslağı var" çipi görünür.
+- [x] Her işlem önce teklif satırını kilitler; aynı anda iki gönderme ve iki revize testle denenir.
+- [x] Eski sürümle yapılan işlem 409 alır; her işlem geçmişe kim ve ne zaman yazar.

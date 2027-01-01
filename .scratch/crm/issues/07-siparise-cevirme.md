@@ -1,6 +1,6 @@
 # 07 – Siparişe çevirme
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 02, 05
 
 ## Kapsam

@@ -474,3 +474,29 @@ Sonra **duvarı mutlaka yeniden açın**: kurulumu yineleyin.
 sudo bash /root/deploy/server-setup.sh
 ```
 Görmeniz gereken: `KURULUM TAMAM`.
+
+## 14. Teklif ve müşteri takibi: bir kez yapılacaklar
+Bunları sunucuda değil, programın kendisinde, yönetici olarak yaparsınız. Hepsi sonradan değiştirilebilir.
+
+- [ ] **Firma Bilgileri** (menüde Sistem altında): firma adı, adres, telefon, e-posta, web adresi, vergi dairesi ve numarası. Logoyu buradan yükleyin (PNG ya da JPEG resim, en çok 1 MB). Ad boş bırakılamaz. Bunlar teklif belgesinde görünür.
+- [ ] **Teklif Ayarları** (Sistem altında): teklifin kaç gün geçerli olacağı, KDV oranı, ödeme ve teslim koşulu, teklifin altına yazılacak genel koşullar ve banka bilgileri. **Örnek PDF'i gör** ile nasıl çıkacağına bakın, sonra **Kaydet**.
+- [ ] **Genel Kur** (Sistem altında): dolar ve euro kurunu girin. Bunu her gün yenilerseniz herkes aynı kuru görür. Kur kendiliğinden yazılmaz; **Kullan** düğmesine basan ya da kendisi yazan kaydeder.
+- [ ] **İskontolar**: indirim vereceğiniz her müşteri için **Cari Kartlar** listesinde firmanın adına basın, sayfasındaki **İskontolar** bölümünde **İskontoları düzenle** deyin. Genel bir yüzde yazın; isterseniz belli bir marka ya da kategori için ayrı yüzde ekleyin. Teklife ürün koyunca yüzde kendiliğinden gelir, isterseniz satırda değiştirirsiniz. Önceden yazılmış teklifler değişmez.
+- [ ] **Yetkiler**: aşağıya bakın.
+
+### Kim neyi görür
+Bu yenilik programa ilk geldiğinde, hazır görevlere aşağıdaki yetkiler kendiliğinden verilir:
+
+| Görev | Kendiliğinden gelen |
+|---|---|
+| **Satış Personeli** | İlgili kişileri ve görüşme notlarını görme ve yazma; teklif görme ve yazma |
+| **Şube Sorumlusu** | Satış Personeli'ninkiler; ayrıca teklif listesini Excel'e aktarma, **Müşteri İskontoları** ve **Teklif Ayarları** |
+| **Depo Personeli** | Bunlardan hiçbiri |
+| **Yönetici** | Hepsi, ayrıca **Firma Bilgileri** ve **Genel Kur** |
+
+**Sizin kendi oluşturduğunuz görevlere hiçbiri kendiliğinden verilmez.** **Roller & İzinler** ekranında o görevi seçip gerekenleri tek tek işaretleyin. Bir kişiye özel vermek için **Kişisel İzinler** ekranını kullanın. Hazır görevlerden bir yetkiyi kaldırırsanız program onu geri vermez.
+
+Teklifle ilgili işlerde ek yetkiler de gerekir (Satış Personeli ve Şube Sorumlusu'nda hazırdır):
+- Teklif yazmak için ürünleri ve müşterileri görebilmek.
+- Teklif dosyasını (PDF) açmak için müşterinin ayrıntılarını (adres, telefon) görebilmek.
+- Teklifi siparişe çevirmek için sipariş açma, satış fiyatını görme, raf ve ürün görme.

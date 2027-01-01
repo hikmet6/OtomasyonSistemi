@@ -1,6 +1,6 @@
 # CRM – Sahip soruları
 
-Durum: kararlar alındı (2027-01-01)
+Durum: bütün sorular cevaplandı (2027-01-01)
 
 Sahip (2027-01-01): "CRM modülü ve masaüstü uygulaması dışındaki yapılacak modülleri şimdilik iptal ediyoruz."
 
@@ -85,7 +85,7 @@ Sahip isterse sonradan değiştirilebilir.
 - Aktivite türleri: Telefon, Ziyaret, E-posta, Not. İleri tarihli aktivite yazılamaz, hatırlatma yoktur.
 - Aktivite metni en çok 4000 karakterdir.
 - Aktiviteleri yazma izni olan herkes, başkasının kaydını da düzeltir ve siler; silinenin metni boşaltılır (KVKK), "düzenlendi" bilgisi görünür.
-- Başlangıç izinleri: Satış Personeli ve Şube Sorumlusu; teklif Excel'i ve Teklif Ayarları yalnız Şube Sorumlusu. Yönetici hepsine sahiptir.
+- Başlangıç izinleri: Satış Personeli ve Şube Sorumlusu; teklif Excel'i, Teklif Ayarları ve Müşteri İskontoları yalnız Şube Sorumlusu. Firma Bilgileri ve Genel Kur yalnız Yönetici. Yönetici hepsine sahiptir.
 
 ### Aday
 
@@ -113,7 +113,7 @@ Sahip isterse sonradan değiştirilebilir.
 - PDF'te müşterinin unvanı, adresi (S75) ve ilgili kişinin adı vardır; telefonu, e-postası ve vergi numarası yoktur. PDF'i yalnız cari detaylarını görme izni olan açar.
 - Taslak PDF'in her sayfasında "TASLAK" yazar.
 - Logo PNG ya da JPEG, en çok 1 MB ve kenar başına 3000 piksel.
-- Firma unvanı boşsa gönderme uyarır ama engellemez.
+- Firma adı boş bırakılamaz (Firma Bilgileri).
 - Başlangıç genel koşulu: "Fiyatlarımıza KDV dahil değildir. Dövizli tutarlar fatura günündeki kurla hesaplanır."
 
 ### Siparişe çevirme ve kur
@@ -122,7 +122,7 @@ Sahip isterse sonradan değiştirilebilir.
 - Aynı kart iki satırda aynı birim, döviz ve fiyatla seçilirse tek satır olur; farklıysa ayrı siparişler gerekir.
 - "Kur gir" fişte döviz başına tek kur ister; istenirse yazılmış kurları da değiştirir. Fiyat ve tutar değişmez.
 
-## Sonradan eklenenler (sahip, 2027-01-01)
+## Sonradan sorulan ve cevaplananlar (sahip, 2027-01-01)
 
 - "Kur için yönetici kullanıcı genel kur'u girsin . Önerilen kur olarak o baz alınsın. Sipariş ve teslimde o kur önerilsin istenirse elle değiştirilebilsin." → issue 10. Öneri bağlayıcı değildir; S41 geçerlidir.
 - "Teklif fiyatı: müşteriye özel iskonto otomatik gelmesi eklensin." → issue 11.

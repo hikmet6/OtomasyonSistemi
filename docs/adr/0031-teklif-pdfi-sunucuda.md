@@ -33,4 +33,5 @@ Teklif müşteriye dosya olarak gider; gönderilen dosyanın aynısı sonradan d
 - Saklanan PDF'ler veritabanını büyütür; yedeğe kendiliğinden girer.
 - Saklanan PDF müşterinin adresini ve ilgili kişinin adını taşır; kişi kartı KVKK için boşaltılsa da dosya değişmez, tetikleyici silmeyi reddeder. Yasal bir silme talebinde dosyayı yalnız veritabanı yöneticisi elle, tetikleyiciyi geçici olarak kapatarak kaldırır.
 - Büyük PNG logo çizilmeden önce kendi kodumuzla (`QuotePdfPng`) en çok 1300 × 450 piksele küçültülür; kütüphane pikselleri neredeyse açık halde dosyaya koyduğundan 3000 × 3000 bir logo teklif başına 26 MB ediyordu. JPEG olduğu gibi girer ve dosyaya en çok kendi boyu (1 MB) kadar ekler.
+- Linux üzerinde üretim henüz denenmedi; canlıya geçişte Ubuntu sunucusunda denenir (issue 06).
 - Buradaki lisans okuması hukuki görüş değildir.
