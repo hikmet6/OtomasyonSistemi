@@ -22,14 +22,6 @@ public static partial class InFront
         SetForegroundWindow(GetLastActivePopup(handle));
     }
 
-    /// <summary>
-    /// Whether the person is in it. Not Window.IsActive: WPF also calls a window active that got the place of a closed one of ours while another program is in front.
-    /// </summary>
-    public static bool Has(Window window) => new WindowInteropHelper(window).Handle is var handle and not 0 && GetForegroundWindow() == handle;
-
-    [LibraryImport("user32.dll")]
-    private static partial nint GetForegroundWindow();
-
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool IsIconic(nint window);

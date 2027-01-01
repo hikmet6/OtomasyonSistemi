@@ -3,7 +3,6 @@ using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Shell;
 using Otomasyon.Desktop.SignIn;
 using Otomasyon.Desktop.Update;
-using Otomasyon.Desktop.Windows;
 using Otomasyon.Web.Ui.Live;
 
 namespace Otomasyon.Desktop;
@@ -82,7 +81,7 @@ internal sealed partial class MainWindow
 
         // What is happening just now comes to its end first, and a key that was pressed gets where it belongs.
         await Dispatcher.Yield();
-        if (MayRestartByItself && TryRestart(staysBehind: !InFront.Has(this)))
+        if (MayRestartByItself && TryRestart(staysBehind: !IsActive))
         {
             await LeaveForGoodAsync();
         }
