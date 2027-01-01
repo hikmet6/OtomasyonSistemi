@@ -276,7 +276,7 @@ public sealed partial class TypedNumberTests
     }
 
     /// <summary>
-    /// Every box that is labelled as a rate or measured in millimetres reads its dot that way. "En az" and "En çok" are the two ends of a
+    /// Every box that is labelled as a rate or a percent or measured in millimetres reads its dot that way. "En az" and "En çok" are the two ends of a
     /// size only when they are the whole label: "En az kaç gündür stokta" asks for whole days, and its dot groups thousands.
     /// </summary>
     [Fact]
@@ -284,7 +284,7 @@ public sealed partial class TypedNumberTests
     {
         var sizes = Boxes().Where(b => SizeOrRate().IsMatch(b.Box)).ToList();
 
-        Assert.True(sizes.Count >= 23, $"{sizes.Count} rate and size boxes were found.");
+        Assert.True(sizes.Count >= 30, $"{sizes.Count} rate and size boxes were found.");
         Assert.Empty(sizes.Where(b => !b.Box.Contains("DotIsDecimal=\"true\"", StringComparison.Ordinal)).Select(b => $"{b.File}: {b.Box.Split('\n')[0].Trim()}"));
         Assert.Empty(Boxes().Except(sizes).Where(b => b.Box.Contains("DotIsDecimal=\"true\"", StringComparison.Ordinal)).Select(b => $"{b.File}: {b.Box.Split('\n')[0].Trim()}"));
     }
@@ -295,7 +295,7 @@ public sealed partial class TypedNumberTests
     [GeneratedRegex("<NumberBox.*?/>", RegexOptions.Singleline)]
     private static partial Regex NumberBoxes();
 
-    [GeneratedRegex("Label=\"(Kur|[^\"]*\\(mm\\)|İç çap|Dış çap|Genişlik B|Etiket genişliği|Etiket yüksekliği|Sol boşluk|Üst boşluk|Sütun aralığı|Satır aralığı|@Label\\(attribute\\)|En az\"|En çok\")")]
+    [GeneratedRegex("Label=\"(Kur|@\\(\\$\"[^\"]*(Kur|kuru)|[^\"]* kuru \\(bilgi\\)|[^\"]* %\"|[^\"]*\\(mm\\)|İç çap|Dış çap|Genişlik B|Etiket genişliği|Etiket yüksekliği|Sol boşluk|Üst boşluk|Sütun aralığı|Satır aralığı|@Label\\(attribute\\)|En az\"|En çok\")")]
     private static partial Regex SizeOrRate();
 
     [Fact]

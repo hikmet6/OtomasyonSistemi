@@ -30,7 +30,9 @@ public sealed class LiveWireTests
         Assert.Equal(10, (int)LiveTopic.Transfers);
         Assert.Equal(11, (int)LiveTopic.Notifications);
         Assert.Equal(12, (int)LiveTopic.Jobs);
-        Assert.Equal(12, Enum.GetValues<LiveTopic>().Length);
+        Assert.Equal(13, (int)LiveTopic.Quotes);
+        Assert.Equal(14, (int)LiveTopic.PartyCrm);
+        Assert.Equal(14, Enum.GetValues<LiveTopic>().Length);
     }
 
     [Fact]
