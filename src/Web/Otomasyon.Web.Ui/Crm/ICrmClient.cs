@@ -39,4 +39,16 @@ public interface ICrmClient
 
     /// <summary>Opens a closed quote again (Yeniden aç); the version is the quote's.</summary>
     Task<ApiResult<QuoteDetail>> ReopenQuoteAsync(Guid quoteId, QuoteActionRequest request);
+
+    /// <summary>
+    /// Makes an order of the chosen lines (Siparişe çevir); the version is the quote's. After a failure that is no refusal the quote is
+    /// read again: the order may be pending (<see cref="QuoteDetail.PendingOrder"/>).
+    /// </summary>
+    Task<ApiResult<QuoteDetail>> OrderQuoteAsync(Guid quoteId, OrderQuoteRequest request);
+
+    /// <summary>Completes an order that was cut (Tamamla), by <see cref="QuoteOrderInfo.Id"/>; it may be sent again.</summary>
+    Task<ApiResult<QuoteDetail>> CompleteQuoteOrderAsync(Guid quoteId, Guid quoteOrderId);
+
+    /// <summary>Ties a free-text line of the sent revision to a card, or unties it; the version is the quote's.</summary>
+    Task<ApiResult<QuoteDetail>> TieQuoteLineAsync(Guid quoteId, Guid lineId, TieQuoteLineRequest request);
 }

@@ -355,6 +355,117 @@ namespace Otomasyon.Modules.Crm.Persistence.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.QuoteOrder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly?>("DeliveryDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("OrderCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Priority")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("QuoteId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("binary(32)")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("RevisionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("State")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuoteId");
+
+                    b.HasIndex("RevisionId");
+
+                    b.HasIndex(new[] { "QuoteId" }, "IX_QuoteOrders_OnePending")
+                        .IsUnique()
+                        .HasFilter("[State] = 1");
+
+                    b.ToTable("QuoteOrders", "crm", t =>
+                        {
+                            t.HasCheckConstraint("CK_QuoteOrders_State", "([State] = 1 AND [OrderId] IS NULL AND [OrderCode] IS NULL) OR ([State] = 2 AND [OrderId] IS NOT NULL AND [OrderCode] IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.QuoteOrderLine", b =>
+                {
+                    b.Property<Guid>("QuoteOrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("LineNo")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .IsUnicode(false)
+                        .HasColumnType("char(3)")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("LineId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<Guid>("UnitId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.HasKey("QuoteOrderId", "LineNo");
+
+                    b.HasIndex("LineId");
+
+                    b.ToTable("QuoteOrderLines", "crm", t =>
+                        {
+                            t.HasCheckConstraint("CK_QuoteOrderLines_Values", "[Quantity] > 0 AND [UnitPrice] >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.QuoteRevision", b =>
                 {
                     b.Property<Guid>("Id")
@@ -531,6 +642,36 @@ namespace Otomasyon.Modules.Crm.Persistence.Migrations
                     b.HasOne("Otomasyon.Modules.Crm.Persistence.QuoteRevision", null)
                         .WithMany()
                         .HasForeignKey("RevisionId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.QuoteOrder", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Crm.Persistence.Quote", null)
+                        .WithMany()
+                        .HasForeignKey("QuoteId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Crm.Persistence.QuoteRevision", null)
+                        .WithMany()
+                        .HasForeignKey("RevisionId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.QuoteOrderLine", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Crm.Persistence.QuoteLine", null)
+                        .WithMany()
+                        .HasForeignKey("LineId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Crm.Persistence.QuoteOrder", null)
+                        .WithMany()
+                        .HasForeignKey("QuoteOrderId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });

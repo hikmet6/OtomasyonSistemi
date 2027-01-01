@@ -47,4 +47,13 @@ internal sealed class HttpCrmClient(HttpClient http) : ICrmClient
 
     public Task<ApiResult<QuoteDetail>> ReopenQuoteAsync(Guid quoteId, QuoteActionRequest request) =>
         api.SendAsync<QuoteDetail>(HttpMethod.Post, $"api/quotes/{quoteId}/reopen", request);
+
+    public Task<ApiResult<QuoteDetail>> OrderQuoteAsync(Guid quoteId, OrderQuoteRequest request) =>
+        api.SendAsync<QuoteDetail>(HttpMethod.Post, $"api/quotes/{quoteId}/orders", request);
+
+    public Task<ApiResult<QuoteDetail>> CompleteQuoteOrderAsync(Guid quoteId, Guid quoteOrderId) =>
+        api.SendAsync<QuoteDetail>(HttpMethod.Post, $"api/quotes/{quoteId}/orders/{quoteOrderId}/complete", new { });
+
+    public Task<ApiResult<QuoteDetail>> TieQuoteLineAsync(Guid quoteId, Guid lineId, TieQuoteLineRequest request) =>
+        api.SendAsync<QuoteDetail>(HttpMethod.Put, $"api/quotes/{quoteId}/lines/{lineId}/card", request);
 }

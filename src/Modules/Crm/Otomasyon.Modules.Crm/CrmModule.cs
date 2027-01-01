@@ -26,6 +26,7 @@ public static class CrmModule
         services.AddScoped<QuoteReader>();
         services.AddScoped<QuoteWriter>();
         services.AddScoped<QuoteActions>();
+        services.AddScoped<QuoteOrdering>();
         services.AddScoped<QuoteSettingsStore>();
 
         string[] sales = [StartingRoles.BranchManager, StartingRoles.Sales];
@@ -49,7 +50,7 @@ public static class CrmModule
             "Teklifleri fiyatlarıyla görür", sales));
         services.AddSingleton(new PermissionDefinition(
             CrmPermissions.QuotesManage, "CRM", "Teklifler", "Yönet",
-            "Teklif yazar, gönderir, revize eder ve kapatır; teklifleri de görür", sales));
+            "Teklif yazar, gönderir, revize eder ve kapatır; teklifleri de görür. Siparişe çevirmek için sipariş oluşturma ve fiyat görme yetkileri de gerekir", sales));
 
         return services;
     }
