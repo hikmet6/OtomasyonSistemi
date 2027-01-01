@@ -1,8 +1,11 @@
 using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media.Imaging;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Web.Ui.Notifications;
 using Otomasyon.Web.Ui.Pending;
@@ -13,6 +16,9 @@ namespace Otomasyon.Desktop.Shell;
 internal sealed partial class Rail : UserControl, IDisposable
 {
     private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
+
+    /// <summary>The longer side of a logo in the pixels of a screen at 400 %. It may come with 3000, which would be 36 MB in memory.</summary>
+    private const int LogoPixels = 160;
 
     private ITimer? nextMinute;
 
@@ -26,17 +32,17 @@ internal sealed partial class Rail : UserControl, IDisposable
 
     public void Show(Workspace workspace, TimeProvider clock)
     {
-        workspace.Brand.Changed += () => ShowCompany(workspace.Brand.Name);
+        workspace.Brand.Changed += () => ShowCompany(workspace);
         workspace.PropertyChanged += (_, change) =>
         {
             // Whoever shows the name reads it anew as it opens.
             if (change.PropertyName == nameof(Workspace.Locked) && workspace.Locked is null)
             {
-                _ = workspace.Brand.RefreshAsync();
+                RefreshCompany(workspace);
             }
         };
-        ShowCompany(workspace.Brand.Name);
-        _ = workspace.Brand.RefreshAsync();
+        ShowCompany(workspace);
+        RefreshCompany(workspace);
 
         workspace.Notifications.Changed += () => ShowNotifications(workspace.Notifications);
         ShowNotifications(workspace.Notifications);
@@ -61,11 +67,67 @@ internal sealed partial class Rail : UserControl, IDisposable
         };
     }
 
-    private void ShowCompany(string? name)
+    private async void RefreshCompany(Workspace workspace)
     {
+        // Another name or logo says so itself. The same one is asked for again where it could not be had before.
+        if (await workspace.Brand.RefreshAsync() && Logo.Source is null)
+        {
+            ShowCompany(workspace);
+        }
+    }
+
+    /// <summary>The logo, and the letters until it is there and when it cannot be had.</summary>
+    private async void ShowCompany(Workspace workspace)
+    {
+        var (name, address) = (workspace.Brand.Name, workspace.Brand.LogoAddress);
         Company.Text = LettersOf(name);
-        Company.ToolTip = name;
-        AutomationProperties.SetName(Company, name ?? ProgramTexts.Name);
+        foreach (var plate in new FrameworkElement[] { Company, Logo })
+        {
+            plate.ToolTip = name;
+            AutomationProperties.SetName(plate, name ?? ProgramTexts.Name);
+        }
+
+        var picture = address is null ? null : Draw(await workspace.Logo.ReadAsync(address));
+        if (address == workspace.Brand.LogoAddress)
+        {
+            Logo.Source = picture;
+            Logo.Visibility = picture is null ? Visibility.Collapsed : Visibility.Visible;
+            Company.Visibility = picture is null ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private static BitmapImage? Draw(CompanyPicture? picture)
+    {
+        if (picture is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var size = BitmapFrame.Create(new MemoryStream(picture.Content), BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            if (size.PixelWidth >= size.PixelHeight)
+            {
+                image.DecodePixelWidth = Math.Min(size.PixelWidth, LogoPixels);
+            }
+            else
+            {
+                image.DecodePixelHeight = Math.Min(size.PixelHeight, LogoPixels);
+            }
+
+            image.StreamSource = new MemoryStream(picture.Content);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception exception) when (exception is NotSupportedException or FormatException or IOException or ArgumentException or OverflowException or COMException)
+        {
+            // The server looks at the head of a picture only: the rest may be broken.
+            return null;
+        }
     }
 
     private void ShowNotifications(NotificationFeed feed)

@@ -10,7 +10,10 @@
 
     <DockPanel Width="64" Background="{DynamicResource NavyBrush}">
         <Border DockPanel.Dock="Top" Width="40" Height="40" Margin="0,6,0,10" Background="{DynamicResource PageBrush}" CornerRadius="6">
-            <TextBlock x:Name="Company" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+            <Grid>
+                <TextBlock x:Name="Company" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                <Image x:Name="Logo" Margin="3" RenderOptions.BitmapScalingMode="HighQuality" Visibility="Collapsed" />
+            </Grid>
         </Border>
         <StackPanel DockPanel.Dock="Bottom" Margin="0,8">
             <TextBlock x:Name="Date" HorizontalAlignment="Center" FontSize="11" Foreground="{DynamicResource QuietTextOnNavyBrush}" />

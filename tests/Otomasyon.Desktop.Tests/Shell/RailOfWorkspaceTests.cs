@@ -1,4 +1,6 @@
 using System.Net;
+using System.Windows.Automation;
+using System.Windows.Media.Imaging;
 using Otomasyon.Desktop.Shell;
 using Otomasyon.Desktop.Tests.Core;
 using Otomasyon.Modules.Inventory.Contracts;
@@ -43,6 +45,52 @@ public sealed class RailOfWorkspaceTests
         await stage.SettleAsync();
         Assert.Equal("BK", rail.Company.Text);
         Assert.Equal(2, stage.Server.To(CompanyPath).Count);
+    });
+
+    [Fact]
+    public Task The_logo_stands_in_place_of_the_letters_as_soon_as_it_can_be_had() => ShellStage.RunAsync(async stage =>
+    {
+        var logo = new CompanyLogoInfo(new string('a', 64), "image/png");
+        byte[]? content = null;
+        stage.Server.Answer = (asked, _) => asked.Path == CompanyPath ? Task.FromResult<HttpResponseMessage?>(FakeServer.Json(new CompanyDetails("Örnek Rulman", Logo: logo)))
+            : asked.Path != $"{CompanyPath}/logo/{logo?.Hash}" ? Task.FromResult<HttpResponseMessage?>(null)
+            : content is null ? FakeServer.Status(HttpStatusCode.ServiceUnavailable)
+            : Task.FromResult<HttpResponseMessage?>(CompanyLogoTests.Picture(content));
+        var rail = (await stage.OpenAsync()).Rail;
+        await ShowsAsync(isLogo: false);
+
+        // Broken behind its head, which is all the server looks at.
+        content = [.. CompanyLogoTests.Png(3000, 1000).Take(60)];
+        await OpenAgainAsync();
+        await ShowsAsync(isLogo: false);
+
+        logo = logo with { Hash = new string('b', 64) };
+        content = CompanyLogoTests.Png(3000, 1000);
+        await OpenAgainAsync();
+        await ShowsAsync(isLogo: true);
+        Assert.Equal((160, 53), (((BitmapSource)rail.Logo.Source).PixelWidth, ((BitmapSource)rail.Logo.Source).PixelHeight));
+        Assert.Equal(("Örnek Rulman", "Örnek Rulman"), (rail.Logo.ToolTip, AutomationProperties.GetName(rail.Logo)));
+
+        logo = null;
+        await OpenAgainAsync();
+        await ShowsAsync(isLogo: false);
+
+        async Task OpenAgainAsync()
+        {
+            stage.Core.Workspaces.SwitchUser();
+            await stage.SignInAsync("ayse");
+        }
+
+        async Task ShowsAsync(bool isLogo)
+        {
+            for (var turn = 0; turn < 20; turn++)
+            {
+                await stage.SettleAsync();
+                await Task.Delay(5);
+            }
+
+            Assert.Equal((isLogo, !isLogo), (rail.Logo.IsVisible, rail.Company.IsVisible));
+        }
     });
 
     [Fact]
