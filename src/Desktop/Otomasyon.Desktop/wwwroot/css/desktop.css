@@ -40,9 +40,10 @@
     padding-bottom: 6px;
 }
 
-/* What the keyboard or a link brings into view stops below the bar. */
+/* What the keyboard or a link brings into view stops below the bar, and above the foot that stays below a long form. */
 html {
     scroll-padding-top: 52px;
+    scroll-padding-bottom: 64px;
 }
 
 .app-content {
@@ -452,6 +453,7 @@ html {
 
 .desk-panel header button {
     display: grid;
+    flex: none;
     place-items: center;
     width: 24px;
     height: 24px;
@@ -538,6 +540,7 @@ html {
 
 .desk-small {
     flex: none;
+    min-height: 24px;
     padding: 2px 6px;
     border: 0;
     border-radius: 4px;
