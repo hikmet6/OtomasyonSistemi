@@ -200,29 +200,6 @@ public sealed class DesktopSessionTests(DesktopApiFactory factory) : IClassFixtu
     }
 
     [Fact]
-    public async Task A_sign_in_clears_away_the_sessions_that_ran_out()
-    {
-        var (old, _) = await SignedInAsync("eski.oturum");
-        var (app, _) = await SignedInAsync("yeni.oturum");
-        var user = await UserAsync("eski.oturum");
-        try
-        {
-            factory.Clock.Offset = TimeSpan.FromHours(11);
-            var before = await DesktopDevices.SessionsOfAsync(factory, user.Id);
-            using var login = await app.LoginAsync("yeni.oturum", TestUsers.Password);
-
-            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
-            Assert.Equal((1, 0), (before, await DesktopDevices.SessionsOfAsync(factory, user.Id)));
-        }
-        finally
-        {
-            factory.Clock.Offset = TimeSpan.Zero;
-            old.Dispose();
-            app.Dispose();
-        }
-    }
-
-    [Fact]
     public async Task Signing_out_kills_the_token_and_no_other_session()
     {
         var (app, _) = await SignedInAsync("cikan.kisi");
@@ -344,7 +321,8 @@ public sealed class DesktopSessionTests(DesktopApiFactory factory) : IClassFixtu
         using var counter = new CommandCounter(factory, "IdentityModuleDbContext");
         counter.Before = text =>
         {
-            if (text.Contains("DELETE", StringComparison.Ordinal) && text.Contains("DesktopSessions", StringComparison.Ordinal))
+            // The last moment at which a revocation can still come first: from here on the sign-in holds the device's row.
+            if (text.Contains("[RegisteredDevices] WITH (UPDLOCK", StringComparison.Ordinal))
             {
                 using var connection = new SqlConnection(factory.DatabaseConnection);
                 connection.Open();

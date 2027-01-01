@@ -166,6 +166,10 @@ internal static class DesktopDevices
     public static Task<int> SessionsOfAsync(OtomasyonApiFactory factory, Guid userId) =>
         SqlAsync(factory, $"SELECT COUNT(*) FROM [identity].[DesktopSessions] WHERE [UserId] = '{userId}'");
 
+    /// <summary>Lets the user's sessions run out, and nobody else's.</summary>
+    public static Task RunOutAsync(OtomasyonApiFactory factory, Guid userId) =>
+        SqlAsync(factory, $"UPDATE [identity].[DesktopSessions] SET [ExpiresAt] = DATEADD(second, -1, SYSUTCDATETIME()) WHERE [UserId] = '{userId}'");
+
     /// <summary>How many requests to the factory's database wait at this moment for a lock somebody else holds.</summary>
     public static Task<int> HeldUpAsync(OtomasyonApiFactory factory) =>
         SqlAsync(factory, "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE database_id = DB_ID() AND blocking_session_id <> 0");

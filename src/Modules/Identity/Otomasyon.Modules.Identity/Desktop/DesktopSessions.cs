@@ -6,7 +6,11 @@ using Otomasyon.Modules.Identity.Persistence;
 
 namespace Otomasyon.Modules.Identity.Desktop;
 
-/// <summary>Opens, finds and closes the sessions of the desktop app.</summary>
+/// <summary>
+/// Opens, finds and closes the sessions of the desktop app. A session is deleted only while the row of its device is held, here and where
+/// the device is revoked (ADR 0034): two who came to it over different indexes would each want what the other has, and SQL Server would
+/// end one of them (deadlock 1205).
+/// </summary>
 internal sealed partial class DesktopSessions(
     IdentityModuleDbContext db, TimeProvider clock, IOptionsMonitor<DesktopSessionOptions> options, ILogger<DesktopSessions> logger)
 {
@@ -18,10 +22,7 @@ internal sealed partial class DesktopSessions(
     /// <summary>The token of a new session of the user on the device; null when the device was taken out of use meanwhile.</summary>
     public async Task<string?> OpenAsync(AppUser user, Guid deviceId, CancellationToken cancellationToken)
     {
-        // What nobody can use any more goes here, where it cannot hold up an ordinary request.
         var now = clock.GetUtcNow();
-        await db.DesktopSessions.Where(s => s.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken);
-
         var (token, hash) = DesktopSessionToken.New();
         var session = new DesktopSession
         {
@@ -47,6 +48,8 @@ internal sealed partial class DesktopSessions(
                     return false;
                 }
 
+                // What nobody can use any more goes here, where it cannot hold up an ordinary request: this device's alone, as only its row is held.
+                await db.DesktopSessions.Where(s => s.DeviceId == deviceId && s.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken);
                 db.DesktopSessions.Add(session);
                 await db.SaveChangesAsync(cancellationToken);
                 return true;
@@ -92,6 +95,7 @@ internal sealed partial class DesktopSessions(
     /// <summary>The session is over at once and for good. Not given up when the caller is: the app may be closing.</summary>
     public async Task CloseAsync(byte[] tokenHash)
     {
+        // Looked up first: the row of its device has to be held before it goes.
         var session = await db.DesktopSessions
             .Where(s => s.TokenHash == tokenHash)
             .Select(s => new { s.Id, s.DeviceId })
@@ -101,9 +105,6 @@ internal sealed partial class DesktopSessions(
             return;
         }
 
-        // One at a time with the revocation of the device, which holds its row too, and by the session's own key, from which the clearing
-        // above starts as well. Found by its token, it would be locked from an index those two come to last, and SQL Server would end one
-        // of the two (deadlock 1205).
         await db.OfDeviceAsync(
             session.DeviceId,
             () => db.DesktopSessions.Where(s => s.Id == session.Id).ExecuteDeleteAsync(CancellationToken.None),

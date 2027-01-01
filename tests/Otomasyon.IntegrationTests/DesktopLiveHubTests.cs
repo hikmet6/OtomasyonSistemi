@@ -101,8 +101,7 @@ public sealed class DesktopLiveHubTests(QuickSweepHubApiFactory factory) : IClas
         await using var listener = await LiveListener.ConnectAsync(factory, app, transport);
         await Task.Delay(LiveListener.Settle, Ct); // the request that holds the connection is with the server
 
-        await DesktopDevices.SqlAsync(
-            factory, $"UPDATE [identity].[DesktopSessions] SET [ExpiresAt] = DATEADD(second, -1, SYSUTCDATETIME()) WHERE [UserId] = '{user.Id}'");
+        await DesktopDevices.RunOutAsync(factory, user.Id);
 
         await listener.AssertCutAsync();
         Assert.Equal(1, await DesktopDevices.SessionsOfAsync(factory, user.Id)); // it ran out, and nobody has cleared it away
