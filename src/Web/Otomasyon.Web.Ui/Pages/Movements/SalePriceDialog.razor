@@ -152,6 +152,9 @@
     /// <summary>The user wrote in the rate box, emptied it or tapped "Kullan": the general rate does not come there by itself any more.</summary>
     private bool rateTouched;
 
+    /// <summary>The currency in which the user emptied the rate box: only its written rates may a save empty.</summary>
+    private string? rateEmptiedIn;
+
     private string? note;
     private ApiResult? failure;
     private bool busy;
@@ -194,7 +197,7 @@
         }
     }
 
-    private void RateTyped(decimal? value) => (rate, rateTouched) = (value, true);
+    private void RateTyped(decimal? value) => (rate, rateTouched, rateEmptiedIn) = (value, true, value is null ? currency : null);
 
     /// <summary>A typed rate goes with its currency, and so does that it was typed; a box the user emptied stays the user's.</summary>
     private void CurrencyLeft() => (rate, rateTouched) = (null, rateTouched && rate is null);
@@ -222,7 +225,7 @@
             return;
         }
 
-        if (currency != OperationTexts.DefaultCurrency && SalePriceScreen.EmptiesRates(shown, currency, rate, rateTouched))
+        if (currency != OperationTexts.DefaultCurrency && SalePriceScreen.EmptiesRates(shown, currency, rate, rateEmptiedIn == currency))
         {
             failure = SalePriceScreen.RateNeeded;
             return;

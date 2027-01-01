@@ -6,6 +6,7 @@ using Otomasyon.Modules.Parties.Contracts;
 using Otomasyon.Web.Ui.Crm;
 using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Pages.Crm;
 
 namespace Otomasyon.IntegrationTests;
@@ -39,6 +40,47 @@ public sealed class QuotePdfScreenTests
         html = await desk.Screen.HtmlAsync(root);
         Assert.Contains("yeniden açın.", html, StringComparison.Ordinal);
         Assert.Contains("60 gün", html, StringComparison.Ordinal);
+
+        // The way on: what the other one saved, and a save from there.
+        desk.Current = Settings with { PaymentTerms = "45 gün", RowVersion = [9] };
+        desk.Refusal = null;
+        await desk.Screen.ClickAsync("Güncel ayarları getir");
+        html = await desk.Screen.HtmlAsync(root);
+        Assert.Contains("45 gün", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("60 gün", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("yeniden açın.", html, StringComparison.Ordinal);
+        await desk.Screen.ClickAsync("Kaydet");
+        sent = Assert.IsType<SaveQuoteSettingsRequest>(desk.Sent[^1]);
+        Assert.Equal(("45 gün", 9), (sent.PaymentTerms, sent.RowVersion!.Single()));
+    }
+
+    [Fact]
+    public async Task A_sample_that_fails_offers_no_reading_of_the_settings()
+    {
+        await using var desk = new Desk(CrmPermissions.QuoteSettingsManage) { Refusal = ApiResult.Failed(["PDF hazırlanamadı."]) };
+        var root = await desk.Screen.ShowAsync<QuoteSettingsPage>([]);
+
+        await desk.Screen.ClickAsync("Örnek PDF'i gör");
+
+        Assert.Contains("PDF hazırlanamadı.", await desk.Screen.HtmlAsync(root), StringComparison.Ordinal);
+        Assert.Empty(desk.Screen.Buttons("Güncel ayarları getir"));
+    }
+
+    /// <summary>The answer of a save takes the place of the boxes: what was typed meanwhile would be gone without a word.</summary>
+    [Fact]
+    public async Task The_boxes_are_closed_while_a_save_is_on_its_way()
+    {
+        var line = new TaskCompletionSource();
+        await using var desk = new Desk(CrmPermissions.QuoteSettingsManage) { Line = line.Task };
+        await desk.Screen.ShowAsync<QuoteSettingsPage>([]);
+        bool[] Closed() => [.. desk.Screen.Parts<NumberBox>().Select(b => b.Disabled), .. desk.Screen.Parts<MudTextField<string>>().Select(b => b.Disabled)];
+
+        var saving = desk.Screen.ClickAsync("Kaydet");
+
+        Assert.Equal(Enumerable.Repeat(true, 6), Closed());
+        line.SetResult();
+        await saving;
+        Assert.Equal(Enumerable.Repeat(false, 6), Closed());
     }
 
     [Theory]
@@ -121,9 +163,9 @@ public sealed class QuotePdfScreenTests
     {
         public Desk(params string[] permissions) => Screen = ComponentRenderer.CreateFor(permissions, services =>
         {
-            services.AddSingleton(Fake.Of<ICrmClient>((name, args) => Task.FromResult<object>(name switch
+            services.AddSingleton(Fake.Of<ICrmClient>((name, args) => OnTheLineAsync(name, name switch
             {
-                nameof(ICrmClient.GetQuoteSettingsAsync) => ApiResult<QuoteSettingsInfo>.Success(Settings),
+                nameof(ICrmClient.GetQuoteSettingsAsync) => ApiResult<QuoteSettingsInfo>.Success(Current),
                 nameof(ICrmClient.SaveQuoteSettingsAsync) => Answer(args![0]!, Settings with { RowVersion = [2] }),
                 nameof(ICrmClient.GetSampleQuotePdfAsync) => Answer(args![0]!, new ExcelFile("ornek-teklif.pdf", [1])),
                 nameof(ICrmClient.GetQuotePdfAsync) => Answer(((Guid)args![0]!, (int)args[1]!), new ExcelFile($"TK-000001-R{args[1]}.pdf", [1])),
@@ -140,9 +182,25 @@ public sealed class QuotePdfScreenTests
 
         public ApiResult? Refusal { get; set; }
 
+        /// <summary>What reading the settings answers.</summary>
+        public QuoteSettingsInfo Current { get; set; } = Settings;
+
+        /// <summary>A save is answered when this is done.</summary>
+        public Task Line { get; init; } = Task.CompletedTask;
+
         public Task ActionsAsync() => Screen.ShowAsync<QuotePdfActions>(new() { [nameof(QuotePdfActions.QuoteId)] = Quote, [nameof(QuotePdfActions.RevisionNo)] = 2 });
 
         public ValueTask DisposeAsync() => Screen.DisposeAsync();
+
+        private async Task<object> OnTheLineAsync(string name, object answer)
+        {
+            if (name == nameof(ICrmClient.SaveQuoteSettingsAsync))
+            {
+                await Line;
+            }
+
+            return answer;
+        }
 
         private ApiResult<T> Answer<T>(object sent, T value)
         {

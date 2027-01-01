@@ -5,6 +5,7 @@ using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Crm.Persistence;
 using Otomasyon.Modules.Crm.Quotes.Pdf;
 using Otomasyon.Modules.Organization.Contracts;
+using PdfSharp.Drawing;
 
 namespace Otomasyon.Modules.Crm.Tests;
 
@@ -23,7 +24,9 @@ public sealed class QuotePdfTests
         Company, "TK-000001", 2, IsDraft: false, new(2027, 1, 5), new(2027, 1, 20), "Deneme A.Ş.", "Deneme Cad. No: 2", "Ayşe Yılmaz", "Bakım", "30 gün", "Fabrika teslim",
         "Notlar burada", "Genel koşul metni", "Örnek Banka", "Uğur Işık", ShowDiscount: false, lines);
 
-    private static byte[] Render(QuotePdfModel quote) => new QuotePdf().Render(quote);
+    private static byte[] Render(QuotePdfModel quote) => RenderAsync(quote).GetAwaiter().GetResult();
+
+    private static Task<byte[]> RenderAsync(QuotePdfModel quote) => new QuotePdf().RenderAsync(quote, TestContext.Current.CancellationToken);
 
     [Fact]
     public void It_says_everything_with_Turkish_letters_numbers_and_dates()
@@ -108,7 +111,7 @@ public sealed class QuotePdfTests
             new QuoteRevision { No = 1, ShowDiscount = shown, InternalNote = "GİZLİNOT", InfoRateUsd = 41.987654m, QuoteDate = new(2027, 1, 5), ValidUntil = new(2027, 1, 20) },
             [line], new QuoteSettings(), Company, null, null, isDraft: false);
         var file = Render(model);
-        var (text, raw) = (PdfText.All(file), Encoding.Latin1.GetString(file));
+        var text = PdfText.All(file);
 
         foreach (var revealing in new[] { "123,45", "17,5", "246,90", "İsk", "İskonto", "Net fiyat", "KDV matrahı" })
         {
@@ -118,7 +121,16 @@ public sealed class QuotePdfTests
         Assert.Contains("101,8463 TL", text, StringComparison.Ordinal);
         Assert.Contains("203,69 TL", text, StringComparison.Ordinal);
         Assert.All(new[] { "GİZLİNOT", "41,98" }, hidden => Assert.DoesNotContain(hidden, text, StringComparison.Ordinal));
-        Assert.DoesNotContain("123.45", raw, StringComparison.Ordinal);
+
+        // What a reader shows as the properties of the file: no more than these, whether the discount is printed or not.
+        var document = PdfText.Open(file);
+        var said = document.Info.Elements.Where(entry => entry.Key is not ("/CreationDate" or "/ModDate" or "/Producer" or "/Creator")).ToDictionary(entry => entry.Key, entry => document.Info.Elements.GetString(entry.Key));
+        Assert.Equal(new() { ["/Title"] = "Teklif TK-000001 / R1", ["/Author"] = "Örnek Rulman" }, said);
+        if (document.Internals.Catalog.Elements.GetDictionary("/Metadata") is { } metadata)
+        {
+            var xmp = Encoding.UTF8.GetString(metadata.Stream.UnfilteredValue);
+            Assert.All(new[] { "123.45", "123,45", "17.5", "17,5", "skonto" }, hidden => Assert.DoesNotContain(hidden, xmp, StringComparison.Ordinal));
+        }
     }
 
     [Fact]
@@ -138,6 +150,62 @@ public sealed class QuotePdfTests
     [InlineData(12, true, "TK-000001-R12-taslak.pdf")]
     public void The_file_is_named_after_the_revision(int no, bool draft, string name) => Assert.Equal(name, QuotePdfModel.FileName("TK-000001", no, draft));
 
+    /// <summary>The names as people write them come out in one piece: a brand cut in the middle reads like a mistake.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Units_and_brands_are_not_cut(bool discount)
+    {
+        string[] units = ["Kilogram", "Santimetre", "Milimetre", "Metrekare"], brands = ["SCHAEFFLER", "CONTINENTAL", "MITSUBOSHI", "MEGADYNE"];
+        var file = Render(Quote([.. units.Zip(brands, (unit, brand) => Line() with { UnitName = unit, BrandName = brand })]) with { ShowDiscount = discount });
+
+        var pieces = PdfText.Pieces(file).Select(piece => piece.Text).ToList();
+        Assert.All(units.Concat(brands), name => Assert.Contains(name, pieces));
+        AssertInColumns(file);
+    }
+
+    [Fact]
+    public void A_wrapped_line_begins_at_the_margin()
+    {
+        var words = "Uzun notlar sayfanın genişliğinde sarar ve gerekirse sonraki sayfaya geçer.".Split(' ');
+        var file = Render(Quote(Line()) with { Notes = string.Join(' ', Enumerable.Repeat(words, 26).SelectMany(w => w)) });
+
+        var lines = PdfText.Pieces(file).Where(piece => words.Contains(piece.Text)).GroupBy(piece => (piece.Page, piece.Y)).Select(line => line.Min(piece => piece.X)).ToList();
+        Assert.True(lines.Count > 10, $"{lines.Count} lines");
+        Assert.Single(lines.Select(x => Math.Round(x, 1)).Distinct());
+    }
+
+    /// <summary>Blocks that no page end may part: an address of very many lines, and the totals of very many rates.</summary>
+    [Fact]
+    public void Nothing_runs_off_the_end_of_a_page()
+    {
+        var many = string.Join('\n', Enumerable.Range(1, 100).Select(i => $"x{i}"));
+        var file = Render(Quote([.. Enumerable.Range(0, 60).Select(i => Line(vat: i * 0.25m))]) with { CustomerAddress = many, Company = Company with { Address = many } });
+
+        var pieces = PdfText.Pieces(file);
+        Assert.Equal(200, pieces.Count(piece => piece.Text.StartsWith('x')));
+        Assert.Contains("KDV %14,75", PdfText.All(file), StringComparison.Ordinal);
+        // Below the text stands the footer alone: "TK-000001 / R2" and "Sayfa 1 / 4".
+        Assert.All(pieces.Where(piece => piece.Y < 48), piece => Assert.True(piece.Text is "TK-" or "000001" or "/" or "R2" or "Sayfa" || int.TryParse(piece.Text, out _), piece.Text));
+    }
+
+    /// <summary>No text of the table of lines reaches over the line to its right.</summary>
+    private static void AssertInColumns(byte[] file)
+    {
+        using var measure = XGraphics.CreateMeasureContext(new XSize(1000, 1000), XGraphicsUnit.Point, XPageDirection.Downwards);
+        var borders = PdfText.Borders(file).ToLookup(border => border.Page);
+        var inside = 0;
+        foreach (var piece in PdfText.Pieces(file).Where(piece => Math.Abs(piece.Size - 7) < 0.01))
+        {
+            var right = borders[piece.Page].Where(border => border.X > piece.X && border.Bottom < piece.Y && border.Top > piece.Y).Select(border => border.X).DefaultIfEmpty().Min();
+            var end = piece.X + measure.MeasureString(piece.Text, new XFont(QuotePdfFonts.Family, 7, piece.Bold ? XFontStyleEx.Bold : XFontStyleEx.Regular)).Width;
+            Assert.True(end <= right, $"{piece.Text} ends at {end:0.0}, its column at {right:0.0}");
+            inside++;
+        }
+
+        Assert.True(inside > 10, $"{inside} texts");
+    }
+
     /// <summary>The longest texts, without one place to break, stay in their columns; letters the font lacks stop nothing.</summary>
     [Fact]
     public void The_longest_and_strangest_texts_are_printed()
@@ -146,10 +214,13 @@ public sealed class QuotePdfTests
             false, new string('W', QuoteLimits.Code), new string('M', QuoteLimits.Description), new string('G', QuoteLimits.Name), QuoteMath.MaxQuantity, new string('B', QuoteLimits.Name),
             QuoteMath.MaxPrice, 0, 9_999_999.9999m, "TRY", 99.99m, new string('T', QuoteLimits.DeliveryNote));
         var long2000 = string.Join('\n', Enumerable.Repeat("a", QuoteLimits.Notes / 2));
-        var text = PdfText.All(Render(Quote(all, all with { IsAlternative = true }, Line("😀 中文 العربية \u0001\t\r\n son")) with
+        var file = Render(Quote(all, all with { IsAlternative = true }, Line("😀 中文 العربية \u0001\t\r\n son")) with
         {
             ShowDiscount = true, Subject = new string('K', QuoteLimits.Subject), Notes = long2000, GeneralTerms = new string('ş', QuoteLimits.Notes), CustomerAddress = new string('A', 500),
-        }));
+        });
+        var text = PdfText.All(file);
+
+        AssertInColumns(file);
 
         Assert.Equal(QuoteLimits.Description * 2, text.Split(' ').Where(piece => piece.All(c => c == 'M')).Sum(piece => piece.Length));
         Assert.Contains("son", text, StringComparison.Ordinal);
@@ -158,8 +229,9 @@ public sealed class QuotePdfTests
 
     public static TheoryData<string, bool> Logos => new()
     {
-        { "whole", true }, { "sixteen bits", false }, { "cut", false }, { "header only", false }, { "bytes changed", false }, { "too much inside", false }, { "nothing", false },
+        { "whole", true }, { "sixteen bits", true }, { "cut", false }, { "header only", false }, { "bytes changed", false }, { "too much inside", false }, { "nothing", false },
         { "jpeg without an end", false },
+        { "large", true }, { "large, cut", false }, { "large, bytes changed", false }, { "larger than a logo", false },
     };
 
     /// <summary>Saving a logo proves its header alone (ADR 0033): one that cannot be drawn is left out and the quote is made.</summary>
@@ -176,6 +248,10 @@ public sealed class QuotePdfTests
             "header only" => png[..33],
             "bytes changed" => [.. png.Select((b, i) => i is > 50 and < 60 ? (byte)(b ^ 0x5A) : b)],
             "too much inside" => Png(60, 20, 8, 50_000_000),
+            "large" => Png(1400, 20, 8, 1400 * 20 * 3),
+            "large, cut" => Png(1400, 20, 8, 1400 * 20),
+            "large, bytes changed" => [.. Png(1400, 20, 8, 1400 * 20 * 3).Select((b, i) => i is > 50 and < 60 ? (byte)(b ^ 0x5A) : b)],
+            "larger than a logo" => Png(30_000, 20, 8, 100),
             "jpeg without an end" => [0xFF, 0xD8, 0xFF, 0xC0, 0, 11, 8, 0, 20, 0, 60, 1, 1, 0x11, 0, 0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 0x3F, 0, 1, 2, 3],
             _ => [],
         };
@@ -186,10 +262,47 @@ public sealed class QuotePdfTests
         Assert.Contains("Örnek Rulman", PdfText.All(file), StringComparison.Ordinal);
     }
 
+    /// <summary>The library puts the pixels into the file nearly unpacked; a picture of 3000 pixels a side made 26 MB of it.</summary>
+    [Fact]
+    public void A_large_logo_makes_no_large_file()
+    {
+        var png = PngTests.Png(3000, 3000, 2, 8, (x, y) => ((byte)((x * 7 / 10) + (y * 27 / 10)), (byte)((x * 14 / 10) + (y * 18 / 10)), (byte)((x * 21 / 10) + (y * 9 / 10)), 255));
+
+        var file = Render(Quote(Line()) with { Company = Company with { Logo = new(png, "image/png", "hash") } });
+
+        Assert.Equal((429, 429), Assert.Single(PdfText.PictureSizes(file)));
+        Assert.True(file.Length < 800_000, $"{file.Length} bytes");
+    }
+
+    [Fact]
+    public async Task A_logo_is_made_ready_once_until_there_is_another()
+    {
+        var pdf = new QuotePdf();
+        async Task<int> PicturesAsync(byte[] content, string hash) => PdfText.Pictures(
+            await pdf.RenderAsync(Quote(Line()) with { Company = Company with { Logo = new(content, "image/png", hash) } }, TestContext.Current.CancellationToken));
+        var large = Png(1400, 20, 8, 1400 * 20 * 3);
+
+        Assert.Equal(1, await PicturesAsync(large, "first"));
+        // The same hash is the same logo: its bytes are not read again. Another hash is another one.
+        Assert.Equal(1, await PicturesAsync(large[..^40], "first"));
+        Assert.Equal(0, await PicturesAsync(large[..^40], "second"));
+        Assert.Equal(1, await PicturesAsync(large, "third"));
+    }
+
+    [Fact]
+    public async Task Who_gives_up_leaves_the_queue()
+    {
+        using var given = new CancellationTokenSource();
+        await given.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new QuotePdf().RenderAsync(Quote(Line()), given.Token));
+        Assert.NotEmpty(await RenderAsync(Quote(Line())));
+    }
+
     [Fact]
     public async Task Many_are_made_at_once()
     {
-        var files = await Task.WhenAll(Enumerable.Range(1, 16).Select(i => Task.Run(() => Render(Quote(Line($"Satır-{i}."))), TestContext.Current.CancellationToken)));
+        var files = await Task.WhenAll(Enumerable.Range(1, 16).Select(i => Task.Run(() => RenderAsync(Quote(Line($"Satır-{i}."))), TestContext.Current.CancellationToken)));
 
         Assert.All(files.Select((file, i) => (file, i)), made => Assert.Contains($"Satır-{made.i + 1}.", PdfText.All(made.file), StringComparison.Ordinal));
     }
@@ -207,30 +320,6 @@ public sealed class QuotePdfTests
             zip.Write(new byte[bytes + height]);
         }
 
-        return [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, .. Chunk("IHDR", header), .. Chunk("IDAT", packed.ToArray()), .. Chunk("IEND", [])];
-    }
-
-    private static byte[] Chunk(string kind, byte[] data)
-    {
-        byte[] named = [.. Encoding.ASCII.GetBytes(kind), .. data];
-        var (length, check) = (new byte[4], new byte[4]);
-        BinaryPrimitives.WriteInt32BigEndian(length, data.Length);
-        BinaryPrimitives.WriteUInt32BigEndian(check, Crc(named));
-        return [.. length, .. named, .. check];
-    }
-
-    private static uint Crc(byte[] bytes)
-    {
-        var crc = uint.MaxValue;
-        foreach (var b in bytes)
-        {
-            crc ^= b;
-            for (var bit = 0; bit < 8; bit++)
-            {
-                crc = (crc & 1) == 0 ? crc >> 1 : (crc >> 1) ^ 0xEDB88320;
-            }
-        }
-
-        return ~crc;
+        return [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, .. PngTests.Chunk("IHDR", header), .. PngTests.Chunk("IDAT", packed.ToArray()), .. PngTests.Chunk("IEND", [])];
     }
 }

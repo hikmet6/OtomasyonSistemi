@@ -63,6 +63,22 @@ public sealed class PdfPackageTests
         Assert.Equal(sha256, Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(
             Path.Combine(SolutionLayout.RepoRoot, "src", "Modules", "Crm", Module, "Quotes", "Pdf", "Fonts", file)))));
 
+    /// <summary>Both licences ask that their text goes along with every copy, so the published files carry it.</summary>
+    [Fact]
+    public void The_notices_of_the_library_and_the_font_are_published()
+    {
+        static string Text(params string[] path) => File.ReadAllText(Path.Combine([SolutionLayout.RepoRoot, .. path])).ReplaceLineEndings("\n");
+        var notices = Text("THIRD-PARTY-NOTICES.txt");
+
+        Assert.Contains("PDFsharp " + Version, notices, StringComparison.Ordinal);
+        Assert.Contains("empira Software GmbH", notices, StringComparison.Ordinal);
+        Assert.Contains("The above copyright notice and this permission notice shall be included", notices, StringComparison.Ordinal);
+        Assert.Contains(Text("src", "Modules", "Crm", Module, "Quotes", "Pdf", "Fonts", "OFL.txt"), notices, StringComparison.Ordinal);
+        var published = XDocument.Load(Path.Combine(SolutionLayout.RepoRoot, "src", "Host", "Otomasyon.Api", "Otomasyon.Api.csproj")).Descendants()
+            .Single(item => ((string?)item.Attribute("Include"))?.EndsWith("THIRD-PARTY-NOTICES.txt", StringComparison.Ordinal) == true);
+        Assert.Equal("PreserveNewest", (string?)published.Attribute("CopyToPublishDirectory"));
+    }
+
     private static bool IsPdfPackage(string package) =>
         package.Contains("PDFsharp", StringComparison.OrdinalIgnoreCase) || package.Contains("MigraDoc", StringComparison.OrdinalIgnoreCase);
 }

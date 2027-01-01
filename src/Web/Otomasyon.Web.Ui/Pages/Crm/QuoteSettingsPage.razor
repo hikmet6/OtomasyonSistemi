@@ -33,17 +33,17 @@ else
                 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">Her teklifte ayrıca değiştirilebilir.</MudText>
                 <MudGrid Spacing="3">
                     <MudItem xs="6">
-                        <NumberBox @bind-Value="form.ValidityDays" Label="Geçerlilik (gün)" Min="0" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                        <NumberBox Disabled="closed" @bind-Value="form.ValidityDays" Label="Geçerlilik (gün)" Min="0" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                                    Error="@(DaysError is not null)" ErrorText="@DaysError" Validation="@FieldMessage.Keep(() => DaysError)" />
                     </MudItem>
                     <MudItem xs="6">
-                        <NumberBox @bind-Value="form.VatRate" Label="KDV %" DotIsDecimal="true" Min="0" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                        <NumberBox Disabled="closed" @bind-Value="form.VatRate" Label="KDV %" DotIsDecimal="true" Min="0" HideSpinButtons="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                                    Error="@(VatError is not null)" ErrorText="@VatError" Validation="@FieldMessage.Keep(() => VatError)" />
                     </MudItem>
                 </MudGrid>
-                <MudTextField @bind-Value="form.PaymentTerms" Label="Ödeme koşulu" Lines="2" Sizing="InputSizing.Auto" Immediate="true" MaxLength="QuoteLimits.Terms"
+                <MudTextField Disabled="closed" @bind-Value="form.PaymentTerms" Label="Ödeme koşulu" Lines="2" Sizing="InputSizing.Auto" Immediate="true" MaxLength="QuoteLimits.Terms"
                               Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
-                <MudTextField @bind-Value="form.DeliveryTerms" Label="Teslim koşulu" Lines="2" Sizing="InputSizing.Auto" Immediate="true" MaxLength="QuoteLimits.Terms"
+                <MudTextField Disabled="closed" @bind-Value="form.DeliveryTerms" Label="Teslim koşulu" Lines="2" Sizing="InputSizing.Auto" Immediate="true" MaxLength="QuoteLimits.Terms"
                               Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
             </MudPaper>
         </MudItem>
@@ -51,9 +51,9 @@ else
             <MudPaper Outlined="true" Class="pa-4">
                 <MudText Typo="Typo.h6">PDF'in sonu</MudText>
                 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">Her teklifin PDF'inde toplamların altına basılır; boş bırakılan basılmaz.</MudText>
-                <MudTextField @bind-Value="form.GeneralTerms" Label="Genel koşullar" Lines="4" MaxLines="12" Sizing="InputSizing.Auto" Immediate="true" MaxLength="QuoteLimits.Notes"
+                <MudTextField Disabled="closed" @bind-Value="form.GeneralTerms" Label="Genel koşullar" Lines="4" MaxLines="12" Sizing="InputSizing.Auto" Immediate="true" MaxLength="QuoteLimits.Notes"
                               Variant="Variant.Outlined" Margin="Margin.Dense" />
-                <MudTextField @bind-Value="form.BankDetails" Label="Banka bilgileri" HelperText="Banka, şube, hesap adı ve IBAN; her hesap kendi satırında." Lines="3" MaxLines="12"
+                <MudTextField Disabled="closed" @bind-Value="form.BankDetails" Label="Banka bilgileri" HelperText="Banka, şube, hesap adı ve IBAN; her hesap kendi satırında." Lines="3" MaxLines="12"
                               Sizing="InputSizing.Auto" Immediate="true" MaxLength="QuoteLimits.Notes" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
                 <AuthorizeView Context="auth">
                     <MudText Typo="Typo.body2" Class="mt-3">
@@ -75,7 +75,16 @@ else
 
     @if (OperationTexts.OtherErrors(failure, ["validityDays", "vatRate"]) is { Count: > 0 } others)
     {
-        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3" role="alert">@string.Join(" ", others)</MudAlert>
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3" role="alert">
+            @string.Join(" ", others)
+            @if (notSaved)
+            {
+                <div>
+                    <MudButton Variant="Variant.Text" Color="Color.Inherit" Size="Size.Small" Disabled="busy" OnClick="ReadAgainAsync">Güncel ayarları getir</MudButton>
+                    Yazdıklarınızın yerine geçer; gerekirse önce kopyalayın.
+                </div>
+            }
+        </MudAlert>
     }
     <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Spacing="2" Class="mt-3">
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
@@ -94,6 +103,12 @@ else
     private string? readError;
     private bool tried;
     private bool busy;
+
+    /// <summary>An answer is on its way that takes the place of what is typed, so the boxes are closed.</summary>
+    private bool closed;
+
+    /// <summary>The refusal shown is that of a save, perhaps because someone else saved first.</summary>
+    private bool notSaved;
 
     private bool Unsaved => saved is not null && !form.SaysTheSameAs(QuoteSettingsForm.Of(saved));
 
@@ -117,6 +132,22 @@ else
         }
     }
 
+    /// <summary>The settings as they stand now; what was typed stays when they cannot be read.</summary>
+    private async Task ReadAgainAsync()
+    {
+        (busy, closed) = (true, true);
+        var read = await Client.GetQuoteSettingsAsync();
+        (busy, closed) = (false, false);
+        if (read.Value is { } settings)
+        {
+            Take(settings);
+        }
+        else
+        {
+            failure = read;
+        }
+    }
+
     private void Take(QuoteSettingsInfo settings) => (saved, form, failure, tried) = (settings, QuoteSettingsForm.Of(settings), null, false);
 
     private async Task SaveAsync()
@@ -126,9 +157,9 @@ else
             return;
         }
 
-        busy = true;
+        (busy, closed) = (true, true);
         var result = await Client.SaveQuoteSettingsAsync(form.Request(saved.RowVersion));
-        busy = false;
+        (busy, closed) = (false, false);
         if (result.Value is { } settings)
         {
             Take(settings);
@@ -136,7 +167,7 @@ else
         }
         else
         {
-            failure = result;
+            (failure, notSaved) = (result, true);
         }
     }
 
@@ -166,7 +197,7 @@ else
 
     private bool Sendable()
     {
-        (failure, tried) = (null, true);
+        (failure, notSaved, tried) = (null, false, true);
         return form.DaysError is null && form.VatError is null;
     }
 
