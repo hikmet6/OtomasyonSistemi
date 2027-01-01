@@ -14,13 +14,13 @@ Blocked by: 05
 
 - [ ] "İndir" kaydetme penceresini açar ve dosyayı doğru adla yazar.
 - [ ] "PDF aç" dosyayı uygulama içinde gösterir; dış tarayıcı açılmaz.
-- [ ] Logo üst çubukta ve A4 kâğıtlarda görünür.
+- [x] Logo üst çubukta ve A4 kâğıtlarda görünür.
 - [ ] Uygulama stok verisini kendiliğinden diske yazmaz; yalnız kullanıcının kaydettiği dosya kalır.
 - [ ] PDF bellekten gösterilir ve basılır, diskte dosya oluşmaz; olmuyorsa rapor nedenini söyler.
-- [ ] Her kâğıt sayfası bir sekmeden olağan yazdırma penceresini açar.
-- [ ] Kâğıt web'dekiyle aynıdır (0,5 mm).
-- [ ] Her basışta A4'ü yeniden ayarlamak gerekmez.
-- [ ] Pencere açıkken sekme ya da kullanıcı değiştirmek, oturumun bitmesi, sekmeyi kapatmak ve programı kapatmak çalışır; kilitli bir çalışma alanından hiçbir şey görünür kalmaz.
+- [x] Her kâğıt sayfası bir sekmeden olağan yazdırma penceresini açar.
+- [x] Kâğıt web'dekiyle aynıdır (0,5 mm).
+- [x] Her basışta A4'ü yeniden ayarlamak gerekmez.
+- [x] Pencere açıkken sekme ya da kullanıcı değiştirmek, oturumun bitmesi, sekmeyi kapatmak ve programı kapatmak çalışır; kilitli bir çalışma alanından hiçbir şey görünür kalmaz.
 - [ ] PDF sekmesinde "Yazdır" olağan yazdırma penceresini açar, "Kaydet" dosyayı kaydeder.
 
 ## Notlar
