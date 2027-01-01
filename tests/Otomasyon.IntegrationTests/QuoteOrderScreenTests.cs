@@ -335,6 +335,43 @@ public sealed class QuoteOrderScreenTests
         Assert.DoesNotContain(InDoubt, html, StringComparison.Ordinal);
     }
 
+    /// <summary>A sign-in page in the place of the quote (guest Wi-Fi) breaks the read: the page works again all the same, and still warns.</summary>
+    [Fact]
+    public async Task A_read_that_breaks_does_not_leave_the_page_busy()
+    {
+        await using var desk = new Desk(Rights);
+        desk.LoseAfterMaking();
+        await desk.OpenAsync();
+        await desk.Screen.TypeAsync("Miktar (Adet)", "4");
+        await desk.Screen.ClickAsync(Send);
+        desk.Garbled = true;
+        await desk.LeaveAsync();
+        Assert.Contains(InDoubt, await desk.HtmlAsync(), StringComparison.Ordinal);
+
+        (desk.Garbled, desk.Unreadable) = (false, false);
+        await desk.SignalAsync(html => html.Contains(NewsOfPage, StringComparison.Ordinal));
+    }
+
+    /// <summary>Once the quote has moved on, the lost try cannot come any more: later orders are not laid to it.</summary>
+    [Fact]
+    public async Task An_order_after_the_lost_one_was_found_is_not_named_with_it()
+    {
+        await using var desk = new Desk(Rights);
+        desk.LoseAfterMaking();
+        await desk.OpenAsync();
+        await desk.Screen.TypeAsync("Miktar (Adet)", "4");
+        await desk.Screen.ClickAsync(Send);
+        desk.Unreadable = false;
+        await desk.LeaveAsync();
+        Assert.Contains(NewsOfPage, await desk.HtmlAsync(), StringComparison.Ordinal);
+
+        desk.Make(desk.Sent[0] with { Lines = [desk.Sent[0].Lines![0] with { Quantity = 1m }] });
+        await desk.SignalAsync(html => html.Contains("MS-000002", StringComparison.Ordinal));
+        var html = await desk.HtmlAsync();
+        Assert.Contains(NewsOfPage, html, StringComparison.Ordinal);
+        Assert.DoesNotContain("MS-000002 siparişi açıldı", html, StringComparison.Ordinal);
+    }
+
     /// <summary>The try may still be on its way when the page reads: an order that comes later is named as well, also when it was cut before.</summary>
     [Theory]
     [InlineData(false)]
@@ -863,6 +900,9 @@ public sealed class QuoteOrderScreenTests
         /// <summary>The quote cannot be read.</summary>
         public bool Unreadable { get; set; }
 
+        /// <summary>What comes in the place of the quote is no answer of the server.</summary>
+        public bool Garbled { get; set; }
+
         /// <summary>The quote is read once this is done.</summary>
         public TaskCompletionSource? Reading { get; set; }
 
@@ -941,7 +981,7 @@ public sealed class QuoteOrderScreenTests
             {
                 case nameof(ICrmClient.GetQuoteAsync):
                     await (Reading?.Task ?? Task.CompletedTask);
-                    return Unreadable ? Lost() : ApiResult<QuoteDetail>.Success(Stored);
+                    return Garbled ? throw new System.Text.Json.JsonException() : Unreadable ? Lost() : ApiResult<QuoteDetail>.Success(Stored);
                 case nameof(ICrmClient.GetQuoteRevisionAsync):
                     return ApiResult<QuoteRevisionInfo>.Success(Old!);
                 case nameof(ICrmClient.GetQuotePdfAsync):

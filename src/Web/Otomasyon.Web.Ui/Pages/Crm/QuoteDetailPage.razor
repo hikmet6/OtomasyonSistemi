@@ -249,10 +249,13 @@
     private bool busy;
 
     /// <summary>
-    /// The quote as the order window knew it when the answer of an order was lost. What came to it since is named until an order is answered
-    /// or the page is left; the try may still be on its way when the window is closed.
+    /// The quote as the order window knew it when the answer of an order was lost; the try may still be on its way when the window is closed.
+    /// Null again once the quote has moved on: the server then refuses that try should it still come.
     /// </summary>
     private QuoteDetail? doubt;
+
+    /// <summary>The orders that had come when the doubt ended, the lost one among them if it was made: named until an order is answered or the page is left.</summary>
+    private IReadOnlyList<QuoteOrderInfo> found = [];
 
     /// <summary>The quote was not read since the window was left in doubt.</summary>
     private bool unread;
@@ -278,7 +281,7 @@
     {
         if (asked != Id)
         {
-            (asked, detail, error, viewing, old, oldNotRead, said, busy, doubt, unread) = (Id, null, null, null, null, null, null, false, null, false);
+            (asked, detail, error, viewing, old, oldNotRead, said, busy, doubt, found, unread) = (Id, null, null, null, null, null, null, false, null, [], false);
             oldReads.Start();
             await LoadAsync();
         }
@@ -309,20 +312,17 @@
         }
 
         detail = quote;
-        if (doubt is not null && quote is { PendingOrder: null } && quote.RowVersion.AsSpan().SequenceCompareTo(doubt.RowVersion) > 0
-            && QuoteOrderForm.NewOrders(doubt, quote).Count == 0)
+        if (doubt is not null && quote is { PendingOrder: null } && quote.RowVersion.AsSpan().SequenceCompareTo(doubt.RowVersion) > 0)
         {
-            // The quote moved on without it, so the server refuses the lost try should it still come.
-            doubt = null;
+            (found, doubt) = (QuoteOrderForm.NewOrders(doubt, quote), null);
         }
     }
 
     /// <summary>What is to be said of an order whose answer was lost; null when there is none, or the quote was read and has none so far.</summary>
     private string? DoubtOf(QuoteDetail quote) =>
-        doubt is null ? null
-        : QuoteOrderForm.NewOrders(doubt, quote) is { Count: > 0 } news
+        (doubt is null ? found : QuoteOrderForm.NewOrders(doubt, quote)) is { Count: > 0 } news
             ? $"Yanıtı gelmeyen sipariş denemenizden sonra {QuoteOrderForm.Opened(news)}. Aynı malı yeniden sipariş etmeyin."
-        : unread ? "Son sipariş denemenizin yanıtı gelmedi; sipariş açılmış olabilir. Yeniden sipariş vermeden önce Siparişler listesine bakın."
+        : doubt is not null && unread ? "Son sipariş denemenizin yanıtı gelmedi; sipariş açılmış olabilir. Yeniden sipariş vermeden önce Siparişler listesine bakın."
         : null;
 
     private bool Left(Guid quote) => disposed || quote != Id;
@@ -524,7 +524,7 @@
             {
                 [nameof(QuoteOrderDialog.Quote)] = quote,
                 [nameof(QuoteOrderDialog.Sending)] = () => { write = answers.Ask(); },
-                [nameof(QuoteOrderDialog.InDoubt)] = (QuoteDetail known) => { doubt = Left(id) ? doubt : known; },
+                [nameof(QuoteOrderDialog.InDoubt)] = (QuoteDetail known) => { (doubt, found) = Left(id) ? (doubt, found) : (known, []); },
             },
             new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
         var answer = await dialog.Result;
@@ -538,16 +538,24 @@
             // In doubt nothing of the page is pressed before it has read what became of the order.
             (unread, busy) = (doubt is not null, doubt is not null);
             StateHasChanged();
-            await LoadAsync(quiet: true);
-            if (!Left(id))
+            try
             {
-                busy = false;
+                await LoadAsync(quiet: true);
+            }
+            finally
+            {
+                // Also when the read breaks: nothing would draw the page again after that.
+                if (!Left(id))
+                {
+                    busy = false;
+                    StateHasChanged();
+                }
             }
 
             return;
         }
 
-        (doubt, unread) = (null, false);
+        (doubt, found, unread) = (null, [], false);
         Snackbar.Add(ordered.OrderCode is { } code ? $"{code} siparişi açıldı." : "Sipariş açıldı.", Severity.Success);
         await ShowWrittenAsync(write, ordered.Quote);
         if (!Left(id))
