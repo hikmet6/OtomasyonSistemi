@@ -68,6 +68,24 @@ public sealed partial class LogUnderLoadTests : IDisposable
         Assert.InRange(written, 10_000, Said - 1);
     }
 
+    /// <summary>On a busy computer the thread of the log may have to wait for its first turn until more is said than it keeps.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_is_said_before_the_log_has_its_first_turn_is_written_or_counted(bool isSecondDay)
+    {
+        string[] before = isSecondDay ? [$"{DateTime.Now.AddDays(-1):yyyy-MM-dd}.log"] : [];
+        Array.ForEach(before, name => File.WriteAllText(temp.Of(name), "dün\r\n"));
+        using var program = new ChildProgram(LogProgram.Says_more_than_the_log_keeps_before_that_has_a_turn, temp.Path);
+        await program.EndAsync();
+
+        var files = temp.Files();
+        Assert.Equal([.. before, $"{DateTime.Now:yyyy-MM-dd}.log"], files);
+        var (written, missing) = Count(LogReader.Lines(temp.Of(files[^1])));
+        Assert.Equal(20_000, written + missing);
+        Assert.NotEqual(0, missing);
+    }
+
     [Fact]
     public void Where_there_is_no_folder_to_be_had_the_program_goes_on()
     {

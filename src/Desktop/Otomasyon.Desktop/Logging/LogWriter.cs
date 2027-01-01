@@ -46,6 +46,7 @@ internal sealed class LogWriter : IDisposable
     {
         files = new LogFolder(folder);
         this.clock = clock;
+        day = DateOnly.FromDateTime(clock.GetLocalNow().DateTime); // From the start: what is written first may be a count of missing entries.
         countIsDue = clock.CreateTimer(_ => Offer(new TaskCompletionSource()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         thread = new Thread(Run) { IsBackground = true, Name = "Log" };
         thread.Start();

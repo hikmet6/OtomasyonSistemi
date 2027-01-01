@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Desktop.Logging;
@@ -33,6 +34,16 @@ internal static class LogProgram
         Thread.Sleep(500);
         ChildProgram.Say("hazir");
         ChildProgram.StayUntilKilled();
+    }
+
+    /// <summary>On one core, and with more right to it than the thread of the log: that one has its first turn when everything is said.</summary>
+    public static void Says_more_than_the_log_keeps_before_that_has_a_turn()
+    {
+        using var self = Process.GetCurrentProcess();
+        self.ProcessorAffinity = 1;
+        Thread.CurrentThread.Priority = ThreadPriority.Highest;
+        using var log = new LogFileProvider(ChildProgram.Folder);
+        Say(log, 20_000);
     }
 
     /// <summary>As the updater ends the program: without a Dispose anywhere.</summary>
