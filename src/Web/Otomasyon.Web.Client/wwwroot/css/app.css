@@ -1421,6 +1421,11 @@ code {
     text-align: right;
 }
 
+/* Text breaks anywhere, so a column of one short word would be made narrower than the word. */
+.quote-list-subject.mud-table-cell {
+    min-width: 130px;
+}
+
 /* The company card: the counts of its quotes, as many beside each other as fit. */
 .quote-counts {
     display: flex;
