@@ -3,7 +3,7 @@
 
     <!-- The only place of a colour in the windows. Which may stand on which is checked by ColoursTests and StatesTests. -->
 
-    <!-- Ours. The pages in the tabs have the same ones in css/desktop.css. -->
+    <!-- Ours. The pages in the tabs have the same ones in css/desktop.css and Pages/DesktopTheme.cs; SameColoursTests holds them together. -->
     <SolidColorBrush x:Key="NavyBrush" Color="#17324D" />
     <SolidColorBrush x:Key="LighterNavyBrush" Color="#21456A" />
     <SolidColorBrush x:Key="AccentBrush" Color="#1F6FB2" />
