@@ -18,7 +18,8 @@ namespace Otomasyon.Web.Ui.Crm;
 /// the very percent of the net price that leads replaces nothing.</item>
 /// <item>A number nobody can use stays in its box with its message and is no new price, nor is an emptied list price: what was meant
 /// waits behind it and comes back with the next right number. A percent typed without a list price comes with that one.</item>
-/// <item>An emptied net price is no price by hand: the percent leads, and the net price comes back with the next number.</item>
+/// <item>An emptied net price is no price by hand: the percent leads, and the net price comes back with the next number. One that was typed
+/// without a list price only covered the percent that was meant before: that one comes back, with its source.</item>
 /// <item>"uygula" replaces the percent of a card that is not by hand, also behind an empty or wrong box, so that no percent of an earlier
 /// customer's rule comes back. Choosing another customer changes nothing by itself.</item>
 /// <item>Another unit carries the one that leads over exactly, always from the unit it was given in: there and back is the same price.</item>
@@ -50,6 +51,9 @@ public class QuoteOfferModel
 
     /// <summary>Where the percent comes from. By hand, no filling in touches the prices any more.</summary>
     private (DiscountSource Source, string? Text) origin;
+
+    /// <summary>The percent that was meant, and where it came from, when a net price was typed without a list price; of use while that one stands alone.</summary>
+    private (decimal? Percent, (DiscountSource Source, string? Text) Origin) covered;
 
     /// <summary>The discount that comes with the price of the card once there is a unit.</summary>
     private QuoteCardDiscount? waiting;
@@ -119,6 +123,9 @@ public class QuoteOfferModel
     /// <summary>The discount of the customer stands ready and comes with the list price, which is missing.</summary>
     public bool DiscountWaits => ListPrice is null && !IsByHand && origin.Source != DiscountSource.None;
 
+    /// <summary>The net price leads and there is no list price it was typed beside.</summary>
+    private bool NetStandsAlone => netLeads && list is null;
+
     /// <summary>A list price stands in its box that a net price can be worked out from.</summary>
     private bool HasList => listBox is null && list is { } meant && IsPrice(meant.Now);
 
@@ -160,8 +167,9 @@ public class QuoteOfferModel
             {
                 FollowPercent();
             }
-            else if (!same)
+            else
             {
+                // Also for the same list price: in another unit than before, the two rounded prices may have another percent.
                 (percent, origin) = (PercentOfNet(), (DiscountSource.Manual, null));
             }
 
@@ -210,8 +218,7 @@ public class QuoteOfferModel
 
         if (price is not { } typed)
         {
-            // Of a net price that stood alone nothing is left that somebody wrote.
-            origin = netLeads && list is null ? default : origin;
+            (percent, origin) = NetStandsAlone ? covered : (percent, origin);
             (net, netBox, netLeads) = (null, null, false);
         }
         else if (!IsPrice(typed))
@@ -221,6 +228,9 @@ public class QuoteOfferModel
         else
         {
             PriceTyped();
+            covered = percentBox is { } waits && QuoteMath.IsPercent(waits) ? (waits, (DiscountSource.Manual, null))
+                : NetStandsAlone ? covered
+                : (percent, origin);
             (net, netBox, percentBox, netLeads, awaitsUnit, origin) = (Given(typed), null, null, true, false, (DiscountSource.Manual, null));
             list = listBox is null ? list : null;
             percent = HasList ? PercentOfNet() : null;
@@ -250,7 +260,7 @@ public class QuoteOfferModel
         Know(card);
         Untie();
         (ProductId, Code, Description, BrandName) = (card.Id, card.Code, card.Description, card.BrandName);
-        (awaitsUnit, waiting, percentBox) = (UnitId is null && card.ListPrice is not null, discount, null);
+        (awaitsUnit, waiting, percentBox, covered) = (UnitId is null && card.ListPrice is not null, discount, null, default);
         if (!TakeCardPrice() && !netLeads)
         {
             origin = default;
@@ -259,13 +269,18 @@ public class QuoteOfferModel
 
     /// <summary>
     /// "Müşteri iskontosunu uygula": gives the line of a card the discount of the customer in the place of the one it has; null takes
-    /// that away. One by hand stays. Without a list price, or with a wrong one, it comes with the price typed next. True when a number
-    /// of the line changed.
+    /// that away. One by hand stays; when it is a net price that covers the discount of a rule, the new one is covered in its place. Without
+    /// a list price, or with a wrong one, it comes with the price typed next. True when a number of the line changed.
     /// </summary>
     public bool Apply(QuoteCardDiscount? discount)
     {
         if (ProductId is null || origin.Source == DiscountSource.Manual)
         {
+            if (ProductId is not null && covered.Origin.Source != DiscountSource.Manual)
+            {
+                covered = Filled(discount);
+            }
+
             return false;
         }
 
@@ -412,8 +427,10 @@ public class QuoteOfferModel
     }
 
     /// <summary>Nobody typed this percent: the line is not one by hand.</summary>
-    private void FillIn(QuoteCardDiscount? discount) =>
-        (percent, netLeads, origin) = (OperationTexts.Plain(discount?.Percent), false, (discount?.Source ?? DiscountSource.None, discount?.SourceText));
+    private void FillIn(QuoteCardDiscount? discount) => ((percent, origin), netLeads) = (Filled(discount), false);
+
+    private static (decimal? Percent, (DiscountSource Source, string? Text) Origin) Filled(QuoteCardDiscount? discount) =>
+        (OperationTexts.Plain(discount?.Percent), (discount?.Source ?? DiscountSource.None, discount?.SourceText));
 
     /// <summary>The percent leads from now on, unless it is the very percent of the net price that leads: that one stands to the last digit.</summary>
     private void TypePercent(decimal? typed)

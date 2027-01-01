@@ -92,6 +92,9 @@ public sealed class QuotePriceSequenceTests
         private decimal nextRule = 8m;
         private decimal? rule;
 
+        /// <summary>Nobody replaced the discount of the customer, or its lack, by hand; a net price typed without a list price only covers it.</summary>
+        private bool ruleStands;
+
         /// <summary>The net price that was typed last, until the user replaces it, with its unit; null when that is not certain.</summary>
         private (decimal Price, Guid? Unit)? net;
 
@@ -105,35 +108,39 @@ public sealed class QuotePriceSequenceTests
         /// <summary>The last list price that was one; null when a net price was typed without it.</summary>
         private (decimal Price, Guid? Unit)? list;
 
-        /// <summary>The price of the card comes with the first unit.</summary>
+        /// <summary>The price of the card comes with the first unit, and its discount with that price unless "uygula" gave one before.</summary>
         private bool awaits;
+        private bool ruleComesWithUnit;
 
         public Run(string start)
         {
             (main, twin) = (Begin(start), Begin(start));
             trace.Add(start);
-            awaits = start == "first unit";
+            awaits = ruleComesWithUnit = start == "first unit";
             rule = start is "card" or "alternative" or "first unit" or "stored rule" ? 7.31m : null;
             net = start switch { "stored net" => (1m, Units[0].Id), "stored alone" => (75m, Units[0].Id), _ => null };
             percent = start is "stored percent" or "stored draft" ? 10m : null;
+            ruleStands = start is not ("stored net" or "stored percent" or "stored draft");
             list = Offer.ListPrice is { } price ? (price, Offer.UnitId) : null;
         }
 
         private QuoteOfferModel Offer => main.Offer;
 
+        private bool NetStandsAlone => net is not null && list is null;
+
         public void Step(Random random)
         {
             Detour(random);
-            switch (random.Next(10))
+            switch (random.Next(12))
             {
                 case 0 or 1:
-                    TypeList(Pick(random, Lists));
+                    TypeList(PickPrice(random, Lists));
                     break;
                 case 2 or 3:
                     TypePercent(Pick(random, Percents));
                     break;
                 case 4 or 5:
-                    TypeNet(Pick(random, Nets));
+                    TypeNet(PickPrice(random, Nets));
                     break;
                 case 6 or 7:
                     ChooseUnit(Pick(random, Units));
@@ -142,6 +149,24 @@ public sealed class QuotePriceSequenceTests
                     var (currency, before) = (Pick(random, QuoteMath.Currencies), Prices(Offer));
                     Both(currency, t => t.Offer.Currency = currency);
                     That(before == Prices(Offer), "another currency converts nothing");
+                    break;
+                case 9:
+                    // The box is emptied, and after another unit the very price that was meant is typed again.
+                    TypeList(null);
+                    Check();
+                    ChooseUnit(Pick(random, Units));
+                    Check();
+                    TypeList(list is { } meant ? Now(meant) : Pick(random, Lists));
+                    break;
+                case 10:
+                    // A net price is typed without a list price and taken back.
+                    TypeList(Pick(random, NoLists));
+                    Check();
+                    TypeNet(PickPrice(random, Nets));
+                    Check();
+                    TypeNet(null);
+                    Check();
+                    TypeList(PickPrice(random, Lists));
                     break;
                 default:
                     Apply(random.Next(4) == 0 ? null : nextRule += 0.01m);
@@ -152,6 +177,9 @@ public sealed class QuotePriceSequenceTests
         }
 
         private static T Pick<T>(Random random, IReadOnlyList<T> values) => values[random.Next(values.Count)];
+
+        /// <summary>One of <paramref name="values"/>, or any price up to 1000: only crooked numbers show what rounding does in another unit.</summary>
+        private static decimal? PickPrice(Random random, IReadOnlyList<decimal?> values) => random.Next(3) == 0 ? random.Next(1, 100_000) / 100m : Pick(random, values);
 
         private static (QuoteLineModel, QuoteOfferModel) Begin(string start)
         {
@@ -194,7 +222,11 @@ public sealed class QuotePriceSequenceTests
             var (before, others) = (Offer.ListPrice, (Offer.NetPrice, Offer.IsByHand));
             Both($"liste {typed}", t => t.Offer.SetListPrice(typed));
             That(Offer.ListPrice == typed, "the box says what was typed");
-            awaits &= typed is null;
+            if (typed is not null)
+            {
+                StopsWaiting();
+            }
+
             if (!IsPrice(typed))
             {
                 That(others == (Offer.NetPrice, Offer.IsByHand), "a list price that is none changes nothing else");
@@ -206,13 +238,15 @@ public sealed class QuotePriceSequenceTests
                 return;
             }
 
+            ruleStands &= !NetStandsAlone;
             // A net price typed without a list price, or above it, waited for this one. Otherwise another list price is a new net price.
             if (net is { } led && list is { } last && typed != Now(last) && Now(led) <= Now(last))
             {
                 net = null;
             }
 
-            list = (typed!.Value, Offer.UnitId);
+            // The very price that is meant is no other one: it is still worked out from the unit it was given in.
+            list = list is { } same && Now(same) == typed ? list : (typed!.Value, Offer.UnitId);
             TakePercentToCome();
         }
 
@@ -240,6 +274,7 @@ public sealed class QuotePriceSequenceTests
             if (Offer.ListPrice is not null && !(typed is null && net is { } led && (list is not { } last || Now(led) > Now(last))))
             {
                 PercentLeads(typed);
+                ruleStands &= !Offer.IsByHand;
             }
         }
 
@@ -256,8 +291,9 @@ public sealed class QuotePriceSequenceTests
             That(others.ListPrice == Offer.ListPrice, "a net price changes no list price");
             if (typed is not { } price)
             {
-                That(others == (Offer.ListPrice, Offer.DiscountPercent), "an emptied net price changes nothing else");
-                byHandBelow &= net is null || list is not null; // alone it was all that was by hand
+                // Beside a wrong list price the percent it covered is seen again at once.
+                That(others.DiscountPercent == Offer.DiscountPercent || (NetStandsAlone && others.DiscountPercent is null), "an emptied net price changes nothing else");
+                byHandBelow = NetStandsAlone ? !ruleStands : byHandBelow;
                 net = null;
             }
             else if (!IsPrice(price))
@@ -267,7 +303,9 @@ public sealed class QuotePriceSequenceTests
             else
             {
                 That(Offer.IsByHand && Offer.DiscountSource is DiscountSource.Manual or DiscountSource.None, "a typed net price is by hand");
-                (net, percent, percentToCome, awaits) = ((price, Offer.UnitId), null, null, false);
+                StopsWaiting();
+                ruleStands &= !hasList && percentToCome is null;
+                (net, percent, percentToCome) = ((price, Offer.UnitId), null, null);
                 list = hasList ? list : null;
             }
         }
@@ -279,7 +317,7 @@ public sealed class QuotePriceSequenceTests
             list = list is { Unit: null } other ? (other.Price, unit.Id) : list;
             if (awaits)
             {
-                (awaits, list) = (false, (Card.PriceFor(unit.Id)!.Value, unit.Id));
+                (awaits, ruleComesWithUnit, list) = (false, false, (Card.PriceFor(unit.Id)!.Value, unit.Id));
                 TakePercentToCome();
             }
         }
@@ -291,26 +329,40 @@ public sealed class QuotePriceSequenceTests
             if (Offer.ProductId is null || byHand)
             {
                 That(before == Prices(Offer), "what was written by hand stays");
+                if (Offer.ProductId is not null && NetStandsAlone && ruleStands)
+                {
+                    Replace();
+                }
+
                 return;
             }
 
-            if (rule is { } gone)
-            {
-                rulesBefore.Add(gone);
-            }
-
-            (rule, percent) = (given, null);
+            Replace();
+            (percent, ruleStands, ruleComesWithUnit) = (null, true, false);
             if (IsPrice(Offer.ListPrice))
             {
                 That((Offer.DiscountPercent, Offer.DiscountSourceText) == (given, given is { } now ? Rule(now).SourceText : null), "the discount of the customer now stands there");
             }
+
+            void Replace()
+            {
+                if (rule is { } gone)
+                {
+                    rulesBefore.Add(gone);
+                }
+
+                rule = given;
+            }
         }
+
+        /// <summary>A price was typed before the first unit: that of the card does not come any more, nor does the discount with it.</summary>
+        private void StopsWaiting() => (rule, awaits, ruleComesWithUnit) = (ruleComesWithUnit ? null : rule, false, false);
 
         private void TakePercentToCome()
         {
             if (percentToCome is { } waited)
             {
-                percentToCome = null;
+                (percentToCome, ruleStands) = (null, false);
                 PercentLeads(waited);
             }
         }
@@ -336,6 +388,16 @@ public sealed class QuotePriceSequenceTests
                 That(price == QuoteMath.Net(shown, said) || (Offer.IsByHand && percent is null && said == QuoteMath.Discount(shown, price)), "the prices agree");
                 That(percent is not { } typed || typed == said, "the percent typed last stands");
                 That(Offer.DiscountSourceText is not { } text || (said == rule && text == Rule(said).SourceText), "a rule gives its own percent");
+            }
+
+            if (Offer is { ListPrice: { } beside, NetPrice: { } shownNet } && IsPrice(beside) && IsPrice(shownNet) && shownNet <= beside && QuoteMath.IsPercent(Offer.DiscountPercent ?? 0m))
+            {
+                That(Offer.PriceProblem is null, "three right numbers can be saved");
+            }
+
+            if (ruleStands && net is null && Offer is { ListPrice: not null, PriceProblem: null })
+            {
+                That((Offer.DiscountPercent, Offer.DiscountSourceText) == (rule, rule is { } gets ? Rule(gets).SourceText : null), "the discount of the customer stands until somebody replaces it");
             }
 
             That(Offer.DiscountPercent is not { } old || !rulesBefore.Contains(old), "no percent of a customer before");

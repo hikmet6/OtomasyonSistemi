@@ -149,6 +149,73 @@ public sealed class QuoteLineDiscountTests
         Assert.Equal((200m, 5m, 190m, DiscountSource.Brand, "Marka: SKF"), Said(line));
     }
 
+    /// <summary>An emptied net price is no price by hand: what it covered comes with the next list price, the customer of now included.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(1.23456)]
+    public void A_net_price_typed_without_a_list_price_and_emptied_gives_the_discount_back(double? wrong)
+    {
+        var line = QuoteLineModel.Of(Card, "TRY", 20m, Skf);
+        TypeAndEmpty(apply: false);
+        line.SetListPrice(200m);
+        Assert.Equal((200m, 5m, 190m, DiscountSource.Brand, "Marka: SKF"), Said(line));
+
+        TypeAndEmpty(apply: true);
+        Assert.Equal((wrong is null, false), (line.DiscountWaits, line.IsByHand));
+        line.SetListPrice(100m);
+        Assert.Equal((100m, 10m, 90m, DiscountSource.General, "Genel iskonto"), Said(line));
+
+        line.SetDiscount(20m);
+        TypeAndEmpty(apply: true);
+        line.SetListPrice(200m);
+        Assert.Equal((200m, 20m, 160m, DiscountSource.Manual, null), Said(line));
+
+        line.SetListPrice((decimal?)wrong);
+        line.SetDiscount(8m); // it waits for its list price
+        line.SetNetPrice(75m);
+        line.SetNetPrice(null);
+        line.SetListPrice(100m);
+        Assert.Equal((100m, 8m, 92m, DiscountSource.Manual, null), Said(line));
+
+        void TypeAndEmpty(bool apply)
+        {
+            line.SetListPrice((decimal?)wrong);
+            line.SetNetPrice(75m);
+            line.SetNetPrice(80m);
+            Assert.False(apply && line.Apply(General));
+            line.SetNetPrice(null);
+        }
+    }
+
+    /// <summary>What a net price covered belonged to the card before.</summary>
+    [Fact]
+    public void Another_card_under_a_net_price_does_not_inherit_the_discount()
+    {
+        var line = QuoteLineModel.Of(Card, "TRY", 20m, Skf);
+        line.SetListPrice(null);
+        line.SetNetPrice(75m);
+        line.Take(Card with { Id = Guid.NewGuid(), ListPrice = null, Currency = null });
+        line.SetNetPrice(null);
+        line.SetListPrice(200m);
+        Assert.Equal((200m, null, 200m, DiscountSource.None, null), Said(line));
+    }
+
+    /// <summary>The list price typed after another unit is the very one worked out: the net price stands, and its percent is that of the two as they are now.</summary>
+    [Fact]
+    public void The_same_list_price_after_another_unit_has_a_percent_that_fits()
+    {
+        var thousand = new QuoteUnit(Guid.NewGuid(), "Koli", 1000m);
+        var line = QuoteLineModel.Of(Card with { Units = [thousand, Piece] }, "TRY", 20m);
+        line.SetListPrice(554.07m);
+        line.SetNetPrice(478.84m);
+        Assert.Equal(13.58m, line.DiscountPercent);
+        line.SetListPrice(null);
+        line.SetUnit(Piece);
+        line.SetListPrice(0.5541m);
+        Assert.Equal((0.5541m, 13.59m, 0.4788m, DiscountSource.Manual, null), Said(line));
+        Assert.Null(line.PriceProblem);
+    }
+
     /// <summary>A percent typed while there is no list price is by hand, whatever the customer gets; one nobody can use is none.</summary>
     [Fact]
     public void Applying_leaves_a_percent_that_waits_for_its_list_price_and_replaces_a_wrong_one()
