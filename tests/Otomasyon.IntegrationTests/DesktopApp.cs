@@ -16,7 +16,7 @@ namespace Otomasyon.IntegrationTests;
 
 /// <summary>
 /// One installed desktop app: its core as the program makes it, over the test server instead of the program's sockets, and pages without a web view.
-/// A test runs on the thread the program would have for its window; the clock stands unless the test moves it.
+/// A test runs on the thread the program would have for its window. Its clock stands still: what it waits for comes from the server.
 /// </summary>
 internal sealed class DesktopApp : IDisposable
 {
@@ -30,16 +30,15 @@ internal sealed class DesktopApp : IDisposable
     public DesktopApp(OtomasyonApiFactory factory, FakeComputer? computer = null)
     {
         this.factory = factory;
-        Computer = computer ?? new FakeComputer();
         Way = new WayToServer(factory.Server.CreateHandler());
         core = new DesktopCore(
             new DesktopHost
             {
                 DataFolder = folder.Path,
                 Version = "1.2.3",
-                Computer = Computer,
+                Computer = computer ?? new FakeComputer(),
                 Ui = ui,
-                Clock = Clock,
+                Clock = new ManualTimeProvider(),
                 Logs = logs,
                 AddTabServices = FakeWindow.AddTabServices,
             },
@@ -50,11 +49,7 @@ internal sealed class DesktopApp : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public FakeComputer Computer { get; }
-
     public WayToServer Way { get; }
-
-    public ManualTimeProvider Clock { get; } = new();
 
     public Workspaces Workspaces => core.Workspaces;
 

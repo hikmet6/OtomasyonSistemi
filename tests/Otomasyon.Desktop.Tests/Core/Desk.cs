@@ -19,6 +19,7 @@ internal sealed class Desk : IDisposable
 
     private readonly TempFolder folder = new();
     private readonly HashSet<WorkspaceTab> watched = [];
+    private int mostShown;
 
     public Desk()
     {
@@ -62,15 +63,12 @@ internal sealed class Desk : IDisposable
 
     public Workspaces Workspaces => Core.Workspaces;
 
-    /// <summary>The most tabs that were shown at a time.</summary>
-    public int MostShown { get; private set; }
-
     public string SettingsText => string.Concat(Directory.GetFiles(folder.Path).Select(File.ReadAllText));
 
     public Task RunAsync(Func<Task> test) => Ui.RunAsync(async () =>
     {
         await test();
-        Assert.InRange(MostShown, 0, 1);
+        Assert.InRange(mostShown, 0, 1);
     });
 
     /// <summary>Signs in and waits until the workspace has read and is connected.</summary>
@@ -79,14 +77,9 @@ internal sealed class Desk : IDisposable
         var result = await Workspaces.SignInAsync(userName, Password);
         Assert.Equal(SignInStatus.SignedIn, result.Status);
         Watch();
-        await ConnectAsync();
-        return Workspaces.Front!;
-    }
-
-    public async Task ConnectAsync()
-    {
         Lines[^1].Become(LiveConnectionState.Connected);
         await IdleAsync();
+        return Workspaces.Front!;
     }
 
     public async Task SendAsync(LiveTopic topic = LiveTopic.Stock)
@@ -142,5 +135,5 @@ internal sealed class Desk : IDisposable
         Count();
     }
 
-    private void Count() => MostShown = Math.Max(MostShown, watched.Count(tab => tab.IsShown));
+    private void Count() => mostShown = Math.Max(mostShown, watched.Count(tab => tab.IsShown));
 }

@@ -186,6 +186,7 @@ public sealed class WorkspacesTests : IDisposable
         Server.End(1);
         await desk.AskAsync(front);
         var mehmet = await desk.SignInAsync("mehmet");
+        Assert.Equal((LockReason.SessionEnded, null), (ayse.Locked, mehmet.Locked));
 
         Assert.Same(ayse, await desk.SignInAsync("ayse"));
 
