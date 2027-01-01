@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Windows;
-using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Shapes;
 using Otomasyon.Web.Ui.Live;
@@ -33,7 +32,7 @@ internal sealed partial class BottomBar : UserControl, IDisposable
         // Where there is no room for all of it.
         Message.ToolTip = text;
         Warning.Visibility = warning ? Visibility.Visible : Visibility.Collapsed;
-        UIElementAutomationPeer.FromElement(Message)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        Message.SayAloud();
     }
 
     /// <summary>A cut is said once it has lasted a while (<see cref="LiveTexts.ShowAfter"/>); until then the bar says what it said before, at the start nothing.</summary>

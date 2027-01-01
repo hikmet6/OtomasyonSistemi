@@ -110,6 +110,25 @@ public sealed class PagesTests
         Assert.Equal((true, false, TabMark.None), (page.IsVisible, place.Problem.IsVisible, MarkOf(view, tab)));
     });
 
+    /// <summary>The keyboard was in the page that is gone. What there is to do now has it, and only in the tab the person sees.</summary>
+    [Fact]
+    public Task When_a_page_dies_under_the_hands_of_the_person_the_keyboard_goes_to_the_card() => ShellStage.RunAsync(async stage =>
+    {
+        var view = await stage.OpenAsync();
+        var tabs = stage.Core.Workspaces.Front!.Tabs;
+        var front = tabs.OpenNew("/hareketler")!;
+        stage.PageOf(front).Arrive();
+        stage.Settle();
+        ShellStage.Asked(view);
+
+        stage.PageOf(tabs.Home).Stand(TabProblem.ProcessEnded);
+        stage.Settle();
+        Assert.Null(ShellStage.Asked(view));
+        stage.PageOf(front).Stand(TabProblem.ProcessEnded);
+        stage.Settle();
+        Assert.Same(PlaceOf(stage.PageOf(front)).Reopen, ShellStage.Asked(view));
+    });
+
     [Fact]
     public Task A_tab_without_a_page_can_be_closed_there_and_the_first_one_only_opened_again() => ShellStage.RunAsync(async stage =>
     {

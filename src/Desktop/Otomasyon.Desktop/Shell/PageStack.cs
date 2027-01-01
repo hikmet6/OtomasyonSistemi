@@ -54,9 +54,9 @@ internal sealed class PageStack : Grid
         view.OpenRequested += link => tabs.OpenNew(link.Address, link.Behind);
         var place = new TabPlace(tab, view);
         place.Marked += (marked, mark) => Marked?.Invoke(marked, mark);
-        place.Reopened += () =>
+        place.KeyboardLost += () =>
         {
-            // That may have taken seconds. Somebody who went to another part of the window meanwhile types there.
+            // Not that of somebody who is in another part of the window.
             if (Keyboard.FocusedElement is null or Window || IsKeyboardFocusWithin)
             {
                 Used?.Invoke();

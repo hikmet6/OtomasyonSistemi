@@ -110,6 +110,11 @@ internal sealed partial class MenuPanel : UserControl
 
         filtered = wanted;
         Show(Nothing, wanted && found.Count == 0);
+        if (wanted && found.Count == 0)
+        {
+            Nothing.SayAloud();
+        }
+
         if (Tree.SelectedItem is TreeViewItem marked && !Rows.Contains(marked))
         {
             Unmark();

@@ -17,7 +17,7 @@
                 <Button DockPanel.Dock="Right" Margin="16,0,0,0" Click="OnReopen" Content="{x:Static shell:FrameTexts.Reopen}" />
                 <look:MaterialIcon DockPanel.Dock="Left" Width="18" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource WarningBrush}"
                                    Icon="{x:Static icons:Icons+Material+Filled.Warning}" />
-                <TextBlock VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Text="{x:Static shell:FrameTexts.NotResponding}" TextWrapping="Wrap" />
+                <TextBlock x:Name="WaitingText" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Text="{x:Static shell:FrameTexts.NotResponding}" TextWrapping="Wrap" />
             </DockPanel>
         </look:SharpBorder>
 

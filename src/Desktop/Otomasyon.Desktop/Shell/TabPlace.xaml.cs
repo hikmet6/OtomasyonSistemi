@@ -32,8 +32,8 @@ internal sealed partial class TabPlace : UserControl
     /// <summary>"Sekmeyi kapat" on the card.</summary>
     public event Action<WorkspaceTab>? CloseRequested;
 
-    /// <summary>The page is loaded anew because the person wanted it, and the keyboard belongs into it.</summary>
-    public event Action? Reopened;
+    /// <summary>The keyboard lost its place here: the card came where the page was, or the page is loaded anew because the person wanted it.</summary>
+    public event Action? KeyboardLost;
 
     /// <summary><see cref="Mark"/> may have changed.</summary>
     public event Action<WorkspaceTab, TabMark>? Marked;
@@ -65,6 +65,14 @@ internal sealed partial class TabPlace : UserControl
         }
 
         Draw();
+        if (Problem.Visibility == Visibility.Visible)
+        {
+            KeyboardLost?.Invoke();
+        }
+        else if (Waiting.Visibility == Visibility.Visible)
+        {
+            WaitingText.SayAloud();
+        }
     }
 
     private void Draw()
@@ -89,7 +97,7 @@ internal sealed partial class TabPlace : UserControl
     private async void OnReopen(object sender, RoutedEventArgs e)
     {
         await view.ReloadAsync();
-        Reopened?.Invoke();
+        KeyboardLost?.Invoke();
     }
 
     private void OnClose(object sender, RoutedEventArgs e) => CloseRequested?.Invoke(tab);
