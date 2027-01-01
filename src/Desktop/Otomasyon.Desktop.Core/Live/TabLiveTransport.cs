@@ -52,8 +52,7 @@ internal sealed class TabLiveTransport : ILiveTransport, IDisposable
 
         metBefore = false;
         readAt = null;
-        // A page that is built behind meanwhile has read before the connection is back, or in vain: a locked workspace may have no session.
-        missed = !shown && LineIsAway;
+        missed = false;
         Show(shown);
         return Task.CompletedTask;
     }
@@ -74,9 +73,20 @@ internal sealed class TabLiveTransport : ILiveTransport, IDisposable
     public void Show(bool show)
     {
         shown = show;
-        if (shown && started)
+        if (!started)
+        {
+            return;
+        }
+
+        if (shown)
         {
             CatchUp();
+        }
+        else if (LineIsAway)
+        {
+            // What happens until the connection is back passes it by. The same goes for a page that is built behind meanwhile: it has read before that,
+            // or in vain, as a locked workspace may have no session.
+            missed = true;
         }
     }
 
@@ -105,17 +115,7 @@ internal sealed class TabLiveTransport : ILiveTransport, IDisposable
         }
     }
 
-    private void OnStateChanged()
-    {
-        if (shown)
-        {
-            CatchUp();
-        }
-        else if (LineIsAway)
-        {
-            missed = true;
-        }
-    }
+    private void OnStateChanged() => Show(shown);
 
     private void CatchUp()
     {

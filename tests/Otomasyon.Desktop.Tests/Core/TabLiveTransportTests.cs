@@ -125,6 +125,21 @@ public sealed class TabLiveTransportTests : IDisposable
     });
 
     [Fact]
+    public Task Hidden_during_a_cut_and_shown_in_it_again_it_reads_like_one_that_was_hidden_before() => ui.RunAsync(async () =>
+    {
+        var tab = await ConnectedAsync();
+        await BecomeAsync(LiveConnectionState.Reconnecting);
+        tab.Transport.Show(false);
+
+        tab.Transport.Show(true);
+        Assert.Equal(1, tab.Reads);
+
+        await BecomeAsync(LiveConnectionState.Connected);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(2, tab.Reads);
+    });
+
+    [Fact]
     public Task Hidden_during_a_cut_and_shown_after_it_it_reads_once_and_not_twice() => ui.RunAsync(async () =>
     {
         var tab = await ConnectedAsync();
