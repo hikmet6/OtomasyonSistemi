@@ -337,6 +337,32 @@ public sealed class WorkspacesTests : IDisposable
         Assert.Empty(Server.To(FakeServer.LogoutPath));
     });
 
+    /// <summary>A question stands in its own tab. In all the others the person can go on working.</summary>
+    [Fact]
+    public Task What_is_typed_in_other_tabs_while_one_asks_is_asked_about_too() => desk.RunAsync(async () =>
+    {
+        var ayse = await desk.SignInAsync("ayse");
+        var (before, asking) = (Open(ayse, "/a"), Open(ayse, "/b"));
+        asking.Unsaved = new();
+
+        var leaving = Workspaces.SignOutAsync();
+        before.Unsaved = new();
+        var opened = Open(ayse, "/c");
+        opened.Unsaved = new();
+        asking.Unsaved.SetResult(true);
+        await desk.IdleAsync();
+        Assert.Equal("/a", ayse.Tabs.Active.Address);
+        before.Unsaved.SetResult(true);
+        await desk.IdleAsync();
+        Assert.Equal("/c", ayse.Tabs.Active.Address);
+        opened.Unsaved.SetResult(false);
+
+        Assert.False(await leaving);
+        // Whoever has answered is not asked again.
+        Assert.Equal((2, 1, 1), (before.Questions, asking.Questions, opened.Questions));
+        Assert.Equal(4, ayse.Tabs.All.Count);
+    });
+
     [Fact]
     public Task Then_the_session_is_closed_on_the_server_and_everything_of_the_person_here() => desk.RunAsync(async () =>
     {
