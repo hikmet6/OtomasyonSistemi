@@ -19,6 +19,16 @@ internal sealed record Problem(string Title, string Text, bool NeedsRuntime = fa
             },
             folder));
 
+    /// <summary>Of a first program that did not come to the front.</summary>
+    public static Problem Of(OtherInstance other) => new(
+        ProgramTexts.OpenAlready,
+        other switch
+        {
+            OtherInstance.NoRight => ProgramTexts.OpenAsAdministrator,
+            OtherInstance.NoAnswer => ProgramTexts.OpenWithoutAnswer,
+            _ => throw new ArgumentOutOfRangeException(nameof(other), other, "It is in front, and there is nothing to say."),
+        });
+
     public static Problem Of(TabProblem problem, string folder) => problem switch
     {
         TabProblem.RuntimeMissing => new(ProgramTexts.RuntimeMissing, ProgramTexts.RuntimeMissingText, NeedsRuntime: true),

@@ -61,8 +61,14 @@ internal sealed class DesktopProgram(Surroundings surroundings) : IDisposable
         }
 
         // First in and so last out: while anything of this one still writes in the folder, no other may begin there.
-        if (SingleInstance.Start(folder.Root, out _) is not { } instance)
+        if (surroundings.TakePlace(folder.Root, out var other) is not { } instance)
         {
+            if (other != OtherInstance.Shown)
+            {
+                // Otherwise nothing at all would come of the double click.
+                return Problem.Of(other!.Value);
+            }
+
             surroundings.End();
             return null;
         }

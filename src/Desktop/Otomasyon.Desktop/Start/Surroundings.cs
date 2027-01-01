@@ -4,6 +4,9 @@ using Otomasyon.Desktop.Windows;
 
 namespace Otomasyon.Desktop.Start;
 
+/// <summary>See <see cref="SingleInstance.Start(string, out OtherInstance?)"/>.</summary>
+internal delegate SingleInstance? TakePlace(string dataFolder, out OtherInstance? other);
+
 /// <summary>What the program does to the computer it runs on, so that its start can be tried without doing it.</summary>
 internal sealed class Surroundings
 {
@@ -11,6 +14,8 @@ internal sealed class Surroundings
 
     /// <summary>See <see cref="Update.PackagedServer"/>.</summary>
     public Uri? PackagedServer { get; init; }
+
+    public TakePlace TakePlace { get; init; } = SingleInstance.Start;
 
     public Func<WebEnvironment, Task> MakeBrowser { get; init; } = browser => browser.GetAsync();
 

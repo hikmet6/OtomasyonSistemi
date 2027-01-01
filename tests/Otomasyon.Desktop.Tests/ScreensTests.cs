@@ -60,6 +60,8 @@ public sealed class ScreensTests
         ["no right"] = _ => Problems(Problem.Of(DataFolderProblem.NoRight, Folder)),
         ["disk full"] = _ => Problems(Problem.Of(DataFolderProblem.DiskFull, Folder)),
         ["folder not there"] = _ => Problems(Problem.Of(DataFolderProblem.NotThere, Folder)),
+        ["open without an answer"] = _ => Problems(Problem.Of(OtherInstance.NoAnswer)),
+        ["open as administrator"] = _ => Problems(Problem.Of(OtherInstance.NoRight)),
         ["not started"] = _ => Problems(Problem.NotStarted),
         ["settings 0"] = stage => Settings(stage, 0),
         ["settings 1"] = stage => Settings(stage, 1),

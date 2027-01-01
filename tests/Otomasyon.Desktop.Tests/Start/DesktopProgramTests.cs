@@ -122,6 +122,23 @@ public sealed class DesktopProgramTests
         Assert.Equal(1, calls);
     }
 
+    [Theory]
+    [InlineData(OtherInstance.NoAnswer, ProgramTexts.OpenWithoutAnswer)]
+    [InlineData(OtherInstance.NoRight, ProgramTexts.OpenAsAdministrator)]
+    public Task Where_the_first_one_did_not_come_to_the_front_the_person_hears_why_and_can_try_again(OtherInstance other, string said) => RunAsync(run =>
+    {
+        run.Other = other;
+        run.Program.Start();
+
+        var seen = Seen.In(Assert.IsType<ProblemWindow>(Assert.Single(run.Shown)));
+        Assert.Equal([ProgramTexts.OpenAlready, said], seen.Texts.Take(2));
+        Assert.Equal(0, run.Ends);
+
+        run.Other = null;
+        seen.Press("Yeniden dene");
+        Assert.IsType<MainWindow>(run.Shown[1]);
+    });
+
     [Fact]
     public Task The_program_ends_with_its_window() => RunAsync(async run =>
     {
@@ -171,6 +188,7 @@ public sealed class DesktopProgramTests
             {
                 Arguments = ["--veri", data, .. arguments],
                 PackagedServer = packaged,
+                TakePlace = (string place, out OtherInstance? other) => (other = Other) is null ? SingleInstance.Start(place, out other) : null,
                 MakeBrowser = _ =>
                 {
                     Browsers++;
@@ -203,6 +221,9 @@ public sealed class DesktopProgramTests
         public int Ends { get; private set; }
 
         public Exception? Failure { get; set; }
+
+        /// <summary>What became of a first program that has the folder; null asks Windows.</summary>
+        public OtherInstance? Other { get; set; }
 
         public void Dispose() => Program.Dispose();
     }

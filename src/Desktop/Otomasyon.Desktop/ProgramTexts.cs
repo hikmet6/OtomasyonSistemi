@@ -145,6 +145,14 @@ internal static class ProgramTexts
 
     public const string NotStartedText = "Beklenmeyen bir hata oldu. Yeniden deneyin; olmazsa bilgisayarı yeniden başlatın. Yine olmazsa yöneticinize haber verin.";
 
+    public const string OpenAlready = "Otomasyon zaten açık";
+
+    public const string OpenWithoutAnswer =
+        "Açık olan Otomasyon yanıt vermiyor. Birkaç saniye bekleyip yeniden deneyin; olmazsa bilgisayarı yeniden başlatın.";
+
+    public const string OpenAsAdministrator =
+        "Açık olan Otomasyon yönetici olarak çalıştırılmış, bu yüzden buradan öne getirilemiyor. Görev çubuğundan o pencereye geçin ya da onu kapatıp yeniden deneyin.";
+
     // At work, and the end.
     public const string SomethingWentWrong = "Beklenmeyen bir hata oldu; son işleminizi kontrol edin. Ayrıntısı günlükte.";
 
