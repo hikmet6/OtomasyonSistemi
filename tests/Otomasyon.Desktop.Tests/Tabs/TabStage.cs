@@ -58,7 +58,7 @@ internal sealed class TabStage
     public List<string> Outside { get; } = [];
 
     /// <summary>What the server answers the pages; nothing useful, until a test says otherwise.</summary>
-    public Func<HttpResponseMessage> Server { get; set; } = () => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+    public Func<Task<HttpResponseMessage>> Server { get; set; } = () => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
 
     /// <summary>Runs a test on a window's thread and takes its window, its browser and its folder away afterwards.</summary>
     public static async Task RunAsync(Func<TabStage, Task> test)
@@ -270,9 +270,9 @@ internal sealed class TabStage
             Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, "deneme")], "test"))));
     }
 
-    private sealed class Answers(Func<HttpResponseMessage> server) : HttpMessageHandler
+    private sealed class Answers(Func<Task<HttpResponseMessage>> server) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(server());
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => server();
     }
 
     private sealed class Lines(ConcurrentQueue<string> lines) : ILoggerProvider, ILogger

@@ -41,13 +41,16 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
     /// <summary>The JS calls the page has not answered yet.</summary>
     private readonly HashSet<long> unanswered = [];
 
+    private readonly CancellationTokenSource closing = new();
+
     private Task<CoreWebView2Environment>? browser;
     private TabProblem? problem;
     private bool loaded;
-    private bool closed;
     private Task? ending;
 
     public PageControl View { get; } = new();
+
+    private bool Closed => closing.IsCancellationRequested;
 
     /// <summary>Starts the browser where it is not running yet, and goes to the tab's address. A start that fails ends the host and says why.</summary>
     public async Task StartAsync()
@@ -55,7 +58,12 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
         browser = environment.GetAsync();
         try
         {
-            await OpenAsync(browser).WaitAsync(WebEnvironment.StartLimit);
+            // Closing ends this wait. The control does not always end a start in which it is disposed: the limit would run out, and a browser that is well
+            // would be taken for one that does not start.
+            await OpenAsync(browser).WaitAsync(WebEnvironment.StartLimit, closing.Token);
+        }
+        catch (OperationCanceledException) when (Closed)
+        {
         }
         catch (TimeoutException)
         {
@@ -83,7 +91,7 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
     /// </summary>
     public Task CloseAsync()
     {
-        closed = true;
+        closing.Cancel();
         return ending ??= EndAsync();
     }
 
@@ -91,33 +99,35 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
 
     protected override void SendMessage(string message)
     {
+        var call = BlazorMessage.CallIn(message);
+        if (Closed)
+        {
+            if (call is { } late)
+            {
+                AnswerInPlaceOfPage(late);
+            }
+
+            return;
+        }
+
+        if (call is { } number)
+        {
+            unanswered.Add(number);
+        }
+
         if (BlazorMessage.UnhandledIn(message) is { } stack)
         {
             PageFaults.WriteUnhandled(log, stack);
             Later(() => Stand(TabProblem.PageFailed));
         }
 
-        if (BlazorMessage.CallIn(message) is { } call)
-        {
-            if (closed)
-            {
-                AnswerInPlaceOfPage(call);
-                return;
-            }
-
-            unanswered.Add(call);
-        }
-
-        if (!closed)
-        {
-            InBrowser(web => web.PostWebMessageAsString(message));
-        }
+        InBrowser(web => web.PostWebMessageAsString(message));
     }
 
     private async Task OpenAsync(Task<CoreWebView2Environment> starting)
     {
         var made = await starting;
-        if (closed)
+        if (Closed)
         {
             return;
         }
@@ -129,12 +139,12 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
         {
             await View.EnsureCoreWebView2Async(made, options);
         }
-        catch (Exception) when (closed)
+        catch (Exception) when (Closed)
         {
             // The control was disposed while it started, and gives up its start with one exception or another.
         }
 
-        if (closed)
+        if (Closed)
         {
             return;
         }
@@ -149,7 +159,7 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
         Listen(web, made);
         FollowVisibility();
         await web.AddScriptToExecuteOnDocumentCreatedAsync(PageScript.Text);
-        if (closed)
+        if (Closed)
         {
             return;
         }
@@ -268,7 +278,7 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
         Follow();
         View.IsVisibleChanged += (_, _) =>
         {
-            if (!closed)
+            if (!Closed)
             {
                 Follow();
             }
@@ -281,7 +291,7 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
     /// </summary>
     private void Later(Action work) => View.Dispatcher.BeginInvoke(() =>
     {
-        if (!closed)
+        if (!Closed)
         {
             work();
         }
@@ -394,6 +404,12 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
 
     private void Failed(Exception exception)
     {
+        if (Closed)
+        {
+            // Closed in the middle of its work: what it still wanted to use was gone. That is no fault.
+            return;
+        }
+
         PageFaults.Write(log, exception);
         Stand(TabProblem.PageFailed);
     }

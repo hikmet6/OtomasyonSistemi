@@ -34,6 +34,49 @@ public sealed class TabViewClosingTests
         Assert.Empty(stage.Log);
     });
 
+    /// <summary>
+    /// The control never ends some of the starts in which it is disposed. A tab that went on waiting for it would after a minute take the browser behind
+    /// all the others for one that does not start.
+    /// </summary>
+    [Fact]
+    public Task At_any_moment_of_its_start_and_waits_for_nothing() => TabStage.RunAsync(async stage =>
+    {
+        await stage.OpenDrawnAsync(new StageFrame());
+        var closed = new List<WeakReference>();
+        for (var after = 0; after <= 150; after += 10)
+        {
+            closed.Add(await OpenAndCloseAsync(stage, after));
+        }
+
+        await TabStage.UntilAsync(() =>
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            return closed.All(view => !view.IsAlive);
+        }, "every closed tab to be let go");
+    });
+
+    [Fact]
+    public Task While_its_screen_waits_for_the_server() => TabStage.RunAsync(async stage =>
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var asked = false;
+        stage.Server = () =>
+        {
+            asked = true;
+            return answer.Task;
+        };
+        var view = await stage.OpenDrawnAsync(new StageFrame());
+        await TabStage.UntilAsync(() => asked, "the question to the server");
+
+        await CloseInTimeAsync(stage, view);
+
+        // The screen goes on and finds its services gone. Nobody sees it any more, and it is no fault.
+        answer.SetException(new ObjectDisposedException("a service of the page"));
+        await Task.Delay(300);
+        Assert.Empty(stage.Log);
+    });
+
     [Fact]
     public Task Healthy() => TabStage.RunAsync(async stage =>
     {
@@ -123,6 +166,15 @@ public sealed class TabViewClosingTests
         Assert.Equal("\"/gorevler\"", await TabStage.JsAsync(views[1], "location.pathname"));
         Assert.All(frames.Select(frame => frame.Loads[0]), load => Assert.True(load.Disposed));
     });
+
+    /// <summary>Of its own, so no variable of the test holds the tab.</summary>
+    private static async Task<WeakReference> OpenAndCloseAsync(TabStage stage, int after)
+    {
+        var view = stage.Open(new StageFrame());
+        await Task.Delay(after);
+        await stage.CloseAsync(view);
+        return new WeakReference(view);
+    }
 
     private static async Task CloseInTimeAsync(TabStage stage, TabView view)
     {
