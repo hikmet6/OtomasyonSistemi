@@ -208,6 +208,34 @@ public sealed record CloseQuoteRequest(QuoteCloseKind Kind, QuoteLossReason? Los
 /// <summary>What a new quote starts with (Teklif Ayarları).</summary>
 public sealed record QuoteDefaults(int ValidityDays, decimal VatRate, string? PaymentTerms, string? DeliveryTerms);
 
+/// <summary>Teklif Ayarları: what new quotes start with, and the general terms and bank details every PDF ends with.</summary>
+/// <param name="ChangedAt">When it was last saved and by whom; null while it stands as it was installed.</param>
+public sealed record QuoteSettingsInfo(
+    int ValidityDays,
+    decimal VatRate,
+    string? PaymentTerms,
+    string? DeliveryTerms,
+    string? GeneralTerms,
+    string? BankDetails,
+    DateTimeOffset? ChangedAt = null,
+    string? ChangedByName = null,
+    byte[]? RowVersion = null)
+{
+    private readonly VersionBytes version = new(RowVersion);
+
+    public byte[]? RowVersion { get => version.Bytes; init => version = new(value); }
+}
+
+/// <summary>Replaces the quote settings as a whole; refused with 409 when they changed since <see cref="RowVersion"/> was read.</summary>
+public sealed record SaveQuoteSettingsRequest(
+    int ValidityDays,
+    decimal VatRate,
+    string? PaymentTerms = null,
+    string? DeliveryTerms = null,
+    string? GeneralTerms = null,
+    string? BankDetails = null,
+    byte[]? RowVersion = null);
+
 /// <summary>The longest texts and the most lines of a quote, for the boxes and the server alike.</summary>
 public static class QuoteLimits
 {
@@ -217,7 +245,10 @@ public static class QuoteLimits
     public const int Subject = 200;
     public const int Terms = 500;
 
-    /// <summary>The printed and the internal note, and the note of a closing.</summary>
+    /// <summary>The most days a new quote is valid by default.</summary>
+    public const int ValidityDays = 365;
+
+    /// <summary>The printed and the internal note, the note of a closing, and the general terms and bank details of the settings.</summary>
     public const int Notes = 2000;
 
     public const int Code = 60;

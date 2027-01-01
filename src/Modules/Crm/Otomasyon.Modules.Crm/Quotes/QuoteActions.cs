@@ -3,6 +3,7 @@ using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Crm.Persistence;
+using Otomasyon.Modules.Crm.Quotes.Pdf;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.SharedKernel;
 
@@ -13,7 +14,7 @@ namespace Otomasyon.Modules.Crm.Quotes;
 /// one transaction, and moves the quote's version, so of two actions on one version only the first is done.
 /// </summary>
 internal sealed class QuoteActions(
-    CrmDbContext db, ICompanyDirectory company, IProductCatalog catalog, QuoteSettingsStore settings, ICurrentUser user, TimeProvider clock)
+    CrmDbContext db, ICompanyDirectory company, IProductCatalog catalog, QuoteSettingsStore settings, QuotePdfs pdfs, ICurrentUser user, TimeProvider clock)
 {
     public const string SentAlreadyMessage = "Bu revizyon zaten gönderildi.";
     public const string DraftOpenMessage = "Teklifin gönderilmemiş bir taslağı var; önce gönderin ya da silin.";
@@ -35,7 +36,7 @@ internal sealed class QuoteActions(
         public DateOnly Today => IstanbulTime.DayOf(Now);
     }
 
-    /// <summary>Locks the draft for good. What was open on the revision sent before it ends with this.</summary>
+    /// <summary>Locks the draft for good and keeps its PDF as the customer gets it. What was open on the revision sent before it ends with this.</summary>
     public Task<QuoteOutcome> SendAsync(Guid id, QuoteActionRequest request, CancellationToken cancellationToken) =>
         ActAsync(id, QuoteEventKind.Sent, request.RowVersion, null, async step =>
         {
@@ -56,6 +57,13 @@ internal sealed class QuoteActions(
                 return QuoteOutcome.Invalid(problem);
             }
 
+            // Made and kept before the commit: a quote without its file is not sent.
+            if (await pdfs.TryRenderAsync(step.Quote, revision, lines, isDraft: false, cancellationToken) is not { } file)
+            {
+                return QuoteOutcome.Conflict(QuotePdfs.NotSentMessage);
+            }
+
+            db.QuoteFiles.Add(new QuoteFile { RevisionId = revision.Id, Content = file });
             (revision.SentAt, revision.SentBy) = (step.Now, user.UserId);
             return null;
         }, cancellationToken);

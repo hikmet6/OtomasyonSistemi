@@ -18,6 +18,9 @@ internal sealed class PartyDirectory(PartiesDbContext db, ICompanyDirectory comp
     public async Task<PartyReference?> FindRetailAsync(CancellationToken cancellationToken = default) =>
         await FindAsync(RetailParty.IdFor(await company.GetCompanyIdAsync(cancellationToken)), cancellationToken);
 
+    public Task<string?> FindAddressAsync(Guid id, CancellationToken cancellationToken = default) =>
+        db.Parties.AsNoTracking().Where(p => p.Id == id).Select(p => p.Address).SingleOrDefaultAsync(cancellationToken);
+
     public async Task<IReadOnlyDictionary<Guid, PartyReference>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
     {
         var found = new Dictionary<Guid, PartyReference>();

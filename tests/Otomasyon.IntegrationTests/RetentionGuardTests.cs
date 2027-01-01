@@ -30,7 +30,7 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         "inventory.Reservations", "inventory.CustomerOrderLines", "inventory.CustomerOrderEvents", "inventory.ProductAllocations",
         "inventory.PickLists", "inventory.PickListLines", "inventory.PickListPicks", "inventory.PutawayLists", "inventory.PutawayListLines",
         "catalog.Products", "parties.Parties", "crm.Contacts", "crm.Activities",
-        "crm.Quotes", "crm.QuoteRevisions", "crm.QuoteLines", "crm.QuoteEvents", "crm.QuoteOrders", "crm.QuoteOrderLines", "org.GeneralRates",
+        "crm.Quotes", "crm.QuoteRevisions", "crm.QuoteLines", "crm.QuoteFiles", "crm.QuoteEvents", "crm.QuoteOrders", "crm.QuoteOrderLines", "org.GeneralRates",
     ];
 
     /// <summary>No record of stock, sales, purchases or counts: the catalog's lists, people and rights, places, the jobs themselves and the migrations.</summary>

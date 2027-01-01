@@ -501,7 +501,7 @@ public sealed class QuoteMigrationTests(OtomasyonApiFactory factory) : IClassFix
         var before = await TriggersAsync();
 
         await migrator.MigrateAsync("Quotes", TestContext.Current.CancellationToken);
-        Assert.Equal((3, 0), (before, await TriggersAsync()));
+        Assert.Equal((4, 0), (before, await TriggersAsync()));
 
         await migrator.MigrateAsync(cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(before, await TriggersAsync());

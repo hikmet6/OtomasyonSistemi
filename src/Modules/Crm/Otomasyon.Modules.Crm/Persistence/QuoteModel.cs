@@ -15,6 +15,9 @@ internal static class QuoteModel
     /// <summary>It refuses every change of the history.</summary>
     public const string EventTrigger = "TR_QuoteEvents_Immutable";
 
+    /// <summary>It refuses every change of a kept PDF.</summary>
+    public const string FileTrigger = "TR_QuoteFiles_Immutable";
+
     private const int LongText = 2000;
 
     public static void Build(ModelBuilder builder)
@@ -82,6 +85,15 @@ internal static class QuoteModel
             entry.Property(e => e.Note).HasMaxLength(LongText);
             entry.Property(e => e.RequestHash).HasMaxLength(32).IsFixedLength();
             entry.HasOne<Quote>().WithMany().HasForeignKey(e => e.QuoteId).OnDelete(DeleteBehavior.NoAction);
+        });
+
+        builder.Entity<QuoteFile>(file =>
+        {
+            file.ToTable(t => t.HasTrigger(FileTrigger));
+            file.HasKey(f => f.RevisionId);
+            file.Property(f => f.RevisionId).ValueGeneratedNever();
+            file.Property(f => f.Content).IsRequired();
+            file.HasOne<QuoteRevision>().WithOne().HasForeignKey<QuoteFile>(f => f.RevisionId).OnDelete(DeleteBehavior.NoAction);
         });
 
         builder.Entity<QuoteSettings>(settings =>

@@ -24,6 +24,8 @@ internal sealed class CrmDbContext(DbContextOptions<CrmDbContext> options) : DbC
 
     public DbSet<QuoteOrderLine> QuoteOrderLines => Set<QuoteOrderLine>();
 
+    public DbSet<QuoteFile> QuoteFiles => Set<QuoteFile>();
+
     public DbSet<QuoteSettings> QuoteSettings => Set<QuoteSettings>();
 
     /// <summary>The next quote number. A database sequence never hands the same number out twice, however many requests race.</summary>

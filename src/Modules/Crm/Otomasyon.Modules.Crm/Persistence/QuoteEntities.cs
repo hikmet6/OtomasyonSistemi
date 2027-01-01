@@ -173,6 +173,17 @@ internal sealed class QuoteEvent
     public Guid? CreatedBy { get; set; }
 }
 
+/// <summary>
+/// The PDF of a sent revision, byte for byte as the customer got it (ADR 0031). Written in the transaction that sends the revision;
+/// the database refuses every later change.
+/// </summary>
+internal sealed class QuoteFile
+{
+    public Guid RevisionId { get; set; }
+
+    public byte[] Content { get; set; } = [];
+}
+
 /// <summary>What new quotes start with and what every PDF ends with (Teklif Ayarları); one row of the company. The company's own data is Organization's.</summary>
 internal sealed class QuoteSettings : IAuditable
 {

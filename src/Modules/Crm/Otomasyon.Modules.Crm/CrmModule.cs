@@ -7,6 +7,7 @@ using Otomasyon.Infrastructure.Persistence;
 using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Crm.Persistence;
 using Otomasyon.Modules.Crm.Quotes;
+using Otomasyon.Modules.Crm.Quotes.Pdf;
 using Otomasyon.Modules.Identity.Contracts;
 
 namespace Otomasyon.Modules.Crm;
@@ -28,6 +29,8 @@ public static class CrmModule
         services.AddScoped<QuoteActions>();
         services.AddScoped<QuoteOrdering>();
         services.AddScoped<QuoteSettingsStore>();
+        services.AddScoped<QuotePdfs>();
+        services.AddSingleton<IQuotePdf, QuotePdf>();
 
         string[] sales = [StartingRoles.BranchManager, StartingRoles.Sales];
         services.AddSingleton(new PermissionDefinition(
@@ -51,6 +54,9 @@ public static class CrmModule
         services.AddSingleton(new PermissionDefinition(
             CrmPermissions.QuotesManage, "CRM", "Teklifler", "Yönet",
             "Teklif yazar, gönderir, revize eder ve kapatır; teklifleri de görür. Siparişe çevirmek için sipariş oluşturma ve fiyat görme yetkileri de gerekir", sales));
+        services.AddSingleton(new PermissionDefinition(
+            CrmPermissions.QuoteSettingsManage, "CRM", "Teklif Ayarları", "Yönet",
+            "Yeni tekliflerin varsayılanlarını, PDF'e basılan genel koşulları ve banka bilgilerini değiştirir", [StartingRoles.BranchManager]));
 
         return services;
     }
@@ -61,6 +67,7 @@ public static class CrmModule
         ContactEndpoints.Map(api);
         ActivityEndpoints.Map(api);
         QuoteEndpoints.Map(api);
+        QuotePdfEndpoints.Map(api);
         return api;
     }
 

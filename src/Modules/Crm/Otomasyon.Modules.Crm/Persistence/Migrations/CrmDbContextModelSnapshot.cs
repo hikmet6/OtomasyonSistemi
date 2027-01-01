@@ -268,6 +268,25 @@ namespace Otomasyon.Modules.Crm.Persistence.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.QuoteFile", b =>
+                {
+                    b.Property<Guid>("RevisionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.HasKey("RevisionId");
+
+                    b.ToTable("QuoteFiles", "crm", t =>
+                        {
+                            t.HasTrigger("TR_QuoteFiles_Immutable");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.QuoteLine", b =>
                 {
                     b.Property<Guid>("Id")
@@ -628,6 +647,15 @@ namespace Otomasyon.Modules.Crm.Persistence.Migrations
                     b.HasOne("Otomasyon.Modules.Crm.Persistence.Quote", null)
                         .WithMany()
                         .HasForeignKey("QuoteId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Crm.Persistence.QuoteFile", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Crm.Persistence.QuoteRevision", null)
+                        .WithOne()
+                        .HasForeignKey("Otomasyon.Modules.Crm.Persistence.QuoteFile", "RevisionId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });

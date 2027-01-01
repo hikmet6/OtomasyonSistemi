@@ -104,7 +104,7 @@ public static class PartySearch
 }
 
 /// <summary>
-/// The few facts other modules may know about a party; no tax number, phone or address. <see cref="IsCustomer"/> comes
+/// The few facts other modules may know about a party; no tax number, phone or address (<see cref="IPartyDirectory.FindAddressAsync"/>). <see cref="IsCustomer"/> comes
 /// with a default (issue 11), so existing constructions keep compiling; so does <see cref="IsCandidate"/>, "Aday müşteri".
 /// </summary>
 public sealed record PartyReference(Guid Id, string Code, string Name, bool IsSupplier, bool IsActive, bool IsCustomer = false, bool IsCandidate = false);
@@ -125,6 +125,12 @@ public interface IPartyDirectory
     /// make it passive; it is found by its id, and the caller looks at whether it may be used.
     /// </summary>
     Task<PartyReference?> FindRetailAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The address of a party, null when it has none: personal data (KVKK), for a document addressed to it. The caller sees to it that only
+    /// holders of <see cref="PartiesPermissions.PartiesDetails"/> or <see cref="PartiesPermissions.PartiesManage"/> get to see it.
+    /// </summary>
+    Task<string?> FindAddressAsync(Guid id, CancellationToken cancellationToken = default);
 }
 
 /// <summary>How a candidate (Aday) becomes a customer from another module: by the first order made from a quote.</summary>

@@ -10,6 +10,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Otomasyon.Modules.Crm.Tests\PdfText.cs" Link="PdfText.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Host\Otomasyon.Api\Otomasyon.Api.csproj" />
   </ItemGroup>
 
