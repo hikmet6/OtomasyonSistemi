@@ -98,6 +98,11 @@ public sealed partial class SingleInstance : IDisposable
 
     public void Dispose()
     {
+        if (left)
+        {
+            return;
+        }
+
         left = true;
         calls?.Unregister(null);
         leave.Set();

@@ -103,6 +103,18 @@ public sealed class SingleInstanceTests : IDisposable
     }
 
     [Fact]
+    public void Given_back_twice_it_is_given_back_once()
+    {
+        var first = SingleInstance.Start(temp.Path, out _)!;
+
+        first.Dispose();
+        first.Dispose();
+
+        using var next = SingleInstance.Start(temp.Path, out _);
+        Assert.NotNull(next);
+    }
+
+    [Fact]
     public void Another_folder_has_a_program_of_its_own()
     {
         Directory.CreateDirectory(temp.Of("deneme"));
