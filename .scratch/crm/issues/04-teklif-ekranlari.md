@@ -1,6 +1,6 @@
 # 04 – Teklif ekranları
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 03
 
 ## Kapsam
@@ -19,7 +19,7 @@ Blocked by: 03
 - [x] Pasif kart seçilince uyarı çıkar, kayıt engellenmez.
 - [x] "Yeni aday" yalnız `Parties.Parties.Manage`, "Yeni kişi" yalnız `Crm.Contacts.Manage` izniyle görünür.
 - [x] Bilgi kurlu TL karşılığı kurlarla ve "bilgi amaçlıdır; bağlayıcı kur fatura günündeki kurdur" yazısıyla görünür.
-- [ ] 375 px telefonda satır girilir; Kaydet ve toplamlara ulaşılır.
+- [x] 375 px telefonda satır girilir; Kaydet ve toplamlara ulaşılır. (Tarayıcıda 375 px genişlikte denendi; gerçek telefonda denenmedi.)
 - [x] Kaydedilmemiş değişiklikle çıkışta depodaki mevcut davranış uygulanır.
 
 ## Notlar

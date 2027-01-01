@@ -10,7 +10,7 @@ Kaynaklar: onaylı plan `docs/plan/envanter-mvp-plani.md`, terimler `GLOSSARY.md
 
 ## Durum
 
-01-11 ve 13 yapıldı. Açık kalanlar: PDF'in Linux'ta denenmesi (issue 06, canlıya geçişte), 375 px telefon denemesi (issue 04) ve son denetim (issue 12).
+Bütün parçalar (01-13) yapıldı, incelendi ve denendi (2027-01-01). Açık kalan tek madde: PDF'in Linux'ta denenmesi (issue 06, canlıya geçişte). Denenmeyenler ve bilinen sınırlar issue 12'dedir.
 
 ## Kapsam
 
