@@ -34,6 +34,48 @@ public sealed partial class BottomSpaceTests
         Assert.True(new ZIndex() is { Popover: 1200 } layers && layers.Popover < layers.Dialog);
     }
 
+    /// <summary>
+    /// Blazor's crash bar has colours of its own (the text was the dark theme's white on light yellow), lies over the menu and every window,
+    /// and keeps the text, however often it wraps, out of the corner of its cross.
+    /// </summary>
+    [Fact]
+    public void The_crash_bar_is_read_in_every_theme_and_lies_over_everything()
+    {
+        var rules = Rules();
+        string Of(string selector, string property)
+        {
+            var body = Assert.Single(rules, r => r.Selector == selector).Body;
+            return Regex.Match(body, $@"(^|[;\s]){property}:\s*(?<value>[^;]+);").Groups["value"].Value;
+        }
+
+        var background = Of("#blazor-error-ui", "background");
+        Assert.All(["#blazor-error-ui", "#blazor-error-ui .reload", "#blazor-error-ui .dismiss"], part => Assert.InRange(Contrast(Of(part, "color"), background), 4.5, 21));
+
+        Assert.Equal("calc(var(--mud-zindex-tooltip, 1600) + 1)", Of("#blazor-error-ui", "z-index"));
+        var layers = new ZIndex();
+        Assert.Equal(1600, layers.Tooltip);
+        Assert.All([layers.Drawer, layers.Popover, layers.AppBar, layers.Dialog, layers.Snackbar], layer => Assert.True(layer < layers.Tooltip));
+
+        Assert.Equal("none", Of("#blazor-error-ui", "display"));
+        Assert.Equal("var(--app-bottom-space, 0px)", Of("#blazor-error-ui", "bottom"));
+        Assert.Equal("44px", Of("#blazor-error-ui .dismiss", "width"));
+        Assert.StartsWith("calc(52px + ", Of("#blazor-error-ui", "padding-right"), StringComparison.Ordinal);
+    }
+
+    /// <summary>The contrast of two colours written as #rrggbb, as WCAG counts it.</summary>
+    private static double Contrast(string one, string other)
+    {
+        static double Light(string colour)
+        {
+            Assert.Matches("^#[0-9a-fA-F]{6}$", colour);
+            double Part(int at) => Convert.ToInt32(colour.Substring(at, 2), 16) / 255.0 is var c && c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+            return (0.2126 * Part(1)) + (0.7152 * Part(3)) + (0.0722 * Part(5));
+        }
+
+        var (a, b) = (Light(one), Light(other));
+        return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+    }
+
     [Fact]
     public void Every_element_pinned_to_the_bottom_keeps_clear_of_the_bar()
     {

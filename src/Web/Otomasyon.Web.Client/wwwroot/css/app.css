@@ -10,25 +10,43 @@
     color: red;
 }
 
+/* Blazor's crash bar. It stands outside the theme, so it names every colour itself (the text took the dark theme's white), and it lies over
+   all that is on the page, the menu and an open window included: whatever is under it has stopped working. The room on the right is the
+   cross's, so a text that wraps never runs under it. */
 #blazor-error-ui {
     color-scheme: light only;
-    background: lightyellow;
-    bottom: 0;
+    background: #ffffe0;
+    color: #1f1f1f;
+    bottom: var(--app-bottom-space, 0px);
     box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
     box-sizing: border-box;
     display: none;
     left: 0;
-    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    padding-top: 0.6rem;
+    padding-right: calc(52px + env(safe-area-inset-right));
+    padding-bottom: 0.7rem;
+    padding-left: calc(1.25rem + env(safe-area-inset-left));
     position: fixed;
     width: 100%;
-    z-index: 1000;
+    z-index: calc(var(--mud-zindex-tooltip, 1600) + 1);
 }
 
+    #blazor-error-ui .reload {
+        color: #0b4fb3;
+        text-decoration: underline;
+    }
+
     #blazor-error-ui .dismiss {
+        align-items: center;
+        color: #1f1f1f;
         cursor: pointer;
+        display: flex;
+        height: 44px;
+        justify-content: center;
         position: absolute;
-        right: 0.75rem;
-        top: 0.5rem;
+        right: env(safe-area-inset-right);
+        top: 0;
+        width: 44px;
     }
 
 .blazor-error-boundary {
@@ -750,10 +768,6 @@ code {
 
 .has-bottom-bar .count-bar {
     bottom: var(--app-bottom-space);
-}
-
-#blazor-error-ui {
-    bottom: var(--app-bottom-space, 0px);
 }
 
 /* Raflar's "Yeni raf" button on a phone. */
