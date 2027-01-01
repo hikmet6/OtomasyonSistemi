@@ -54,7 +54,8 @@ internal sealed class UpdateTrial : IDisposable
     /// <param name="name">Another name for the package in the feed.</param>
     /// <param name="sha256">Another checksum in the feed.</param>
     /// <param name="size">Another size in the feed.</param>
-    public byte[] Offer(string version, string? name = null, string? sha256 = null, long? size = null)
+    /// <param name="id">Another package id in the feed.</param>
+    public byte[] Offer(string version, string? name = null, string? sha256 = null, long? size = null, string id = "OtomasyonDeneme")
     {
         var package = Package(version);
         Server.Files.Clear();
@@ -65,7 +66,7 @@ internal sealed class UpdateTrial : IDisposable
             {
                 new
                 {
-                    PackageId = "OtomasyonDeneme",
+                    PackageId = id,
                     Version = version,
                     Type = "Full",
                     FileName = name ?? NameOf(version),

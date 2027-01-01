@@ -53,6 +53,12 @@ internal sealed partial class SignedUpdateSource : IUpdateSource, IDisposable
         var feed = Parse(signed);
         foreach (var package in feed.Assets)
         {
+            // Velopack does not compare this. Our key signs trial packages too, and one of those may get published by mistake.
+            if (!string.Equals(package.PackageId, appId, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new UpdateStoppedException(UpdateState.ForeignProgram);
+            }
+
             // A plain name only, because it is also the name of the file on this computer.
             if (!PackageName().IsMatch(package.FileName ?? ""))
             {

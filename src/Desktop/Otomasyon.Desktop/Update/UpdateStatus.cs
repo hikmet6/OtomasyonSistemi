@@ -34,6 +34,7 @@ internal enum UpdateState
     Unreadable,
     NoChecksum,
     ForeignAddress,
+    ForeignProgram,
     DamagedPackage,
 }
 

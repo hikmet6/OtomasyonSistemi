@@ -56,6 +56,26 @@ public sealed class SignedUpdateSourceTests : IDisposable
         Assert.Equal(UpdateState.ForeignAddress, await StoppedAsync(ReadAsync));
     }
 
+    /// <summary>Signed by us all the same: a trial package that was published by mistake.</summary>
+    [Theory]
+    [InlineData("BaskaProgram")]
+    [InlineData("")]
+    public async Task A_package_of_another_program_is_refused(string id)
+    {
+        _trial.Offer(UpdateTrial.Newer, id: id);
+
+        Assert.Equal(UpdateState.ForeignProgram, await StoppedAsync(ReadAsync));
+    }
+
+    [Fact]
+    public async Task A_package_that_names_no_program_is_refused()
+    {
+        _trial.OfferFeed(Encoding.UTF8.GetBytes(
+            $$"""{"Assets":[{"Version":"{{UpdateTrial.Newer}}","Type":"Full","FileName":"{{UpdateTrial.NameOf(UpdateTrial.Newer)}}","SHA256":"{{new string('A', 64)}}","Size":1}]}"""));
+
+        Assert.Equal(UpdateState.ForeignProgram, await StoppedAsync(ReadAsync));
+    }
+
     /// <summary>Velopack would compare SHA-1 instead, or nothing that fits.</summary>
     [Theory]
     [InlineData("")]
