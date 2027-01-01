@@ -743,7 +743,9 @@ public sealed partial class QuoteScreenTests
         await place.SignalAsync(html => html.Contains("Yeni konu", StringComparison.Ordinal));
 
         await place.Screen.ClickAsync("Teklifi kapat");
-        Assert.Contains("yazdıklarınız duruyor", await place.WindowsAsync(), StringComparison.Ordinal);
+        var window = await place.WindowsAsync();
+        Assert.Contains("yazdıklarınız duruyor", window, StringComparison.Ordinal);
+        Assert.DoesNotContain("yeniden açın", window, StringComparison.Ordinal); // the window has read it again itself
         await place.Screen.ClickAsync("Teklifi kapat");
         await closing;
 
@@ -895,6 +897,7 @@ public sealed partial class QuoteScreenTests
             services.AddSingleton(Fake.Of<IEquivalenceClient>((_, _) => Task.FromResult<object>(ApiResult<ProductEquivalents>.Success(
                 new("6204", ParseStatus.Parsed, [new(Other.Id, "RLM-2", "6204 ZZ", Brand, "6204 ZZ", true)], [], [])))));
             services.AddSingleton(Fake.Of<Otomasyon.Web.Ui.Inventory.IStockOperationsClient>((name, _) => throw new NotSupportedException(name)));
+            services.AddSingleton(Fake.Of<Otomasyon.Web.Ui.Excel.IFileDownloader>((name, _) => throw new NotSupportedException(name)));
             services.AddSingleton(Fake.Of<ICrmClient>((name, args) =>
             {
                 Calls.Add(name);

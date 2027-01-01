@@ -66,9 +66,9 @@ internal static class CrmRules
         return problem is null ? (request with { Text = text }, null) : (null, problem);
     }
 
-    public static CrmProblem? CheckPage(int skip, int take) =>
+    public static CrmProblem? CheckPage(int skip, int take, int most = ActivityLimits.MaxPageSize) =>
         skip < 0 ? new("skip", "Atlanacak satır sayısı eksi olamaz.")
-        : take is < 1 or > ActivityLimits.MaxPageSize ? new("take", $"Bir sayfada 1 ile {ActivityLimits.MaxPageSize} arası satır istenebilir.")
+        : take < 1 || take > most ? new("take", $"Bir sayfada 1 ile {most} arası satır istenebilir.")
         : null;
 
     private static bool IsEmail(string text) => MailAddress.TryCreate(text, out var address) && address.Address == text;

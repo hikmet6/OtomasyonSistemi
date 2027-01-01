@@ -9,6 +9,10 @@
                 <th scope="col">Açıklama</th>
                 <th scope="col">Marka</th>
                 <th scope="col" class="quote-right">Miktar</th>
+                @if (anyOpen)
+                {
+                    <th scope="col" class="quote-right">Açık</th>
+                }
                 @if (anyList)
                 {
                     <th scope="col" class="quote-right">Liste fiyatı</th>
@@ -48,12 +52,18 @@
     [Parameter]
     public string? WrongText { get; set; }
 
+    /// <summary>Shows what is still open of each line (Açık miktar), where the lines say it.</summary>
+    [Parameter]
+    public bool ShowOpen { get; set; }
+
+    private bool anyOpen;
     private bool anyList;
     private bool anyDelivery;
 
     protected override void OnParametersSet()
     {
         var all = Lines.SelectMany(l => l.Alternatives.Prepend(l)).ToList();
+        anyOpen = ShowOpen && Lines.Any(l => l.OpenQuantity is not null);
         (anyList, anyDelivery) = (all.Any(l => l.ListPrice is not null), all.Any(l => l.DeliveryNote is not null));
     }
 
@@ -65,6 +75,10 @@
         <td class="quote-t-no">@number</td>
         <td class="quote-t-code">
             <span class="doc-code">@line.Code</span>
+            @if (line.OrderProductCode is { } tied)
+            {
+                <MudText Typo="Typo.caption" Class="d-block">Sipariş kartı: <span class="doc-code">@tied</span></MudText>
+            }
             @if (line.CardIsPassive)
             {
                 <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined" title="Bu stok kartı pasif.">Pasif</MudChip>
@@ -79,6 +93,10 @@
         </td>
         <td class="quote-t-brand">@line.BrandName</td>
         <td class="quote-t-quantity quote-right">@SearchNames.Number(line.Quantity) @line.UnitName</td>
+        @if (anyOpen)
+        {
+            <td class="@(line.OpenQuantity is null ? "quote-t-open quote-right quote-t-none" : "quote-t-open quote-right")" data-label="Açık">@(line.OpenQuantity is { } open ? SearchNames.Number(open) : null)</td>
+        }
         @if (anyList)
         {
             <td class="@(line.ListPrice is null ? "quote-t-list quote-right quote-t-none" : "quote-t-list quote-right")" data-label="Liste">@Price(line.ListPrice, line.Currency)</td>

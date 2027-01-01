@@ -25,7 +25,7 @@ internal static class QuoteOrderTestData
     /// <summary>These quantities of the main lines, by their place; the whole quote when none is named.</summary>
     public static OrderQuoteRequest OrderForm(StockWorld world, QuoteDetail quote, params decimal[] quantities) => new(
         StockOperationTestData.NewKey(), quote.RowVersion, world.Branch.Id,
-        [.. quote.Current.Lines.Select((l, i) => new OrderQuoteLine(l.Id, quantities.Length == 0 ? l.OpenQuantity!.Value : quantities[i])).Where(l => l.Quantity > 0)]);
+        [.. quote.Current.Lines.Select((l, i) => new OrderQuoteLine(l.Id, quantities.Length == 0 ? l.OpenQuantity ?? l.Quantity : quantities[i])).Where(l => l.Quantity > 0)]);
 
     public static Task<HttpResponseMessage> OrderAsync(this HttpClient client, QuoteDetail quote, OrderQuoteRequest form) =>
         client.PostAsJsonAsync(Address(quote, "orders"), form, Ct);

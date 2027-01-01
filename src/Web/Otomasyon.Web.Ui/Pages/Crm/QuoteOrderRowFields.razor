@@ -1,0 +1,149 @@
+@* One line of "Siparişe çevir": whether it is ordered, the line itself or one alternative, the card of free text, and how much. *@
+<MudPaper Outlined="true" Class="pa-2 mb-2 quote-order-row">
+    <div class="quote-order-head">
+        <MudCheckBox T="bool" Value="Row.Taken" ValueChanged="TakeAsync" Color="Color.Primary" Class="touch-target" Disabled="Disabled"
+                     UserAttributes="@(new() { ["aria-label"] = $"Satır {Row.Number} siparişe girsin" })" />
+        <div class="quote-order-text crm-text">
+            <b>@Row.Number.</b> @Text(Row.Line)
+            <MudText Typo="Typo.caption" Class="d-block">@PriceOf(Row.Line)</MudText>
+        </div>
+    </div>
+    @if (Row.Taken)
+    {
+        @if (Row.Line.Alternatives.Count > 0)
+        {
+            <MudRadioGroup T="Guid" Value="Row.Chosen.Id" ValueChanged="ChooseAsync" Disabled="Disabled" Class="quote-order-choices" aria-label="@($"Satır {Row.Number}: hangisi")">
+                @foreach (var choice in Row.Choices)
+                {
+                    <MudRadio @key="choice.Id" T="Guid" Value="choice.Id" Color="Color.Primary" Class="touch-target">
+                        @if (choice.Id == Row.Line.Id)
+                        {
+                            <span>Ana satır</span>
+                        }
+                        else
+                        {
+                            <span class="crm-text">Alternatif: @Text(choice)<MudText Typo="Typo.caption" Class="d-block">@PriceOf(choice)</MudText></span>
+                        }
+                    </MudRadio>
+                }
+            </MudRadioGroup>
+        }
+        @if (Row.Chosen.ProductId is null)
+        {
+            <div class="mb-2">
+                @if (Row.Chosen.OrderProductId is not null)
+                {
+                    <div class="d-flex flex-wrap align-center" style="gap: 4px 8px">
+                        <span>Stok kartı: <span class="doc-code">@(Row.Chosen.OrderProductCode ?? "—")</span></span>
+                        @if (MayTie)
+                        {
+                            <MudButton Variant="Variant.Text" Class="touch-target" Disabled="Disabled" OnClick="ChangeCard">@(Row.ChangesCard ? "Vazgeç" : "Kartı değiştir")</MudButton>
+                        }
+                    </div>
+                }
+                @if (MayTie && (Row.NeedsCard || Row.ChangesCard))
+                {
+                    <MudText Typo="Typo.caption" Class="d-block mb-1">Serbest satır: hangi stok kartıyla sipariş edileceğini seçin. Kart teklifin satırına hemen bağlanır.</MudText>
+                    <div inert="@Disabled"><ProductPicker Picked="Tied" BranchId="BranchId" /></div>
+                }
+                @if (Row.CardError is { } noCard)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@noCard</MudText>
+                }
+            </div>
+        }
+        <div class="quote-order-numbers">
+            <NumberBox Value="Row.Quantity" ValueChanged="CountAsync" Label="@($"Miktar ({Row.Line.UnitName})")" Min="0" HideSpinButtons="true" Format="@OperationTexts.QuantityFormat"
+                       Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Disabled" Class="quote-order-quantity"
+                       HelperText="@($"Açık: {SearchNames.Number(Row.Open)} {Row.Line.UnitName}")"
+                       Error="@(Row.QuantityError is not null)" ErrorText="@Row.QuantityError" Validation="@FieldMessage.Keep(() => Row.QuantityError)" />
+            <div class="quote-order-amount">@(Row is { Quantity: { } many and > 0m, Chosen: { NetPrice: { } net } chosen } && many <= Row.Open ? CrmTexts.Money(QuoteMath.LineAmount(many, net), chosen.Currency) : "—")</div>
+        </div>
+        @if (Row.LineError is { } refused)
+        {
+            <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@refused</MudText>
+        }
+    }
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired]
+    public QuoteOrderRow Row { get; set; } = null!;
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>Not while nobody knows whether the form was written: another card would be another order.</summary>
+    [Parameter]
+    public bool MayTie { get; set; } = true;
+
+    /// <summary>The location of the order: the list of cards shows what there is.</summary>
+    [Parameter]
+    public Guid? BranchId { get; set; }
+
+    /// <summary>A box changed: the sums of the window follow.</summary>
+    [Parameter]
+    public EventCallback Changed { get; set; }
+
+    /// <summary>A card was picked for the chosen free-text line.</summary>
+    [Parameter]
+    public EventCallback<Guid> Tied { get; set; }
+
+    private object? shown;
+
+    private object State => (Row.Taken, Row.Chosen.Id, Row.Quantity, Row.ChangesCard, (Row.QuantityError, Row.CardError, Row.LineError), Row.Line, (Disabled, MayTie, BranchId));
+
+    /// <summary>With 200 lines a box would be slow if every other line were drawn again with it.</summary>
+    protected override bool ShouldRender()
+    {
+        var state = State;
+        if (state.Equals(shown))
+        {
+            return false;
+        }
+
+        shown = state;
+        return true;
+    }
+
+    private Task TakeAsync(bool taken)
+    {
+        Row.Taken = taken;
+        return Changed.InvokeAsync();
+    }
+
+    private Task ChooseAsync(Guid line)
+    {
+        Row.Choose(line);
+        return Changed.InvokeAsync();
+    }
+
+    private Task CountAsync(decimal? quantity)
+    {
+        Row.Quantity = quantity;
+        return Changed.InvokeAsync();
+    }
+
+    private void ChangeCard() => (Row.ChangesCard, Row.CardError) = (!Row.ChangesCard, null);
+
+    private static RenderFragment Text(QuoteLineInfo line) => @<text>
+        @if (line.Code is not null)
+        {
+            <span class="doc-code">@line.Code</span>
+            @(" ")
+        }
+        @line.Description
+        @if (line.BrandName is not null)
+        {
+            <span class="mud-text-secondary">@($" · {line.BrandName}")</span>
+        }
+        @if (line.CardIsPassive)
+        {
+            @(" ")
+            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined" title="Bu stok kartı pasif: ancak stokta olan kadarı sipariş edilir.">Pasif</MudChip>
+        }
+    </text>;
+
+    private static string PriceOf(QuoteLineInfo line) =>
+        line.NetPrice is { } net ? $"Net {OperationTexts.Price(net)} {OperationTexts.CurrencySymbol(line.Currency)} / {line.UnitName}" : "Fiyatı yok";
+}

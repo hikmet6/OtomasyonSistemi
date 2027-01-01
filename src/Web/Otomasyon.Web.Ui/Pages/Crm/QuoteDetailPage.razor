@@ -6,15 +6,13 @@
 @inject NavigationManager Navigation
 @inject LiveUpdates Live
 @implements IDisposable
+@using System.Security.Claims
 
 @* Teklif: who it is for and until when, the lines with their alternatives, the totals per currency and what happened to it. *@
 <PageTitle>@(detail is null ? "Teklif" : $"Teklif {detail.Code}")</PageTitle>
 
 <AuthorizeView Context="auth">
-    @if (detail is { } from && auth.User.HasPermission(PartiesPermissions.PartiesView))
-    {
-        <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="@CrmTexts.CardAddress(from.PartyId)" Class="mb-2">Cari kartı</MudButton>
-    }
+    <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="@CrmTexts.QuotesAddress" Class="mb-2">Teklifler</MudButton>
 
     @if (error is not null)
     {
@@ -42,7 +40,7 @@
             }
             <MudSpacer />
             <div class="quote-actions">
-                @* The PDF buttons of CRM-06 stand here, for whoever sees the quote: they are given quote and revision, the one on the screen. *@
+                <QuotePdfActions QuoteId="quote.Id" RevisionNo="revision.No" Disabled="busy" />
                 @if (auth.User.HasPermission(CrmPermissions.QuotesManage))
                 {
                     @if (draft && !closed && old is null)
@@ -53,7 +51,10 @@
                     {
                         <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.MarkEmailRead" Disabled="busy" OnClick="SendAsync">Gönderildi olarak işaretle</MudButton>
                     }
-                    @* "Siparişe çevir" of CRM-07 stands here: !draft && !closed && !pending, with Reservations.Create and Price.View as well. *@
+                    @if (!draft && !closed && !pending && old is null && MayOrder(auth.User) && quote.Current.Lines.Any(l => l.OpenQuantity > 0m))
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="op-action" StartIcon="@Icons.Material.Filled.ShoppingCartCheckout" Disabled="busy" OnClick="OrderAsync">Siparişe çevir</MudButton>
+                    }
                     @if (!draft && !closed && !pending)
                     {
                         <MudButton Variant="Variant.Outlined" Class="op-action" StartIcon="@Icons.Material.Filled.EditNote" Disabled="busy" OnClick="ReviseAsync">Revize et</MudButton>
@@ -86,10 +87,17 @@
                 </div>
             </MudAlert>
         }
-        @if (pending)
+        @if (quote.PendingOrder is { } cut)
         {
-            @* "Tamamla" of CRM-07 stands here. *@
-            <MudAlert Severity="Severity.Warning" Class="mb-2">Yarım kalan bir sipariş var; o tamamlanmadan teklif değiştirilemez.</MudAlert>
+            <MudAlert Severity="Severity.Warning" Class="mb-2">
+                <div class="d-flex flex-wrap align-center" style="gap: 8px">
+                    <span>Yarım kalan bir sipariş var; o tamamlanmadan teklif değiştirilemez.</span>
+                    @if (MayOrder(auth.User))
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Class="touch-target" Disabled="busy" OnClick="() => CompleteAsync(cut.Id)">Tamamla</MudButton>
+                    }
+                </div>
+            </MudAlert>
         }
         @if (quote.CloseKind is { } kind)
         {
@@ -122,7 +130,16 @@
 
         <MudPaper Outlined="true" Class="pa-3 mb-4">
             <MudGrid Spacing="2">
-                <MudItem xs="12" md="5"><MudText Typo="Typo.caption">Müşteri</MudText><MudText Class="crm-text">@quote.PartyTitle</MudText></MudItem>
+                <MudItem xs="12" md="5"><MudText Typo="Typo.caption">Müşteri</MudText><MudText Class="crm-text">
+                    @if (auth.User.HasPermission(PartiesPermissions.PartiesView))
+                    {
+                        <MudLink Href="@CrmTexts.CardAddress(quote.PartyId)" Class="touch-link">@quote.PartyTitle</MudLink>
+                    }
+                    else
+                    {
+                        @quote.PartyTitle
+                    }
+                </MudText></MudItem>
                 <MudItem xs="12" sm="4" md="3"><MudText Typo="Typo.caption">İlgili kişi</MudText><MudText Class="crm-text">@(revision.ContactName ?? "—")</MudText></MudItem>
                 <MudItem xs="6" sm="4" md="2"><MudText Typo="Typo.caption">Tarih</MudText><MudText>@OperationTexts.Date(revision.QuoteDate)</MudText></MudItem>
                 <MudItem xs="6" sm="4" md="2"><MudText Typo="Typo.caption">Geçerlilik</MudText><MudText>@OperationTexts.Date(revision.ValidUntil)</MudText></MudItem>
@@ -144,7 +161,7 @@
         }
         else
         {
-            <QuoteLinesTable Lines="revision.Lines" Wrong="@(said is { } about && SameVersion(about.Version, revision.RowVersion) ? about.Line : null)" WrongText="@said?.Reason" />
+            <QuoteLinesTable Lines="revision.Lines" ShowOpen="!closed" Wrong="@(said is { } about && SameVersion(about.Version, revision.RowVersion) ? about.Line : null)" WrongText="@said?.Reason" />
             <QuoteTotals Totals="QuoteMath.TotalsOf(revision.Lines)" InfoRateUsd="revision.InfoRateUsd" InfoRateEur="revision.InfoRateEur"
                          Uncounted="revision.Lines.Count(l => l.NetPrice is null)" />
         }
@@ -173,7 +190,7 @@
                         {
                             @if (auth.User.HasPermission(InventoryPermissions.ReservationsView))
                             {
-                                <MudLink Href="@($"/siparisler/{orderId}")" Class="doc-code">@orderCode</MudLink>
+                                <MudLink Href="@($"/siparisler/{orderId}")" Class="doc-code touch-link">@orderCode</MudLink>
                             }
                             else
                             {
@@ -181,7 +198,11 @@
                             }
                             @(" · ")
                         }
-                        @CrmTexts.OrderStateOf(order.State) · R@(order.RevisionNo) · <span class="mud-text-secondary">@OperationTexts.Time(order.CreatedAt)</span>
+                        @CrmTexts.OrderStateOf(order.State) · R@(order.RevisionNo)@(order.Urgent ? " · Acil" : null)@(order.DeliveryDate is { } due ? $" · Teslim: {OperationTexts.Date(due)}" : null) · <span class="mud-text-secondary">@OperationTexts.Time(order.CreatedAt)@(order.CreatedByName is { } maker ? $" · {maker}" : null)</span>
+                        @foreach (var line in order.Lines)
+                        {
+                            <div class="crm-text">@SearchNames.Number(line.Quantity) @line.UnitName · @(line.Code is { } code ? $"{code} " : null)@line.Description · @OperationTexts.Price(line.UnitPrice) @OperationTexts.CurrencySymbol(line.Currency)</div>
+                        }
                     </li>
                 }
             </ul>
@@ -365,8 +386,14 @@
             return false;
         }
 
+        return await SendAndShowAsync(id, () => send(id, new(version)), isDone, _ => done);
+    }
+
+    /// <summary>The second half of <see cref="ActAsync"/>, for the page that is busy with it.</summary>
+    private async Task<bool> SendAndShowAsync(Guid id, Func<Task<ApiResult<QuoteDetail>>> send, Func<QuoteDetail, bool> isDone, Func<QuoteDetail, string> done)
+    {
         var write = answers.Ask();
-        var result = await send(id, new(version));
+        var result = await send();
         if (Left(id))
         {
             return false;
@@ -390,7 +417,7 @@
         var stands = detail is { } now && (result.Succeeded || result.NoAnswer) && isDone(now);
         if (stands)
         {
-            Snackbar.Add(done, Severity.Success);
+            Snackbar.Add(done(detail!), Severity.Success);
         }
         else
         {
@@ -424,6 +451,53 @@
         {
             await LoadAsync(quiet: true);
         }
+    }
+
+    /// <summary>What making or completing an order needs beside writing quotes: without the second its prices would be lost.</summary>
+    private static bool MayOrder(ClaimsPrincipal user) =>
+        user.HasPermission(CrmPermissions.QuotesManage) && user.HasPermission(InventoryPermissions.ReservationsCreate) && user.HasPermission(InventoryPermissions.PriceView);
+
+    /// <summary>"Siparişe çevir": the window sends and reads by itself; the page shows what it came to.</summary>
+    private async Task OrderAsync()
+    {
+        if (busy || detail is not { } quote)
+        {
+            return;
+        }
+
+        var (id, write) = (Id, answers.Ask());
+        (busy, said) = (true, null);
+        var dialog = await Dialogs.ShowAsync<QuoteOrderDialog>(
+            "Siparişe çevir", new DialogParameters { [nameof(QuoteOrderDialog.Quote)] = quote }, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        var answer = await dialog.Result;
+        if (Left(id))
+        {
+            return;
+        }
+
+        busy = false;
+        if (answer is not { Canceled: false, Data: QuoteOrderDialog.Ordered ordered })
+        {
+            await LoadAsync(quiet: true);
+            return;
+        }
+
+        Snackbar.Add(ordered.OrderCode is { } code ? $"{code} siparişi açıldı." : "Sipariş açıldı.", Severity.Success);
+        await ShowWrittenAsync(write, ordered.Quote);
+    }
+
+    /// <summary>"Tamamla": the order that was cut is made from what was kept of it; sent again it is still one.</summary>
+    private async Task CompleteAsync(Guid quoteOrder)
+    {
+        if (busy)
+        {
+            return;
+        }
+
+        (busy, said) = (true, null);
+        await SendAndShowAsync(Id, () => Client.CompleteQuoteOrderAsync(Id, quoteOrder), quote => Made(quote) is not null, quote => $"{Made(quote)!.OrderCode} siparişi tamamlandı.");
+
+        QuoteOrderInfo? Made(QuoteDetail quote) => quote.Orders.FirstOrDefault(o => o.Id == quoteOrder && o.State != QuoteOrderState.Pending);
     }
 
     private async Task CloseAsync()

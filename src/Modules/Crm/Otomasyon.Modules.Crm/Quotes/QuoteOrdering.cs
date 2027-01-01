@@ -58,8 +58,14 @@ internal sealed partial class QuoteOrdering(
                 return finished;
             }
 
+            if (after is null)
+            {
+                // Somebody else completed it in between, and may have done more: what the caller saw may not be so any more.
+                return QuoteOutcome.Conflict(QuoteWriter.StaleMessage);
+            }
+
             // Completing the earlier one moved the quote on from what the caller read.
-            version = after!;
+            version = after;
         }
     }
 
@@ -137,7 +143,7 @@ internal sealed partial class QuoteOrdering(
         db.QuoteOrderLines.AddRange(taken);
         await SaveAsync(quote);
         await transaction.CommitAsync(CancellationToken.None);
-        Tell(id);
+        // No signal yet: the other screens would show an order that is cut while it is only being made. The second step tells in any case.
         return (null, orderId);
     }
 
@@ -145,7 +151,22 @@ internal sealed partial class QuoteOrdering(
     /// <param name="id">The quote.</param>
     /// <param name="quoteOrderId">The pending row.</param>
     /// <param name="own">The caller sent its form: a refusal names the lines of it. Otherwise it names the line in words.</param>
+    /// <returns>With the version the quote has after it, when this call completed the row itself.</returns>
     private async Task<(QuoteOutcome Outcome, byte[]? Version)> FinishAsync(Guid id, Guid quoteOrderId, bool own)
+    {
+        try
+        {
+            return await TryFinishAsync(id, quoteOrderId, own);
+        }
+        catch
+        {
+            // The pending row stays, and a form just sent has told nobody of it yet.
+            Tell(id);
+            throw;
+        }
+    }
+
+    private async Task<(QuoteOutcome Outcome, byte[]? Version)> TryFinishAsync(Guid id, Guid quoteOrderId, bool own)
     {
         var companyId = await company.GetCompanyIdAsync(CancellationToken.None);
         db.ChangeTracker.Clear();
@@ -162,7 +183,7 @@ internal sealed partial class QuoteOrdering(
 
         if (row.State == QuoteOrderProgress.Done)
         {
-            return (new(200, id), quote.RowVersion);
+            return (new(200, id), null);
         }
 
         var lines = await db.QuoteOrderLines.Where(l => l.QuoteOrderId == row.Id).OrderBy(l => l.LineNo).ToListAsync();
@@ -178,9 +199,10 @@ internal sealed partial class QuoteOrdering(
                 db.QuoteOrders.Remove(row);
                 await SaveAsync(quote);
                 await transaction.CommitAsync();
-                Tell(id);
             }
 
+            // Also when the row stays: of a form just sent nobody has heard yet.
+            Tell(id);
             return (own ? new(refusal.Status, id, new(refusal.Field ?? string.Empty, refusal.Message)) : new(refusal.Status == 403 ? 403 : 409, id, new(string.Empty, words!)), null);
         }
 
@@ -225,7 +247,7 @@ internal sealed partial class QuoteOrdering(
         await db.SaveChangesAsync(CancellationToken.None);
     }
 
-    /// <summary>After each commit, also of a request that is refused or fails in the end: the quote has changed all the same.</summary>
+    /// <summary>At the end of the second step, also of a request that is refused or fails there: the quote has changed all the same.</summary>
     private void Tell(Guid id) => live.Publish(new LiveSignal(LiveTopic.Quotes, [], [], [], id));
 
     [GeneratedRegex(@"^lines\[(\d{1,6})\]")]

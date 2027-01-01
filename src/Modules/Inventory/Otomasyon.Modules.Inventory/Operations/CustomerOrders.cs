@@ -44,10 +44,8 @@ internal sealed class CustomerOrders(
 
         async Task<CustomerOrderResult> RefusedAsync(OperationProblem refused)
         {
-            // The one refusal of the service that names no field and is about one.
-            var field = refused.Field ?? (refused.Message == CustomerOrderService.NoChangeMessage ? "branchId" : null);
             var id = ReservationRules.IdFor(await company.GetCompanyIdAsync(cancellationToken), order.IdempotencyKey);
-            return new(null, new(refused.Status, refused.Message, field, await db.CustomerOrders.AnyAsync(o => o.Id == id, cancellationToken)));
+            return new(null, new(refused.Status, refused.Message, refused.Field, await db.CustomerOrders.AnyAsync(o => o.Id == id, cancellationToken)));
         }
     }
 

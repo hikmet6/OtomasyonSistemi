@@ -33,6 +33,7 @@ public static class CrmModule
         services.AddScoped<QuotePdfs>();
         services.AddScoped<CustomerDiscountStore>();
         services.AddSingleton<IQuotePdf, QuotePdf>();
+        services.AddQuoteList();
 
         string[] sales = [StartingRoles.BranchManager, StartingRoles.Sales];
         services.AddSingleton(new PermissionDefinition(
@@ -55,7 +56,7 @@ public static class CrmModule
             "Teklifleri fiyatlarıyla görür", sales));
         services.AddSingleton(new PermissionDefinition(
             CrmPermissions.QuotesManage, "CRM", "Teklifler", "Yönet",
-            "Teklif yazar, gönderir, revize eder ve kapatır; teklifleri de görür. Siparişe çevirmek için sipariş oluşturma ve fiyat görme yetkileri de gerekir", sales));
+            "Teklif yazar, gönderir, revize eder, kapatır; teklifleri de görür. Siparişe çevirmek için sipariş oluşturma ve fiyat görme de gerekir. Teklif yazmak için ürün ve cari görme yetkileri de gerekir.", sales));
         services.AddSingleton(new PermissionDefinition(
             CrmPermissions.DiscountsManage, "CRM", "Müşteri İskontoları", "Yönet",
             "Müşterinin genel iskontosunu, marka ve kategori istisnalarını görür ve değiştirir; teklif yazmak için gerekmez", [StartingRoles.BranchManager]));
@@ -74,6 +75,7 @@ public static class CrmModule
         QuoteEndpoints.Map(api);
         QuotePdfEndpoints.Map(api);
         DiscountEndpoints.Map(api);
+        QuoteListEndpoints.Map(api);
         return api;
     }
 

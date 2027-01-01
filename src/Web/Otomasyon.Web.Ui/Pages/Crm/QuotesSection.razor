@@ -1,0 +1,79 @@
+@inject ICrmClient Client
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* "Teklifler" of the company card: how many quotes stand at each status; a count opens them in the list. *@
+<section class="mb-5">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-1">
+        <MudText Typo="Typo.h6">@QuoteListScreen.Title</MudText>
+        <MudSpacer />
+        @if (MayWrite)
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.Add" Href="@($"/teklifler/yeni?cari={PartyId}")">Yeni teklif</MudButton>
+        }
+    </MudStack>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    }
+    else if (counts is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (counts.Count == 0)
+    {
+        <MudText>Teklif yok.</MudText>
+    }
+
+    @if (counts is { Count: > 0 } shown)
+    {
+        <div class="quote-counts">
+            @foreach (var count in shown)
+            {
+                <MudButton @key="count.Status" Variant="Variant.Outlined" Color="@CrmTexts.ColorOf(count.Status)" Class="touch-target"
+                           Href="@QuoteListScreen.Address((QuoteListState)count.Status, PartyId)">@CrmTexts.StatusOf(count.Status): @count.Count</MudButton>
+            }
+            <MudButton Variant="Variant.Text" Class="touch-target" Href="@QuoteListScreen.Address(QuoteListState.All, PartyId)">Tümü: @shown.Sum(c => c.Count)</MudButton>
+        </div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid PartyId { get; set; }
+
+    /// <summary>Whether the user writes quotes and the company may be given one.</summary>
+    [Parameter]
+    public bool MayWrite { get; set; }
+
+    private readonly LatestRead reads = new();
+    private IReadOnlyList<QuoteStatusCount>? counts;
+    private string? error;
+    private LiveRefresher? live;
+
+    protected override Task OnInitializedAsync()
+    {
+        // A signal names the quote, not its customer: any may be theirs.
+        live = new LiveRefresher(Live, [LiveTopic.Quotes], _ => true, () => InvokeAsync(async () =>
+        {
+            await LoadAsync();
+            StateHasChanged();
+        }));
+        return LoadAsync();
+    }
+
+    public void Dispose() => live?.Dispose();
+
+    /// <summary>A failed read keeps the counts that are shown.</summary>
+    private async Task LoadAsync()
+    {
+        var turn = reads.Start();
+        var result = await Client.CountQuotesAsync(PartyId);
+        if (reads.IsLatest(turn))
+        {
+            counts = result.Value ?? counts;
+            error = counts is null ? result.ErrorText : null;
+        }
+    }
+}

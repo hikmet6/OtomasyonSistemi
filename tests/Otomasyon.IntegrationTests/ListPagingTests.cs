@@ -17,6 +17,7 @@ public sealed class ListPagingTests(OtomasyonApiFactory factory) : IClassFixture
     [InlineData("/picking/lines")]
     [InlineData("/putaway")]
     [InlineData("/putaway/lines")]
+    [InlineData("/quotes")]
     [InlineData("/receipts")]
     [InlineData("/receipts/lines")]
     [InlineData("/receipts/discrepancies")]

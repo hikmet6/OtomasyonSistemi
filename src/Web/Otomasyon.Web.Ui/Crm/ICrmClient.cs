@@ -54,8 +54,9 @@ public interface ICrmClient
     Task<ApiResult<QuoteDetail>> ReopenQuoteAsync(Guid quoteId, QuoteActionRequest request);
 
     /// <summary>
-    /// Makes an order of the chosen lines (Siparişe çevir); the version is the quote's. After a failure that is no refusal the quote is
-    /// read again: the order may be pending (<see cref="QuoteDetail.PendingOrder"/>).
+    /// Makes an order of the chosen lines (Siparişe çevir); the version is the quote's. After EVERY answer that is not 200 the
+    /// quote is read again, and what was typed is kept: a refusal by the stock side moved the version too, and after a lost answer the order may be there
+    /// or be pending (<see cref="QuoteDetail.PendingOrder"/>). The key stays the same as long as the form does.
     /// </summary>
     Task<ApiResult<QuoteDetail>> OrderQuoteAsync(Guid quoteId, OrderQuoteRequest request);
 
@@ -88,4 +89,13 @@ public interface ICrmClient
 
     /// <summary>What these cards start with on a quote of the customer; a card without a discount is not in the answer.</summary>
     Task<ApiResult<IReadOnlyList<QuoteCardDiscount>>> GetQuoteDiscountsAsync(QuoteDiscountsRequest request);
+
+    /// <summary>One page of the quotes under the filters, the newest first.</summary>
+    Task<ApiResult<QuoteListPage>> ListQuotesAsync(QuoteListQuery query);
+
+    /// <summary>How many quotes of the customer stand at each status; a status without one is left out.</summary>
+    Task<ApiResult<IReadOnlyList<QuoteStatusCount>>> CountQuotesAsync(Guid partyId);
+
+    /// <summary>Everybody who wrote a quote, for the filter.</summary>
+    Task<ApiResult<IReadOnlyList<QuotePreparer>>> GetQuotePreparersAsync();
 }

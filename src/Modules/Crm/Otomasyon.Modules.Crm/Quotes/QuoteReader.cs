@@ -52,7 +52,7 @@ internal sealed class QuoteReader(
             valid is not null && current.SentAt is null ? current.No : null, valid is null && quote.CloseKind is null,
             quote.CloseKind, quote.LossReason, quote.CloseNote, quote.ClosedAt, NameOf(quote.ClosedBy, names),
             quote.CreatedAt, NameOf(quote.CreatedBy, names),
-            await ToInfoAsync(current, names, cancellationToken),
+            await ToInfoAsync(current, current == valid, names, cancellationToken),
             [.. revisions.Select(r => new QuoteRevisionHead(r.No, r.QuoteDate, r.ValidUntil, r.SentAt, NameOf(r.SentBy, names)))],
             [.. events.Select(e => new QuoteEventInfo(e.Kind, e.CreatedAt, NameOf(e.CreatedBy, names), e.RevisionNo, e.Note, e.CloseKind, e.LossReason))],
             quote.RowVersion)
@@ -68,13 +68,19 @@ internal sealed class QuoteReader(
 
         async Task<IReadOnlyList<QuoteOrderInfo>> OrdersAsync()
         {
+            var ordered = orderLines.SelectMany(o => o).Select(l => l.LineId).Distinct().ToList();
+            var texts = await db.QuoteLines.Where(l => ordered.Contains(l.Id))
+                .Select(l => new { l.Id, l.Code, l.Description, l.UnitName }).ToDictionaryAsync(l => l.Id, cancellationToken);
             var states = await customerOrders.FindStatesAsync([.. orders.Select(o => o.OrderId).OfType<Guid>()], cancellationToken);
             return
             [
                 .. orders.Select(o => new QuoteOrderInfo(
                     o.Id, revisions.Single(r => r.Id == o.RevisionId).No, StateOf(o, states), o.OrderId, o.OrderCode, o.BranchId, o.DeliveryDate,
                     o.Priority == OrderPriority.Urgent, o.Note, o.CreatedAt, NameOf(o.CreatedBy, names),
-                    [.. orderLines[o.Id].Select(l => new QuoteOrderLineInfo(l.LineId, l.ProductId, l.Quantity, l.UnitPrice, l.Currency))])),
+                    [.. orderLines[o.Id].Select(l => new QuoteOrderLineInfo(l.LineId, l.ProductId, l.Quantity, l.UnitPrice, l.Currency)
+                    {
+                        Code = texts[l.LineId].Code, Description = texts[l.LineId].Description, UnitName = texts[l.LineId].UnitName,
+                    })])),
             ];
         }
     }
@@ -94,10 +100,17 @@ internal sealed class QuoteReader(
         var revision = await db.QuoteRevisions.AsNoTracking()
             .Where(r => r.QuoteId == id && r.No == no && db.Quotes.Any(q => q.Id == id && q.CompanyId == companyId))
             .SingleOrDefaultAsync(cancellationToken);
-        return revision is null ? null : await ToInfoAsync(revision, await NamesAsync([revision.SentBy], cancellationToken), cancellationToken);
+        if (revision is null)
+        {
+            return null;
+        }
+
+        var valid = revision.SentAt is not null && !await db.QuoteRevisions.AnyAsync(r => r.QuoteId == id && r.No > no && r.SentAt != null, cancellationToken);
+        return await ToInfoAsync(revision, valid, await NamesAsync([revision.SentBy], cancellationToken), cancellationToken);
     }
 
-    private async Task<QuoteRevisionInfo> ToInfoAsync(QuoteRevision revision, IReadOnlyDictionary<Guid, UserReference> names, CancellationToken cancellationToken)
+    /// <param name="valid">The last one sent, the only one whose lines are open.</param>
+    private async Task<QuoteRevisionInfo> ToInfoAsync(QuoteRevision revision, bool valid, IReadOnlyDictionary<Guid, UserReference> names, CancellationToken cancellationToken)
     {
         var lines = await db.QuoteLines.AsNoTracking().Where(l => l.RevisionId == revision.Id).OrderBy(l => l.LineNo).ToListAsync(cancellationToken);
         var open = await db.OpenQuantitiesAsync(lines, cancellationToken);
@@ -110,7 +123,7 @@ internal sealed class QuoteReader(
             (line.ProductId ?? line.OrderProductId) is { } card && cards.GetValueOrDefault(card) is { IsActive: false },
             [.. alternatives[line.Id].Select(Info)])
         {
-            OpenQuantity = line.MainLineId is null ? open[line.Id] : null,
+            OpenQuantity = valid && line.MainLineId is null ? open[line.Id] : null,
             OrderProductCode = line.OrderProductId is { } tied ? cards.GetValueOrDefault(tied)?.InternalCode : null,
             DiscountSource = line.DiscountSource,
             DiscountSourceText = line.DiscountSourceText,

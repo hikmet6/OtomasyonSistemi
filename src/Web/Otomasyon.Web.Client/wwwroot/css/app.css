@@ -1521,3 +1521,69 @@ code {
 .quote-history li {
     padding: 4px 0;
 }
+
+/* "Siparişe çevir": a line with its box and its amount. */
+.quote-order-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+}
+
+.quote-order-text {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-top: 10px;
+}
+
+.quote-order-choices {
+    padding-left: 8px;
+}
+
+.quote-order-numbers {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.quote-order-quantity {
+    flex: 1 1 0;
+    max-width: 240px;
+}
+
+.quote-order-quantity input {
+    font-size: 16px;
+}
+
+.quote-order-amount {
+    margin-left: auto;
+    padding-top: 18px;
+    text-align: right;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.quote-order-total {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 16px;
+    margin: 8px 0;
+    font-size: 1.0625rem;
+}
+
+/* Teklifler: the amounts stand under each other at the right, a currency on each line; the phone's card does so by itself. */
+.quote-list-sum.mud-table-cell {
+    text-align: right;
+}
+
+/* Text breaks anywhere, so a column of one short word would be made narrower than the word. */
+.quote-list-subject.mud-table-cell {
+    min-width: 130px;
+}
+
+/* The company card: the counts of its quotes, as many beside each other as fit. */
+.quote-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}

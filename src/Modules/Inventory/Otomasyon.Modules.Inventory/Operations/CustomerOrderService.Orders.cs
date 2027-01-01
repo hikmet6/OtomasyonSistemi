@@ -80,7 +80,7 @@ internal sealed partial class CustomerOrderService
 
         if (!await access.CanOperateAsync(request.BranchId, cancellationToken))
         {
-            return new OperationProblem(StatusCodes.Status403Forbidden, NoChangeMessage);
+            return new OperationProblem(StatusCodes.Status403Forbidden, NoChangeMessage, "branchId");
         }
 
         if (await CheckCustomerAsync(request.PartyId, cancellationToken, acceptsCandidate) is { } wrongParty)
@@ -489,7 +489,7 @@ internal sealed partial class CustomerOrderService
         var branchId = await db.CustomerOrders.Where(o => o.Id == orderId).Select(o => o.BranchId).SingleAsync(cancellationToken);
         return await access.CanOperateAsync(branchId, cancellationToken)
             ? await AnsweredAsync(orderId, null, created: false, cancellationToken, replayed: true)
-            : new OperationProblem(StatusCodes.Status403Forbidden, NoChangeMessage);
+            : new OperationProblem(StatusCodes.Status403Forbidden, NoChangeMessage, "branchId");
     }
 
     private static OperationProblem KeyReused() => new(StatusCodes.Status409Conflict, StockPosting.KeyReusedMessage, "idempotencyKey");

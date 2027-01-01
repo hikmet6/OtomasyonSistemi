@@ -24,4 +24,7 @@ public static class CrmPermissions
 
     /// <summary>Changes what new quotes start with and what every quote PDF ends with (Teklif Ayarları).</summary>
     public const string QuoteSettingsManage = "Crm.QuoteSettings.Manage";
+
+    /// <summary>The quote list with its amounts as an Excel file.</summary>
+    public const string QuotesExport = "Crm.Quotes.Export";
 }

@@ -36,7 +36,8 @@ public sealed class QuoteActionTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal((made.CreatedByName, sent.Current.SentAt), (sent.Current.SentByName, sent.Revisions[0].SentAt));
         Assert.Equal((QuoteEventKind.Sent, 1, made.CreatedByName), Said(sent.Events[^1]));
         Assert.NotEqual(made.RowVersion, sent.RowVersion);
-        Assert.Equal(made.Current.Lines, sent.Current.Lines);
+        // Only what was sent can be ordered.
+        Assert.Equal(made.Current.Lines.Select(l => l with { OpenQuantity = l.Quantity }), sent.Current.Lines);
 
         using var saved = await admin.SaveDraftAsync(sent, form with { Subject = "Başka" });
         await RefusedAsync(saved, QuoteWriter.SentMessage);
@@ -98,17 +99,17 @@ public sealed class QuoteActionTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal(
             old with { No = 0, QuoteDate = default, ValidUntil = default, SentAt = null, SentByName = null, RowVersion = null, Lines = [] },
             draft with { No = 0, QuoteDate = default, ValidUntil = default, RowVersion = null, Lines = [] });
-        Assert.Equal(old.Lines.Select(WithoutIds), draft.Lines.Select(WithoutIds));
+        Assert.Equal(old.Lines.Select(l => WithoutIds(l) with { OpenQuantity = null }), draft.Lines.Select(WithoutIds));
         Assert.Equal((setup.Brand.Name, 4m), (draft.Lines[0].BrandName, draft.Lines[0].Alternatives[0].Quantity));
         Assert.Equal((QuoteStatus.Sent, 2, 2), (revised.Status, revised.DraftRevisionNo, revised.Revisions.Count));
         Assert.Equal((QuoteEventKind.RevisionOpened, 2, sent.CreatedByName), Said(revised.Events[^1]));
 
         await RefusedAsync(await admin.ActAsync(revised, Revise, revised.RowVersion), QuoteActions.DraftOpenMessage);
 
-        // Sending R2 makes it the valid one; R1 is read as it was.
+        // Sending R2 makes it the valid one; R1 is read as it was, but nothing of it can be ordered any more.
         var again = await admin.SentAsync(await admin.SavedDraftAsync(revised, form with { QuoteDate = Today, ValidUntil = Today, Lines = [Text(setup.Unit.Id, "Yeni")] }));
         Assert.Equal((QuoteStatus.Sent, null, "Yeni"), (again.Status, again.DraftRevisionNo, Assert.Single(again.Current.Lines).Description));
-        Assert.Equivalent(old, await admin.GetFromJsonAsync<QuoteRevisionInfo>($"{Quotes}/{sent.Id}/revisions/1", Ct), strict: true);
+        Assert.Equivalent(old with { Lines = [.. old.Lines.Select(l => l with { OpenQuantity = null })] }, await admin.GetFromJsonAsync<QuoteRevisionInfo>($"{Quotes}/{sent.Id}/revisions/1", Ct), strict: true);
         Assert.Equal(3, (await admin.DoneAsync(again, Revise, again.RowVersion)).Current.No);
 
         static QuoteLineInfo WithoutIds(QuoteLineInfo line) => line with { Id = default, Alternatives = [.. line.Alternatives.Select(WithoutIds)] };

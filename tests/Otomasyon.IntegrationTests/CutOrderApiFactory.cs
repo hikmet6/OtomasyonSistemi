@@ -1,8 +1,11 @@
+using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Modules.Inventory.Contracts;
+using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.SharedKernel.Live;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -27,6 +30,8 @@ public sealed class CutOrderApiFactory : OtomasyonApiFactory
         {
             Wrap<ICustomerOrders>(services, inner => new CutOrders(inner, Cuts));
             Wrap<IPartyConversion>(services, inner => new CutConversion(inner, Cuts));
+            Wrap<ICompanyDirectory>(services, inner => new WatchedCompany(inner, Cuts));
+            Wrap<ILiveSignals>(services, inner => new HeardSignals(inner, Cuts));
         });
     }
 
@@ -35,7 +40,33 @@ public sealed class CutOrderApiFactory : OtomasyonApiFactory
     {
         var real = services.Single(s => s.ServiceType == typeof(T));
         services.Remove(real);
-        services.AddScoped(provider => wrap((T)(real.ImplementationFactory?.Invoke(provider) ?? ActivatorUtilities.CreateInstance(provider, real.ImplementationType!))));
+        services.Add(new ServiceDescriptor(
+            typeof(T), provider => wrap((T)(real.ImplementationFactory?.Invoke(provider) ?? ActivatorUtilities.CreateInstance(provider, real.ImplementationType!))), real.Lifetime));
+    }
+
+    /// <summary>The second step of an order begins by asking for the company, and it alone asks with a token nobody can cancel.</summary>
+    private sealed class WatchedCompany(ICompanyDirectory inner, OrderCuts cuts) : ICompanyDirectory
+    {
+        public async Task<Guid> GetCompanyIdAsync(CancellationToken cancellationToken = default)
+        {
+            if (!cancellationToken.CanBeCanceled && Interlocked.Exchange(ref cuts.BeforeSecondStep, null) is { } act)
+            {
+                await act();
+            }
+
+            return await inner.GetCompanyIdAsync(cancellationToken);
+        }
+
+        public Task<string> GetCompanyNameAsync(CancellationToken cancellationToken = default) => inner.GetCompanyNameAsync(cancellationToken);
+    }
+
+    private sealed class HeardSignals(ILiveSignals inner, OrderCuts cuts) : ILiveSignals
+    {
+        public void Publish(LiveSignal signal, LivePace pace = LivePace.Normal)
+        {
+            cuts.Signals.Enqueue(signal);
+            inner.Publish(signal, pace);
+        }
     }
 
     private sealed class CutOrders(ICustomerOrders inner, OrderCuts cuts) : ICustomerOrders
@@ -75,6 +106,12 @@ internal sealed class OrderCuts
 {
     /// <summary>Done once, between the order and the customer.</summary>
     public Func<Task>? Meanwhile;
+
+    /// <summary>Done once, between the two steps.</summary>
+    public Func<Task>? BeforeSecondStep;
+
+    /// <summary>Everything published, in its order.</summary>
+    public ConcurrentQueue<LiveSignal> Signals { get; } = new();
 
     /// <summary>The next request is cut there, once.</summary>
     public OrderCut Next { get; set; }

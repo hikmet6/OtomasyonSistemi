@@ -16,22 +16,15 @@ public static class CrmTexts
     /// <summary>The one place that writes the address of a quote.</summary>
     public static string QuoteAddress(Guid quoteId) => $"/teklifler/{quoteId}";
 
+    /// <summary>The list of the quotes.</summary>
+    public const string QuotesAddress = "/teklifler";
+
     /// <summary>The mark in the editor's address that it is opened to mend what kept the quote from being sent.</summary>
     public const string ForSending = "gonder";
 
     public static string QuoteEditAddress(Guid quoteId) => $"{QuoteAddress(quoteId)}/duzenle";
 
-    public static string StatusOf(QuoteStatus status) => status switch
-    {
-        QuoteStatus.Draft => "Taslak",
-        QuoteStatus.Sent => "Gönderildi",
-        QuoteStatus.Expired => "Süresi doldu",
-        QuoteStatus.PartlyOrdered => "Kısmen siparişe döndü",
-        QuoteStatus.Ordered => "Siparişe döndü",
-        QuoteStatus.Lost => "Kaybedildi",
-        QuoteStatus.Closed => "Kapatıldı",
-        _ => string.Empty,
-    };
+    public static string StatusOf(QuoteStatus status) => QuoteTexts.StatusOf(status);
 
     public static string EventOf(QuoteEventKind kind) => kind switch
     {
@@ -124,6 +117,12 @@ public static class CrmTexts
         { Kind: QuoteEventKind.Created or QuoteEventKind.Closed or QuoteEventKind.Reopened } or { RevisionNo: null } => EventOf(happened.Kind),
         _ => $"R{happened.RevisionNo}: {EventOf(happened.Kind)}",
     };
+
+    /// <summary>
+    /// A refusal as a window says it that has read the quote again by itself: the server's "…değiştirildi; yeniden açın." would send the user
+    /// away from what the window kept.
+    /// </summary>
+    public static string WithoutReopening(string refusal) => refusal.Replace("; yeniden açın.", ".", StringComparison.Ordinal);
 
     public static string OrderStateOf(QuoteOrderState state) => state switch
     {
