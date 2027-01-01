@@ -97,9 +97,9 @@ public sealed class WorkspaceTab : Observable, ITabFrame
             return;
         }
 
-        if (TabAddress.PathOf(address) != TabAddress.PathOf(Address))
+        if (TabAddress.PageOf(address) != TabAddress.PageOf(Address))
         {
-            // Another screen, which was built just now.
+            // Another page, which was built just now.
             HasOldPermissions = false;
         }
 

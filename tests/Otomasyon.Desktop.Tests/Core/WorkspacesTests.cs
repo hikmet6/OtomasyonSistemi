@@ -342,6 +342,23 @@ public sealed class WorkspacesTests : IDisposable
         IEnumerable<string> Marked() => ayse.Tabs.All.Where(tab => tab.HasOldPermissions).Select(tab => tab.Address);
     });
 
+    /// <summary>"Sıradaki raf" goes from one count to the next in the same tab, and Blazor keeps the page it has built and gives it another id.</summary>
+    [Fact]
+    public Task A_page_from_before_other_permissions_stays_marked_when_it_shows_the_next_count() => desk.RunAsync(async () =>
+    {
+        var before = FakeServer.Person("ayse", "a.gor");
+        Server.People["ayse"] = before;
+        var ayse = await desk.SignInAsync("ayse");
+        var page = Open(ayse, $"/sayim/{Guid.NewGuid()}");
+        Server.People["ayse"] = before with { Permissions = ["a.gor", "b.gor"] };
+        await desk.SignInAsync("ayse");
+
+        page.Move($"/sayim/{Guid.NewGuid()}?durum=toplanacak");
+        Assert.True(ayse.Tabs.Active.HasOldPermissions);
+        page.Move("/sayim");
+        Assert.False(ayse.Tabs.Active.HasOldPermissions);
+    });
+
     [Fact]
     public Task Signing_out_asks_every_tab_that_has_a_question_until_one_stays() => desk.RunAsync(async () =>
     {
