@@ -1225,6 +1225,17 @@ desktop_package() {
   expect_equal "$(grep -cE '^(our notices|notices of microsoft\.)' "$FAKE/packed-notices")" 4
 }
 
+desktop_package_relative_folder() { # named from where the caller stands
+  new_repository
+  add_desktop_key
+  mkdir "$FAKE/elsewhere"
+  cd "$FAKE/elsewhere" || return
+  run "$REPO/deploy/masaustu-paket.sh" 20270101-090305 package
+  expect_code 0
+  expect_file "$FAKE/elsewhere/package/releases.win.json"
+  expect_no_file "$REPO/package"
+}
+
 desktop_package_address() {
   new_repository
   add_desktop_key
@@ -1436,6 +1447,7 @@ check "admin: settings and user" admin_command
 check "every script asks for root" not_root
 check "desktop: key is made once" desktop_key
 check "desktop: package" desktop_package
+check "desktop: package, folder named from elsewhere" desktop_package_relative_folder
 check "desktop: package, address of the server" desktop_package_address
 check "desktop: package, no key or a wrong one" desktop_package_wrong_key
 check "publish: clean tree" publish_clean

@@ -82,7 +82,7 @@ done
 
 ((${#ARGUMENTS[@]} == 2)) || die "Kullanım: deploy/masaustu-paket.sh [--adres https://...] <yyyyMMdd-HHmmss> <yeni klasör>"
 STAMP="${ARGUMENTS[0]}"
-TARGET="${ARGUMENTS[1]}"
+TARGET="$(cygpath -au "${ARGUMENTS[1]}")" # named from where the caller stands, and this script leaves that place
 [[ "$STAMP" =~ ^[0-9]{8}-[0-9]{6}$ ]] || die "Geçersiz sürüm: $STAMP"
 [[ ! -e "$TARGET" ]] || die "Klasör zaten var: $TARGET"
 
