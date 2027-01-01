@@ -8,7 +8,7 @@
 > | **SSH anahtarı** (bilgisayardaki `id_ed25519` dosyası) ve parolası | Sunucuya girmenizi ve yayın yapmanızı sağlar. | Bilgisayarda. Bir kopyası şifreli bir USB bellekte. |
 > | **Sağlayıcı konsolu**: panel girişi, sunucunun kullanıcı adı ve parolası | SSH kapanırsa sunucuya girmenin tek yolu. | Parola yöneticisi. |
 >
-> Yedek hedefinin (FTP) adresini, kullanıcısını ve parolasını da yazın. Bunlar hiçbir yedeğin içinde yoktur.
+> Yedek hedefinin (Google hesabı, client ID ve client secret) bilgilerini de parola yöneticisine yazın. Bunlar hiçbir yedeğin içinde yoktur.
 
 Bu kılavuzda `stok.firma.com.tr` yerine kendi adresinizi, `SUNUCU_IP` yerine sunucunun IP adresini (sayılı adresini) yazın.
 Komutlarda iki yer vardır: **Git Bash** (bilgisayarınızdaki komut penceresi) ve **sunucu** (SSH ile bağlandıktan sonraki pencere).
@@ -17,8 +17,8 @@ Git Bash'te yapıştırma: sağ tık › Paste. Parola yazarken ekranda hiçbir 
 - [ ] Alan adı `firma.com.tr` (hosting.com.tr).
 - [ ] VPS Medium (kiralık sunucu), **Ubuntu 24.04**, İstanbul. Windows lisansı, kontrol paneli ve ek uygulama seçmeyin.
 - [ ] DNS'te (alan adının adres defteri) bir **A kaydı**: ad `stok`, değer `SUNUCU_IP`.
-- [ ] Sunucu dışı yedek yeri: FTP yedek alanı ya da SFTP. Adres, kullanıcı ve parola.
-- [ ] Firma adı. Teslim fişinde basılır. Sonradan **Firma Bilgileri** ekranında değişir; logo, adres ve vergi bilgileri de oradan yazılır.
+- [ ] Sunucu dışı yedek yeri: **Google Drive**. Tercihen yalnız yedek için açılmış bir Google hesabı (5. bölüm).
+- [ ] Firma adı. Teslim fişinde ve teklifte basılır. Sonradan **Firma Bilgileri** ekranında değişir; logo, adres ve vergi bilgileri de oradan yazılır.
 - [ ] İşyerlerinin ve deponun **sabit IP adresleri**. Her yerde, oranın internetine bağlı bir bilgisayarda Google'a "ip adresim" yazıp not edin; sabit olduğunu internet sağlayıcınızın kaydıyla karşılaştırın.
 - [ ] Bilgisayarda Git for Windows (Git Bash onunla gelir) ve .NET 10 SDK (uygulamayı derleyen araç).
 - [ ] Proje klasörü bilgisayarda, güncel ve GitHub'a gönderilmiş.
@@ -169,12 +169,36 @@ Görmeniz gereken: `SUNUCU_IP`. Kayıt düzelince sertifika (kilit işareti) ken
 Her gece 02:00'de veritabanı, oturum anahtarları ve ayarlar şifrelenir. Sunucuda 7 gün, dışarıda 30 gün durur.
 Hedef ayarlanana kadar yedek **yalnız sunucudadır**.
 
-**Hedefi tanımlayın** (rclone: dosyayı dışarı gönderen araç):
+Hedef olarak **Google Drive** seçildi (2027-01-01). Arşiv Drive'a şifreli gider; Google içini okuyamaz.
+
+### Google Drive'ı hazırlayın (bir kez, bilgisayarda)
+Yalnız yedek için ayrı bir Google hesabı açmanız iyi olur; iki adımlı doğrulamayı açın.
+rclone'un ortak Google kimliği kaldırıldığı için kendinize bir kimlik (client ID) açarsınız:
+1. `console.cloud.google.com` adresine o hesapla girin, yeni bir proje açın.
+2. **Google Drive API**'yi etkinleştirin.
+3. OAuth izin ekranını **External** olarak doldurun ve uygulamayı **yayımlayın** (Publish app / In production). "Testing" durumunda bırakılırsa izin yaklaşık bir haftada düşer ve yedek durur.
+4. **Credentials** › OAuth client ID › **Desktop app** açın. Client ID ve Client secret değerlerini parola yöneticisine yazın; yeni sunucuda da gerekir.
+
+Google ekranlarının adları zamanla değişebilir. Güncel anlatım: `rclone.org/drive` sayfasında "Making your own client_id".
+
+### Hedefi tanımlayın (rclone: dosyayı dışarı gönderen araç)
+Google'ın izin sayfası sizin tarayıcınızda açılsın diye sunucuya bir tünelle girin. Git Bash'te:
+```bash
+ssh -L localhost:53682:localhost:53682 root@SUNUCU_IP
+```
+Görmeniz gereken: `root@...:~#`. Pencereyi açık bırakın ve orada:
 ```bash
 sudo rclone config --config /etc/otomasyon/rclone.conf
 ```
-Görmeniz gereken: rclone'un İngilizce menüsü. `n` (yeni), ad `yedek`, tür `ftp` ya da `sftp`, sonra adres, kullanıcı, parola. Kalanlarda Enter, sonunda `q`.
-Sağlayıcı FTP'de TLS (şifreli bağlantı) veriyorsa açın. Başka bir sunucu diski gibi yerel türler kabul edilmez.
+Görmeniz gereken: rclone'un İngilizce menüsü. Sırayla:
+1. `n` (yeni), ad `yedek`, tür `drive`
+2. `client_id` ve `client_secret`: yukarıda aldığınız değerler
+3. `scope`: `drive.file` (rclone yalnız kendi koyduğu dosyaları görür)
+4. `service_account_file` ve gelişmiş ayarlar: Enter / `n`
+5. "Use web browser to automatically authenticate": `y`. Yazılan `http://127.0.0.1:53682/...` adresini bilgisayarınızın tarayıcısına yapıştırın, yedek hesabıyla girip izin verin. "Doğrulanmamış uygulama" uyarısı normaldir; uygulama sizindir.
+6. Shared Drive: `n`; onay `y`; çıkış `q`
+
+FTP ya da SFTP de kullanılabilir (tür `ftp` / `sftp`; adres, kullanıcı, parola). Sunucunun kendi diskini gösteren türler kabul edilmez.
 ```bash
 sudo nano /etc/otomasyon/backup.env
 ```
@@ -189,7 +213,7 @@ Verdiği adresi aynı dosyada `BACKUP_PING_URL="..."` satırına yazın. Adresi 
 sudo otomasyon-backup
 ```
 Görmeniz gereken: `Arşiv hazır: ...`, `Sunucu dışına gönderildi: ...`, `Yedek tamamlandı.` İzleme servisinde bir çağrı görünür.
-Dosyayı bir de **başka bir bilgisayardan** hedefte görün.
+Dosyayı bir de **başka bir bilgisayardan** Drive'daki `otomasyon` klasöründe görün.
 
 **Deneme geri yüklemesi** (canlı veriye dokunmaz):
 ```bash

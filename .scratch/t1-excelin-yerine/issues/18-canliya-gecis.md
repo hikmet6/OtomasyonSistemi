@@ -118,9 +118,11 @@ Bilgisayar:
 - [ ] Min/Maks Excel dosyası gerçek Excel'de açılır, doldurulur ve geri yüklenir (T2-07)
 
 Kararlar ve bilgiler:
-- [ ] firma adı (`Organization:CompanyName`), ilk açılıştan önce; logo, adres ve vergi bilgileri açılıştan sonra Firma Bilgileri ekranından
+- [ ] firma adı: `Organization:CompanyName` yalnız başlangıç değeridir; ad, logo, adres ve vergi bilgileri açılıştan sonra **Firma Bilgileri** ekranından yazılır ve değişir
+- [ ] teklif PDF'i sunucuda (Ubuntu) bir kez üretildi ve "ğşıİçöü ₺ €" düz ve kalın yazıda doğru görüldü (CRM-06; geliştirme bilgisayarında Linux yoktu)
 - [x] satış personeli depoyu görür: depoda **Görüntüle** erişimi (T2-08; sahibinin kararı, 2027-01-01)
 - [ ] bu erişim canlı sistemde her satışçıya **Kullanıcılar** › **Lokasyon erişimi** ile verildi
 - [ ] alan adı ve VPS satın alma
-- [ ] sunucu dışı yedeğin yeri
-- [ ] PWA simgeleri için logo (yoksa geçici "OT" simgesi kalır)
+- [x] sunucu dışı yedeğin yeri: Google Drive (2027-01-01); kurulumu `docs/yonetim-rehberi.md` 5. bölümde, gerçek hesapla denenmedi
+- [x] hareketi geri alma: Yönetici ve Şube Sorumlusu (2027-01-01; başlangıç rolleri zaten böyle)
+- [x] logo: geçici simgeyle başlanır, sahibi sonra ayarlardan değiştirir (CRM işinin firma ayarları ekranı)
