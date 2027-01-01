@@ -11,6 +11,7 @@
         <ResourceDictionary Source="Menus.xaml" />
         <ResourceDictionary Source="Progress.xaml" />
         <ResourceDictionary Source="Rail.xaml" />
+        <ResourceDictionary Source="Tabs.xaml" />
     </ResourceDictionary.MergedDictionaries>
 
 </ResourceDictionary>

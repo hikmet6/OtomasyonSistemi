@@ -1,0 +1,138 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:icons="clr-namespace:MudBlazor;assembly=MudBlazor"
+                    xmlns:look="clr-namespace:Otomasyon.Desktop.Look">
+
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Buttons.xaml" />
+    </ResourceDictionary.MergedDictionaries>
+
+    <Style TargetType="look:TabStripPanel">
+        <Setter Property="Background" Value="{StaticResource NavyBrush}" />
+    </Style>
+
+    <Style x:Key="TabCross" TargetType="Button" BasedOn="{StaticResource IconButton}">
+        <Setter Property="Width" Value="20" />
+        <Setter Property="Height" Value="20" />
+    </Style>
+
+    <Style x:Key="TabCrossOnNavy" TargetType="Button" BasedOn="{StaticResource IconButtonOnNavy}">
+        <Setter Property="Width" Value="20" />
+        <Setter Property="Height" Value="20" />
+        <Style.Triggers>
+            <!-- The tab under the mouse has the ground already that a button on navy gets there. -->
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{StaticResource NavyBrush}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Background" Value="{StaticResource PressedOnNavyBrush}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- The rings of the keyboard leave out the free strip of navy above a tab. -->
+    <Style x:Key="FocusOnTab">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Border Margin="1,6,1,1" BorderBrush="{StaticResource WhiteBrush}" BorderThickness="2" CornerRadius="5" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="FocusOnChosenTab">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Border Margin="2,7,2,2" BorderBrush="{StaticResource AccentBrush}" BorderThickness="2" CornerRadius="4" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="look:TabHeader">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusOnTab}" />
+        <Setter Property="IsTabStop" Value="False" />
+        <!-- Pressed is enough, as in a browser: letting go elsewhere must not lose the click. -->
+        <Setter Property="ClickMode" Value="Press" />
+        <Setter Property="Height" Value="36" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{StaticResource QuietTextOnNavyBrush}" />
+        <Setter Property="ToolTip" Value="{Binding Label, RelativeSource={RelativeSource Self}}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="look:TabHeader">
+                    <Border Background="Transparent">
+                        <!-- Joined to the bar of the page below it: round above, straight to the lower edge. -->
+                        <Border Margin="0,5,0,0" Background="{TemplateBinding Background}" CornerRadius="6,6,0,0">
+                            <DockPanel Margin="9,0,4,0">
+                                <look:MaterialIcon x:Name="Picture" DockPanel.Dock="Left" Width="18" Icon="{TemplateBinding Icon}" />
+                                <Button x:Name="Cross" DockPanel.Dock="Right" VerticalAlignment="Center" Command="{TemplateBinding CloseCommand}"
+                                        CommandParameter="{TemplateBinding CommandParameter}" Content="{x:Static icons:Icons+Material+Filled.Close}" Style="{StaticResource TabCrossOnNavy}"
+                                        ToolTip="{x:Static look:LookTexts.CloseTab}" Visibility="Collapsed" />
+                                <TextBlock Margin="6,0,0,0" VerticalAlignment="Center" Text="{TemplateBinding Title}" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                        </Border>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Mark" Value="Starting">
+                            <Setter TargetName="Picture" Property="Icon" Value="{x:Static icons:Icons+Material+Filled.HourglassEmpty}" />
+                        </Trigger>
+                        <Trigger Property="Mark" Value="Broken">
+                            <Setter TargetName="Picture" Property="Icon" Value="{x:Static icons:Icons+Material+Filled.Warning}" />
+                            <Setter TargetName="Picture" Property="Foreground" Value="{StaticResource WarningOnNavyBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Cross" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <!-- Who comes with the keyboard has no mouse to bring it out. -->
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="Cross" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Cross" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Cross" Property="Style" Value="{StaticResource TabCross}" />
+                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsSelected" Value="True" />
+                                <Condition Property="Mark" Value="Broken" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Picture" Property="Foreground" Value="{StaticResource WarningBrush}" />
+                        </MultiTrigger>
+                        <Trigger Property="CanClose" Value="False">
+                            <Setter TargetName="Cross" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{StaticResource LighterNavyBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Background" Value="{StaticResource PressedOnNavyBrush}" />
+            </Trigger>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter Property="FocusVisualStyle" Value="{StaticResource FocusOnChosenTab}" />
+                <Setter Property="IsTabStop" Value="True" />
+                <Setter Property="Background" Value="{StaticResource PageBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{StaticResource SwitchedOffTextOnNavyBrush}" />
+            </Trigger>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsSelected" Value="True" />
+                    <Condition Property="IsEnabled" Value="False" />
+                </MultiTrigger.Conditions>
+                <Setter Property="Foreground" Value="{StaticResource SwitchedOffTextBrush}" />
+            </MultiTrigger>
+        </Style.Triggers>
+    </Style>
+
+</ResourceDictionary>

@@ -26,6 +26,10 @@ internal sealed record Sample(Func<FrameworkElement> Make, params string[] Groun
         ["icon button on navy"] = new(() => Button("IconButtonOnNavy", Icons.Material.Filled.Add), Navy),
         ["button of the rail"] = new(() => Rail(panelOpen: null), Navy),
         ["button of the rail, its panel open"] = new(() => Rail(panelOpen: true), Navy) { Quiet = [State.UnderMouse] },
+        ["tab"] = new(() => Tab(TabMark.None, chosen: false), Navy),
+        ["tab, chosen"] = new(() => Tab(TabMark.None, chosen: true), Navy) { Quiet = [State.UnderMouse, State.Pressed] },
+        ["tab, broken"] = new(() => Tab(TabMark.Broken, chosen: false), Navy),
+        ["tab, chosen and broken"] = new(() => Tab(TabMark.Broken, chosen: true), Navy) { Quiet = [State.UnderMouse, State.Pressed] },
         ["text box"] = new(() => new TextBox { Text = "6204 2RS" }, Light),
         ["text box with hint and icon"] = new(() => Hinted(new TextBox(), "Menüde ara", Icons.Material.Filled.Search), Light),
         ["password box"] = new(() => Hinted(new PasswordBox(), "Şifre", icon: null), Light),
@@ -48,6 +52,8 @@ internal sealed record Sample(Func<FrameworkElement> Make, params string[] Groun
     private static Button Button(string style, string content) => new() { Style = (Style)Themed.Theme[style], Content = content, ToolTip = "Kapat" };
 
     private static RailButton Rail(bool? panelOpen) => new() { Content = "Görevler", Icon = Icons.Material.Filled.Checklist, Count = 12, PanelOpen = panelOpen };
+
+    private static TabHeader Tab(TabMark mark, bool chosen) => new() { Title = "Stok Kartları", Icon = Icons.Material.Filled.Inventory2, Mark = mark, IsSelected = chosen };
 
     private static T Hinted<T>(T box, string hint, string? icon)
         where T : Control
