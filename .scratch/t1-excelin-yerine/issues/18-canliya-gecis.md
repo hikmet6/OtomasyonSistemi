@@ -73,7 +73,7 @@ ADR 0006
 **2026-12-21 — sahip kararı: canlıya geçiş T2 sonrasına ertelendi; 18, T2 bitince yapılır.** İş T1-18 numarasıyla kalır ve T2'nin son adımıdır (T2 klasöründe kopyası açılmadı). VPS, o canlıya geçişten yaklaşık 2 hafta önce satın alınır. O gün ayrıca: açılış Excel'i güncel haliyle yeniden alınır; o anda açık olan ayırma, sipariş ve yoldaki mal açılıştan sonra belge olarak girilir; yukarıdaki devir notları T2'nin eklediği ekran, göç ve ayarlarla birlikte gözden geçirilir.
 
 **2026-12-27 — T2-04'ten.**
-- **Firma adı ilk açılıştan önce ayarlanır:** `Organization:CompanyName` (ortam değişkeni `Organization__CompanyName`). Teslim fişi bu adı basar; firma satırı yalnız ilk açılışta oluşur ve değiştiren bir ekran yoktur. Ayarlanmazsa fişte "Firma" yazar.
+- **Firma adı ilk açılıştan önce ayarlanır:** `Organization:CompanyName` (ortam değişkeni `Organization__CompanyName`). Teslim fişi bu adı basar; firma satırı yalnız ilk açılışta oluşur; sonra ad ve logo Firma Bilgileri ekranından değişir (2027-01-01, ADR 0033). Ayarlanmazsa fişte "Firma" yazar.
 - **Sahip kontrolleri:** iPhone tuş takımında virgülle miktar ve fiyat girilir; toplama listesi ve teslim fişi gerçek yazıcıda A4 basılır; iPhone kamerasıyla bir toplama yapılır.
 - **Geri dönüş:** Reporting `AddSalePriceViews` Inventory `AddPickingAndDelivery`'den önce geri alınır; toplama, teslim fişi ya da fiyat düzeltmesi varsa geri dönülmez, yedekten dönülür (ADR 0017).
 
@@ -118,7 +118,7 @@ Bilgisayar:
 - [ ] Min/Maks Excel dosyası gerçek Excel'de açılır, doldurulur ve geri yüklenir (T2-07)
 
 Kararlar ve bilgiler:
-- [ ] firma adı (`Organization:CompanyName`), ilk açılıştan önce
+- [ ] firma adı (`Organization:CompanyName`), ilk açılıştan önce; logo, adres ve vergi bilgileri açılıştan sonra Firma Bilgileri ekranından
 - [x] satış personeli depoyu görür: depoda **Görüntüle** erişimi (T2-08; sahibinin kararı, 2027-01-01)
 - [ ] bu erişim canlı sistemde her satışçıya **Kullanıcılar** › **Lokasyon erişimi** ile verildi
 - [ ] alan adı ve VPS satın alma

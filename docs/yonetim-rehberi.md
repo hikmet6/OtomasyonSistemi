@@ -18,7 +18,7 @@ Git Bash'te yapıştırma: sağ tık › Paste. Parola yazarken ekranda hiçbir 
 - [ ] VPS Medium (kiralık sunucu), **Ubuntu 24.04**, İstanbul. Windows lisansı, kontrol paneli ve ek uygulama seçmeyin.
 - [ ] DNS'te (alan adının adres defteri) bir **A kaydı**: ad `stok`, değer `SUNUCU_IP`.
 - [ ] Sunucu dışı yedek yeri: FTP yedek alanı ya da SFTP. Adres, kullanıcı ve parola.
-- [ ] Firma adı. Teslim fişinde basılır. **İlk yayından sonra değiştiren ekran yoktur**; provada da gerçek adı yazın.
+- [ ] Firma adı. Teslim fişinde basılır. Sonradan **Firma Bilgileri** ekranında değişir; logo, adres ve vergi bilgileri de oradan yazılır.
 - [ ] İşyerlerinin ve deponun **sabit IP adresleri**. Her yerde, oranın internetine bağlı bir bilgisayarda Google'a "ip adresim" yazıp not edin; sabit olduğunu internet sağlayıcınızın kaydıyla karşılaştırın.
 - [ ] Bilgisayarda Git for Windows (Git Bash onunla gelir) ve .NET 10 SDK (uygulamayı derleyen araç).
 - [ ] Proje klasörü bilgisayarda, güncel ve GitHub'a gönderilmiş.
@@ -279,6 +279,7 @@ Böylece depodaki stoğu görür ve "Depodan getir" ile mal isteyebilir; depoda 
 - Sonra o cihazda **Onaylandı, tekrar dene**.
 - iPhone'da Safari'de siteyi açın › Paylaş › **Ana Ekrana Ekle**.
 - **Ana ekrandaki uygulama ayrı bir cihazdır.** Onu da onaylayın (tür Telefon). Kamera izni yeniden sorulabilir.
+- **Ana ekran simgesi, Firma Bilgileri'ne yüklenen logoyu izlemez.** Değişmesi için logo dosyasını sonraki yayın için verin; yayından sonra uygulamayı ana ekrandan silip yeniden ekleyin.
 - Kaybolan telefonu **Cihazlar** › **İptal et** ile kapatın.
 ## 8. Gündelik işler
 ### Yeni sürüm yayınlamak

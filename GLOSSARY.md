@@ -85,6 +85,10 @@ Bir kategorinin **Ana Kod**'larının nasıl yazılıp ayrıştırıldığını 
 
 ## Stok ve yerleşim
 
+**Firma Bilgileri** (Company profile, `CompanyDetails`):
+İşletmenin kendi adı, adresi, iletişim ve vergi bilgileri ile logosu; tektir. Yönetici yazar, giriş yapmış herkes okur. Ad ve logo basılan fişlerin başındadır; `Organization:CompanyName` ayarı yalnız ilk açılışın adını verir (ADR 0033).
+_Avoid_: cari kartı, şirket ayarları
+
 **Lokasyon** (Branch):
 Stok tutulan fiziksel yer; Mağaza (Merkez) veya Depo.
 _Avoid_: şube, warehouse

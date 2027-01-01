@@ -665,7 +665,7 @@ ask_settings() {
     say "Ayar dosyası zaten var, değiştirilmeyecek: $APP_ENV ($DOMAIN)"
   else
     answer DOMAIN DOMAIN "Sitenin adresi (ör. stok.firma.com.tr):" "$DOMAIN_PATTERN"
-    answer COMPANY_NAME COMPANY_NAME "Firma adı (teslim fişinde basılır, sonradan değiştiren ekran yoktur):" "$SAFE_TEXT"
+    answer COMPANY_NAME COMPANY_NAME "Firma adı (teslim fişinde basılır, sonradan Firma Bilgileri ekranında değişir):" "$SAFE_TEXT"
     answer ADMIN_USER ADMIN_USER "İlk yöneticinin kullanıcı adı:" '^[A-Za-z0-9._-]{3,50}$'
     answer ADMIN_FULL_NAME ADMIN_FULL_NAME "İlk yöneticinin adı soyadı:" "$SAFE_TEXT"
   fi
