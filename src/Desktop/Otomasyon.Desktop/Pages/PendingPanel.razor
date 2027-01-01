@@ -29,11 +29,10 @@
                 @foreach (var row in Pending.Rows)
                 {
                     <li @key="row.Source.Key" data-group="@ScreenOf(row)?.Group" class="@(row.Highlight ? "desk-red" : null)">
-                        @if (row.Error is { } failure)
+                        @if (row.Error is not null)
                         {
                             <div class="desk-row">
                                 @Name(row)
-                                <span class="desk-panel-error">@failure</span>
                                 <button type="button" class="desk-small" @onclick="RefreshAsync">@PageTexts.TryAgain</button>
                             </div>
                         }
@@ -85,7 +84,10 @@
     private static RenderFragment Name(PendingRow row) => __builder =>
     {
         <MudIcon Icon="@(ScreenOf(row) is { } screen ? DesktopIcons.For(screen) : Icons.Material.TwoTone.PendingActions)" Class="desk-icon" />
-        <span>@row.Source.Title</span>
-        <span class="desk-row-note">@string.Join(" · ", new[] { row.Note, row.Source.BranchIndependent ? PendingTexts.AllLocations : null }.OfType<string>())</span>
+        <span>
+            @row.Source.Title
+            <span class="desk-row-note">@string.Join(" · ", new[] { row.Note, row.Source.BranchIndependent ? PendingTexts.AllLocations : null }.OfType<string>())</span>
+            <span class="desk-panel-error">@row.Error</span>
+        </span>
     };
 }

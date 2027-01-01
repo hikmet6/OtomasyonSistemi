@@ -49,6 +49,11 @@ html {
     padding: 12px 16px 24px;
 }
 
+/* What stands above the sheets of labels brings no edge of its own. */
+.desktop .label-settings {
+    padding: 12px 16px 4px;
+}
+
 /* MudBlazor marks the focus with a shade only. */
 .desktop :is(a, button, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):focus-visible {
     outline: 2px solid var(--desk-accent);
@@ -465,8 +470,9 @@ html {
     display: flex;
     align-items: center;
     gap: 8px;
+    box-sizing: border-box;
     min-height: 25px;
-    padding: 0 10px;
+    padding: 2px 10px;
     color: var(--desk-text);
     text-decoration: none;
 }
@@ -476,15 +482,18 @@ html {
 }
 
 .desk-row-note {
-    overflow: hidden;
+    margin-left: 4px;
     color: var(--desk-text-quiet);
     font-size: 0.75rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .desk-row :is(.desk-count, .desk-small) {
     margin-left: auto;
+}
+
+/* Its words end where the counts do. */
+.desk-row .desk-small {
+    margin-right: -6px;
 }
 
 .desk-count {
@@ -505,6 +514,7 @@ html {
 }
 
 .desk-small {
+    flex: none;
     padding: 2px 6px;
     border: 0;
     border-radius: 4px;
