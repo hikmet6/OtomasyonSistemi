@@ -542,6 +542,24 @@ public sealed class QuoteScreenTests
         await place.SignalAsync(html => !html.Contains("quote-wrong", StringComparison.Ordinal));
     }
 
+    /// <summary>With 200 lines every box would be slow if all rows were drawn again; the totals still follow, and so does the next edit there.</summary>
+    [Fact]
+    public async Task An_edit_draws_only_the_rows_of_its_line()
+    {
+        await using var place = new Place(Everything);
+        await place.EditAsync(Id);
+        var rows = place.Screen.Parts<QuoteLineRow>();
+        var (first, other) = (rows[0], rows.First(r => !ReferenceEquals(r.Line, rows[0].Line)));
+        other.Line.Description = "Kimse söylemedi";
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudNumericField<decimal?>>().First(b => b.Label == "Miktar").ValueChanged.InvokeAsync(7m));
+        Assert.Equal(7m, first.Line.Quantity);
+        Assert.DoesNotContain("Kimse söylemedi", await place.HtmlAsync(), StringComparison.Ordinal);
+        Assert.True(place.Screen.Parts<UnsavedLock>().Single().Unsaved);
+
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudNumericField<decimal?>>().Last(b => b.Label == "Miktar").ValueChanged.InvokeAsync(9m));
+        Assert.Contains("Kimse söylemedi", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
     /// <summary>The server names one line; the editor marks every one and takes the user to the first.</summary>
     [Fact]
     public async Task The_editor_opened_to_send_says_everything_that_is_missing()

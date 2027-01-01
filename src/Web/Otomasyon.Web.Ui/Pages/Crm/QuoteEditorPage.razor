@@ -144,7 +144,7 @@ else if (draft is null)
             {
                 var (line, number) = (form.Lines[i], (i + 1).ToString(OperationTexts.Turkish));
                 <div class="quote-group" @key="line">
-                    <QuoteLineRow Line="line" Offer="line" Number="@number" Units="cards.Units" Changed="StateHasChanged" Focus="ReferenceEquals(added, line)" FocusPrice="ReferenceEquals(unpriced, line)">
+                    <QuoteLineRow Line="line" Offer="line" Number="@number" Units="cards.Units" Changed="() => edited = line" Still="IsStill(line)" Focus="ReferenceEquals(added, line)" FocusPrice="ReferenceEquals(unpriced, line)">
                         <Menu>
                             <MudMenuItem Icon="@Icons.Material.Filled.CompareArrows" Disabled="form.IsFull" OnClick="() => OpenAlternatives(line)">Alternatif ekle</MudMenuItem>
                             <MudMenuItem Icon="@Icons.Material.Filled.ArrowUpward" Disabled="ReferenceEquals(form.Lines[0], line)" OnClick="() => QuoteDraftModel.Move(form.Lines, line, -1)">Yukarı taşı</MudMenuItem>
@@ -154,7 +154,7 @@ else if (draft is null)
                     </QuoteLineRow>
                     @foreach (var other in line.Alternatives)
                     {
-                        <QuoteLineRow @key="other" Line="line" Offer="other" Number="@number" Changed="StateHasChanged" FocusPrice="ReferenceEquals(unpriced, other)">
+                        <QuoteLineRow @key="other" Line="line" Offer="other" Number="@number" Changed="() => edited = line" Still="IsStill(line)" FocusPrice="ReferenceEquals(unpriced, other)">
                             <Menu>
                                 <MudMenuItem Icon="@Icons.Material.Filled.ArrowUpward" Disabled="ReferenceEquals(line.Alternatives[0], other)" OnClick="() => QuoteDraftModel.Move(line.Alternatives, other, -1)">Yukarı taşı</MudMenuItem>
                                 <MudMenuItem Icon="@Icons.Material.Filled.ArrowDownward" Disabled="ReferenceEquals(line.Alternatives[^1], other)" OnClick="() => QuoteDraftModel.Move(line.Alternatives, other, 1)">Aşağı taşı</MudMenuItem>
@@ -164,6 +164,7 @@ else if (draft is null)
                     }
                 </div>
             }
+            @{ edited = null; } @* it was about this drawing alone *@
         </div>
 
         @if (form.IsFull)
@@ -247,6 +248,9 @@ else if (draft is null)
     private QuoteLineModel? added;
     private QuoteOfferModel? unpriced;
 
+    /// <summary>The line a box of which just changed: the page is drawn for its totals, and the rows of the other lines stay as they are.</summary>
+    private QuoteLineModel? edited;
+
     /// <summary>The products chosen and not yet read, and the end of the last one: the lines come in the order they were chosen.</summary>
     private int reads;
     private Task chosenBefore = Task.CompletedTask;
@@ -279,6 +283,8 @@ else if (draft is null)
     private string BackAddress => Id is { } quote ? CrmTexts.QuoteAddress(quote) : Cari is { } party ? CrmTexts.CardAddress(party) : "/cari-kartlar";
 
     private string BackText => Id is not null ? code ?? "Teklif" : Cari is not null ? "Cari kartı" : "Cari Kartlar";
+
+    private bool IsStill(QuoteLineModel line) => edited is not null && !ReferenceEquals(edited, line);
 
     private bool Unsaved => !saved && draft is { } form && (Fingerprint(form) != opened || Unread.Any(null));
 

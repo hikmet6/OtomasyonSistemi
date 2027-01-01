@@ -148,8 +148,14 @@
     [Parameter]
     public bool FocusPrice { get; set; }
 
+    /// <summary>Only another line changed: this row is not drawn again, which a quote of 200 lines would feel at every box.</summary>
+    [Parameter]
+    public bool Still { get; set; }
+
     [Parameter]
     public RenderFragment? Menu { get; set; }
+
+    private bool drawn;
 
     private bool IsMain => ReferenceEquals(Offer, Line);
 
@@ -161,6 +167,18 @@
             var units = Line.ProductId is null ? Units : Line.Card?.Units ?? [];
             return Line.UnitId is { } chosen && units.All(u => u.Id != chosen) ? units.Append(new QuoteUnit(chosen, Line.UnitName ?? string.Empty, 1m)) : units;
         }
+    }
+
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        if (drawn && parameters.GetValueOrDefault<bool>(nameof(Still)))
+        {
+            parameters.SetParameterProperties(this);
+            return Task.CompletedTask;
+        }
+
+        drawn = true;
+        return base.SetParametersAsync(parameters);
     }
 
     private bool Wrong(string field) => Offer.ErrorOf(field) is not null;
