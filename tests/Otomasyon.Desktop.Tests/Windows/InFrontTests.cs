@@ -1,10 +1,9 @@
-using System.Diagnostics;
 using System.Windows;
-using System.Windows.Threading;
 using Otomasyon.Desktop.Windows;
 
 namespace Otomasyon.Desktop.Tests.Windows;
 
+/// <summary>All of them are explicit: only a window on the screen comes to the front there, and it takes the keyboard.</summary>
 public sealed class InFrontTests(UiThread ui) : IClassFixture<UiThread>
 {
     [Theory(Explicit = true)]
@@ -14,15 +13,15 @@ public sealed class InFrontTests(UiThread ui) : IClassFixture<UiThread>
     {
         var window = ui.Run(() =>
         {
-            var main = new Window { WindowState = before };
+            var main = Trial();
+            main.WindowState = before;
             main.Show();
             main.WindowState = WindowState.Minimized;
             return main;
         });
         ui.Settle();
 
-        ui.Run(() => InFront.Bring(window));
-        ui.Settle();
+        Bring(window);
 
         Assert.Equal((before, true), ui.Run(() => (window.WindowState, window.IsActive)));
         ui.Run(window.Close);
@@ -33,17 +32,18 @@ public sealed class InFrontTests(UiThread ui) : IClassFixture<UiThread>
     {
         var (window, other) = ui.Run(() =>
         {
-            var main = new Window();
+            var main = Trial();
             main.Show();
-            var second = new Window();
+            var second = Trial();
             second.Show();
             return (main, second);
         });
         ui.Settle();
         Assert.True(ui.Run(() => other.IsActive));
 
-        Assert.True(Brings(window, toFront: window));
+        Bring(window);
 
+        Assert.True(ui.Run(() => window.IsActive));
         ui.Run(other.Close);
         ui.Run(window.Close);
     }
@@ -54,9 +54,10 @@ public sealed class InFrontTests(UiThread ui) : IClassFixture<UiThread>
     {
         var (window, question, other) = ui.Run(() =>
         {
-            var main = new Window();
+            var (main, asked) = (Trial(), Trial());
             main.Show();
-            return (main, new Window { Owner = main }, new Window());
+            asked.Owner = main;
+            return (main, asked, Trial());
         });
         ui.Dispatcher.BeginInvoke(() => question.ShowDialog());
         ui.Settle();
@@ -64,29 +65,19 @@ public sealed class InFrontTests(UiThread ui) : IClassFixture<UiThread>
         ui.Settle();
         Assert.True(ui.Run(() => other.IsActive));
 
-        Assert.True(Brings(window, toFront: question));
+        Bring(window);
 
+        Assert.True(ui.Run(() => question.IsActive));
         ui.Run(question.Close);
         ui.Run(other.Close);
         ui.Run(window.Close);
     }
 
-    /// <summary>
-    /// Not one call alone: on this desktop, which is never the one in use, Windows now and then leaves the call without any effect for a moment, also when nothing
-    /// else runs in the program.
-    /// </summary>
-    private bool Brings(Window window, Window toFront)
+    private void Bring(Window window)
     {
-        for (var clock = Stopwatch.StartNew(); clock.Elapsed < TimeSpan.FromSeconds(10); Thread.Sleep(100))
-        {
-            ui.Run(() => InFront.Bring(window));
-            ui.Settle();
-            if (ui.Run(() => toFront.IsActive))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        ui.Run(() => InFront.Bring(window));
+        ui.Settle();
     }
+
+    private static Window Trial() => new() { Title = "Otomasyon denemesi", Width = 600, Height = 400 };
 }
