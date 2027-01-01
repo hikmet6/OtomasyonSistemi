@@ -492,8 +492,10 @@ else if (draft is null)
             later += offer.DiscountWaits ? 1 : 0;
         }
 
-        (discountsStayed, discountNotRead) = (false, false);
-        var byHand = form.Offers.Count(o => o.ProductId is not null && o.DiscountSource == DiscountSource.Manual);
+        discountsStayed = false;
+        // A product added meanwhile was not asked for: it may still stand there without its discount.
+        discountNotRead &= form.Offers.Any(o => o.ProductId is { } product && !asked.Contains(product));
+        var byHand = form.Offers.Count(o => o.ProductId is not null && o.IsByHand);
         Snackbar.Add(
             (changed == 0 ? "Müşteri iskontosu uygulandı; değişen satır yok." : $"Müşteri iskontosu uygulandı; {changed} satır değişti.")
                 + (later == 0 ? string.Empty : $" Liste fiyatı olmayan {later} satırın iskontosu, fiyatı yazılınca gelir.")
