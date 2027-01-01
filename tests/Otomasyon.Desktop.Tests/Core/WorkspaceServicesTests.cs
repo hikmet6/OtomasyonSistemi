@@ -5,9 +5,11 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 using Otomasyon.Desktop.Core.People;
+using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Web.Ui.Auth;
@@ -17,6 +19,7 @@ using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Navigation;
 using Otomasyon.Web.Ui.Notifications;
 using Otomasyon.Web.Ui.Operations;
+using Otomasyon.Web.Ui.Pages.Stock;
 using Otomasyon.Web.Ui.Pending;
 using Otomasyon.Web.Ui.Preferences;
 using Otomasyon.Web.Ui.Search;
@@ -134,11 +137,7 @@ public sealed class WorkspaceServicesTests : IDisposable
         var workspace = await desk.SignInAsync("ayse");
         await using var tab = workspace.TabServices.CreateAsyncScope();
         await using var renderer = new HtmlRenderer(tab.ServiceProvider, desk.Logs);
-        var drawn = await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<AuthorizeRouteView>(ParameterView.FromDictionary(new Dictionary<string, object?>
-        {
-            [nameof(AuthorizeRouteView.RouteData)] = new RouteData(typeof(TypedOnPage), new Dictionary<string, object?>()),
-            [nameof(AuthorizeRouteView.NotAuthorized)] = (RenderFragment<AuthenticationState>)(_ => builder => builder.AddContent(0, "yetkisiz")),
-        })));
+        var drawn = await DrawAsync(renderer, typeof(TypedOnPage));
         var page = Assert.Single(TypedOnPage.Built);
         await renderer.Dispatcher.InvokeAsync(() => page.Type("yarım sipariş"));
         Assert.Equal("yarım sipariş, deneme.gor", await HtmlAsync());
@@ -157,7 +156,30 @@ public sealed class WorkspaceServicesTests : IDisposable
         await desk.SignInAsync("ayse");
         Assert.Equal("yetkisiz", await HtmlAsync());
 
-        Task<string> HtmlAsync() => renderer.Dispatcher.InvokeAsync(() => WebUtility.HtmlDecode(drawn.ToHtmlString()));
+        Task<string> HtmlAsync() => WorkspaceServicesTests.HtmlAsync(renderer, drawn);
+    });
+
+    /// <summary>Many of the shared screens look at the permissions once, as they are built, and stay as they are when the person comes back with others.</summary>
+    [Fact]
+    public Task A_real_screen_that_was_built_for_other_permissions_is_marked_until_it_is_built_anew() => desk.RunAsync(async () =>
+    {
+        var before = FakeServer.Person("ayse", InventoryPermissions.StockView);
+        desk.Server.People["ayse"] = before;
+        var workspace = await desk.SignInAsync("ayse");
+        var tab = workspace.Tabs.OpenNew("/stok-durumu")!;
+        await using var built = new HtmlRenderer(FakePage.Load(tab, workspace.TabServices).Services, desk.Logs);
+        var screen = await DrawAsync(built, typeof(StockStatusPage));
+        Assert.DoesNotContain("Marka", await HtmlAsync(built, screen), StringComparison.Ordinal);
+        Assert.False(tab.HasOldPermissions);
+
+        desk.Server.People["ayse"] = before with { Permissions = [InventoryPermissions.StockView, CatalogPermissions.ProductsView] };
+        await desk.SignInAsync("ayse");
+        Assert.DoesNotContain("Marka", await HtmlAsync(built, screen), StringComparison.Ordinal);
+        Assert.True(tab.HasOldPermissions);
+
+        await using var anew = new HtmlRenderer(FakePage.Load(tab, workspace.TabServices).Services, desk.Logs);
+        Assert.Contains("Marka", await HtmlAsync(anew, await DrawAsync(anew, typeof(StockStatusPage))), StringComparison.Ordinal);
+        Assert.False(tab.HasOldPermissions);
     });
 
     [Fact]
@@ -170,11 +192,24 @@ public sealed class WorkspaceServicesTests : IDisposable
         await desk.Workspaces.SignOutAsync();
 
         Assert.Throws<ObjectDisposedException>(() => workspace.TabServices.CreateScope().ServiceProvider.GetService<PendingWork>());
+        // What the window has of the workspace itself is no more use to anybody.
+        await Assert.ThrowsAsync<ObjectDisposedException>(workspace.Brand.RefreshAsync);
         // The web view lets its page go in its own time.
         await page.DisposeAsync();
         await Assert.ThrowsAsync<ObjectDisposedException>(() => http.GetAsync("api/deneme", TestContext.Current.CancellationToken));
         Assert.True(desk.Lines[^1].Stopped);
     });
+
+    /// <summary>The page as the router shows it.</summary>
+    private static Task<HtmlRootComponent> DrawAsync(HtmlRenderer renderer, Type page) => renderer.Dispatcher.InvokeAsync(() =>
+        renderer.RenderComponentAsync<AuthorizeRouteView>(ParameterView.FromDictionary(new Dictionary<string, object?>
+        {
+            [nameof(AuthorizeRouteView.RouteData)] = new RouteData(page, new Dictionary<string, object?>()),
+            [nameof(AuthorizeRouteView.NotAuthorized)] = (RenderFragment<AuthenticationState>)(_ => builder => builder.AddContent(0, "yetkisiz")),
+        })));
+
+    private static Task<string> HtmlAsync(HtmlRenderer renderer, HtmlRootComponent drawn) =>
+        renderer.Dispatcher.InvokeAsync(() => WebUtility.HtmlDecode(drawn.ToHtmlString()));
 
     /// <summary>A page that holds what somebody typed, and that only some may see.</summary>
     [Authorize(Policy = PermissionPolicy.Prefix + "deneme.gor")]

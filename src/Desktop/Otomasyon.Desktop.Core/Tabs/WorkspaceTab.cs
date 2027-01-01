@@ -37,6 +37,13 @@ public sealed class WorkspaceTab : Observable, ITabFrame
     /// <summary>Its page threw where nothing caught it, or its process ended. The next page that is loaded at <see cref="Address"/> mends it.</summary>
     public bool IsBroken { get; private set => Set(ref field, value); }
 
+    /// <summary>
+    /// The person has come back with other permissions than the page was built with, and many screens look at them only then: a button of theirs may be
+    /// missing, or be there and the server refuses it. A page that is loaded anew has the right ones. But what was typed goes with the old page, and
+    /// not every screen asks about that, so it is for the person to want it.
+    /// </summary>
+    public bool HasOldPermissions { get; private set => Set(ref field, value); }
+
     private string? PageTitle { get; set; }
 
     public void Attach(ITabPage page, IServiceProvider services)
@@ -90,6 +97,12 @@ public sealed class WorkspaceTab : Observable, ITabFrame
             return;
         }
 
+        if (TabAddress.PageOf(address) != TabAddress.PageOf(Address))
+        {
+            // Another page, which was built just now.
+            HasOldPermissions = false;
+        }
+
         Address = address;
         Changed(nameof(Address));
         Changed(nameof(Title));
@@ -118,8 +131,14 @@ public sealed class WorkspaceTab : Observable, ITabFrame
     }
 
     /// <summary>
+    /// To be told before the page is loaded anew, whatever for. What the web view calls itself until the new page is there is no title, and the old page
+    /// is not asked any more. <see cref="IsBroken"/> stays what it is until then.
+    /// </summary>
+    public void StartsAnew() => Drop();
+
+    /// <summary>
     /// Whether the page may go, by its own question about what nobody saved. A page that has one comes to the front, where it can be answered; one that
-    /// breaks meanwhile has nothing left to ask for. Asked twice, it is one question.
+    /// breaks meanwhile has nothing left to ask for. Asked twice, it is one question, which comes to the front again.
     /// </summary>
     internal Task<bool> MayLeaveAsync()
     {
@@ -128,7 +147,14 @@ public sealed class WorkspaceTab : Observable, ITabFrame
             return Task.FromResult(true);
         }
 
-        return asked.Question is { IsCompleted: false } open ? open : asked.Question = AskAsync(asked);
+        if (asked.Question is { IsCompleted: false } open)
+        {
+            // Somebody went to another tab without answering. Left behind, it would make the button they press now a dead one.
+            tabs.Activate(this);
+            return open;
+        }
+
+        return asked.Question = AskAsync(asked);
     }
 
     /// <returns>False without a page that could go.</returns>
@@ -143,6 +169,8 @@ public sealed class WorkspaceTab : Observable, ITabFrame
         IsShown = show;
         page?.Live.Show(show);
     }
+
+    internal void PermissionsChanged() => HasOldPermissions = page is not null;
 
     internal void Close()
     {
@@ -180,6 +208,7 @@ public sealed class WorkspaceTab : Observable, ITabFrame
             // The scope it came from ends when the web view says so; until then it must not hear of anything any more.
             gone.Live.Dispose();
             gone.Gone.TrySetResult();
+            HasOldPermissions = false;
         }
     }
 

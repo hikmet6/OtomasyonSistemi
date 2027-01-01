@@ -57,8 +57,10 @@ internal sealed class WorkspaceLive(Func<ILiveTransport> connect, IUiThread ui) 
         }
 
         connection = null;
+        // Before anybody hears of it: a listener that throws would leave it connected.
+        var stopping = stopped.StopAsync();
         Become(LiveConnectionState.Disconnected);
-        return stopped.StopAsync();
+        return stopping;
     }
 
     private void Hand(ILiveTransport from, Action news) => ui.Post(() =>

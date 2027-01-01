@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Core.Sessions;
 using Otomasyon.Desktop.Core.Tabs;
+using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Auth;
@@ -53,7 +54,7 @@ public sealed class WorkspacesTests : IDisposable
         Assert.Equal(3, Workspaces.All.Count);
 
         // One of the three is not a fourth, however the name is typed.
-        Assert.Equal("ayse", (await desk.SignInAsync("AYSE")).User.UserName);
+        Assert.Equal("ayse", (await desk.SignInAsync(" AYSE ")).User.UserName);
         // And with one of them gone there is room.
         await Workspaces.CloseAsync(Workspaces.All[1]);
         Assert.Equal("ali", (await desk.SignInAsync("ali")).User.UserName);
@@ -75,6 +76,21 @@ public sealed class WorkspacesTests : IDisposable
         Assert.Equal(Enumerable.Range(1, 3).Select(FakeServer.TokenOf), Server.Sessions);
         Assert.Equal("fatma", Workspaces.Front!.User.UserName);
     });
+
+    [Fact]
+    public async Task A_session_whose_workspace_cannot_be_built_is_closed_again()
+    {
+        // The program forgot what it has to bring.
+        using var faulty = new Desk(_ => { });
+        await faulty.RunAsync(async () =>
+        {
+            await Assert.ThrowsAsync<AggregateException>(() => faulty.Workspaces.SignInAsync("ayse", Desk.Password));
+            await faulty.IdleAsync();
+
+            Assert.Empty(faulty.Workspaces.All);
+            Assert.Empty(faulty.Server.Sessions);
+        });
+    }
 
     [Fact]
     public Task A_person_is_known_by_the_id_and_not_by_the_name() => desk.RunAsync(async () =>
@@ -116,7 +132,7 @@ public sealed class WorkspacesTests : IDisposable
     public Task Switching_the_user_locks_and_nobody_is_in_front_until_a_password_is_given() => desk.RunAsync(async () =>
     {
         var ayse = await desk.SignInAsync("ayse");
-        var page = FakePage.Load(ayse.Tabs.OpenNew("/stok-durumu")!, ayse.TabServices);
+        var page = Open(ayse, "/stok-durumu");
 
         Workspaces.SwitchUser();
 
@@ -124,6 +140,8 @@ public sealed class WorkspacesTests : IDisposable
         Assert.DoesNotContain(ayse.Tabs.All, tab => tab.IsShown);
         Assert.True(desk.Lines[0].Stopped);
         Assert.Equal(LiveConnectionState.Disconnected, ayse.Live.State);
+        // The screens were hidden before that: none of them shows a cut that is none.
+        Assert.Equal(LiveConnectionState.Connected, page.Services.GetRequiredService<LiveUpdates>().State);
 
         // Nothing that a page or the window does with its tabs opens it again.
         ayse.Tabs.Activate(ayse.Tabs.Home);
@@ -135,6 +153,23 @@ public sealed class WorkspacesTests : IDisposable
         Assert.Equal((LockReason.Switched, null), (ayse.Locked, Workspaces.Front));
         Assert.DoesNotContain(ayse.Tabs.All, tab => tab.IsShown);
         Assert.Equal(0, page.Signals + page.Reads);
+    });
+
+    [Theory]
+    [InlineData("tab")]
+    [InlineData("connection")]
+    [InlineData("workspace")]
+    [InlineData("front")]
+    public Task It_is_locked_also_when_a_listener_throws(string listener) => desk.RunAsync(async () =>
+    {
+        var ayse = await desk.SignInAsync("ayse");
+        ListenBadly(listener, ayse);
+
+        Assert.Throws<InvalidOperationException>(Workspaces.SwitchUser);
+
+        Assert.Equal((LockReason.Switched, null), (ayse.Locked, Workspaces.Front));
+        Assert.False(ayse.Tabs.Home.IsShown);
+        Assert.True(desk.Lines[0].Stopped);
     });
 
     [Fact]
@@ -176,6 +211,21 @@ public sealed class WorkspacesTests : IDisposable
         Server.Forget();
         Assert.False(await desk.AskAsync(page));
         Assert.Empty(Server.Requests);
+    });
+
+    [Fact]
+    public Task Nobody_else_signs_a_person_out_whose_session_has_ended() => desk.RunAsync(async () =>
+    {
+        var ayse = await desk.SignInAsync("ayse");
+        var page = Open(ayse, "/a");
+        page.Unsaved = new();
+        Server.End(1);
+        await desk.AskAsync(page);
+
+        Assert.False(await Workspaces.SignOutAsync());
+
+        Assert.Equal([ayse], Workspaces.All);
+        Assert.Equal((2, 0), (ayse.Tabs.All.Count, page.Questions));
     });
 
     [Fact]
@@ -266,6 +316,50 @@ public sealed class WorkspacesTests : IDisposable
     });
 
     [Fact]
+    public Task Only_pages_from_before_other_permissions_are_marked_and_only_as_long_as_they_are_there() => desk.RunAsync(async () =>
+    {
+        var before = FakeServer.Person("ayse", "a.gor", "b.gor");
+        Server.People["ayse"] = before;
+        var ayse = await desk.SignInAsync("ayse");
+        var (filtered, goes) = (Open(ayse, "/a"), Open(ayse, "/b"));
+        Open(ayse, "/c");
+        ayse.Tabs.OpenNew("/sayfasi-yolda");
+
+        Server.People["ayse"] = before with { Permissions = ["b.gor", "a.gor"] };
+        await desk.SignInAsync("ayse");
+        Assert.Empty(Marked());
+
+        Server.People["ayse"] = before with { Permissions = ["a.gor"] };
+        await desk.SignInAsync("ayse");
+        Assert.Equal(["/a", "/b", "/c"], Marked());
+
+        filtered.Move("/a?durum=toplanacak");
+        goes.Move("/d");
+        Assert.Equal(["/a?durum=toplanacak", "/c"], Marked());
+        ayse.Tabs.All[3].StartsAnew();
+        Assert.Equal(["/a?durum=toplanacak"], Marked());
+
+        IEnumerable<string> Marked() => ayse.Tabs.All.Where(tab => tab.HasOldPermissions).Select(tab => tab.Address);
+    });
+
+    /// <summary>"Sıradaki raf" goes from one count to the next in the same tab, and Blazor keeps the page it has built and gives it another id.</summary>
+    [Fact]
+    public Task A_page_from_before_other_permissions_stays_marked_when_it_shows_the_next_count() => desk.RunAsync(async () =>
+    {
+        var before = FakeServer.Person("ayse", "a.gor");
+        Server.People["ayse"] = before;
+        var ayse = await desk.SignInAsync("ayse");
+        var page = Open(ayse, $"/sayim/{Guid.NewGuid()}");
+        Server.People["ayse"] = before with { Permissions = ["a.gor", "b.gor"] };
+        await desk.SignInAsync("ayse");
+
+        page.Move($"/sayim/{Guid.NewGuid()}?durum=toplanacak");
+        Assert.True(ayse.Tabs.Active.HasOldPermissions);
+        page.Move("/sayim");
+        Assert.False(ayse.Tabs.Active.HasOldPermissions);
+    });
+
+    [Fact]
     public Task Signing_out_asks_every_tab_that_has_a_question_until_one_stays() => desk.RunAsync(async () =>
     {
         var ayse = await desk.SignInAsync("ayse");
@@ -289,6 +383,32 @@ public sealed class WorkspacesTests : IDisposable
         Assert.Empty(Server.To(FakeServer.LogoutPath));
     });
 
+    /// <summary>A question stands in its own tab. In all the others the person can go on working.</summary>
+    [Fact]
+    public Task What_is_typed_in_other_tabs_while_one_asks_is_asked_about_too() => desk.RunAsync(async () =>
+    {
+        var ayse = await desk.SignInAsync("ayse");
+        var (before, asking) = (Open(ayse, "/a"), Open(ayse, "/b"));
+        asking.Unsaved = new();
+
+        var leaving = Workspaces.SignOutAsync();
+        before.Unsaved = new();
+        var opened = Open(ayse, "/c");
+        opened.Unsaved = new();
+        asking.Unsaved.SetResult(true);
+        await desk.IdleAsync();
+        Assert.Equal("/a", ayse.Tabs.Active.Address);
+        before.Unsaved.SetResult(true);
+        await desk.IdleAsync();
+        Assert.Equal("/c", ayse.Tabs.Active.Address);
+        opened.Unsaved.SetResult(false);
+
+        Assert.False(await leaving);
+        // Whoever has answered is not asked again.
+        Assert.Equal((2, 1, 1), (before.Questions, asking.Questions, opened.Questions));
+        Assert.Equal(4, ayse.Tabs.All.Count);
+    });
+
     [Fact]
     public Task Then_the_session_is_closed_on_the_server_and_everything_of_the_person_here() => desk.RunAsync(async () =>
     {
@@ -307,6 +427,25 @@ public sealed class WorkspacesTests : IDisposable
         Assert.True(desk.Lines[0].Stopped);
         Assert.Null(ayse.Notifications.Unread);
         Assert.False(await Workspaces.SignOutAsync());
+    });
+
+    [Theory]
+    [InlineData("tab")]
+    [InlineData("connection")]
+    [InlineData("tabs")]
+    [InlineData("all")]
+    [InlineData("front")]
+    public Task A_person_is_signed_out_also_when_a_listener_throws(string listener) => desk.RunAsync(async () =>
+    {
+        var ayse = await desk.SignInAsync("ayse");
+        ListenBadly(listener, ayse);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(Workspaces.SignOutAsync);
+        await desk.IdleAsync();
+
+        Assert.Empty(Server.Sessions);
+        Assert.Equal((0, null), (Workspaces.All.Count, Workspaces.Front));
+        Assert.True(desk.Lines[0].Stopped);
     });
 
     [Fact]
@@ -409,23 +548,43 @@ public sealed class WorkspacesTests : IDisposable
     });
 
     [Fact]
-    public Task A_sign_in_that_was_waiting_when_everything_was_closed_opens_nothing() => desk.RunAsync(async () =>
+    public Task A_sign_in_that_was_waiting_when_everything_was_closed_opens_nothing_and_is_signed_out_too() => desk.RunAsync(async () =>
     {
         await desk.SignInAsync("ayse");
         var answer = new TaskCompletionSource<HttpResponseMessage?>();
         Server.Answer = (asked, _) => asked.Path == FakeServer.LoginPath ? answer.Task : Task.FromResult<HttpResponseMessage?>(null);
         var late = Workspaces.SignInAsync("mehmet", Desk.Password);
 
-        await Workspaces.CloseAllAsync();
+        var leaving = Workspaces.CloseAllAsync();
+        await desk.IdleAsync();
+        Assert.False(leaving.IsCompleted);
         answer.SetResult(null);
+        await leaving;
+
+        Assert.Empty(Server.Sessions);
+        Assert.Empty(Workspaces.All);
+        Assert.Equal(SignInStatus.NoAnswer, (await late).Status);
+    });
+
+    [Fact]
+    public Task Nobody_waits_for_a_sign_in_at_the_server_before_and_its_late_answer_changes_nothing() => desk.RunAsync(async () =>
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage?>();
+        Server.Answer = (asked, _) => asked.Body.Contains("ayse", StringComparison.Ordinal) ? answer.Task : Task.FromResult<HttpResponseMessage?>(null);
+        var late = Workspaces.SignInAsync("ayse", Desk.Password);
+
+        var closing = Workspaces.CloseAllAsync();
+        desk.Core.Settings.Server = new Uri("https://baska-sunucu.ornek/");
+        var mehmet = await desk.SignInAsync("mehmet");
+        answer.SetResult(FakeServer.Json(new DesktopLoginResponse("GIZLI-SON", "GIZLI-BASKA", FakeServer.Person("ayse"))));
+        await closing;
 
         Assert.Equal(SignInStatus.NoAnswer, (await late).Status);
-        await desk.IdleAsync();
-        Assert.Empty(Workspaces.All);
-        Assert.Empty(Server.Sessions);
-
-        // The program goes on when it was closed for another server.
-        Assert.Equal("mehmet", (await desk.SignInAsync("mehmet")).User.UserName);
+        Assert.Equal((mehmet, null), (Workspaces.Front, mehmet.Locked));
+        Assert.Equal([mehmet], Workspaces.All);
+        Assert.Equal("Bearer GIZLI-SON", Assert.Single(Server.To(FakeServer.LogoutPath)).Authorization);
+        // The one of the server that is worked with now.
+        Assert.Equal("GIZLI-CIHAZ", desk.Computer.Token);
     });
 
     [Fact]
@@ -458,7 +617,8 @@ public sealed class WorkspacesTests : IDisposable
         await desk.IdleAsync();
         Assert.Equal((1, 1), (ayse.Pending.Total, ayse.Notifications.Unread));
 
-        desk.Clock.Advance(TimeSpan.FromMinutes(1.1));
+        // Far more than the minute: how old they are is counted from the real time of their reading, which a slow computer takes long to come to.
+        desk.Clock.Advance(TimeSpan.FromMinutes(5));
         page.Move("/c");
         await desk.IdleAsync();
         Assert.Equal((7, 7), (ayse.Pending.Total, ayse.Notifications.Unread));
@@ -549,6 +709,34 @@ public sealed class WorkspacesTests : IDisposable
     }
 
     private static FakePage Open(Workspace workspace, string address) => FakePage.Load(workspace.Tabs.OpenNew(address)!, workspace.TabServices);
+
+    /// <summary>A window that fails at every news of the kind.</summary>
+    private void ListenBadly(string to, Workspace workspace)
+    {
+        switch (to)
+        {
+            case "tab":
+                workspace.Tabs.Home.PropertyChanged += (_, _) => Fail();
+                break;
+            case "connection":
+                workspace.Live.StateChanged += Fail;
+                break;
+            case "workspace":
+                workspace.PropertyChanged += (_, _) => Fail();
+                break;
+            case "front":
+                Workspaces.PropertyChanged += (_, _) => Fail();
+                break;
+            case "tabs":
+                workspace.Tabs.All.CollectionChangedOn(_ => Fail());
+                break;
+            case "all":
+                Workspaces.All.CollectionChangedOn(_ => Fail());
+                break;
+        }
+
+        static void Fail() => throw new InvalidOperationException("Pencerede hata");
+    }
 
     private async Task SignInAsync(params string[] names)
     {

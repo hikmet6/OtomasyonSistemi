@@ -52,8 +52,7 @@ internal sealed class TabLiveTransport : ILiveTransport, IDisposable
 
         metBefore = false;
         readAt = null;
-        // A page that is built behind meanwhile has read before the connection is back, or in vain: a locked workspace may have no session.
-        missed = !shown && LineIsAway;
+        missed = false;
         Show(shown);
         return Task.CompletedTask;
     }
@@ -74,9 +73,20 @@ internal sealed class TabLiveTransport : ILiveTransport, IDisposable
     public void Show(bool show)
     {
         shown = show;
-        if (shown && started)
+        if (!started)
+        {
+            return;
+        }
+
+        if (shown)
         {
             CatchUp();
+        }
+        else if (LineIsAway)
+        {
+            // What happens until the connection is back passes it by. The same goes for a page that is built behind meanwhile: it has read before that,
+            // or in vain, as a locked workspace may have no session.
+            missed = true;
         }
     }
 
@@ -105,17 +115,7 @@ internal sealed class TabLiveTransport : ILiveTransport, IDisposable
         }
     }
 
-    private void OnStateChanged()
-    {
-        if (shown)
-        {
-            CatchUp();
-        }
-        else if (LineIsAway)
-        {
-            missed = true;
-        }
-    }
+    private void OnStateChanged() => Show(shown);
 
     private void CatchUp()
     {
@@ -132,13 +132,20 @@ internal sealed class TabLiveTransport : ILiveTransport, IDisposable
             }
         }
 
+        if (State == LiveConnectionState.Connecting)
+        {
+            // Its outcome is near, and a connect makes the screens read by itself: asked now, they would read twice. But a server that takes the
+            // connection and stays silent can leave it like this for minutes: they wait no longer than the time in which two reads count as one.
+            timer.Change(LiveUpdates.MergeWindow, Timeout.InfiniteTimeSpan);
+            return;
+        }
+
         ReadWhatWasMissed();
     }
 
     private void ReadWhatWasMissed()
     {
-        // While the connection is being made its outcome is near, and a connect makes the screens read by itself: asked now, they would read twice.
-        if (!shown || !started || !missed || State == LiveConnectionState.Connecting)
+        if (!shown || !started || !missed)
         {
             return;
         }
@@ -151,7 +158,8 @@ internal sealed class TabLiveTransport : ILiveTransport, IDisposable
             return;
         }
 
-        missed = false;
+        // Until a connection that is being made is there, more may pass the screens by.
+        missed = State == LiveConnectionState.Connecting;
         Resumed?.Invoke();
         // Taken last, so it is never before the time LiveUpdates took for the same read.
         readAt = clock.GetUtcNow();

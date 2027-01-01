@@ -20,5 +20,11 @@ internal static class TabAddress
         return path.Length == 0 ? Home : path.ToLowerInvariant();
     }
 
+    /// <summary>
+    /// The same for two addresses that one page shows. Blazor keeps the page it has built when only the id in the path is another one: the next count, or
+    /// another order.
+    /// </summary>
+    public static string PageOf(string address) => string.Join('/', PathOf(address).Split('/').Select(part => Guid.TryParse(part, out _) ? "{id}" : part));
+
     public static bool HasQuery(string address) => address.Contains('?', StringComparison.Ordinal);
 }

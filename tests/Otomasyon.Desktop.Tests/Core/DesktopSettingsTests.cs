@@ -79,6 +79,65 @@ public sealed class DesktopSettingsTests : IDisposable
         Assert.Equal(["ayse"], Start().Names);
     }
 
+    /// <summary>As a backup, a virus scanner or an editor has it open: nothing is wrong with what stands in it.</summary>
+    [Theory]
+    [InlineData(FileShare.Read)]
+    [InlineData(FileShare.ReadWrite | FileShare.Delete)]
+    public void A_good_file_that_another_program_has_open_is_read_all_the_same(FileShare share)
+    {
+        Start().Remember("ayse");
+        using var other = new FileStream(folder.File(File), FileMode.Open, FileAccess.ReadWrite, share);
+
+        var settings = Start();
+
+        Assert.Equal(["ayse"], settings.Names);
+        Assert.Equal([folder.File(File)], Directory.GetFiles(folder.Path));
+        Assert.Empty(logs.Lines);
+    }
+
+    [Fact]
+    public void One_that_another_program_holds_shut_for_a_moment_is_waited_for()
+    {
+        Start().Remember("ayse");
+        var other = new FileStream(folder.File(File), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var letsGo = new Thread(() =>
+        {
+            Thread.Sleep(100);
+            other.Dispose();
+        });
+        letsGo.Start();
+
+        var settings = Start();
+        letsGo.Join();
+
+        Assert.Equal(["ayse"], settings.Names);
+        Assert.Empty(logs.Lines);
+    }
+
+    [Fact]
+    public void One_that_stays_shut_is_not_lost_the_program_starts_without_it_and_puts_it_aside_before_it_writes()
+    {
+        Start().Remember("ayse");
+        var before = System.IO.File.ReadAllText(folder.File(File));
+        DesktopSettings settings;
+        using (new FileStream(folder.File(File), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            settings = Start();
+            Assert.Empty(settings.Names);
+
+            settings.Remember("mehmet");
+            Assert.Equal(["mehmet"], settings.Names);
+        }
+
+        Assert.Equal(before, System.IO.File.ReadAllText(folder.File(File)));
+        Assert.False(System.IO.File.Exists(folder.File(Broken)));
+
+        settings.Remember("zeynep");
+
+        Assert.Equal(before, System.IO.File.ReadAllText(folder.File(Broken)));
+        Assert.Equal(["zeynep", "mehmet"], Start().Names);
+    }
+
     [Fact]
     public void One_that_stopped_while_it_was_written_leaves_the_old_settings()
     {
@@ -116,6 +175,21 @@ public sealed class DesktopSettingsTests : IDisposable
 
         Assert.Null(settings.Server);
         Assert.Equal(["ayse"], settings.Names);
+    }
+
+    [Theory]
+    [InlineData("http://sunucu.ornek.com")]
+    [InlineData("https://ayse:GIZLI-SIFRE@sunucu.ornek.com")]
+    public void An_address_that_is_not_as_safe_cannot_be_set_and_the_one_before_it_stays(string address)
+    {
+        var settings = Start();
+        settings.Server = new Uri("https://sunucu.ornek.com:8443/");
+
+        var refused = Assert.Throws<ArgumentException>(() => settings.Server = new Uri(address));
+
+        Assert.DoesNotContain("GIZLI", refused.ToString(), StringComparison.Ordinal);
+        Assert.Equal(new Uri("https://sunucu.ornek.com:8443/"), settings.Server);
+        Assert.Equal(settings.Server, Start().Server);
     }
 
     [Fact]

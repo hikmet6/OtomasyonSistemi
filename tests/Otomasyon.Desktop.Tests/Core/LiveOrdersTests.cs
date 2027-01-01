@@ -197,7 +197,8 @@ public sealed class LiveOrdersTests
             if (readsEverything)
             {
                 problem ??= mayBeOld ? null : "it reads and has missed nothing";
-                mayBeOld = IsAway;
+                // Also while the connection is being made: until it is there, more may pass the page by.
+                mayBeOld = line.State != LiveConnectionState.Connected;
             }
 
             read = now;

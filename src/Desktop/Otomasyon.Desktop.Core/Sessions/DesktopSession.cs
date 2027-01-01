@@ -7,8 +7,8 @@ using Otomasyon.Web.Http;
 namespace Otomasyon.Desktop.Core.Sessions;
 
 /// <summary>
-/// One sign-in of one person (ADR 0034). Its token is in this file and in memory only, and leaves in the header of this session's own requests; a
-/// plain class and no record, whose text would show it.
+/// One sign-in of one person (ADR 0034). Its token is in this file and in memory only, and leaves in the header of what this session asks its own
+/// server; a plain class and no record, whose text would show it.
 /// <para>
 /// Whatever ends a session ends this one alone: an answer that comes late for an old token says nothing about the session that was opened after it.
 /// </para>
@@ -87,7 +87,7 @@ public sealed class DesktopSession : ISessionEndListener
         options.Headers["User-Agent"] = pool.UserAgent;
     }
 
-    private SessionExpiryHandler CreateHandler() => new(() => this) { InnerHandler = new Signature(token) { InnerHandler = pool.CreateHandler() } };
+    private SessionExpiryHandler CreateHandler() => new(() => this) { InnerHandler = new Signature(Server, token) { InnerHandler = pool.CreateHandler() } };
 
     private async Task SignOutAsync()
     {
@@ -105,11 +105,16 @@ public sealed class DesktopSession : ISessionEndListener
         }
     }
 
-    private sealed class Signature(string token) : DelegatingHandler
+    private sealed class Signature(Uri server, string token) : DelegatingHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            // A screen can ask for something at any address, and the token is for nobody but the session's own server.
+            if (Uri.Compare(server, request.RequestUri, UriComponents.SchemeAndServer, UriFormat.SafeUnescaped, StringComparison.OrdinalIgnoreCase) == 0)
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            }
+
             return base.SendAsync(request, cancellationToken);
         }
     }

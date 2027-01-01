@@ -287,6 +287,27 @@ public sealed class WorkspaceTabsTests : IDisposable
         Assert.Equal([tabs.Home], tabs.All);
     });
 
+    /// <summary>The person went to another tab without answering, and presses the same button again.</summary>
+    [Fact]
+    public Task A_question_left_open_comes_to_the_front_again_for_whoever_presses_the_button_once_more() => ui.RunAsync(async () =>
+    {
+        var (tab, other) = (tabs.OpenNew("/a")!, tabs.OpenNew("/b")!);
+        var page = Load(tab);
+        page.Unsaved = new();
+        var closing = tabs.CloseAsync(tab);
+        tabs.Activate(other);
+
+        var again = tabs.CloseAsync(tab);
+        Assert.Same(tab, tabs.Active);
+        tabs.Activate(other);
+        var leaving = tabs.MayLeaveAsync();
+        Assert.Same(tab, tabs.Active);
+
+        page.Unsaved.SetResult(false);
+        Assert.Equal((false, false, false), (await closing, await again, await leaving));
+        Assert.Equal(1, page.Questions);
+    });
+
     [Fact]
     public Task A_broken_tab_is_closed_without_a_question() => ui.RunAsync(async () =>
     {
@@ -349,6 +370,38 @@ public sealed class WorkspaceTabsTests : IDisposable
         Assert.Equal((0, 1), (old.Questions, page.Questions));
     });
 
+    /// <summary>A link the router does not know loads the page anew, and so may the person: nothing is broken then, and the old page is gone all the same.</summary>
+    [Fact]
+    public Task While_its_page_is_loaded_anew_a_tab_keeps_its_title_and_asks_nobody() => ui.RunAsync(async () =>
+    {
+        var tab = tabs.OpenNew("/siparisler/0193a5d2")!;
+        var old = Load(tab);
+        old.Unsaved = new();
+        tab.Titled("Sipariş S-27-00012");
+
+        tab.StartsAnew();
+        tab.Titled("0.0.0.1/siparisler/0193a5d2");
+        tab.Titled("Otomasyon");
+
+        Assert.Equal(("Sipariş S-27-00012", false), (tab.Title, tab.IsBroken));
+        Assert.True(await tabs.CloseAsync(tab));
+        Assert.Equal(0, old.Questions);
+    });
+
+    [Fact]
+    public Task A_broken_tab_is_that_until_its_new_page_is_there() => ui.RunAsync(() =>
+    {
+        var tab = tabs.OpenNew("/a")!;
+        Load(tab);
+        tab.Broke();
+
+        tab.StartsAnew();
+        Assert.True(tab.IsBroken);
+        Load(tab);
+        Assert.False(tab.IsBroken);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task A_page_that_starts_after_its_tab_was_closed_is_nobodys() => ui.RunAsync(async () =>
     {
@@ -378,11 +431,12 @@ public sealed class WorkspaceTabsTests : IDisposable
         Assert.Equal("Sipariş S-27-00012", tab.Title);
         Assert.Equal([nameof(tab.Title)], changed);
 
+        changed.Clear();
         page.Move("/stok-durumu");
+        Assert.Equal([nameof(tab.Address), nameof(tab.Title), nameof(tab.Icon)], changed);
         tab.Titled("Otomasyon");
         Assert.Equal("Stok Durumu", tab.Title);
         Assert.Equal(Screen("/stok-durumu").Icon, tab.Icon);
-        Assert.Contains(nameof(tab.Icon), changed);
         return Task.CompletedTask;
     });
 

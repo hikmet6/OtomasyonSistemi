@@ -21,7 +21,17 @@ internal sealed class UiPump : IUiThread, IDisposable
 
     public bool IsCurrent => Thread.CurrentThread == thread;
 
-    public void Post(Action action) => work.Add(action);
+    public void Post(Action action)
+    {
+        try
+        {
+            work.Add(action);
+        }
+        catch (InvalidOperationException)
+        {
+            // What comes when the test is over (the end of a read under way, a late answer) has nobody left to run it. Asked before, it may be over just then.
+        }
+    }
 
     /// <summary>Runs a test on the thread, as the program runs. What was handed over to the thread and failed there fails the test too.</summary>
     public async Task RunAsync(Func<Task> test)
@@ -84,14 +94,7 @@ internal sealed class UiPump : IUiThread, IDisposable
 
     private sealed class Context(UiPump pump) : SynchronizationContext
     {
-        public override void Post(SendOrPostCallback callback, object? state)
-        {
-            // A continuation that comes when the test is over has nobody left to run it.
-            if (!pump.work.IsAddingCompleted)
-            {
-                pump.Post(() => callback(state));
-            }
-        }
+        public override void Post(SendOrPostCallback callback, object? state) => pump.Post(() => callback(state));
 
         public override SynchronizationContext CreateCopy() => this;
     }

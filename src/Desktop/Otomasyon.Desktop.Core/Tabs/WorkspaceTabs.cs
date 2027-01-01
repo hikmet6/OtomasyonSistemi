@@ -129,16 +129,32 @@ public sealed class WorkspaceTabs : Observable
         return true;
     }
 
-    /// <summary>The questions of all tabs, one after the other. The first "stay" ends it.</summary>
+    /// <summary>
+    /// The questions of all tabs, one after the other. The first "stay" ends it. While one waits for its answer the person can go on typing in the
+    /// others, or open another one: so the tabs are asked again until no question came. Only a tab whose question was answered is not asked again.
+    /// </summary>
     internal async Task<bool> MayLeaveAsync()
     {
-        foreach (var tab in all.ToArray())
+        HashSet<WorkspaceTab> answered = [];
+        int before;
+        do
         {
-            if (!await tab.MayLeaveAsync())
+            before = answered.Count;
+            foreach (var tab in all.Except(answered).ToArray())
             {
-                return false;
+                var answer = tab.MayLeaveAsync();
+                if (!answer.IsCompleted)
+                {
+                    answered.Add(tab);
+                }
+
+                if (!await answer)
+                {
+                    return false;
+                }
             }
         }
+        while (answered.Count > before);
 
         return true;
     }
@@ -148,6 +164,15 @@ public sealed class WorkspaceTabs : Observable
     {
         shown = show;
         Active.Show(show);
+    }
+
+    /// <summary>The person has others than before. What is open was built for those.</summary>
+    internal void PermissionsChanged()
+    {
+        foreach (var tab in all.ToArray())
+        {
+            tab.PermissionsChanged();
+        }
     }
 
     /// <summary>The workspace closes, and nobody is asked any more.</summary>

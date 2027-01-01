@@ -81,21 +81,34 @@ public sealed class Workspace : Observable
 
     public CompanyBrand Brand { get; }
 
+    /// <summary>Whether it works with this very session.</summary>
+    internal bool Has(DesktopSession other) => session == other;
+
     /// <summary>Whether the session is this person's, at the server this workspace works with.</summary>
     internal bool IsOf(DesktopSession other) => (other.Server, other.User.Id) == (session.Server, User.Id);
 
     /// <summary>Hides what is in it. The pages are not touched, whatever the reason.</summary>
     internal void Lock(LockReason reason)
     {
-        if (Locked is null)
+        if (Locked is not null)
+        {
+            return;
+        }
+
+        try
         {
             Silence();
+        }
+        finally
+        {
+            // Whatever a listener makes of the news: it is not to stay open for whoever comes next.
             Locked = reason;
         }
     }
 
     /// <summary>
-    /// Opens it with a new session of the same person: the same tabs, the permissions as they are now, and each tab reads once what it missed.
+    /// Opens it with a new session of the same person: the same tabs, the permissions as they are now, and each tab reads once what it missed. When the
+    /// permissions are others, the tabs say of their pages that these still have the old ones.
     /// </summary>
     /// <returns>The end of the session before, which the server may still know.</returns>
     internal Task ResumeAsync(DesktopSession next)
@@ -105,6 +118,11 @@ public sealed class Workspace : Observable
         session = next;
         Changed(nameof(User));
         person.Become(next.User);
+        if (!last.User.Permissions.ToHashSet().SetEquals(next.User.Permissions))
+        {
+            Tabs.PermissionsChanged();
+        }
+
         // Forgotten first, or it would take the same name for the same start and keep the counts of the old permissions.
         Shell.Stop();
         Open();
@@ -114,11 +132,19 @@ public sealed class Workspace : Observable
     /// <summary>Closes it for good, here in any case and on the server if that answers.</summary>
     internal async Task CloseAsync()
     {
-        Silence();
-        Shell.Stop();
-        Tabs.CloseAll();
-        await session.CloseAsync();
-        await services.DisposeAsync();
+        // First, as a listener that throws may end the rest.
+        var signingOut = session.CloseAsync();
+        try
+        {
+            Silence();
+            Shell.Stop();
+            Tabs.CloseAll();
+        }
+        finally
+        {
+            await signingOut;
+            await services.DisposeAsync();
+        }
     }
 
     private void Open()
@@ -133,8 +159,14 @@ public sealed class Workspace : Observable
     private void Silence()
     {
         // The tabs first: they are not to hear the connection end, which no person at a screen of theirs would have to be told.
-        Tabs.Show(false);
-        Live.Stop();
+        try
+        {
+            Tabs.Show(false);
+        }
+        finally
+        {
+            Live.Stop();
+        }
     }
 
     /// <summary>
