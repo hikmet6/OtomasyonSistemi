@@ -93,10 +93,6 @@ internal sealed partial class TabPlace : UserControl
         {
             KeyboardLost?.Invoke();
         }
-        else if (Waiting.Visibility == Visibility.Visible)
-        {
-            WaitingText.SayAloud();
-        }
     }
 
     private void Draw()
@@ -107,6 +103,7 @@ internal sealed partial class TabPlace : UserControl
         }
 
         Show(Waiting, tab.IsShown && Wrong == TabProblem.NotResponding);
+        Show(OldPermissions, tab.IsShown && tab.HasOldPermissions && Wrong is null);
         Show(view.Element, (tab.IsShown || Stays) && HasPage);
         Show(Problem, tab.IsShown && !HasPage);
         Marked?.Invoke(tab, Mark);
@@ -114,10 +111,29 @@ internal sealed partial class TabPlace : UserControl
         static void Show(UIElement element, bool isSeen) => element.Visibility = isSeen ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private async void OnReopen(object sender, RoutedEventArgs e)
+    private void OnReopen(object sender, RoutedEventArgs e) => Reload();
+
+    private async void Reload()
     {
         await view.ReloadAsync();
         KeyboardLost?.Invoke();
+    }
+
+    /// <summary>The page is well: what was typed in it goes only with the person's word, which the page asks for itself.</summary>
+    private async void Refresh()
+    {
+        var asking = tab.MayLeaveAsync();
+        if (!asking.IsCompleted)
+        {
+            // Into the page, where it is answered.
+            KeyboardLost?.Invoke();
+        }
+
+        // Pressed twice it was one question, and the page stands anew already. Or the tab is closed: the same answer was waited for there too.
+        if (await asking && tab.HasOldPermissions)
+        {
+            Reload();
+        }
     }
 
     private void OnClose(object sender, RoutedEventArgs e) => CloseRequested?.Invoke(tab);

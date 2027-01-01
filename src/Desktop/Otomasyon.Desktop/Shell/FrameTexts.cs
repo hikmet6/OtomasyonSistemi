@@ -35,6 +35,11 @@ internal static class FrameTexts
     /// <summary>The page keeps its place under this: it may come back, and with it what was typed.</summary>
     public const string NotResponding = "Bu sayfa yanıt vermiyor. Biraz bekleyebilirsiniz. Yeniden açarsanız kaydetmediğiniz bilgiler kaybolur.";
 
+    /// <summary>After the person has come back with others. It goes when they want the page anew, never by itself: what was typed would go with it.</summary>
+    public const string OldPermissions = "Yetkileriniz değişti. Bu sayfa eskisini gösteriyor.";
+
+    public const string Refresh = "Sayfayı yenile";
+
     /// <summary>The button with the name of the person, for a screen reader: the name alone does not say that there is a menu behind it.</summary>
     public static string PersonMenu(string name) => $"{name}, kullanıcı menüsü";
 

@@ -222,6 +222,83 @@ public sealed class PagesTests
     });
 
     [Fact]
+    public Task A_page_from_before_other_permissions_says_so_and_stays_until_the_person_wants_it_anew() => ShellStage.RunAsync(async stage =>
+    {
+        var view = await stage.OpenAsync();
+        var tabs = stage.Core.Workspaces.Front!.Tabs;
+        stage.PageOf(tabs.Home).Arrive();
+        var tab = tabs.OpenNew("/hareketler")!;
+        var page = stage.PageOf(tab);
+        page.Arrive();
+        await ComeBackWithOthersAsync(stage);
+
+        var place = PlaceOf(page);
+        Assert.Equal((true, false, true), (page.IsVisible, place.Waiting.IsVisible, place.OldPermissions.IsVisible));
+        Assert.Equal(("Yetkileriniz değişti. Bu sayfa eskisini gösteriyor.", "Sayfayı yenile"), (place.OldPermissions.Text, place.OldPermissions.Way));
+        Assert.Equal((0, TabMark.None), (page.Reloads, MarkOf(view, tab)));
+        // Every tab says it, when it is in front.
+        Assert.False(PlaceOf(stage.PageOf(tabs.Home)).OldPermissions.IsVisible);
+        tabs.Activate(tabs.Home);
+        Assert.Equal((true, false), (PlaceOf(stage.PageOf(tabs.Home)).OldPermissions.IsVisible, place.OldPermissions.IsVisible));
+        tabs.Activate(tab);
+
+        // While it does not respond that is what counts: it could not be asked about its changes.
+        page.Stand(TabProblem.NotResponding);
+        Assert.Equal((true, false), (place.Waiting.IsVisible, place.OldPermissions.IsVisible));
+        page.Stand(null);
+
+        stage.Settle();
+        var focused = page.Focused;
+        Hand.Click(place.OldPermissions.Button);
+        Assert.Equal((1, false, true), (page.Reloads, place.OldPermissions.IsVisible, page.Focused > focused));
+        page.Arrive();
+        Assert.False(place.OldPermissions.IsVisible);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task A_page_with_old_permissions_is_loaded_anew_only_after_its_own_question_about_unsaved_changes(bool mayLeave) => ShellStage.RunAsync(async stage =>
+    {
+        await stage.OpenAsync();
+        var page = stage.PageOf(stage.Core.Workspaces.Front!.Tabs.OpenNew("/hareketler")!);
+        var inside = page.Arrive();
+        inside.Unsaved = new TaskCompletionSource<bool>();
+        await ComeBackWithOthersAsync(stage);
+        var line = PlaceOf(page).OldPermissions;
+        var focused = page.Focused;
+
+        Hand.Click(line.Button);
+        Hand.Click(line.Button);
+        Assert.Equal((1, 0, true), (inside.Questions, page.Reloads, page.Focused > focused));
+
+        inside.Unsaved.SetResult(mayLeave);
+        stage.Settle();
+        Assert.Equal((mayLeave ? 1 : 0, !mayLeave), (page.Reloads, line.IsVisible));
+    });
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    [InlineData(2)]
+    public Task The_line_over_a_page_has_room_on_a_small_screen_at_any_scale(double scale) => ShellStage.RunAsync(async stage =>
+    {
+        var view = await stage.OpenAsync();
+        var page = stage.PageOf(stage.Core.Workspaces.Front!.Tabs.OpenNew("/hareketler")!);
+        page.Arrive();
+        await ComeBackWithOthersAsync(stage);
+        view.ToggleMenu(fromKeyboard: false);
+
+        Themed.Lay((Control)view.Parent, new Size(910, 432), scale);
+
+        var line = PlaceOf(page).OldPermissions;
+        Assert.InRange(line.ActualHeight, 28, 60);
+        Assert.Empty(Themed.CutOff(line));
+    });
+
+    [Fact]
     public Task The_end_of_a_workspace_ends_all_its_pages_and_waits_for_them() => ShellStage.RunAsync(async stage =>
     {
         var view = await stage.OpenAsync();
@@ -248,6 +325,16 @@ public sealed class PagesTests
         await view.CloseAsync();
         Assert.True(home.Closed);
     });
+
+    /// <summary>The person has locked the computer, and an administrator has given them other permissions meanwhile.</summary>
+    private static async Task ComeBackWithOthersAsync(ShellStage stage)
+    {
+        var user = stage.Core.Workspaces.Front!.User.UserName;
+        stage.Core.Workspaces.SwitchUser();
+        stage.Server.People[user] = stage.Server.People[user] with { Permissions = ["baska.gor"] };
+        await stage.SignInAsync(user);
+        await stage.SettleAsync();
+    }
 
     private static TabPlace PlaceOf(StandInPage page) => (TabPlace)((FrameworkElement)((FrameworkElement)page.Parent).Parent).Parent;
 

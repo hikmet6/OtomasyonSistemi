@@ -137,7 +137,7 @@ public sealed class WorkspaceTab : Observable, ITabFrame
     /// Whether the page may go, by its own question about what nobody saved. A page that has one comes to the front, where it can be answered; one that
     /// breaks meanwhile has nothing left to ask for. Asked twice, it is one question, which comes to the front again.
     /// </summary>
-    internal Task<bool> MayLeaveAsync()
+    public Task<bool> MayLeaveAsync()
     {
         if (page is not { } asked)
         {

@@ -2,7 +2,6 @@
              x:ClassModifier="internal"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:icons="clr-namespace:MudBlazor;assembly=MudBlazor"
              xmlns:look="clr-namespace:Otomasyon.Desktop.Look"
              xmlns:shell="clr-namespace:Otomasyon.Desktop.Shell">
 
@@ -12,14 +11,9 @@
             <RowDefinition />
         </Grid.RowDefinitions>
 
-        <look:SharpBorder x:Name="Waiting" Background="{DynamicResource WhiteBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Visibility="Collapsed">
-            <DockPanel Margin="16,6,12,6">
-                <Button DockPanel.Dock="Right" Margin="16,0,0,0" Click="OnReopen" Content="{x:Static shell:FrameTexts.Reopen}" />
-                <look:MaterialIcon DockPanel.Dock="Left" Width="18" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource WarningBrush}"
-                                   Icon="{x:Static icons:Icons+Material+Filled.Warning}" />
-                <TextBlock x:Name="WaitingText" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Text="{x:Static shell:FrameTexts.NotResponding}" TextWrapping="Wrap" />
-            </DockPanel>
-        </look:SharpBorder>
+        <!-- At most one of the two: a page that does not respond cannot be asked about its changes either. -->
+        <shell:PageLine x:Name="Waiting" Pressed="Reload" Text="{x:Static shell:FrameTexts.NotResponding}" Visibility="Collapsed" Way="{x:Static shell:FrameTexts.Reopen}" />
+        <shell:PageLine x:Name="OldPermissions" Pressed="Refresh" Text="{x:Static shell:FrameTexts.OldPermissions}" Visibility="Collapsed" Way="{x:Static shell:FrameTexts.Refresh}" />
 
         <!-- It keeps its size while the page in it is hidden: a page that is opened behind takes it from here. -->
         <Border x:Name="Page" Grid.Row="1" />
