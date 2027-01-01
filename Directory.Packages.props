@@ -34,7 +34,7 @@
   </ItemGroup>
   <ItemGroup Label="Desktop app (Windows only; ADR 0036)">
     <!-- MIT. The base package with the public WebViewManager, not ".WebView.Wpf", whose control is not used. It moves with the ASP.NET Core packages
-         above: with older ones comes Microsoft.Extensions.Validation 10.0.1, which has a known hole (GHSA-rqwp-67g9-2w53); these bring the repaired one. -->
+         above: they bring the Microsoft.Extensions.Validation of their own number, and every one below 10.0.16 has a known hole (GHSA-rqwp-67g9-2w53). -->
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebView" Version="10.0.16" />
     <!-- BSD-3-Clause (Microsoft). Only the bridge: the browser itself is the WebView2 runtime of the computer. -->
     <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />

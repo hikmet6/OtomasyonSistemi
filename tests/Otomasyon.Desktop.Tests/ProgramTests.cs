@@ -2,7 +2,7 @@ using Otomasyon.Desktop.Core.Tabs;
 
 namespace Otomasyon.Desktop.Tests;
 
-/// <summary>Both projects of the desktop app load with everything they refer to. Nothing is shown.</summary>
+/// <summary>Both projects of the desktop app load. Nothing is shown.</summary>
 public sealed class ProgramTests
 {
     [Theory]
