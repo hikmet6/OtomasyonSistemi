@@ -37,6 +37,28 @@ public sealed class BottomBarTests
     });
 
     [Fact]
+    public Task What_can_be_done_about_a_message_stands_beside_it_until_the_next_one() => ShellStage.RunAsync(async stage =>
+    {
+        var bar = (await stage.OpenAsync()).Bottom;
+        var line = stage.Core.Workspaces.Front!.TabServices.GetRequiredService<StatusLine>();
+        var opened = 0;
+        Assert.False(bar.Way.IsVisible);
+
+        line.Say("Kaydedildi: " + new string('a', 300) + ".pdf", way: new("Klasörü aç", () => opened++));
+        stage.Settle();
+        Assert.Equal((true, "Klasörü aç"), (bar.Way.IsVisible, bar.Way.Content));
+        // A long name ends in dots; the button keeps its room, and the bar its height.
+        Assert.DoesNotContain(Themed.CutOff(bar), part => part.Contains("Klasörü", StringComparison.Ordinal));
+        Assert.Equal(24, bar.ActualHeight);
+        Assert.True(bar.Way.ActualWidth > 50, $"{bar.Way.ActualWidth}");
+        Hand.Click(bar.Way);
+        Assert.Equal(1, opened);
+
+        line.Say("Sığmadı.", warning: true);
+        Assert.False(bar.Way.IsVisible);
+    });
+
+    [Fact]
     public Task A_message_of_one_person_is_not_in_the_bar_of_another() => ShellStage.RunAsync(async stage =>
     {
         var first = await stage.OpenAsync();
