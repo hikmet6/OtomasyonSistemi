@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace Otomasyon.Desktop.Tests.Start;
 
 /// <summary>
@@ -21,20 +19,5 @@ internal sealed class TempFolder : IDisposable
             .Order(StringComparer.Ordinal),
     ];
 
-    public void Dispose()
-    {
-        var clock = Stopwatch.StartNew();
-        while (true)
-        {
-            try
-            {
-                Directory.Delete(Path, recursive: true);
-                return;
-            }
-            catch (IOException) when (clock.Elapsed < TimeSpan.FromSeconds(5))
-            {
-                Thread.Sleep(20);
-            }
-        }
-    }
+    public void Dispose() => Core.TempFolder.Delete(Path);
 }
