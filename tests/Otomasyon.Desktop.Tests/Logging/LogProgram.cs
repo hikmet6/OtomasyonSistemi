@@ -1,12 +1,16 @@
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Desktop.Logging;
 using Otomasyon.Desktop.Tests.Start;
+using Otomasyon.Desktop.Tests.Windows;
 
 namespace Otomasyon.Desktop.Tests.Logging;
 
-/// <summary>The programs of <see cref="LogUnderLoadTests"/> that end badly, each method a different one.</summary>
+/// <summary>The programs of <see cref="LogUnderLoadTests"/> and <see cref="UnhandledErrorsTests"/> that end badly, each method a different one.</summary>
 internal static class LogProgram
 {
+    private const uint WithoutDialog = 0x8003;
+
     public static void Writes_on_eight_threads_until_it_is_killed()
     {
         var log = new LogFileProvider(ChildProgram.Folder);
@@ -38,6 +42,17 @@ internal static class LogProgram
         Environment.Exit(0);
     }
 
+    public static void Dies_of_an_error_nobody_caught()
+    {
+        SetErrorMode(WithoutDialog);
+        var log = new LogFileProvider(ChildProgram.Folder);
+        var errors = new UnhandledErrors(new UiThread().Dispatcher, new LoggerFactory([log]).CreateLogger<UnhandledErrors>(), log.WriteOut);
+        Say5000Lines(log);
+        new Thread(() => throw new InvalidOperationException("ölümcül")).Start();
+        ChildProgram.StayUntilKilled();
+        GC.KeepAlive(errors);
+    }
+
     private static void Say5000Lines(LogFileProvider log)
     {
         var logger = log.CreateLogger("K");
@@ -46,4 +61,7 @@ internal static class LogProgram
             logger.LogInformation("{Number}", i);
         }
     }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint SetErrorMode(uint mode);
 }
