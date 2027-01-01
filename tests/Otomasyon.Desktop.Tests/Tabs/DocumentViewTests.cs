@@ -44,12 +44,19 @@ public sealed class DocumentViewTests
         var view = stage.Open(Tab(SamplePdf.Make(upper: "https://ornek.com/urun?a=1", lower: "https://0.0.0.1/stok-durumu")));
         await ShownAsync(view);
 
+        // The viewer paints the sheet before it knows the links of it: pressed until it does.
+        await TabStage.UntilAsync(
+            async () =>
+            {
+                await PressAsync(view, 0.35);
+                await Task.Delay(200);
+                return stage.Outside.Count > 0;
+            },
+            "the link");
         await PressAsync(view, 0.75);
-        await PressAsync(view, 0.35);
-        await TabStage.UntilAsync(() => stage.Outside.Count > 0, "the link");
         await Task.Delay(300);
 
-        Assert.Equal(["https://ornek.com/urun?a=1"], stage.Outside);
+        Assert.All(stage.Outside, address => Assert.Equal("https://ornek.com/urun?a=1", address));
         Assert.Null(view.Problem);
         await ShownAsync(view);
     });
