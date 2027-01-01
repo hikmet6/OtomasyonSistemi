@@ -1415,3 +1415,15 @@ code {
 .quote-history li {
     padding: 4px 0;
 }
+
+/* Teklifler: the amounts stand under each other at the right, a currency on each line; the phone's card does so by itself. */
+.quote-list-sum.mud-table-cell {
+    text-align: right;
+}
+
+/* The company card: the counts of its quotes, as many beside each other as fit. */
+.quote-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}

@@ -63,4 +63,13 @@ public interface ICrmClient
 
     /// <summary>Ties a free-text line of the sent revision to a card, or unties it; the version is the quote's.</summary>
     Task<ApiResult<QuoteDetail>> TieQuoteLineAsync(Guid quoteId, Guid lineId, TieQuoteLineRequest request);
+
+    /// <summary>One page of the quotes under the filters, the newest first.</summary>
+    Task<ApiResult<QuoteListPage>> ListQuotesAsync(QuoteListQuery query);
+
+    /// <summary>How many quotes of the customer stand at each status; a status without one is left out.</summary>
+    Task<ApiResult<IReadOnlyList<QuoteStatusCount>>> CountQuotesAsync(Guid partyId);
+
+    /// <summary>Everybody who wrote a quote, for the filter.</summary>
+    Task<ApiResult<IReadOnlyList<QuotePreparer>>> GetQuotePreparersAsync();
 }

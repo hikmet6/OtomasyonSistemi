@@ -118,6 +118,7 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
         ("gidecekler", [InventoryPermissions.ReservationsView]),
         ("dagitim", [InventoryPermissions.ReservationsView]),
         ("teslim-fisleri", [DeliveryNotePermissions.View]),
+        ("teklifler", [CrmPermissions.QuotesView]),
         ("cari-kartlar", [PartiesPermissions.PartiesView]),
         ("musteri-urun", [InventoryPermissions.MovementsView]),
         ("urun-musteri", [InventoryPermissions.MovementsView]),

@@ -1,10 +1,12 @@
 using MudBlazor;
 using Otomasyon.Modules.Catalog.Contracts;
+using Otomasyon.Modules.Crm.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Modules.Jobs.Contracts;
 using Otomasyon.Modules.Organization.Contracts;
 using Otomasyon.Modules.Parties.Contracts;
+using Otomasyon.Web.Ui.Crm;
 using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Jobs;
 using Otomasyon.Web.Ui.Layout;
@@ -110,6 +112,8 @@ public static class ScreenCatalog
             has => has(InventoryPermissions.ReservationsView)),
         new("teslim-fisleri", DeliveryTexts.Slips, "/teslim-fisleri", Icons.Material.Filled.ReceiptLong, ScreenGroup.Musteri, ScreenKind.Screen,
             has => has(DeliveryNotePermissions.View)),
+        new("teklifler", QuoteListScreen.Title, QuoteListScreen.Path, Icons.Material.Filled.RequestQuote, ScreenGroup.Musteri, ScreenKind.Screen,
+            has => has(CrmPermissions.QuotesView)),
         new("cari-kartlar", "Cari Kartlar", "/cari-kartlar", Icons.Material.Filled.Business, ScreenGroup.Musteri, ScreenKind.Screen,
             has => has(PartiesPermissions.PartiesView)),
         new("musteri-urun", ReportTexts.SalesByCustomerTitle, ReportTexts.SalesByCustomerPath, Icons.Material.Filled.PersonSearch, ScreenGroup.Musteri, ScreenKind.Report,

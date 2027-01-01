@@ -1,0 +1,246 @@
+@page "/teklifler"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + CrmPermissions.QuotesView)]
+@inject ICrmClient Crm
+@inject IPartiesClient Parties
+@inject NavigationManager Navigation
+@inject LiveUpdates Live
+@implements IDisposable
+
+@* Teklifler: what each row says is the revision the customer holds; the newest quote first. *@
+<PageTitle>@QuoteListScreen.Title</PageTitle>
+
+<AuthorizeView Context="auth">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-3">
+        <MudText Typo="Typo.h4">@QuoteListScreen.Title</MudText>
+        <MudSpacer />
+        <ExcelExportButton Key="teklifler" Permission="@CrmPermissions.QuotesExport" Query="() => listed.Filters()" />
+        @if (auth.User.HasPermission(CrmPermissions.QuotesManage))
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Href="/teklifler/yeni">Yeni teklif</MudButton>
+        }
+    </MudStack>
+
+    <MudGrid Spacing="2" Class="mb-1">
+        <MudItem xs="12" sm="6" md="4">
+            <MudTextField T="string" Value="text" ValueChanged="TextChangedAsync" Label="Ara" Placeholder="Teklif no, konu ya da müşteri" Clearable="true"
+                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" DebounceInterval="300" Immediate="true" />
+        </MudItem>
+        @if (auth.User.HasPermission(PartiesPermissions.PartiesView))
+        {
+            <MudItem xs="12" sm="6" md="4">
+                <PartyPicker Role="@PartyRoles.Quotable" IncludeInactive="true" Label="Müşteri" Value="customer" ValueChanged="CustomerChangedAsync" Error="@customerNotRead" />
+            </MudItem>
+        }
+        <MudItem xs="12" sm="6" md="4">
+            <MudSelect T="Guid?" ShrinkLabel="true" Value="preparedBy" ValueChanged="PreparerChangedAsync" Label="Hazırlayan" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem T="Guid?" Value="@((Guid?)null)">Hepsi</MudSelectItem>
+                @foreach (var person in preparers)
+                {
+                    <MudSelectItem T="Guid?" Value="@((Guid?)person.Id)">@person.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudDatePicker Date="from" DateChanged="FromChangedAsync" Label="Başlangıç" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" />
+        </MudItem>
+        <MudItem xs="6" sm="3">
+            <MudDatePicker Date="to" DateChanged="ToChangedAsync" Label="Bitiş" Culture="OperationTexts.Turkish" DateFormat="dd.MM.yyyy" Editable="true" Clearable="true"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" />
+        </MudItem>
+    </MudGrid>
+
+    <FacetChips T="QuoteListState" Selected="state" SelectedChanged="StateChangedAsync" Class="mb-2">
+        @foreach (var chip in QuoteListScreen.States)
+        {
+            <FacetChip T="QuoteListState" Value="chip.State">@chip.Text</FacetChip>
+        }
+    </FacetChips>
+
+    @if (paged.Error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@paged.Error</MudAlert>
+    }
+
+    <LiveStaleBar Visible="paged.Changed" OnRefresh="LoadAsync" />
+    <MudTable Items="paged.Items" Loading="paged.Loading" Hover="true" Dense="true" T="QuoteListItem" Breakpoint="Breakpoint.Sm" LoadingProgressColor="Color.Primary"
+              OnRowClick="args => Navigation.NavigateTo(CrmTexts.QuoteAddress(args.Item!.Id))" RowClass="search-stock">
+        <HeaderContent>
+            <MudTh>Teklif no</MudTh>
+            <MudTh>Tarih</MudTh>
+            <MudTh>Müşteri</MudTh>
+            <MudTh>Konu</MudTh>
+            <MudTh Class="quote-list-sum">Tutar (KDV dahil)</MudTh>
+            <MudTh>Geçerlilik</MudTh>
+            <MudTh>Durum</MudTh>
+            <MudTh>Hazırlayan</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Teklif no"><div class="cell-value"><b class="doc-code">@context.Code</b> <span class="mud-text-secondary">R@(context.RevisionNo)</span></div></MudTd>
+            <MudTd DataLabel="Tarih">@OperationTexts.Date(context.QuoteDate)</MudTd>
+            <MudTd DataLabel="Müşteri"><div class="cell-value crm-text">@context.PartyTitle</div></MudTd>
+            <MudTd DataLabel="Konu"><div class="cell-value crm-text">@(context.Subject ?? "—")</div></MudTd>
+            <MudTd DataLabel="Tutar (KDV dahil)" Class="quote-list-sum">
+                <div class="cell-value">
+                    @foreach (var amount in context.Amounts)
+                    {
+                        <div class="cell-nowrap">@CrmTexts.Money(amount.Grand, amount.Currency)</div>
+                    }
+                    @(context.Amounts.Count == 0 ? "—" : null)
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Geçerlilik">@OperationTexts.Date(context.ValidUntil)</MudTd>
+            <MudTd DataLabel="Durum">
+                <div class="cell-value">
+                    <MudChip T="string" Size="Size.Small" Color="@CrmTexts.ColorOf(context.Status)">@CrmTexts.StatusOf(context.Status)</MudChip>
+                    @if (context is { Expired: true, Status: not QuoteStatus.Expired })
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Error">@CrmTexts.StatusOf(QuoteStatus.Expired)</MudChip>
+                    }
+                    @if (context.DraftRevisionNo is { } draft)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">R@(draft) taslağı var</MudChip>
+                    }
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Hazırlayan"><div class="cell-value crm-text">@(context.CreatedByName ?? "—")</div></MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText>@(paged.Error is null ? "Bu süzgece uyan teklif yok." : string.Empty)</MudText>
+        </NoRecordsContent>
+    </MudTable>
+    @if (paged.HasMore)
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Class="search-more mt-1" Disabled="paged.Loading" OnClick="paged.MoreAsync">Daha fazla göster (@paged.Items.Count / @paged.Total)</MudButton>
+    }
+</AuthorizeView>
+
+@code {
+    /// <summary>The state to open at (<c>?durum=suresi-dolan</c>).</summary>
+    [SupplyParameterFromQuery(Name = "durum")]
+    public string? Durum { get; set; }
+
+    /// <summary>The customer to open at, from the company card.</summary>
+    [SupplyParameterFromQuery(Name = "cari")]
+    public Guid? Cari { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private readonly LatestRead customerReads = new();
+    private LivePagedList<QuoteListItem, QuoteListPage> paged = null!;
+    private LiveRefresher? live;
+    private IReadOnlyList<QuotePreparer> preparers = [];
+    private PartyListItem? customer;
+    private string? customerNotRead;
+    private string? text;
+    private Guid? partyId;
+    private Guid? preparedBy;
+    private DateTime? from;
+    private DateTime? to;
+    private QuoteListState state;
+
+    /// <summary>The filters of the rows shown: the next page and the Excel file are theirs, whatever is chosen meanwhile.</summary>
+    private QuoteListQuery listed = new();
+
+    /// <summary>The state and the customer the list stands at, to tell a link to another from the page's own address.</summary>
+    private (QuoteListState State, Guid? Party)? applied;
+
+    protected override void OnInitialized()
+    {
+        paged = new(QuoteListLimits.PageSize, skip => Crm.ListQuotesAsync(listed with { Skip = skip }), page => (page.Items, page.Total), row => row.Id, StateHasChanged);
+        live = new LiveRefresher(Live, [LiveTopic.Quotes], _ => true, () => InvokeAsync(paged.ReloadSilentlyAsync));
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var asked = (QuoteListScreen.FromAddress(Durum), Cari);
+        if (applied == asked)
+        {
+            return;
+        }
+
+        var first = applied is null;
+        var another = partyId != Cari;
+        applied = asked;
+        (state, partyId) = asked;
+        await Task.WhenAll(LoadAsync(), another ? ReadCustomerAsync() : Task.CompletedTask, first ? ReadPreparersAsync() : Task.CompletedTask);
+    }
+
+    public void Dispose() => live?.Dispose();
+
+    private static DateOnly? Day(DateTime? value) => value is { } day ? DateOnly.FromDateTime(day) : null;
+
+    private Task LoadAsync()
+    {
+        listed = new(state, text, partyId, preparedBy, Day(from), Day(to));
+        return paged.LoadAsync();
+    }
+
+    /// <summary>The name of the customer an address brought; the list is theirs with or without it.</summary>
+    private async Task ReadCustomerAsync()
+    {
+        var turn = customerReads.Start();
+        (customer, customerNotRead) = (null, null);
+        if (partyId is not { } id || !(await AuthState).User.HasPermission(PartiesPermissions.PartiesView))
+        {
+            return;
+        }
+
+        var card = await Parties.GetAsync(id);
+        if (customerReads.IsLatest(turn))
+        {
+            customer = card.Value is { } c ? new(c.Id, c.Code, c.Title, c.Kind, c.IsCustomer, c.IsSupplier, c.IsActive, IsCandidate: c.IsCandidate) : null;
+            customerNotRead = card.Succeeded ? null : $"Liste bir müşteriye süzülü, ama cari kartı okunamadı. {card.ErrorText}";
+        }
+    }
+
+    /// <summary>A failed read only leaves the box without names.</summary>
+    private async Task ReadPreparersAsync() => preparers = (await Crm.GetQuotePreparersAsync()).Value ?? [];
+
+    private Task TextChangedAsync(string? value)
+    {
+        text = value;
+        return LoadAsync();
+    }
+
+    private Task PreparerChangedAsync(Guid? value)
+    {
+        preparedBy = value;
+        return LoadAsync();
+    }
+
+    private Task FromChangedAsync(DateTime? value)
+    {
+        from = value;
+        return LoadAsync();
+    }
+
+    private Task ToChangedAsync(DateTime? value)
+    {
+        to = value;
+        return LoadAsync();
+    }
+
+    private Task CustomerChangedAsync(PartyListItem? value)
+    {
+        customerReads.Start();
+        (customer, partyId, customerNotRead) = (value, value?.Id, null);
+        return GoAsync();
+    }
+
+    private Task StateChangedAsync(QuoteListState value)
+    {
+        state = value;
+        return GoAsync();
+    }
+
+    /// <summary>The address says the state and the customer, so that coming back from a quote finds the same list.</summary>
+    private Task GoAsync()
+    {
+        applied = (state, partyId);
+        Navigation.NavigateTo(QuoteListScreen.Address(state, partyId), replace: true);
+        return LoadAsync();
+    }
+}
