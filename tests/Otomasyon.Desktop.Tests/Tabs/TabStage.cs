@@ -5,7 +5,9 @@ using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
@@ -141,6 +143,25 @@ internal sealed class TabStage
         await UntilAsync(() => frame.Loads.Count == load, "the page's root");
         browsers.Add(BrowserOf(view));
         await UntilAsync(async () => await JsAsync(view, "!!document.querySelector('.page-loading')") == "false", "the first drawing");
+    }
+
+    /// <summary>
+    /// What a screen reader comes to in the window first, as kind and name. It is asked from outside the thread of the window, as a screen reader asks.
+    /// </summary>
+    public Task<List<string>> SpokenAsync()
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        return Task.Run(() =>
+        {
+            List<string> spoken = [];
+            var all = TreeWalker.ControlViewWalker;
+            for (var part = all.GetFirstChild(AutomationElement.FromHandle(handle)); part is not null; part = all.GetNextSibling(part))
+            {
+                spoken.Add($"{part.Current.ControlType.ProgrammaticName} {part.Current.ClassName} '{part.Current.Name}'");
+            }
+
+            return spoken;
+        });
     }
 
     public async Task CloseAsync(TabView view)

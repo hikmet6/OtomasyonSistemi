@@ -36,6 +36,22 @@ public sealed class TabViewTests
         Assert.Null(view.Problem);
     });
 
+    /// <summary>The window of a hidden page is there all the time. A screen reader would come to an empty text without a name for each tab.</summary>
+    [Fact(Explicit = true)]
+    public Task A_screen_reader_comes_only_to_the_page_that_is_seen() => TabStage.RunAsync(async stage =>
+    {
+        var (front, behind) = (new StageFrame("/gorevler"), new StageFrame("/bildirimler"));
+        var first = await stage.OpenDrawnAsync(front);
+        var second = await stage.OpenDrawnAsync(behind, Visibility.Collapsed);
+
+        var one = await stage.SpokenAsync();
+        (first.Visibility, second.Visibility) = (Visibility.Collapsed, Visibility.Visible);
+        var other = await stage.SpokenAsync();
+
+        TestContext.Current.TestOutputHelper?.WriteLine(string.Join(Environment.NewLine, [.. one, "--", .. other]));
+        Assert.Equal((1, 1), (one.Count, other.Count));
+    });
+
     /// <summary>What was typed and seen is in no file, neither while the program runs nor afterwards.</summary>
     [Fact(Explicit = true)]
     public Task Nothing_of_a_page_is_written_to_the_disk() => TabStage.RunAsync(async stage =>

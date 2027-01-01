@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,7 +34,11 @@ public sealed class TabView : Decorator, ITabView, IPageOwner
         this.services = services;
         this.frame = frame;
         log = services.GetRequiredService<ILogger<TabView>>();
-        IsVisibleChanged += (_, _) => ShowPage();
+        IsVisibleChanged += (_, _) =>
+        {
+            ShowPage();
+            UIElementAutomationPeer.FromElement(this)?.ResetChildrenCache();
+        };
         _ = StartAsync();
     }
 
@@ -81,6 +86,8 @@ public sealed class TabView : Decorator, ITabView, IPageOwner
         closed = true;
         return EndPageAsync();
     }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 
     private Task StartAsync()
     {
@@ -163,5 +170,18 @@ public sealed class TabView : Decorator, ITabView, IPageOwner
             IsStarting = starting;
             StartingChanged?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// Nothing by itself: a screen reader comes to what is in it. Hidden it has nothing in it, or the window of the page, which is there all the time, would be
+    /// an empty text without a name for each tab.
+    /// </summary>
+    private sealed class Peer(TabView view) : FrameworkElementAutomationPeer(view)
+    {
+        protected override List<AutomationPeer>? GetChildrenCore() => view.IsVisible ? base.GetChildrenCore() : null;
+
+        protected override bool IsControlElementCore() => false;
+
+        protected override bool IsContentElementCore() => false;
     }
 }
