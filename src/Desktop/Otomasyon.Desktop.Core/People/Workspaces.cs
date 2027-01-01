@@ -61,6 +61,8 @@ public sealed class Workspaces : Observable
             return SignInResult.Busy();
         }
 
+        // The server takes a name with a blank behind it for the same one, so it has to be the same here too.
+        userName = userName.Trim();
         // Before the server is asked: it would open a session there that finds no place here.
         if (all.Count == Most && !all.Any(workspace => DesktopSettings.SameName.Equals(workspace.User.UserName, userName)))
         {

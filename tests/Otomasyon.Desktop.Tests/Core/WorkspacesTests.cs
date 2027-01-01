@@ -53,7 +53,7 @@ public sealed class WorkspacesTests : IDisposable
         Assert.Equal(3, Workspaces.All.Count);
 
         // One of the three is not a fourth, however the name is typed.
-        Assert.Equal("ayse", (await desk.SignInAsync("AYSE")).User.UserName);
+        Assert.Equal("ayse", (await desk.SignInAsync(" AYSE ")).User.UserName);
         // And with one of them gone there is room.
         await Workspaces.CloseAsync(Workspaces.All[1]);
         Assert.Equal("ali", (await desk.SignInAsync("ali")).User.UserName);
