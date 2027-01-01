@@ -79,8 +79,14 @@ internal sealed class FileHandover(WorkspaceTabs tabs, StatusLine status, IOutsi
             return;
         }
 
+        status.Say(FileTexts.Saved(name), way: WayTo(path));
+    }
+
+    /// <summary>Apart from the saving: what the button holds lives as long as the message, and the bytes of the file are not to.</summary>
+    private StatusWay WayTo(string path)
+    {
         // With its last slash: without it Windows would rather start a program that is called as the folder is.
         var folder = Path.TrimEndingDirectorySeparator(Path.GetDirectoryName(path)!) + Path.DirectorySeparatorChar;
-        status.Say(FileTexts.Saved(name), way: new(FileTexts.OpenFolder, () => outside.Open(folder)));
+        return new(FileTexts.OpenFolder, () => outside.Open(folder));
     }
 }

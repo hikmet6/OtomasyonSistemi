@@ -28,6 +28,32 @@ public sealed class FileHandoverTests
         var (text, warning, way) = Assert.Single(said);
         Assert.Equal(("Kaydedildi: benim adım Stok_ 2027_01.xlsx", false, "Klasörü aç"), (text, warning, way?.Words));
         Assert.Empty(stage.Asked);
+
+        // The slash belongs to it: without one Windows would rather start a program of that name.
+        way!.Go();
+        Assert.Equal(stage.Folder.Path + @"\", Assert.Single(stage.OpenedOutside));
+    });
+
+    /// <summary>The message about it stands there for hours, with its button.</summary>
+    [Fact]
+    public Task The_bytes_of_a_saved_file_are_not_kept() => ProgramStage.RunAsync(async stage =>
+    {
+        var ayse = await stage.SignInAsync("ayse");
+        var seen = new Seen(stage.MakeView(ayse));
+        stage.Place = request => stage.Folder.Of(request.FileName);
+
+        var bytes = await SaveAsync(ayse);
+        // The stage keeps what the window was opened with, which the program does not.
+        stage.PlacesAsked.Clear();
+        for (var turn = 0; turn < 20 && bytes.IsAlive; turn++)
+        {
+            await Task.Delay(10);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.Contains("Kaydedildi: liste.xlsx", seen.Texts);
+        Assert.False(bytes.IsAlive, "The bytes of the file are still held.");
     });
 
     [Fact]
@@ -251,6 +277,14 @@ public sealed class FileHandoverTests
         Assert.Empty(ayse.Tabs.All);
         Assert.Empty(stage.PlacesAsked);
     });
+
+    /// <summary>In a method of its own, so that no variable of the test holds the bytes.</summary>
+    private static async Task<WeakReference> SaveAsync(Workspace workspace)
+    {
+        var content = new byte[1_000_000];
+        await Files(workspace).DownloadAsync("liste.xlsx", content, ExcelFile.ContentType);
+        return new(content);
+    }
 
     private static IFileDownloader Files(Workspace workspace) => workspace.TabServices.GetRequiredService<IFileDownloader>();
 

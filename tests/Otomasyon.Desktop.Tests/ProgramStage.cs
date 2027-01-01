@@ -44,7 +44,12 @@ internal sealed class ProgramStage : IDisposable
                 Ui = new WindowThread(Dispatcher.CurrentDispatcher),
                 Clock = Clock,
                 Logs = Logs,
-                AddTabServices = services => TabServices.Add(services, Questions, AskPlace),
+                AddTabServices = services =>
+                {
+                    TabServices.Add(services, Questions, AskPlace);
+                    // In place of the real one, which would open them.
+                    services.AddSingleton<IOutsidePrograms>(new OutsideList(OpenedOutside));
+                },
             },
             new ConnectionPool("Otomasyon-Masaustu/1.2.3 (Windows 10.0.19045; MAGAZA-PC)", Server),
             session =>
