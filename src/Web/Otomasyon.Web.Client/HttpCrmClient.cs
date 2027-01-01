@@ -85,4 +85,13 @@ internal sealed class HttpCrmClient(HttpClient http) : ICrmClient
 
     public Task<ApiResult<QuoteRevisionInfo>> GetQuoteRevisionAsync(Guid quoteId, int no) =>
         api.GetAsync<QuoteRevisionInfo>($"api/quotes/{quoteId}/revisions/{no}", notFound: "Revizyon bulunamadı.");
+
+    public Task<ApiResult<CustomerDiscountsInfo>> GetCustomerDiscountsAsync(Guid partyId) =>
+        api.GetAsync<CustomerDiscountsInfo>($"api/crm/parties/{partyId}/discounts", notFound: "Cari kartı bulunamadı.");
+
+    public Task<ApiResult<CustomerDiscountsInfo>> SaveCustomerDiscountsAsync(Guid partyId, SaveCustomerDiscountsRequest request) =>
+        api.SendAsync<CustomerDiscountsInfo>(HttpMethod.Put, $"api/crm/parties/{partyId}/discounts", request);
+
+    public Task<ApiResult<IReadOnlyList<QuoteCardDiscount>>> GetQuoteDiscountsAsync(QuoteDiscountsRequest request) =>
+        api.SendAsync<IReadOnlyList<QuoteCardDiscount>>(HttpMethod.Post, "api/quotes/discounts", request);
 }

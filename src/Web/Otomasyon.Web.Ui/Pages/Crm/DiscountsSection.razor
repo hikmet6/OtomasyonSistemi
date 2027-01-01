@@ -1,0 +1,105 @@
+@inject ICrmClient Client
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@implements IDisposable
+
+@* "İskontolar" of the company card: what the lines of a new quote start with. Only for who may manage them. *@
+<section class="mb-5">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mb-1">
+        <MudText Typo="Typo.h6">İskontolar</MudText>
+        <MudSpacer />
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="touch-target" StartIcon="@Icons.Material.Filled.Percent" Disabled="opening" OnClick="EditAsync">İskontoları düzenle</MudButton>
+    </MudStack>
+
+    @if (error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-2">@error</MudAlert>
+    }
+    else if (discounts is null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+
+    @if (discounts is { } shown)
+    {
+        <MudPaper Outlined="true" Class="pa-3">
+            @if (shown.GeneralPercent is null && shown.Exceptions.Count == 0)
+            {
+                <MudText>Bu müşteriye tanımlı iskonto yok.</MudText>
+            }
+            else
+            {
+                <MudText>Genel iskonto: <b>@(shown.GeneralPercent is { } general ? CrmTexts.Percent(general) : "yok")</b></MudText>
+                @if (shown.Exceptions.Count > 0)
+                {
+                    <MudText Typo="Typo.caption" Class="d-block mt-2">İstisnalar</MudText>
+                    @foreach (var exception in shown.Exceptions)
+                    {
+                        <div class="crm-text">@(exception.BrandId is null ? "Kategori" : "Marka"): @(exception.Name ?? "—") · <b>@CrmTexts.Percent(exception.Percent)</b></div>
+                    }
+                }
+            }
+            @if (shown.ChangedAt is { } when)
+            {
+                <MudText Typo="Typo.caption" Class="d-block mt-2">Son değişiklik: @CountTexts.Moment(when)@(shown.ChangedByName is { } who ? $" · {who}" : null)</MudText>
+            }
+        </MudPaper>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public Guid PartyId { get; set; }
+
+    [Parameter, EditorRequired]
+    public string PartyTitle { get; set; } = string.Empty;
+
+    private readonly LatestRead reads = new();
+    private CustomerDiscountsInfo? discounts;
+    private string? error;
+    private bool opening;
+    private bool disposed;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    public void Dispose() => disposed = true;
+
+    private async Task LoadAsync()
+    {
+        var turn = reads.Start();
+        var result = await Client.GetCustomerDiscountsAsync(PartyId);
+        if (!disposed && reads.IsLatest(turn))
+        {
+            (discounts, error) = (result.Value ?? discounts, result.Succeeded ? null : result.ErrorText);
+        }
+    }
+
+    /// <summary>The window edits the discounts as a whole, read fresh: this page may have been open for long.</summary>
+    private async Task EditAsync()
+    {
+        opening = true;
+        await LoadAsync();
+        opening = false;
+        if (disposed || error is not null || discounts is not { } read)
+        {
+            return;
+        }
+
+        var dialog = await Dialogs.ShowAsync<DiscountsDialog>(
+            $"İskontolar: {PartyTitle}", new DialogParameters<DiscountsDialog> { { d => d.PartyId, PartyId }, { d => d.Discounts, read } },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var outcome = await dialog.Result;
+        if (disposed)
+        {
+            return;
+        }
+
+        if (outcome is { Canceled: false })
+        {
+            Snackbar.Add("İskontolar kaydedildi. Yazılmış teklifler değişmedi.", Severity.Success);
+        }
+
+        // Also when it was left: a save may have been written without its answer, or refused because somebody else changed them.
+        await LoadAsync();
+    }
+}

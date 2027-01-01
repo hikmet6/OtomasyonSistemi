@@ -131,8 +131,20 @@ else if (draft is null)
             </MudCollapse>
         </MudPaper>
 
-        <MudText Typo="Typo.h6" Class="mb-1">Kalemler</MudText>
-        <div class="quote-lines">
+        <div class="quote-lines-head">
+            <MudText Typo="Typo.h6">Kalemler</MudText>
+            @if (form.Offers.Any(o => o.ProductId is not null))
+            {
+                <MudButton Variant="Variant.Outlined" Class="quote-pick-new" StartIcon="@Icons.Material.Filled.Percent" Disabled="form.Party is null || applying" OnClick="ApplyDiscountsAsync"
+                           title="İskontosu elle yazılmamış satırlara müşterinin bugünkü iskontosunu yazar.">@(applying ? "İskonto okunuyor…" : "Müşteri iskontosunu uygula")</MudButton>
+            }
+        </div>
+        @if (discountsStayed)
+        {
+            <MudText Typo="Typo.body2" Class="mb-2" role="status">Müşteri seçimi değişti; satırlardaki iskontolar olduğu gibi kaldı.</MudText>
+        }
+        @* While the discounts are on their way no line can be changed: they never land on what was typed meanwhile. *@
+        <div class="quote-lines" inert="@applying">
             @if (form.Lines.Count > 0)
             {
                 <div class="quote-row quote-head" aria-hidden="true">
@@ -184,6 +196,10 @@ else if (draft is null)
                     {
                         <MudText Typo="Typo.caption" Color="Color.Error">@notAdded</MudText>
                     }
+                    @if (discountNotRead)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block">Müşteri iskontosu okunamadı; ürün iskontosuz eklendi. “Müşteri iskontosunu uygula” ile yeniden deneyin.</MudText>
+                    }
                 </div>
                 <MudButton Variant="Variant.Outlined" Class="quote-pick-new" StartIcon="@Icons.Material.Filled.Add" OnClick="AddText"
                            title="Kartı olmayan bir ürün için; kutuda yazan ad satıra geçer.">Serbest satır</MudButton>
@@ -218,6 +234,8 @@ else if (draft is null)
         ["partyId", "contactId", "quoteDate", "validUntil", "subject", "paymentTerms", "deliveryTerms", "notes", "internalNote", "infoRateUsd", "infoRateEur"];
 
     private const string StillReading = "Seçilen ürün okunuyor; satırı gelince yeniden Kaydet'e basın.";
+
+    private const string StillApplying = "Müşteri iskontosu okunuyor; satırlara yazılınca yeniden Kaydet'e basın.";
 
     /// <summary>Another form goes under another key, and a quote is never deleted.</summary>
     private const string MayExist = "Teklif kaydedilmiş olabilir. Bir şey değiştirmeden yeniden Kaydet'e basın; değiştirirseniz ikinci bir teklif yazılabilir.";
@@ -254,6 +272,13 @@ else if (draft is null)
     /// <summary>The products chosen and not yet read, and the end of the last one: the lines come in the order they were chosen.</summary>
     private int reads;
     private Task chosenBefore = Task.CompletedTask;
+
+    /// <summary>The discounts of the customer are on their way to the lines that are there.</summary>
+    private bool applying;
+
+    /// <summary>The customer changed under lines with a price: their discounts are still those from before.</summary>
+    private bool discountsStayed;
+    private bool discountNotRead;
 
     /// <summary>The form as it was opened, to know what nobody saved yet.</summary>
     private string opened = string.Empty;
@@ -313,6 +338,7 @@ else if (draft is null)
             user.HasPermission(CrmPermissions.ContactsManage) && user.HasPermission(CrmPermissions.ContactsView), user.HasPermission(PartiesPermissions.PartiesManage));
         (draft, error, version, code, contacts, contactsNotRead, notAdded, added, unpriced) = (null, null, null, null, [], null, null, null, null);
         (refusals, mayReopen, saved, busy, reads, chosenBefore, mayChangeParty) = ([], false, false, false, 0, Task.CompletedTask, true);
+        (applying, discountsStayed, discountNotRead) = (false, false, false);
         lost.Clear();
         pickers++;
         StateHasChanged(); // the old form goes now, with every text in its boxes
@@ -379,8 +405,79 @@ else if (draft is null)
 
     private Task PartyChosenAsync(PartyListItem? party)
     {
+        if (party is not null && party.Id != draft!.Party?.Id)
+        {
+            discountsStayed = draft.Offers.Any(o => o.ProductId is not null && o.ListPrice is not null);
+        }
+
         draft!.SetParty(party);
         return ReadContactsAsync();
+    }
+
+    /// <summary>What the customer chosen now gets on the card. Another customer chosen meanwhile is asked for in its place.</summary>
+    private async Task<StartingDiscount> ReadDiscountAsync(Guid product, int turn)
+    {
+        while (!Left(turn) && draft!.Party is { } party)
+        {
+            var answer = await Crm.GetQuoteDiscountsAsync(new(party.Id, [product]));
+            if (Left(turn) || draft.Party?.Id == party.Id)
+            {
+                return new(party.Id, answer.Value?.FirstOrDefault(d => d.ProductId == product), !answer.Succeeded);
+            }
+        }
+
+        return default;
+    }
+
+    private readonly record struct StartingDiscount(Guid? Party, QuoteCardDiscount? Discount, bool Failed);
+
+    /// <summary>
+    /// "Müşteri iskontosunu uygula": the lines of a card that nobody wrote a discount on by hand get what the customer has today, or
+    /// none. Whether one was written by hand is asked when the answer is here.
+    /// </summary>
+    private async Task ApplyDiscountsAsync()
+    {
+        if (busy || applying || draft is not { Party: { } party } form)
+        {
+            return;
+        }
+
+        var turn = opens.Current;
+        var asked = form.Offers.Select(o => o.ProductId).OfType<Guid>().ToHashSet();
+        applying = true;
+        var answer = await Crm.GetQuoteDiscountsAsync(new(party.Id, [.. asked]));
+        if (Left(turn))
+        {
+            return;
+        }
+
+        applying = false;
+        refusals = refusals is [StillApplying] ? [] : refusals;
+        if (form.Party?.Id != party.Id)
+        {
+            Snackbar.Add("Müşteri değişti; iskonto uygulanmadı. Düğmeye yeniden basın.", Severity.Warning);
+            return;
+        }
+
+        if (answer.Value is not { } discounts)
+        {
+            Snackbar.Add($"Müşteri iskontosu okunamadı: {answer.ErrorText}", Severity.Error);
+            return;
+        }
+
+        var found = discounts.ToDictionary(d => d.ProductId);
+        var changed = 0;
+        foreach (var offer in form.Offers.Where(o => o.ProductId is { } product && asked.Contains(product)))
+        {
+            changed += offer.Apply(found.GetValueOrDefault(offer.ProductId!.Value)) ? 1 : 0;
+        }
+
+        (discountsStayed, discountNotRead) = (false, false);
+        var byHand = form.Offers.Count(o => o.ProductId is not null && o.DiscountSource == DiscountSource.Manual);
+        Snackbar.Add(
+            (changed == 0 ? "Müşteri iskontosu uygulandı; değişen satır yok." : $"Müşteri iskontosu uygulandı; {changed} satır değişti.")
+                + (byHand == 0 ? string.Empty : $" Elle yazılan {byHand} satıra dokunulmadı."),
+            Severity.Success);
     }
 
     private async Task ReadContactsAsync()
@@ -455,22 +552,34 @@ else if (draft is null)
         }
 
         var (turn, before, done) = (opens.Current, chosenBefore, new TaskCompletionSource());
-        (reads, notAdded, chosenBefore) = (reads + 1, null, done.Task);
+        (reads, notAdded, discountNotRead, chosenBefore) = (reads + 1, null, false, done.Task);
+        var reading = ReadDiscountAsync(product, turn);
         var card = await cards.ReadAsync(product);
+        var start = await reading;
         await before;
-        TakeCard(card, turn);
+        while (!Left(turn) && draft!.Party?.Id != start.Party)
+        {
+            start = await ReadDiscountAsync(product, turn);
+        }
+
+        TakeCard(card, start, turn);
         done.SetResult(); // the one chosen after it goes on from here
     }
 
-    private void TakeCard(ApiResult<QuoteCard> card, int turn)
+    private void ReadingDone()
+    {
+        reads--;
+        refusals = reads == 0 && refusals is [StillReading] ? [] : refusals;
+    }
+
+    private void TakeCard(ApiResult<QuoteCard> card, StartingDiscount start, int turn)
     {
         if (Left(turn))
         {
             return;
         }
 
-        reads--;
-        refusals = reads == 0 && refusals is [StillReading] ? [] : refusals;
+        ReadingDone();
         if (card.Value is not { } read)
         {
             notAdded = $"Ürün eklenemedi: {card.ErrorText}";
@@ -481,7 +590,8 @@ else if (draft is null)
         }
         else
         {
-            added = draft.Add(read);
+            added = draft.Add(read, start.Discount);
+            discountNotRead |= start.Failed;
         }
     }
 
@@ -514,7 +624,25 @@ else if (draft is null)
 
         if (answer.Data is QuoteCard card)
         {
-            line.AddAlternative(card);
+            // Counted like a product that is read: nothing is saved before its line is there.
+            (reads, notAdded, discountNotRead) = (reads + 1, null, false);
+            StateHasChanged();
+            var start = await ReadDiscountAsync(card.Id, turn);
+            if (Left(turn))
+            {
+                return;
+            }
+
+            ReadingDone();
+            if (draft!.IsFull)
+            {
+                notAdded = $"{card.Code} eklenemedi: teklifte yer kalmadı.";
+            }
+            else if (draft.Lines.Contains(line))
+            {
+                line.AddAlternative(card, start.Discount);
+                discountNotRead |= start.Failed;
+            }
         }
         else if (answer.Data is string text)
         {
@@ -553,6 +681,12 @@ else if (draft is null)
         if (reads > 0)
         {
             refusals = [StillReading];
+            return;
+        }
+
+        if (applying)
+        {
+            refusals = [StillApplying];
             return;
         }
 

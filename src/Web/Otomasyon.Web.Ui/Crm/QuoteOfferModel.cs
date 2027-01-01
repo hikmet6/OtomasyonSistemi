@@ -34,6 +34,12 @@ public class QuoteOfferModel
     /// <summary>The prices are still those of another unit, and nobody could work them out.</summary>
     private bool unitUnknown;
 
+    /// <summary>Where the discount comes from. Typed by hand, no filling in touches the prices any more.</summary>
+    private (DiscountSource Source, string? Text) origin;
+
+    /// <summary>The discount that comes with the price of the card once there is a unit.</summary>
+    private QuoteCardDiscount? waiting;
+
     public QuoteOfferModel(string currency, decimal? vatRate, Guid? unitId = null) => (Currency, VatRate, UnitId) = (currency, vatRate, unitId);
 
     protected QuoteOfferModel(QuoteLineInfo line)
@@ -46,6 +52,8 @@ public class QuoteOfferModel
             (OperationTexts.Plain(line.ListPrice), OperationTexts.Plain(line.DiscountPercent), OperationTexts.Plain(line.NetPrice));
         (listGiven, netGiven) = (Given(ListPrice), Given(NetPrice));
         netLeads = ListPrice is { } list && NetPrice is { } net && net != QuoteMath.Net(list, DiscountPercent ?? 0m);
+        // A discount nobody says the source of was written before there were any: it is as good as typed.
+        origin = line.DiscountSource == DiscountSource.None && DiscountPercent is > 0m ? (DiscountSource.Manual, null) : (line.DiscountSource, line.DiscountSourceText);
     }
 
     private readonly record struct PriceIn(decimal Price, Guid? Unit);
@@ -83,6 +91,12 @@ public class QuoteOfferModel
     public decimal? DiscountPercent { get; private set; }
 
     public decimal? NetPrice { get; private set; }
+
+    /// <summary>Without a list price there is no discount to say it of.</summary>
+    public DiscountSource DiscountSource => ListPrice is null ? DiscountSource.None : origin.Source;
+
+    /// <summary>"Marka: SKF"; null without a rule.</summary>
+    public string? DiscountSourceText => ListPrice is null ? null : origin.Text;
 
     /// <summary>What is wrong with the three prices as they stand.</summary>
     public QuotePriceProblem? PriceProblem => QuoteMath.CheckPrice(ListPrice, DiscountPercent, NetPrice);
@@ -131,6 +145,7 @@ public class QuoteOfferModel
         else
         {
             netLeads = DiscountPercent is null && NetPrice is { } net && (before is null || net > before);
+            origin = netLeads ? (DiscountSource.Manual, null) : origin;
             Follow();
         }
 
@@ -146,7 +161,7 @@ public class QuoteOfferModel
         }
 
         PriceTyped();
-        (DiscountPercent, netLeads, discountBefore) = (percent, false, default);
+        (DiscountPercent, netLeads, discountBefore, origin) = (percent, false, default, (DiscountSource.Manual, null));
         FollowDiscount();
         PricesChanged();
     }
@@ -160,7 +175,7 @@ public class QuoteOfferModel
         }
 
         PriceTyped();
-        (NetPrice, netGiven, netLeads) = (price, Given(price), price is not null);
+        (NetPrice, netGiven, netLeads, origin) = (price, Given(price), price is not null, (DiscountSource.Manual, null));
         if (netLeads)
         {
             (awaitsUnit, discountBefore) = (false, default);
@@ -184,13 +199,54 @@ public class QuoteOfferModel
     /// Puts a card on the line: its texts, its list price per unit of the line and that price's currency; without one the currency of
     /// the line stays. The card it was to be ordered as goes: the line has its own now.
     /// </summary>
-    public void Take(QuoteCard card)
+    /// <param name="card">The card.</param>
+    /// <param name="discount">What the customer gets on it; null for none.</param>
+    public void Take(QuoteCard card, QuoteCardDiscount? discount = null)
     {
         Know(card);
         Untie();
         (ProductId, Code, Description, BrandName) = (card.Id, card.Code, card.Description, card.BrandName);
-        awaitsUnit = UnitId is null && card.ListPrice is not null;
-        TakeCardPrice(discount: null);
+        (awaitsUnit, waiting, origin) = (UnitId is null && card.ListPrice is not null, discount, default);
+        TakeCardPrice();
+    }
+
+    /// <summary>
+    /// The one place a line starts at a list price with a discount, or with none: a card that is put on it, and "Müşteri iskontosunu
+    /// uygula". Nobody typed these numbers, so the line is not one written by hand afterwards.
+    /// </summary>
+    public void StartAt(decimal listPrice, QuoteCardDiscount? discount)
+    {
+        if (listPrice != ListPrice)
+        {
+            (ListPrice, listGiven) = (listPrice, Given(listPrice));
+        }
+
+        (DiscountPercent, origin) = (OperationTexts.Plain(discount?.Percent), (discount?.Source ?? DiscountSource.None, discount?.SourceText));
+        (netLeads, awaitsUnit, discountBefore) = (false, false, default);
+        FollowDiscount();
+        PricesChanged();
+    }
+
+    /// <summary>
+    /// Gives the line of a card the discount of the customer in the place of the one it has; null takes that away. One written by
+    /// hand stays, and so does a line without a list price or with a wrong one. True when a number of the line changed.
+    /// </summary>
+    public bool Apply(QuoteCardDiscount? discount)
+    {
+        if (ProductId is null || origin.Source == DiscountSource.Manual)
+        {
+            return false;
+        }
+
+        waiting = discount;
+        if (ListPrice is not { } list || PriceProblem is not null)
+        {
+            return false;
+        }
+
+        var before = (DiscountPercent ?? 0m, NetPrice);
+        StartAt(list, discount);
+        return before != (DiscountPercent ?? 0m, NetPrice);
     }
 
     /// <summary>A line of free text is no longer ordered as a card.</summary>
@@ -208,9 +264,19 @@ public class QuoteOfferModel
     internal void MoveTo(Guid unit, QuoteCard? main)
     {
         (UnitId, unitUnknown) = (unit, false);
-        if (awaitsUnit && TakeCardPrice(DiscountPercent))
+        if (awaitsUnit)
         {
-            return;
+            var typed = (DiscountPercent, origin);
+            if (TakeCardPrice())
+            {
+                if (typed.origin.Source == DiscountSource.Manual)
+                {
+                    (DiscountPercent, origin) = typed;
+                    FollowDiscount();
+                }
+
+                return;
+            }
         }
 
         // A price typed before there was a unit is a price per the first one.
@@ -258,7 +324,8 @@ public class QuoteOfferModel
 
     internal SaveQuoteAlternative ToAlternative() => new(
         ProductId, Description?.Trim() ?? string.Empty, Currency, OperationTexts.Plain(VatRate ?? 0m), OperationTexts.Plain(ListPrice), Discount, OperationTexts.Plain(NetPrice),
-        Blank(DeliveryNote), OwnText(Code), OwnText(BrandName), OrderProductId: OrderProductId);
+        Blank(DeliveryNote), OwnText(Code), OwnText(BrandName), OrderProductId: OrderProductId,
+        DiscountSource: DiscountSource, DiscountSourceText: DiscountSourceText);
 
     /// <summary>The percent as it is stored, so the saved line and the sent one say the same.</summary>
     protected decimal? Discount => OperationTexts.Plain(QuoteMath.StoredDiscount(ListPrice, DiscountPercent, NetPrice));
@@ -299,8 +366,8 @@ public class QuoteOfferModel
 
     private bool Knows(QuoteCard? card, Guid? unit) => card?.FactorOf(unit) is not null && card.FactorOf(UnitId) is not null;
 
-    /// <summary>The one place where a card's price enters a line, with the discount it starts at.</summary>
-    private bool TakeCardPrice(decimal? discount)
+    /// <summary>The list price of the card per the unit of the line, in its currency, with the discount of the customer.</summary>
+    private bool TakeCardPrice()
     {
         if (Card?.PriceFor(UnitId) is not { } price)
         {
@@ -309,10 +376,8 @@ public class QuoteOfferModel
 
         PriceTyped();
         Currency = Card.Currency ?? Currency;
-        (ListPrice, listGiven, DiscountPercent, netLeads) = (price, Given(price), discount, false);
-        (awaitsUnit, discountBefore) = (false, default);
-        FollowDiscount();
-        PricesChanged();
+        (ListPrice, listGiven) = (price, Given(price));
+        StartAt(price, waiting);
         return true;
     }
 
@@ -392,10 +457,10 @@ public sealed class QuoteLineModel : QuoteOfferModel
     public List<QuoteOfferModel> Alternatives { get; } = [];
 
     /// <summary>The line of a card, in its base unit.</summary>
-    public static QuoteLineModel Of(QuoteCard card, string currency, decimal? vatRate)
+    public static QuoteLineModel Of(QuoteCard card, string currency, decimal? vatRate, QuoteCardDiscount? discount = null)
     {
         var line = new QuoteLineModel(currency, vatRate, card.Units[0]);
-        line.Take(card);
+        line.Take(card, discount);
         return line;
     }
 
@@ -412,10 +477,10 @@ public sealed class QuoteLineModel : QuoteOfferModel
     }
 
     /// <summary>An alternative of a card: it starts with the KDV of this line, and with its currency when the card has no list price.</summary>
-    public QuoteOfferModel AddAlternative(QuoteCard card)
+    public QuoteOfferModel AddAlternative(QuoteCard card, QuoteCardDiscount? discount = null)
     {
         var other = new QuoteOfferModel(Currency, VatRate, UnitId);
-        other.Take(card);
+        other.Take(card, discount);
         Alternatives.Add(other);
         return other;
     }
@@ -469,5 +534,5 @@ public sealed class QuoteLineModel : QuoteOfferModel
     internal SaveQuoteLine ToLine() => new(
         ProductId, Description?.Trim() ?? string.Empty, OperationTexts.Plain(Quantity ?? 0m), UnitId ?? Guid.Empty, Currency, OperationTexts.Plain(VatRate ?? 0m),
         OperationTexts.Plain(ListPrice), Discount, OperationTexts.Plain(NetPrice), Blank(DeliveryNote), OwnText(Code), OwnText(BrandName),
-        [.. Alternatives.Select(a => a.ToAlternative())], OrderProductId);
+        [.. Alternatives.Select(a => a.ToAlternative())], OrderProductId, DiscountSource, DiscountSourceText);
 }

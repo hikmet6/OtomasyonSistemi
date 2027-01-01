@@ -1,0 +1,139 @@
+@using Otomasyon.Web.Ui.Pages.Equivalence
+@inject ICrmClient Client
+@inject ICatalogClient Catalog
+@inject UnreadNumbers Unread
+
+@* The discounts of a customer: the general percent and the exceptions, saved as one whole. *@
+<MudDialog>
+    <DialogContent>
+        <NumberBox @bind-Value="form.General" @bind-Value:after="@(() => form.ClearError("generalPercent"))" Label="Genel iskonto %" HideSpinButtons="true" Format="0.######" DotIsDecimal="true" Disabled="busy"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" HelperText="Boş bırakılırsa genel iskonto yoktur."
+                   Error="@(form.ErrorOf("generalPercent") is not null)" ErrorText="@form.ErrorOf("generalPercent")" Validation="@FieldMessage.Keep(() => form.ErrorOf("generalPercent"))" />
+
+        <MudText Typo="Typo.subtitle1" Class="mt-4">İstisnalar</MudText>
+        <MudText Typo="Typo.caption" Class="d-block mb-2">Önce marka, sonra en yakın kategori, en son genel iskonto geçerlidir. 0 yazılan istisnada iskonto yapılmaz.</MudText>
+        @if (listsNotRead is not null)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@listsNotRead</MudAlert>
+        }
+        @foreach (var row in form.Rows)
+        {
+            <div class="discount-row" @key="row">
+                @if (!row.IsNew)
+                {
+                    <div class="discount-name">
+                        @(row.IsBrand ? "Marka" : "Kategori"): @row.Name
+                        @if (form.ErrorOf("id", row) is { } wrong)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@wrong</MudText>
+                        }
+                    </div>
+                }
+                else if (row.IsBrand)
+                {
+                    <MudSelect T="Guid?" Value="row.Id" ValueChanged="id => Choose(row, id)" Label="Marka" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="busy"
+                               Error="@(form.ErrorOf("id", row) is not null)" ErrorText="@form.ErrorOf("id", row)">
+                        @foreach (var brand in brands)
+                        {
+                            <MudSelectItem T="Guid?" Value="@((Guid?)brand.Id)">@brand.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                }
+                else
+                {
+                    <CategorySelect Categories="categories" Value="row.Id" ValueChanged="id => Choose(row, id)" Error="@(form.ErrorOf("id", row) is not null)" ErrorText="@(form.ErrorOf("id", row) ?? string.Empty)" />
+                }
+                <NumberBox Value="row.Percent" ValueChanged="percent => SetPercent(row, percent)" Label="İsk. %" HideSpinButtons="true" Format="0.######" DotIsDecimal="true" Disabled="busy"
+                           Variant="Variant.Outlined" Margin="Margin.Dense"
+                           Error="@(form.ErrorOf("percent", row) is not null)" ErrorText="@form.ErrorOf("percent", row)" Validation="@FieldMessage.Keep(() => form.ErrorOf("percent", row))" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Class="touch-target" Disabled="busy" title="İstisnayı sil" aria-label="@($"İstisnayı sil: {NameOf(row)}")"
+                               OnClick="() => form.Rows.Remove(row)" />
+            </div>
+        }
+        <div class="d-flex flex-wrap" style="gap: 8px">
+            <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.Add" Disabled="@(busy || form.IsFull || brands.Count == 0)" OnClick="() => form.Rows.Add(new(isBrand: true))">Marka istisnası</MudButton>
+            <MudButton Variant="Variant.Outlined" Class="touch-target" StartIcon="@Icons.Material.Filled.Add" Disabled="@(busy || form.IsFull || categories.Count == 0)" OnClick="() => form.Rows.Add(new(isBrand: false))">Kategori istisnası</MudButton>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        @if (refusals.Count > 0)
+        {
+            <DialogRefusal><MudAlert Severity="Severity.Error" Dense="true">@string.Join(" ", refusals)</MudAlert></DialogRefusal>
+        }
+        <MudButton Class="touch-target" Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public Guid PartyId { get; set; }
+
+    /// <summary>The discounts as they were read for this window.</summary>
+    [Parameter, EditorRequired]
+    public CustomerDiscountsInfo Discounts { get; set; } = default!;
+
+    private DialogOptions options = new();
+    private DiscountFormModel form = default!;
+    private IReadOnlyList<BrandSummary> brands = [];
+    private IReadOnlyList<CategorySummary> categories = [];
+    private IReadOnlyList<string> refusals = [];
+    private string? listsNotRead;
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        (options, form) = (MudDialog.Options, new(Discounts));
+        var (brandTask, categoryTask) = (Catalog.GetBrandsAsync(), Catalog.GetCategoriesAsync());
+        var (brandList, categoryList) = (await brandTask, await categoryTask);
+        brands = [.. (brandList.Value ?? []).Where(b => b.IsActive)];
+        categories = categoryList.Value ?? [];
+        listsNotRead = new ApiResult[] { brandList, categoryList }.FirstOrDefault(r => !r.Succeeded) is { } failed ? $"Marka ya da kategori listesi okunamadı: {failed.ErrorText}" : null;
+    }
+
+    private void Choose(DiscountRowModel row, Guid? id)
+    {
+        row.Id = id;
+        form.ClearError("id", row);
+    }
+
+    private void SetPercent(DiscountRowModel row, decimal? percent)
+    {
+        row.Percent = percent;
+        form.ClearError("percent", row);
+    }
+
+    private string NameOf(DiscountRowModel row) =>
+        row.Name ?? (row.IsBrand ? brands.FirstOrDefault(b => b.Id == row.Id)?.Name : categories.FirstOrDefault(c => c.Id == row.Id)?.Name) ?? "yeni";
+
+    private async Task SaveAsync()
+    {
+        if (await Unread.StopAsync(MudDialog) || busy)
+        {
+            return;
+        }
+
+        refusals = [];
+        if (!form.Check())
+        {
+            refusals = ["Kaydedilmedi; işaretli yerleri düzeltin."];
+            return;
+        }
+
+        busy = true;
+        await MudDialog.HoldAsync(held: true, options);
+        var result = await Client.SaveCustomerDiscountsAsync(PartyId, form.ToRequest());
+        busy = false;
+        if (result.Succeeded)
+        {
+            MudDialog.Close(DialogResult.Ok(result.Value));
+            return;
+        }
+
+        refusals = form.Place(result) is { Count: > 0 } others ? others : ["Kaydedilmedi; işaretli yerleri düzeltin."];
+        await MudDialog.HoldAsync(held: false, options);
+    }
+}

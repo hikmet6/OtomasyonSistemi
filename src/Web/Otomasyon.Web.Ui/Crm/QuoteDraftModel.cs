@@ -131,9 +131,9 @@ public sealed class QuoteDraftModel
     }
 
     /// <summary>A line for the card at the end, with the currency of the line above when the card has no list price.</summary>
-    public QuoteLineModel Add(QuoteCard card)
+    public QuoteLineModel Add(QuoteCard card, QuoteCardDiscount? discount = null)
     {
-        var line = QuoteLineModel.Of(card, CurrencyAbove, vatRate);
+        var line = QuoteLineModel.Of(card, CurrencyAbove, vatRate, discount);
         Lines.Add(line);
         return line;
     }

@@ -1041,6 +1041,40 @@ code {
     text-align: right;
 }
 
+.quote-lines-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 12px;
+    margin-bottom: 6px;
+}
+
+/* Where the discount comes from ("Marka: SKF"), in small under it; a long name is cut, the whole of it is its title. */
+.quote-source {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: 0.75rem;
+    line-height: 1.25;
+    color: var(--mud-palette-text-secondary);
+}
+
+.discount-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 96px 44px;
+    gap: 8px;
+    align-items: start;
+    margin-bottom: 8px;
+}
+
+.discount-name {
+    align-self: center;
+    overflow-wrap: anywhere;
+}
+
 .quote-row {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));

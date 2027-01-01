@@ -24,7 +24,7 @@ using Otomasyon.Web.Ui.Search;
 namespace Otomasyon.IntegrationTests;
 
 /// <summary>The quote editor and the quote, drawn whole (CRM-04).</summary>
-public sealed class QuoteScreenTests
+public sealed partial class QuoteScreenTests
 {
     private const string Stale = "Teklif siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
     private static readonly Guid Id = Guid.NewGuid();
@@ -836,6 +836,10 @@ public sealed class QuoteScreenTests
 
         public QuoteDetail Stored { get; set; } = Quote();
 
+        /// <summary>What the customer gets on the cards asked for; read when it is asked.</summary>
+        public Func<QuoteDiscountsRequest, ApiResult<IReadOnlyList<QuoteCardDiscount>>> Discounts { get; set; } =
+            _ => ApiResult<IReadOnlyList<QuoteCardDiscount>>.Success([]);
+
         /// <summary>The card "Yeni aday" comes back with.</summary>
         public PartySummary? NewParty { get; init; }
 
@@ -880,6 +884,8 @@ public sealed class QuoteScreenTests
                     return ApiResult<QuoteDefaults>.Success(new(30, 20m, null, null));
                 case nameof(ICrmClient.GetContactsAsync):
                     return ApiResult<IReadOnlyList<ContactInfo>>.Success([Ali]);
+                case nameof(ICrmClient.GetQuoteDiscountsAsync):
+                    return Discounts((QuoteDiscountsRequest)args[0]!);
                 case nameof(ICrmClient.CreateQuoteAsync) or nameof(ICrmClient.SaveQuoteDraftAsync):
                     (name == nameof(ICrmClient.CreateQuoteAsync) ? Created : Saved).Add((SaveQuoteRequest)args[^1]!);
                     return Answers.TryDequeue(out var answer) ? answer : ApiResult<QuoteDetail>.Success(Stored);

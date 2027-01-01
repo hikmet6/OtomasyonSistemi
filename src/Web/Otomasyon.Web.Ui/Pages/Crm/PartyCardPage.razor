@@ -75,6 +75,10 @@
             <ContactsSection @key="@($"kisiler-{shown.Id}")" PartyId="shown.Id" MayManage="user.HasPermission(CrmPermissions.ContactsManage)"
                              SeesDetails="user.HasPermission(CrmPermissions.ContactsDetails) || user.HasPermission(CrmPermissions.ContactsManage)" />
         }
+        @if ((shown.IsCustomer || shown.IsCandidate) && user.HasPermission(CrmPermissions.DiscountsManage))
+        {
+            <DiscountsSection @key="@($"iskontolar-{shown.Id}")" PartyId="shown.Id" PartyTitle="@shown.Title" />
+        }
         @if (user.HasPermission(CrmPermissions.ActivitiesView))
         {
             <ActivitiesSection @key="@($"aktiviteler-{shown.Id}")" PartyId="shown.Id" MayManage="user.HasPermission(CrmPermissions.ActivitiesManage)"
