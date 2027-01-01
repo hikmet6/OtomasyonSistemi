@@ -1,6 +1,6 @@
 # 02 – Sunucuda token ile giriş
 
-Status: claimed
+Status: resolved
 Blocked by: yok
 
 ## Kapsam
