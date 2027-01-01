@@ -60,6 +60,11 @@ public sealed class UnhandledErrorsTests : IDisposable
     {
         errors.Raised += () =>
         {
+            if (raised > 10)
+            {
+                return; // A circle it is then, and the test has to end.
+            }
+
             if (atOnce)
             {
                 throw new InvalidOperationException("gösterilemedi");
