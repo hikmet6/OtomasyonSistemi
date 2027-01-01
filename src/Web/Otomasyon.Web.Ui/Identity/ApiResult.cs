@@ -29,7 +29,7 @@ public class ApiResult
 
     /// <summary>
     /// No answer came that says what was done: the connection failed, the call timed out, or the server or a gateway failed
-    /// (a 5xx without the API's own reason). The server may still have done the work, or be doing it. A page whose resend could do the work twice reads this.
+    /// (a 5xx without the API's own reason), or what came cannot be read. The server may still have done the work, or be doing it. A page whose resend could do the work twice reads this.
     /// </summary>
     public bool NoAnswer { get; init; }
 

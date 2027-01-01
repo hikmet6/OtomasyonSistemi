@@ -352,6 +352,27 @@ public sealed class QuoteOrderScreenTests
         await desk.SignalAsync(html => html.Contains(NewsOfPage, StringComparison.Ordinal));
     }
 
+    /// <summary>A window closed without a doubt leaves the page free while it reads: that read does not end what the user began meanwhile.</summary>
+    [Fact]
+    public async Task The_read_after_a_closed_window_does_not_release_another_action()
+    {
+        await using var desk = new Desk(Rights);
+        await desk.OpenAsync();
+        var reading = desk.Reading = new();
+        await desk.Screen.ClickAsync("Vazgeç");
+        await desk.ClosedAsync();
+        await desk.FreeAsync();
+        _ = desk.Screen.RunAsync(() => desk.Screen.Button("Revize et").OnClick.InvokeAsync(new()));
+        await desk.AskedAsync();
+        Assert.True(desk.Screen.Button(Open).Disabled);
+
+        reading.SetResult();
+        await desk.Screen.RunAsync(() => Task.CompletedTask);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await desk.HtmlAsync();
+        Assert.True(desk.Screen.Button(Open).Disabled);
+    }
+
     /// <summary>Once the quote has moved on, the lost try cannot come any more: later orders are not laid to it.</summary>
     [Fact]
     public async Task An_order_after_the_lost_one_was_found_is_not_named_with_it()
@@ -1044,6 +1065,9 @@ public sealed class QuoteOrderScreenTests
 
         /// <summary>The page is not busy any more.</summary>
         public Task FreeAsync() => UntilAsync(() => Task.FromResult(Screen.Buttons("Kapat") is [{ Disabled: false }]));
+
+        /// <summary>A question stands over the page.</summary>
+        public Task AskedAsync() => UntilAsync(() => Task.FromResult(Screen.Parts<MudDialogContainer>().Count == 1));
 
         public Task ClosedAsync() => UntilAsync(() => Task.FromResult(Screen.Parts<MudDialogContainer>().Count == 0));
 

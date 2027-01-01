@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.Mime;
 using System.Text.Json;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Web.Ui.Identity;
@@ -20,6 +21,10 @@ internal sealed class ApiHttp(HttpClient http)
             return response.IsSuccessStatusCode
                 ? ApiResult<IReadOnlyList<T>>.Success(await response.Content.ReadFromJsonAsync<List<T>>() ?? [])
                 : ApiResult<IReadOnlyList<T>>.Failed(await FailureAsync(response));
+        }
+        catch (JsonException)
+        {
+            return ApiResult<IReadOnlyList<T>>.Failed(NoAnswer);
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
@@ -46,8 +51,7 @@ internal sealed class ApiHttp(HttpClient http)
                 return ApiResult<T>.Failed(await FailureAsync(response));
             }
 
-            var value = await response.Content.ReadFromJsonAsync<T>(cancellationToken);
-            return value is null ? ApiResult<T>.Failed(NoAnswer) : ApiResult<T>.Success(value);
+            return await ReadAsync<T>(response, cancellationToken);
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
@@ -65,8 +69,7 @@ internal sealed class ApiHttp(HttpClient http)
                 return ApiResult<T>.Failed(await FailureAsync(response));
             }
 
-            var value = await response.Content.ReadFromJsonAsync<T>();
-            return value is null ? ApiResult<T>.Failed(NoAnswer) : ApiResult<T>.Success(value);
+            return await ReadAsync<T>(response);
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
@@ -79,7 +82,7 @@ internal sealed class ApiHttp(HttpClient http)
         try
         {
             using var response = await SendRequestAsync(method, url, body);
-            return response.IsSuccessStatusCode ? ApiResult.Ok : ApiResult.Failed(await FailureAsync(response));
+            return await DoneAsync(response);
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
@@ -93,7 +96,7 @@ internal sealed class ApiHttp(HttpClient http)
         try
         {
             using var response = await http.SendAsync(new HttpRequestMessage(method, url));
-            return response.IsSuccessStatusCode ? ApiResult.Ok : ApiResult.Failed(await FailureAsync(response));
+            return await DoneAsync(response);
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
@@ -106,7 +109,7 @@ internal sealed class ApiHttp(HttpClient http)
         try
         {
             using var response = await http.DeleteAsync(url);
-            return response.IsSuccessStatusCode ? ApiResult.Ok : ApiResult.Failed(await FailureAsync(response));
+            return await DoneAsync(response);
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
@@ -125,8 +128,7 @@ internal sealed class ApiHttp(HttpClient http)
                 return ApiResult<T>.Failed(await FailureAsync(response));
             }
 
-            var value = await response.Content.ReadFromJsonAsync<T>();
-            return value is null ? ApiResult<T>.Failed(NoAnswer) : ApiResult<T>.Success(value);
+            return await ReadAsync<T>(response);
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
@@ -143,6 +145,11 @@ internal sealed class ApiHttp(HttpClient http)
             if (!response.IsSuccessStatusCode)
             {
                 return ApiResult<Otomasyon.Web.Ui.Excel.ExcelFile>.Failed(await FailureAsync(response));
+            }
+
+            if (IsPage(response))
+            {
+                return ApiResult<Otomasyon.Web.Ui.Excel.ExcelFile>.Failed(NoAnswer);
             }
 
             var disposition = response.Content.Headers.ContentDisposition;
@@ -166,8 +173,7 @@ internal sealed class ApiHttp(HttpClient http)
                 return ApiResult<T>.Failed(await FailureAsync(response));
             }
 
-            var value = await response.Content.ReadFromJsonAsync<T>();
-            return value is null ? ApiResult<T>.Failed(NoAnswer) : ApiResult<T>.Success(value);
+            return await ReadAsync<T>(response);
         }
         catch (Exception exception) when (IsConnectionLost(exception))
         {
@@ -179,6 +185,30 @@ internal sealed class ApiHttp(HttpClient http)
         http.SendAsync(new HttpRequestMessage(method, url) { Content = JsonContent.Create(body, body.GetType()) });
 
     /// <summary>
+    /// The value of a successful answer. One that is empty or cannot be read (the sign-in page of a guest network) is no answer of the
+    /// API: what became of a write is as unknown as without one.
+    /// </summary>
+    private static async Task<ApiResult<T>> ReadAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var value = await response.Content.ReadFromJsonAsync<T>(cancellationToken);
+            return value is null ? ApiResult<T>.Failed(NoAnswer) : ApiResult<T>.Success(value);
+        }
+        catch (JsonException)
+        {
+            return ApiResult<T>.Failed(NoAnswer);
+        }
+    }
+
+    /// <summary>What came of a call whose answer has nothing to read.</summary>
+    private static async Task<ApiResult> DoneAsync(HttpResponseMessage response) =>
+        !response.IsSuccessStatusCode ? ApiResult.Failed(await FailureAsync(response)) : IsPage(response) ? NoAnswer : ApiResult.Ok;
+
+    /// <summary>The API answers no call with a page: somebody else spoke for it, where no reading of JSON would notice.</summary>
+    private static bool IsPage(HttpResponseMessage response) => response.Content.Headers.ContentType?.MediaType == MediaTypeNames.Text.Html;
+
+    /// <summary>
     /// No answer came: the connection failed, or the client's timeout ran out (a phone on a weak network). Either is
     /// answered with <see cref="ConnectionError"/>, so the page and the idempotency key of its form survive and a resend
     /// is answered from what was written (review 11, N13). A call the caller cancelled still throws.
@@ -188,7 +218,7 @@ internal sealed class ApiHttp(HttpClient http)
 
     private const string ConnectionError = "Sunucuya ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.";
 
-    /// <summary>The answer to a call that got none, or an empty one (<see cref="ApiResult.NoAnswer"/>): the server may have done the work.</summary>
+    /// <summary>The answer to a call that got none, or an empty or unreadable one (<see cref="ApiResult.NoAnswer"/>): the server may have done the work.</summary>
     private static readonly ApiResult NoAnswer = new() { Errors = [ConnectionError], NoAnswer = true };
 
     /// <summary>

@@ -45,12 +45,47 @@ public sealed class ApiHttpTests
     [InlineData(404, "", false, "Kayıt bulunamadı.")]
     [InlineData(409, """{"detail":"Mal yetmiyor.","status":409}""", false, "Mal yetmiyor.")]
     [InlineData(200, "null", true, ConnectionError)]
+    [InlineData(200, "", true, ConnectionError)]
+    [InlineData(200, "<html>Misafir ağı</html>", true, ConnectionError)]
+    [InlineData(200, """{"id":1}""", true, ConnectionError)]
     public async Task An_answer_that_does_not_say_what_was_written_leaves_the_outcome_unknown(int status, string body, bool unknown, string message)
     {
         var result = await AnsweredAsync((HttpStatusCode)status, body);
 
         Assert.Equal((false, unknown, message), (result.Succeeded, result.NoAnswer, result.ErrorText));
     }
+
+    /// <summary>
+    /// A page in the place of the answer (the sign-in of a guest network) says neither that a write was done nor that it was not, and is
+    /// no file either. The answer of a write that has nothing to read stays a success.
+    /// </summary>
+    [Fact]
+    public async Task A_page_in_the_place_of_the_answer_is_no_answer_for_any_kind_of_call()
+    {
+        var api = Create(new HttpClient(new Answering(HttpStatusCode.OK, "<html>Misafir ağı</html>", "text/html")) { BaseAddress = new Uri("http://localhost/") });
+        foreach (var result in await EveryKindAsync(api))
+        {
+            Assert.Equal((false, true, ConnectionError), (result.Succeeded, result.NoAnswer, result.ErrorText));
+        }
+
+        var done = Create(new HttpClient(new Answering(HttpStatusCode.NoContent, string.Empty)) { BaseAddress = new Uri("http://localhost/") });
+        Assert.True((await CallAsync(done, "SendAsync", [], HttpMethod.Post, "stock/sale", new { })).Succeeded);
+        Assert.True((await CallAsync(done, "SendAsync", [], HttpMethod.Put, "favorites/1")).Succeeded);
+        Assert.True((await CallAsync(done, "DeleteAsync", [], "bins/1")).Succeeded);
+    }
+
+    private static async Task<IReadOnlyList<ApiResult>> EveryKindAsync(object api) =>
+    [
+        await CallAsync(api, "GetListAsync", [typeof(string)], "bins"),
+        await CallAsync(api, "GetAsync", [typeof(string)], "bins/1", CancellationToken.None, null),
+        await CallAsync(api, "SendAsync", [typeof(string)], HttpMethod.Post, "stock/sale", new { }),
+        await CallAsync(api, "SendAsync", [], HttpMethod.Post, "stock/sale", new { }),
+        await CallAsync(api, "SendAsync", [], HttpMethod.Put, "favorites/1"),
+        await CallAsync(api, "DeleteAsync", [], "bins/1"),
+        await CallAsync(api, "DeleteAsync", [typeof(string)], "receipts/1/lines/1"),
+        await CallAsync(api, "FileAsync", [], "quotes/1/pdf", null, "teklif.pdf"),
+        await CallAsync(api, "PostContentAsync", [typeof(string)], "excel/imports/cards", new StringContent(string.Empty)),
+    ];
 
     /// <summary>What a page is told when the server answers a write so; the screen tests use it too.</summary>
     internal static Task<ApiResult> AnsweredAsync(HttpStatusCode status, string body) => CallAsync(
@@ -95,10 +130,10 @@ public sealed class ApiHttpTests
         return (ApiResult)task.GetType().GetProperty("Result")!.GetValue(task)!;
     }
 
-    private sealed class Answering(HttpStatusCode status, string body) : HttpMessageHandler
+    private sealed class Answering(HttpStatusCode status, string body, string mediaType = "text/plain") : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+            Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, mediaType) });
     }
 
     private sealed class Waiting : HttpMessageHandler

@@ -539,7 +539,8 @@
         if (answer is not { Canceled: false, Data: QuoteOrderDialog.Ordered ordered })
         {
             // In doubt nothing of the page is pressed before it has read what became of the order.
-            (unread, busy) = (doubt is not null, doubt is not null);
+            var held = doubt is not null;
+            (unread, busy) = (held, held);
             StateHasChanged();
             try
             {
@@ -547,10 +548,10 @@
             }
             finally
             {
-                // Also when the read breaks: nothing would draw the page again after that.
+                // Also when the read breaks: nothing would draw the page again after that. Not held, the page may be busy with something else by now.
                 if (!Left(id))
                 {
-                    busy = false;
+                    busy &= !held;
                     StateHasChanged();
                 }
             }
