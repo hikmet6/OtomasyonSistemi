@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- No version of the Windows SDK in the target: nothing of WinRT is used, and the SDK's projection alone would add 24 MB to the package. -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- Lets the whole solution build on a computer without Windows too. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWPF>true</UseWPF>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <SatelliteResourceLanguages>tr;en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebView" />
+    <PackageReference Include="Microsoft.Web.WebView2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Otomasyon.Desktop.Core\Otomasyon.Desktop.Core.csproj" />
+  </ItemGroup>
+
+</Project>
