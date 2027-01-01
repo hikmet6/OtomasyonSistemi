@@ -64,11 +64,13 @@ public sealed class WorkspacesTests : IDisposable
     {
         await SignInAsync("ayse", "mehmet", "fatma");
         Server.People["ayse"] = FakeServer.Person("ayse");
+        desk.Computer.CannotWrite = true;
 
         var refused = await Workspaces.SignInAsync("ayse", Desk.Password);
         await desk.IdleAsync();
 
-        Assert.Equal(SignInStatus.NoRoom, refused.Status);
+        // The server gave this computer a token all the same.
+        Assert.Equal((SignInStatus.NoRoom, true), (refused.Status, refused.ComputerNotKept));
         Assert.Equal(3, Workspaces.All.Count);
         Assert.Equal(Enumerable.Range(1, 3).Select(FakeServer.TokenOf), Server.Sessions);
         Assert.Equal("fatma", Workspaces.Front!.User.UserName);

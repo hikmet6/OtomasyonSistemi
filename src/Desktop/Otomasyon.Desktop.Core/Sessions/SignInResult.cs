@@ -40,9 +40,9 @@ public sealed class SignInResult
 
     /// <summary>
     /// The token of this computer could not be written, so the server may take it for a new one next time and let it wait for approval again
-    /// (<see cref="DesktopTexts.ComputerNotKept"/>). That comes beside any status.
+    /// (<see cref="DesktopTexts.ComputerNotKept"/>). That comes beside whatever else the answer was.
     /// </summary>
-    public bool ComputerNotKept { get; internal init; }
+    public bool ComputerNotKept { get; private init; }
 
     internal DesktopSession? Session { get; private init; }
 
@@ -56,7 +56,7 @@ public sealed class SignInResult
 
     internal static SignInResult NoAnswer() => new(SignInStatus.NoAnswer, DesktopTexts.NoAnswer);
 
-    internal static SignInResult NoRoom() => new(SignInStatus.NoRoom, DesktopTexts.NoRoom);
+    internal static SignInResult NoRoom(bool computerNotKept) => new(SignInStatus.NoRoom, DesktopTexts.NoRoom) { ComputerNotKept = computerNotKept };
 
     internal static SignInResult Busy() => new(SignInStatus.Busy, DesktopTexts.Busy);
 }

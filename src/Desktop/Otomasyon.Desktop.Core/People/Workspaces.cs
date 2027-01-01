@@ -64,7 +64,7 @@ public sealed class Workspaces : Observable
         // Before the server is asked: it would open a session there that finds no place here.
         if (all.Count == Most && !all.Any(workspace => DesktopSettings.SameName.Equals(workspace.User.UserName, userName)))
         {
-            return SignInResult.NoRoom();
+            return SignInResult.NoRoom(computerNotKept: false);
         }
 
         signingIn = true;
@@ -78,7 +78,7 @@ public sealed class Workspaces : Observable
             }
 
             _ = Track(session.CloseAsync());
-            return begun == turn ? SignInResult.NoRoom() : SignInResult.NoAnswer();
+            return begun == turn ? SignInResult.NoRoom(result.ComputerNotKept) : SignInResult.NoAnswer();
         }
         finally
         {
