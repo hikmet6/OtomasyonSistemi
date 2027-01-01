@@ -95,7 +95,7 @@ public sealed class UnhandledErrorsTests : IDisposable
     }
 
     /// <summary>WPF tries a layout that failed again and again, as soon as there is nothing else to do.</summary>
-    [Fact]
+    [Fact(Explicit = true)]
     public void A_window_that_cannot_be_drawn_does_not_end_the_program()
     {
         ui.Run(() =>

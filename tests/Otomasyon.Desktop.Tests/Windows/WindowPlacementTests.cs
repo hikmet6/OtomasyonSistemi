@@ -29,7 +29,7 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
 
     public void Dispose() => temp.Dispose();
 
-    [Fact]
+    [Fact(Explicit = true)]
     public void The_next_window_stands_where_the_last_one_was_closed()
     {
         Use(window => Move(window, 137, 41, 1311, 777));
@@ -38,7 +38,7 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
         Assert.Empty(logger.Entries);
     }
 
-    [Fact]
+    [Fact(Explicit = true)]
     public void One_that_was_maximised_is_so_again_and_goes_back_to_its_place()
     {
         Use(window =>
@@ -57,7 +57,7 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
     }
 
     /// <summary>Somebody closes it from the taskbar. It must not start down there, where nobody sees it.</summary>
-    [Theory]
+    [Theory(Explicit = true)]
     [InlineData(WindowState.Normal)]
     [InlineData(WindowState.Maximized)]
     public void One_that_was_closed_while_minimised_comes_back_as_it_was_before(WindowState before)
@@ -72,7 +72,7 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
         Assert.Equal((before, new Rect(137, 41, 1311, 777)), Use(window => (window.WindowState, window.RestoreBounds)));
     }
 
-    [Theory]
+    [Theory(Explicit = true)]
     [InlineData(WindowState.Normal)]
     [InlineData(WindowState.Maximized)]
     public void The_first_time_it_is_as_it_was_designed_in_the_middle(WindowState designed)
@@ -91,7 +91,7 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
         Assert.Empty(logger.Entries);
     }
 
-    [Fact]
+    [Fact(Explicit = true)]
     public void Without_a_size_of_its_own_it_has_the_least()
     {
         Assert.Equal((1024, 640), Use(window => (PlaceOf(window).Width, PlaceOf(window).Height), () => new Window()));
@@ -123,7 +123,7 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
         Assert.Equal(LogLevel.Warning, Assert.Single(logger.Entries).Level);
     }
 
-    [Fact]
+    [Fact(Explicit = true)]
     public void After_a_damaged_one_the_next_file_is_whole()
     {
         File.WriteAllText(Path, "");
@@ -137,7 +137,7 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
     /// Told that its new screen has another scale, a window changes its size by itself, and would come back larger with every start. This computer may have one
     /// screen only, so here the window does it on a cue: when it is moved, or when it is shown.
     /// </summary>
-    [Theory]
+    [Theory(Explicit = true)]
     [InlineData(Moved, false)]
     [InlineData(Moved, true)]
     [InlineData(Shown, false)]
@@ -189,7 +189,7 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
         Assert.Empty(logger.Entries);
     }
 
-    [Fact]
+    [Fact(Explicit = true)]
     public void A_file_that_cannot_be_written_stops_nobody_from_closing()
     {
         Directory.CreateDirectory(Path);

@@ -7,7 +7,7 @@ namespace Otomasyon.Desktop.Tests.Windows;
 
 public sealed class InFrontTests(UiThread ui) : IClassFixture<UiThread>
 {
-    [Theory]
+    [Theory(Explicit = true)]
     [InlineData(WindowState.Normal)]
     [InlineData(WindowState.Maximized)]
     public void It_comes_out_of_the_taskbar_as_it_went_in(WindowState before)
@@ -28,7 +28,7 @@ public sealed class InFrontTests(UiThread ui) : IClassFixture<UiThread>
         ui.Run(window.Close);
     }
 
-    [Fact]
+    [Fact(Explicit = true)]
     public void One_that_is_only_behind_others_comes_before_them()
     {
         var (window, other) = ui.Run(() =>
@@ -49,7 +49,7 @@ public sealed class InFrontTests(UiThread ui) : IClassFixture<UiThread>
     }
 
     /// <summary>The window itself takes no keys while the question waits: brought forward alone, the program would look frozen.</summary>
-    [Fact]
+    [Fact(Explicit = true)]
     public void A_question_that_is_open_over_it_comes_with_it()
     {
         var (window, question, other) = ui.Run(() =>

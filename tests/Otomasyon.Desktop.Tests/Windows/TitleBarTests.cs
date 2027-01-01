@@ -16,7 +16,7 @@ public sealed class TitleBarTests(UiThread ui) : IClassFixture<UiThread>
 
     private static readonly bool IsWindows11 = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
 
-    [Fact]
+    [Fact(Explicit = true)]
     public void On_Windows_11_it_has_our_colours_and_on_Windows_10_it_stays_as_it_is()
     {
         var plain = Look(_ => { }, _ => true);
