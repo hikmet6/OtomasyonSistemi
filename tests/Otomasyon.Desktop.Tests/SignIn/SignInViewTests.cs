@@ -291,6 +291,25 @@ public sealed class SignInViewTests
         Assert.NotNull(stage.Workspaces.Front);
     });
 
+    /// <summary>Another program holds its file for a moment. Sent without it, the computer would be a new one that waits for its approval.</summary>
+    [Fact]
+    public Task A_computer_whose_record_cannot_be_read_now_is_told_and_the_server_is_not_asked() => ProgramStage.RunAsync(async stage =>
+    {
+        stage.Computer.CannotRead = true;
+        var seen = Open(stage);
+        Type(seen, "ayse");
+        seen.Press("Giriş yap");
+
+        await ProgramStage.UntilAsync(() => seen.Texts.Contains(DesktopTexts.ComputerNotRead), "the word about the computer");
+        Assert.Empty(stage.Server.Requests);
+        Assert.Equal("ayse", seen.The<TextBox>().Text);
+
+        stage.Computer.CannotRead = false;
+        seen.The<PasswordBox>().Password = ProgramStage.Password;
+        seen.Enter();
+        await ProgramStage.UntilAsync(() => stage.Workspaces.Front is not null, "the workspace");
+    });
+
     [Fact]
     public Task For_a_fourth_person_it_says_why_there_is_no_room_where_one_can_be_closed() => ProgramStage.RunAsync(async stage =>
     {
