@@ -77,6 +77,12 @@ html {
     outline-offset: -2px;
 }
 
+/* In the list of a search the keyboard stays in the field, and this row is what Enter opens. */
+.desktop .global-search-active {
+    background: color-mix(in srgb, var(--desk-accent) 14%, #fff);
+    box-shadow: inset 3px 0 0 var(--desk-accent);
+}
+
 /* Fields: 32 px. The label stands in the middle of an empty one, and on the edge of a filled one in letters that can still be read (11 px; MudBlazor's
    three quarters of our 13 px could not). */
 .desktop .mud-input :is(input, textarea, .mud-input-slot) {

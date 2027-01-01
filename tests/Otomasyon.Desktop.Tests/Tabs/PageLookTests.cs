@@ -50,6 +50,19 @@ public sealed class PageLookTests
             marks);
     });
 
+    /// <summary>In the theme's shade it was 1.08:1 on white.</summary>
+    [Fact(Explicit = true)]
+    public Task The_row_that_Enter_opens_is_marked_in_the_list_of_the_search() => TabStage.RunAsync(async stage =>
+    {
+        var view = await stage.OpenDrawnAsync(new StageFrame("/gorevler"));
+        await PutAsync(view, """<div class="mud-list-item mud-list-item-clickable global-search-active" id="satir">6204 2RS</div>""");
+
+        Assert.Equal(
+            $"\"{Accent} 3px 0px 0px 0px inset\"",
+            await TabStage.JsAsync(view, "getComputedStyle(document.getElementById('satir')).boxShadow"));
+        Assert.DoesNotContain("rgba", await TabStage.JsAsync(view, "getComputedStyle(document.getElementById('satir')).backgroundColor"), StringComparison.Ordinal);
+    });
+
     /// <summary>In the place of the page, whose own parts would be between them.</summary>
     private static Task PutAsync(Otomasyon.Desktop.Tabs.TabView view, string html) =>
         TabStage.JsAsync(view, $"document.body.innerHTML = {JsonSerializer.Serialize(html)}");
