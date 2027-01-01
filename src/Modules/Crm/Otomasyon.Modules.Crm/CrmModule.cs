@@ -28,6 +28,7 @@ public static class CrmModule
         services.AddScoped<QuoteActions>();
         services.AddScoped<QuoteOrdering>();
         services.AddScoped<QuoteSettingsStore>();
+        services.AddQuoteList();
 
         string[] sales = [StartingRoles.BranchManager, StartingRoles.Sales];
         services.AddSingleton(new PermissionDefinition(
@@ -61,6 +62,7 @@ public static class CrmModule
         ContactEndpoints.Map(api);
         ActivityEndpoints.Map(api);
         QuoteEndpoints.Map(api);
+        QuoteListEndpoints.Map(api);
         return api;
     }
 

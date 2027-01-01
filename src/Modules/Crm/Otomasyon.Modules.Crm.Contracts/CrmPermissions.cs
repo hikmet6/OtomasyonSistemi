@@ -18,4 +18,7 @@ public static class CrmPermissions
 
     /// <summary>Writes quotes. It includes seeing them: the answer of a save is the whole quote.</summary>
     public const string QuotesManage = "Crm.Quotes.Manage";
+
+    /// <summary>The quote list with its amounts as an Excel file.</summary>
+    public const string QuotesExport = "Crm.Quotes.Export";
 }
