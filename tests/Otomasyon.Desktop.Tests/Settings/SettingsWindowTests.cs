@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 using Otomasyon.Desktop.Settings;
 
@@ -35,6 +36,31 @@ public sealed class SettingsWindowTests
     });
 
     [Fact]
+    public Task The_keyboard_goes_on_to_the_next_name_and_from_the_last_one_to_the_sections() => ProgramStage.RunAsync(async stage =>
+    {
+        foreach (var name in new[] { "can", "zeynep", "mehmet" })
+        {
+            stage.Core.Settings.Remember(name);
+        }
+
+        await stage.SignInAsync("ayse");
+        var seen = Inside(stage, "Kişiler");
+        Assert.Equal(["mehmet: Listeden kaldır", "zeynep: Listeden kaldır", "can: Listeden kaldır"], seen.Buttons.Take(3));
+
+        Assert.Equal("can: Listeden kaldır", After("zeynep: Listeden kaldır"));
+        // Below it there is none any more.
+        Assert.Equal("mehmet: Listeden kaldır", After("can: Listeden kaldır"));
+        seen.Press("mehmet: Listeden kaldır");
+        Assert.Same(seen.The<ListBox>(), seen.Asked());
+
+        string After(string pressed)
+        {
+            seen.Press(pressed);
+            return Seen.Name(Assert.IsType<Button>(seen.Asked()));
+        }
+    });
+
+    [Fact]
     public Task Where_nobody_is_remembered_it_says_so() => ProgramStage.RunAsync(stage =>
     {
         Assert.Contains(ProgramTexts.NobodyKnown, Open(stage, "Kişiler").Texts);
@@ -61,6 +87,20 @@ public sealed class SettingsWindowTests
         Assert.Equal(left, stage.Computer.Token);
         string[] outcomes = [ProgramTexts.ComputerForgotten, ProgramTexts.ComputerNotForgotten];
         Assert.Equal(said is null ? [] : [said], seen.Texts.Intersect(outcomes));
+    });
+
+    /// <summary>The button is switched off while it is asked, and a button that is switched off loses the keyboard.</summary>
+    [Fact]
+    public Task After_the_question_the_keyboard_is_on_its_button_again() => ProgramStage.RunAsync(async stage =>
+    {
+        stage.Reply = "Vazgeç";
+        var seen = Inside(stage, "Bu bilgisayar");
+        var button = seen.Button(ProgramTexts.ForgetComputer);
+
+        seen.Press(ProgramTexts.ForgetComputer);
+        await ProgramStage.UntilAsync(() => button.IsEnabled, "the answer");
+
+        Assert.Same(button, seen.Asked());
     });
 
     [Fact]
@@ -98,10 +138,27 @@ public sealed class SettingsWindowTests
         var seen = Seen.In(new SettingsWindow(stage.Core, stage.Questions, "1.2.3", openLog ?? (() => { })));
         if (section is not null)
         {
-            var list = seen.The<ListBox>();
-            list.SelectedItem = list.Items.Cast<object>().Single(item => item.ToString() == section);
+            Choose(seen, section);
         }
 
         return seen;
+    }
+
+    /// <summary>What stands in the window, without it: in a window that is not opened no part can take the keyboard.</summary>
+    private static Seen Inside(ProgramStage stage, string section)
+    {
+        var window = new SettingsWindow(stage.Core, stage.Questions, "1.2.3", () => { });
+        var inside = (FrameworkElement)window.Content;
+        window.Content = null;
+        var seen = new Seen(inside);
+        Choose(seen, section);
+        seen.Asked();
+        return seen;
+    }
+
+    private static void Choose(Seen seen, string section)
+    {
+        var list = seen.The<ListBox>();
+        list.SelectedItem = list.Items.Cast<object>().Single(item => item.ToString() == section);
     }
 }

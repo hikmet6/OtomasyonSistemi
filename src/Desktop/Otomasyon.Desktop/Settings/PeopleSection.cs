@@ -23,6 +23,9 @@ internal sealed class PeopleSection : UserControl
         Fill();
     }
 
+    /// <summary>The name with the keyboard is gone, and there is no other that could go.</summary>
+    public event Action? KeyboardLost;
+
     private void Fill()
     {
         rows.Children.Clear();
@@ -59,10 +62,27 @@ internal sealed class PeopleSection : UserControl
         AutomationProperties.SetName(button, ProgramTexts.Of(name, ProgramTexts.RemoveName));
         button.Click += (_, _) =>
         {
+            var place = rows.Children.IndexOf((UIElement)button.Parent);
             core.Settings.Forget(name);
             Fill();
+            PassKeyboard(place);
         };
         return button;
+    }
+
+    /// <summary>To the name that stands where the last one stood, or to the one above it.</summary>
+    private void PassKeyboard(int place)
+    {
+        // The rows are new and cannot take it before.
+        UpdateLayout();
+        var buttons = rows.Children.OfType<Panel>().Select((row, index) => (Button: row.Children.OfType<Button>().FirstOrDefault(), index)).Where(row => row.Button is not null).ToList();
+        if (buttons.Count == 0)
+        {
+            KeyboardLost?.Invoke();
+            return;
+        }
+
+        (buttons.Find(row => row.index >= place).Button ?? buttons[^1].Button)!.Focus();
     }
 
     private static TextBlock Quiet(string text)

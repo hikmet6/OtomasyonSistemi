@@ -42,6 +42,8 @@ internal sealed partial class ComputerSection : UserControl
         finally
         {
             ForgetButton.IsEnabled = true;
+            // Switched off it has lost the keyboard.
+            ForgetButton.Focus();
         }
     }
 }

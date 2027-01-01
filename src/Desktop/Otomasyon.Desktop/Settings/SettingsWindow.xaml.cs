@@ -21,10 +21,12 @@ internal sealed partial class SettingsWindow : Window
             NewServer = address;
             Close();
         };
+        var people = new PeopleSection(core);
+        people.KeyboardLost += () => Sections.Focus();
         foreach (var section in new SettingsSection[]
         {
             new(ProgramTexts.Server, server),
-            new(ProgramTexts.People, new PeopleSection(core)),
+            new(ProgramTexts.People, people),
             new(ProgramTexts.ThisComputer, new ComputerSection(core.SignIn, questions)),
             new(ProgramTexts.Program, new ProgramSection(version, openLog)),
         })
