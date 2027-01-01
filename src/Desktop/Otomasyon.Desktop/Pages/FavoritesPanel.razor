@@ -10,7 +10,10 @@
     }
     else if (Entries.Count == 0)
     {
-        <p>@PageTexts.NoFavorites</p>
+        @if (Favorites.IsLoaded)
+        {
+            <p>@PageTexts.NoFavorites</p>
+        }
     }
     else
     {

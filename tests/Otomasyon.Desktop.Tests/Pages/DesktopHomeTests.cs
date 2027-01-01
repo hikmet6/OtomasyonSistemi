@@ -108,6 +108,22 @@ public sealed class DesktopHomeTests
         Assert.Matches("""<li data-group="Stok">\s*<a class="desk-row" href="/stok-durumu">""", await screen.HtmlAsync(home));
     }
 
+    [Fact]
+    public async Task Only_when_the_favorites_are_read_does_it_say_that_there_are_none()
+    {
+        var server = new StageFavorites();
+        var reading = new TaskCompletionSource<object>();
+        await using var screen = PageStage.At("/", [CatalogPermissions.ProductsView], services => services
+            .AddSingleton(Fake.Of<IFavoritesClient>((_, _) => reading.Task)).AddSingleton<IPreferenceStore>(new StagePreferences()), Guid.NewGuid());
+
+        var home = await screen.BeginAsync<DesktopHome>();
+        Assert.Equal("", await PanelAsync(screen, home, PageTexts.FavoriteScreens));
+
+        reading.SetResult(await server.GetAsync());
+        await home.QuiescenceTask;
+        Assert.Equal(PageTexts.NoFavorites, await PanelAsync(screen, home, PageTexts.FavoriteScreens));
+    }
+
     /// <summary>They count toward the limit, so a person must be able to get rid of them, as on the web.</summary>
     [Fact]
     public async Task Favorites_that_cannot_be_shown_are_named_and_can_be_removed()

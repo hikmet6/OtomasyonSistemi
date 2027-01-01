@@ -16,13 +16,15 @@ public sealed class FavoritesState(IFavoritesClient client)
     private List<FavoriteItem> items = [];
     private string? owner;
     private Task? loading;
-    private bool loaded;
 
     /// <summary>Raised whenever the stars change: a load, a tap and its outcome.</summary>
     public event Action? Changed;
 
     /// <summary>The favorites in the order added.</summary>
     public IReadOnlyList<FavoriteItem> Items => items;
+
+    /// <summary>The list was read; until then an empty one says nothing.</summary>
+    public bool IsLoaded { get; private set; }
 
     /// <summary>Why the list could not be read; null once it was. The next <see cref="EnsureLoadedAsync"/> tries again.</summary>
     public string? LoadError { get; private set; }
@@ -35,11 +37,11 @@ public sealed class FavoritesState(IFavoritesClient client)
             owner = user;
             items = [];
             busy.Clear();
-            loaded = false;
+            IsLoaded = false;
             loading = null;
         }
 
-        if (loaded)
+        if (IsLoaded)
         {
             return Task.CompletedTask;
         }
@@ -163,7 +165,7 @@ public sealed class FavoritesState(IFavoritesClient client)
         }
 
         loading = null;
-        loaded = result.Succeeded;
+        IsLoaded = result.Succeeded;
         LoadError = result.Succeeded ? null : result.ErrorText;
         items = result.Succeeded ? [.. result.Value!.Items] : [];
         Changed?.Invoke();
