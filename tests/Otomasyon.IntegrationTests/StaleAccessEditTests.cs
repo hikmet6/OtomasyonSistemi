@@ -231,7 +231,7 @@ public sealed class StaleAccessEditTests(DeviceFlowApiFactory factory) : IClassF
     private static async Task StaleAsync(Task<HttpResponseMessage> save, string subject, string again = "açın")
     {
         using var response = await save;
-        await StaleEditTests.AssertStaleAsync(response, subject, again);
+        await StaleEditTests.AssertStaleAsync(response, subject, $"yeniden {again}");
     }
 
     private static Task<HttpResponseMessage> PutAsync(HttpClient client, string url, object request) => client.PutAsJsonAsync(url, request, Ct);

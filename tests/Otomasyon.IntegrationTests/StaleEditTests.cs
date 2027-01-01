@@ -72,7 +72,7 @@ public sealed class StaleEditTests(OtomasyonApiFactory factory) : IClassFixture<
 
         await AssertGuardedAsync(
             admin, QuoteTestData.Draft(made.Id), async () => (await admin.QuoteAsync(made.Id)).Current.Then(r => (r.Subject!, r.RowVersion)),
-            (subject, version) => form with { Subject = subject, RowVersion = version }, "Teklif");
+            (subject, version) => form with { Subject = subject, RowVersion = version }, "Teklif", then: "son halini okuyun");
     }
 
     [Fact]
@@ -370,7 +370,7 @@ public sealed class StaleEditTests(OtomasyonApiFactory factory) : IClassFixture<
     /// request that sends no version (an open old tab, the Excel import).
     /// </summary>
     private static async Task AssertGuardedAsync(
-        HttpClient client, string url, Func<Task<(string Value, byte[]? Version)>> read, Func<string, byte[]?, object> request, string subject, string[]? values = null)
+        HttpClient client, string url, Func<Task<(string Value, byte[]? Version)>> read, Func<string, byte[]?, object> request, string subject, string[]? values = null, string then = "yeniden açın")
     {
         values ??= [CatalogTestData.NewName("İlk"), CatalogTestData.NewName("İkinci"), CatalogTestData.NewName("Son")];
         var (_, opened) = await read();
@@ -379,7 +379,7 @@ public sealed class StaleEditTests(OtomasyonApiFactory factory) : IClassFixture<
         using var first = await client.PutAsJsonAsync(url, request(values[0], opened), Ct);
         Assert.True(first.StatusCode == HttpStatusCode.OK, await first.Content.ReadAsStringAsync(Ct));
         using var second = await client.PutAsJsonAsync(url, request(values[1], opened), Ct);
-        await AssertStaleAsync(second, subject);
+        await AssertStaleAsync(second, subject, then);
         var (stands, current) = await read();
         Assert.Equal(values[0], stands);
 
@@ -392,12 +392,12 @@ public sealed class StaleEditTests(OtomasyonApiFactory factory) : IClassFixture<
         Assert.True(last.StatusCode == HttpStatusCode.OK, await last.Content.ReadAsStringAsync(Ct));
     }
 
-    internal static async Task AssertStaleAsync(HttpResponseMessage response, string subject, string again = "açın")
+    internal static async Task AssertStaleAsync(HttpResponseMessage response, string subject, string then = "yeniden açın")
     {
         var body = await response.Content.ReadAsStringAsync(Ct);
         Assert.True(response.StatusCode == HttpStatusCode.Conflict, $"{(int)response.StatusCode}: {body}");
         Assert.Contains(
-            $"{subject} siz düzenlerken başka biri tarafından değiştirildi; yeniden {again}.",
+            $"{subject} siz düzenlerken başka biri tarafından değiştirildi; {then}.",
             System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("detail").GetString(), StringComparison.Ordinal);
     }
 
