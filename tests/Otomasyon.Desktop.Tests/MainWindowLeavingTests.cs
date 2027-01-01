@@ -85,6 +85,25 @@ public sealed class MainWindowLeavingTests
     });
 
     [Fact]
+    public Task Pressed_again_while_it_asks_for_the_others_it_is_still_one_question() => ProgramStage.RunAsync(async stage =>
+    {
+        var window = Open(stage, out var isClosed);
+        await stage.SignInAsync("ayse", tabs: 2);
+        stage.Workspaces.SwitchUser();
+        stage.InOver = question =>
+        {
+            window.Close();
+            Look.LookThread.DoEvents();
+            Seen.In(question).Press("Kapat");
+        };
+
+        window.Close();
+
+        await ProgramStage.UntilAsync(isClosed, "the end");
+        Assert.Single(stage.Asked);
+    });
+
+    [Fact]
     public Task A_server_that_does_not_answer_holds_nobody_up_longer_than_three_seconds() => ProgramStage.RunAsync(async stage =>
     {
         var window = Open(stage, out var isClosed);
@@ -155,15 +174,16 @@ public sealed class MainWindowLeavingTests
         seen.Press("Ayarlar");
         await ProgramStage.UntilAsync(() => stage.Asked.Count == 2, "the question");
         Assert.Equal([ProgramTexts.ChangeServerQuestion, ProgramTexts.OthersAreLost, "ayse: 2 sekmesi açık", "Vazgeç", "Değiştir"], stage.Asked[1]);
-        await Task.Delay(50);
 
         if (reply == "Değiştir")
         {
-            Assert.Equal((0, "baska-sunucu.ornek"), (stage.Workspaces.All.Count, stage.Core.Settings.Server!.Host));
+            await ProgramStage.UntilAsync(() => stage.Core.Settings.Server!.Host == "baska-sunucu.ornek", "the other server");
+            Assert.Empty(stage.Workspaces.All);
             Assert.Contains("Adınızı seçin.", seen.Texts);
         }
         else
         {
+            await Task.Delay(50);
             Assert.Equal((2, FakeServer.Address), (stage.Workspaces.All.Count, stage.Core.Settings.Server));
             Assert.Contains("Test mehmet", seen.Texts);
         }
