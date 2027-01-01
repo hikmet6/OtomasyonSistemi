@@ -36,9 +36,9 @@ internal sealed class Desk : IDisposable
                 AddTabServices = FakeWindow.AddTabServices,
             },
             new ConnectionPool("Otomasyon-Masaustu/1.2.3 (Windows 10.0.19045; MAGAZA-PC)", Server),
-            _ =>
+            session =>
             {
-                Lines.Add(new FakeLine());
+                Lines.Add(new FakeLine(session));
                 return Lines[^1];
             });
         Core.Settings.Server = FakeServer.Address;

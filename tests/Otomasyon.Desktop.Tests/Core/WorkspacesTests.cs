@@ -200,10 +200,11 @@ public sealed class WorkspacesTests : IDisposable
         ayse.Tabs.Activate(ayse.Tabs.All[1]);
         desk.Clock.Advance(TimeSpan.FromMinutes(1));
         Assert.Equal((1, 1), (front.Reads, behind.Reads));
-        Assert.Equal(3, desk.Lines.Count);
 
+        // From now on everything goes in the name of the new session, the live connection too.
         Assert.True(await desk.AskAsync(front));
         Assert.Equal("Bearer GIZLI-OTURUM-3", Server.To("/api/deneme")[^1].Authorization);
+        Assert.Equal([false, true, true], desk.Lines.Select(line => line.Session!.IsLive));
     });
 
     [Fact]

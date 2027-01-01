@@ -6,6 +6,9 @@ namespace Otomasyon.Desktop.Tests.Core;
 /// <summary>The thread of the window without a window: it runs what it is given one after the other, and an await on it comes back to it.</summary>
 internal sealed class UiPump : IUiThread, IDisposable
 {
+    /// <summary>Far beyond what a test takes: one that waits for what never comes fails by itself and does not hold up the others.</summary>
+    private static readonly TimeSpan Limit = TimeSpan.FromMinutes(1);
+
     private readonly BlockingCollection<Action> work = [];
     private readonly ConcurrentQueue<Exception> failures = [];
     private readonly Thread thread;
@@ -37,7 +40,7 @@ internal sealed class UiPump : IUiThread, IDisposable
                 done.SetException(exception);
             }
         });
-        await done.Task;
+        await done.Task.WaitAsync(Limit);
         if (!failures.IsEmpty)
         {
             throw new AggregateException(failures);
@@ -57,8 +60,10 @@ internal sealed class UiPump : IUiThread, IDisposable
     public void Dispose()
     {
         work.CompleteAdding();
-        thread.Join();
-        work.Dispose();
+        if (thread.Join(Limit))
+        {
+            work.Dispose();
+        }
     }
 
     private void Run()

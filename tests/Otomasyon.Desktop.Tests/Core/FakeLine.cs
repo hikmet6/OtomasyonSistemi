@@ -1,10 +1,11 @@
+using Otomasyon.Desktop.Core.Sessions;
 using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Ui.Live;
 
 namespace Otomasyon.Desktop.Tests.Core;
 
 /// <summary>A live connection to no server: the test says what arrives on it, and on which thread.</summary>
-internal sealed class FakeLine : ILiveTransport
+internal sealed class FakeLine(DesktopSession? session = null) : ILiveTransport
 {
     public event Action<LiveSignal>? Received;
 
@@ -17,6 +18,9 @@ internal sealed class FakeLine : ILiveTransport
     }
 
     public LiveConnectionState State { get; private set; } = LiveConnectionState.Disconnected;
+
+    /// <summary>In whose name it was opened, where the test has sessions.</summary>
+    public DesktopSession? Session => session;
 
     public bool Stopped { get; private set; }
 
