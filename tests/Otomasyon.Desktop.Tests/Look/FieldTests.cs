@@ -110,6 +110,9 @@ public sealed class FieldTests
             var rows = Rows(new TextBox());
             var menu = (ContextMenu)rows[0].Parent;
 
+            // Whoever asks for the menu first brings it into being. Its rows find out that they stand in it a moment later, in the program before it is drawn.
+            LookThread.DoEvents();
+
             // Not a box: that would look into the clipboard of whoever works there.
             var place = new Border();
             menu.PlacementTarget = place;
