@@ -30,7 +30,8 @@ public sealed class QuotePdfApiFactory : OtomasyonApiFactory
     {
         private readonly QuotePdf pdf = new();
 
-        public byte[] Render(QuotePdfModel quote) => factory.Broken ? throw new InvalidOperationException("The test breaks it.") : pdf.Render(quote);
+        public Task<byte[]> RenderAsync(QuotePdfModel quote, CancellationToken cancellationToken) =>
+            factory.Broken ? throw new InvalidOperationException("The test breaks it.") : pdf.RenderAsync(quote, cancellationToken);
     }
 }
 
@@ -110,7 +111,21 @@ public sealed class QuotePdfApiTests(QuotePdfApiFactory factory) : IClassFixture
 
         var answers = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => admin.ActAsync(draft, "send", draft.Current.RowVersion)));
 
+        // The same user with the same version: the press came twice, and the second is answered like the first.
         Assert.All(answers, answer => Assert.Equal(HttpStatusCode.OK, answer.StatusCode));
+        Assert.Equal(1, await KeptAsync(draft));
+    }
+
+    [Fact]
+    public async Task Of_two_users_who_send_at_once_one_sends()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        using var other = await SignedInAsync(admin, CrmPermissions.QuotesView, CrmPermissions.QuotesManage);
+        var (_, draft) = await DraftAsync(admin);
+
+        var answers = await Task.WhenAll(new[] { admin, other }.Select(user => user.ActAsync(draft, "send", draft.Current.RowVersion)));
+
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], answers.Select(answer => answer.StatusCode).Order());
         Assert.Equal(1, await KeptAsync(draft));
     }
 
@@ -200,7 +215,7 @@ public sealed class QuotePdfApiTests(QuotePdfApiFactory factory) : IClassFixture
         var whole = await File.ReadAllBytesAsync(Path.Combine(RepoFiles.Root, "src", "Web", "Otomasyon.Web.Client", "wwwroot", "icon-192.png"), Ct);
         foreach (var (logo, pictures) in new[] { (whole, 1), (Pictures.Png(60, 20), 0), (Pictures.Jpeg(60, 20), 0) })
         {
-            using var saved = await admin.PutAsJsonAsync("/api/company/logo", new SaveCompanyLogoRequest(logo), Ct);
+            using var saved = await admin.PutAsJsonAsync("/api/company/logo", new SaveCompanyLogoRequest(logo, await LogoHashAsync()), Ct);
             saved.EnsureSuccessStatusCode();
 
             var sent = await admin.SentAsync((await DraftAsync(admin)).Quote);
@@ -208,8 +223,10 @@ public sealed class QuotePdfApiTests(QuotePdfApiFactory factory) : IClassFixture
             Assert.Equal(pictures, PdfText.Pictures((await FileAsync(admin, sent)).Content));
         }
 
-        using var removed = await admin.DeleteAsync("/api/company/logo", Ct);
+        using var removed = await admin.DeleteAsync($"/api/company/logo/{await LogoHashAsync()}", Ct);
         removed.EnsureSuccessStatusCode();
+
+        async Task<string?> LogoHashAsync() => (await admin.GetFromJsonAsync<CompanyDetails>("/api/company", Ct))!.Logo?.Hash;
     }
 
     // ---- Teklif Ayarları
@@ -234,6 +251,38 @@ public sealed class QuotePdfApiTests(QuotePdfApiFactory factory) : IClassFixture
         using var stale = await manager.PutAsJsonAsync(Settings, new SaveQuoteSettingsRequest(5, 1, RowVersion: before.RowVersion), Ct);
         await StaleEditTests.AssertStaleAsync(stale, "Teklif ayarları");
         Assert.Equal(saved, await SettingsAsync(manager));
+    }
+
+    /// <summary>Another save stands between reading the row and writing it, where comparing the versions alone sees nothing.</summary>
+    [Fact]
+    public async Task Of_two_saves_at_once_the_later_one_is_refused()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+        var before = await SettingsAsync(admin);
+        await using var connection = new SqlConnection(factory.DatabaseConnection);
+        await connection.OpenAsync(Ct);
+        await using var first = (SqlTransaction)await connection.BeginTransactionAsync(Ct);
+        await SqlAsync("UPDATE crm.QuoteSettings SET ValidityDays = 77; SELECT 1");
+
+        var second = admin.PutAsJsonAsync(Settings, new SaveQuoteSettingsRequest(5, 1, RowVersion: before.RowVersion), Ct);
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (await SqlAsync("SELECT COUNT(*) FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID") == 0)
+        {
+            Assert.False(second.IsCompleted, "The save did not wait for the other one.");
+            Assert.True(DateTime.UtcNow < deadline, "The save never reached the row.");
+            await Task.Delay(50, Ct);
+        }
+
+        await first.CommitAsync(Ct);
+        using var refused = await second;
+        await StaleEditTests.AssertStaleAsync(refused, "Teklif ayarları");
+        Assert.Equal(77, (await SettingsAsync(admin)).ValidityDays);
+
+        async Task<int> SqlAsync(string sql)
+        {
+            await using var command = new SqlCommand(sql, connection, first);
+            return (int)(await command.ExecuteScalarAsync(Ct))!;
+        }
     }
 
     [Theory]

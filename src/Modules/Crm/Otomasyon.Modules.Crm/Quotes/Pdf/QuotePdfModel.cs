@@ -6,7 +6,8 @@ namespace Otomasyon.Modules.Crm.Quotes.Pdf;
 /// <summary>Makes the quote as a PDF (ADR 0031): the one door to the library.</summary>
 internal interface IQuotePdf
 {
-    byte[] Render(QuotePdfModel quote);
+    /// <summary>One quote is made at a time; the token gives up waiting for the turn.</summary>
+    Task<byte[]> RenderAsync(QuotePdfModel quote, CancellationToken cancellationToken);
 }
 
 /// <summary>
