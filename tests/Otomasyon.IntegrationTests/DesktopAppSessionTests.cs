@@ -15,6 +15,9 @@ public sealed class DesktopAppSessionTests(LiveHubApiFactory factory) : IClassFi
 {
     private const string NewPassword = "Baska-sifre-1";
 
+    /// <summary>What everybody may ask for. Not their own name: what a call under /api/auth is answered says nothing of the session (SessionExpiryHandler).</summary>
+    private const string Anything = "/api/me/favorites";
+
     [Fact]
     public async Task A_password_reset_locks_the_workspace_once_and_the_new_password_opens_it_as_it_was()
     {
@@ -37,7 +40,7 @@ public sealed class DesktopAppSessionTests(LiveHubApiFactory factory) : IClassFi
             var old = app.SessionOf(user.Id);
 
             await ResetAsync(admin, user.Id);
-            await Task.WhenAll(Enumerable.Range(0, 10).Select(i => DesktopApp.AskAsync(i % 2 == 0 ? front : behind, "/api/auth/me")));
+            await Task.WhenAll(Enumerable.Range(0, 10).Select(i => DesktopApp.AskAsync(i % 2 == 0 ? front : behind, Anything)));
             await app.UntilAsync(() => workspace.Locked is not null && app.ConnectionsOf(user.Id) == 0);
             await app.IdleAsync();
 
@@ -52,7 +55,7 @@ public sealed class DesktopAppSessionTests(LiveHubApiFactory factory) : IClassFi
             Assert.Equal(tabs, workspace.Tabs.All);
             Assert.Equal(["/", "/stok-durumu?urun=5", "/siparisler/yeni"], tabs.Select(tab => tab.Address));
             Assert.Empty(front.SentTo);
-            Assert.Equal(HttpStatusCode.OK, await DesktopApp.AskAsync(front, "/api/auth/me"));
+            Assert.Equal(HttpStatusCode.OK, await DesktopApp.AskAsync(front, Anything));
             await app.UntilAsync(async () => !await app.HasAsync(old));
             Assert.True(await app.HasAsync(app.SessionOf(user.Id)));
         });
@@ -85,8 +88,8 @@ public sealed class DesktopAppSessionTests(LiveHubApiFactory factory) : IClassFi
             var workspace = await app.SignInNewAsync(admin, user.UserName);
             var page = DesktopApp.Open(workspace, "/stok-durumu");
             var old = app.SessionOf(user.Id);
-            var onTheWay = app.Way.Hold("/api/auth/me");
-            var late = DesktopApp.AskAsync(page, "/api/auth/me");
+            var onTheWay = app.Way.Hold(Anything);
+            var late = DesktopApp.AskAsync(page, Anything);
 
             await app.SignInAsync(user.UserName);
             await app.UntilAsync(async () => !await app.HasAsync(old));
@@ -95,7 +98,7 @@ public sealed class DesktopAppSessionTests(LiveHubApiFactory factory) : IClassFi
             Assert.Equal(HttpStatusCode.Unauthorized, await late);
             await app.IdleAsync();
             Assert.Null(workspace.Locked);
-            Assert.Equal(HttpStatusCode.OK, await DesktopApp.AskAsync(page, "/api/auth/me"));
+            Assert.Equal(HttpStatusCode.OK, await DesktopApp.AskAsync(page, Anything));
         });
     }
 
