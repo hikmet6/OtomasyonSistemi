@@ -107,7 +107,26 @@ public sealed class WorkspaceTabs : Observable
 
     /// <summary>Closes the tab, unless its page has changes nobody saved and the person stays with them.</summary>
     /// <returns>Whether it is closed now.</returns>
-    public async Task<bool> CloseAsync(WorkspaceTab tab)
+    public Task<bool> CloseAsync(WorkspaceTab tab) => CloseAsync(tab, next: null);
+
+    /// <summary>"Diğerlerini kapat": closes every other tab but "Ana Sayfa", one after the other and each with its own question. The first "stay" ends it.</summary>
+    public async Task CloseOthersAsync(WorkspaceTab tab)
+    {
+        ui.Verify();
+        // First of all, so that the others close behind it and none of them comes to the front for a moment.
+        Activate(tab);
+        foreach (var other in all.Where(other => other != tab && !other.IsPinned).ToArray())
+        {
+            if (!await CloseAsync(other, next: tab))
+            {
+                return;
+            }
+        }
+    }
+
+    /// <param name="tab">The one to close.</param>
+    /// <param name="next">The one that comes to the front if the tab is there. Without one, or when that is gone, it is the neighbour on the right, else on the left.</param>
+    private async Task<bool> CloseAsync(WorkspaceTab tab, WorkspaceTab? next)
     {
         ui.Verify();
         if (tab.IsPinned || !await tab.MayLeaveAsync())
@@ -120,7 +139,7 @@ public sealed class WorkspaceTabs : Observable
         {
             if (tab == Active)
             {
-                Activate(all[place + 1 < all.Count ? place + 1 : place - 1]);
+                Activate(next is not null && all.Contains(next) ? next : all[place + 1 < all.Count ? place + 1 : place - 1]);
             }
 
             Remove(tab);

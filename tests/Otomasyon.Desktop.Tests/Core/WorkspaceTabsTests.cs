@@ -272,6 +272,67 @@ public sealed class WorkspaceTabsTests : IDisposable
     });
 
     [Fact]
+    public Task All_others_close_behind_the_one_that_stays_and_the_home_view_stays_too() => ui.RunAsync(async () =>
+    {
+        var (a, staying, c) = (tabs.OpenNew("/a")!, tabs.OpenNew("/b")!, tabs.OpenNew("/c")!);
+        tabs.Show(true);
+        List<WorkspaceTab> shown = [];
+        foreach (var tab in tabs.All)
+        {
+            tab.PropertyChanged += (_, _) => shown.AddRange(tab.IsShown ? [tab] : []);
+        }
+
+        await tabs.CloseOthersAsync(staying);
+
+        Assert.Equal([tabs.Home, staying], tabs.All);
+        Assert.Same(staying, tabs.Active);
+        Assert.Equal([staying], shown);
+
+        await tabs.CloseOthersAsync(tabs.Home);
+        Assert.Equal([tabs.Home], tabs.All);
+        Assert.Same(tabs.Home, tabs.Active);
+    });
+
+    [Fact]
+    public Task Each_of_the_others_asks_its_own_question_and_the_first_stay_ends_it() => ui.RunAsync(async () =>
+    {
+        var (staying, first, second, third) = (tabs.OpenNew("/a")!, tabs.OpenNew("/b")!, tabs.OpenNew("/c")!, tabs.OpenNew("/d")!);
+        var (mine, leaves, stays, never) = (Load(staying), Load(first), Load(second), Load(third));
+        mine.Unsaved = new();
+        leaves.Unsaved = new();
+        stays.Unsaved = new();
+
+        var closing = tabs.CloseOthersAsync(staying);
+        Assert.Same(first, tabs.Active);
+        leaves.Unsaved.SetResult(true);
+        await ui.IdleAsync();
+        Assert.Same(second, tabs.Active);
+        stays.Unsaved.SetResult(false);
+        await closing;
+
+        Assert.Equal([tabs.Home, staying, second, third], tabs.All);
+        Assert.Same(second, tabs.Active);
+        Assert.Equal((0, 1, 1, 0), (mine.Questions, leaves.Questions, stays.Questions, never.Questions));
+    });
+
+    /// <summary>While one of the others asks, the person closes the very tab that was to stay.</summary>
+    [Fact]
+    public Task The_others_go_on_closing_when_the_one_that_was_to_stay_is_gone() => ui.RunAsync(async () =>
+    {
+        var (staying, asking) = (tabs.OpenNew("/a")!, tabs.OpenNew("/b")!);
+        var page = Load(asking);
+        page.Unsaved = new();
+
+        var closing = tabs.CloseOthersAsync(staying);
+        Assert.True(await tabs.CloseAsync(staying));
+        page.Unsaved.SetResult(true);
+        await closing;
+
+        Assert.Equal([tabs.Home], tabs.All);
+        Assert.Same(tabs.Home, tabs.Active);
+    });
+
+    [Fact]
     public Task A_question_that_is_open_is_not_asked_a_second_time() => ui.RunAsync(async () =>
     {
         var tab = tabs.OpenNew("/a")!;
@@ -445,6 +506,7 @@ public sealed class WorkspaceTabsTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => tabs.OpenNew("/a"));
         Assert.Throws<InvalidOperationException>(() => tabs.Activate(tabs.Home));
         await Assert.ThrowsAsync<InvalidOperationException>(() => tabs.CloseAsync(tabs.Home));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => tabs.CloseOthersAsync(tabs.Home));
     }
 
     private static ScreenEntry Screen(string route) => ScreenCatalog.All.Single(screen => screen.Route == route);
