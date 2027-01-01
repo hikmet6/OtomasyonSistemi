@@ -55,7 +55,7 @@ public sealed class UpdateWatchTests
         stage.Updates.Check();
 
         // Far less than the half minute a silent server has.
-        await ProgramStage.UntilAsync(() => stage.Updates.IsReady, "the other version");
+        await ProgramStage.UntilAsync(() => stage.Updates.ReadyVersion is not null, "the other version");
         Assert.Equal(UpdateTrial.Older, stage.Updates.Status.Version);
         Assert.False(stage.Updates.IsChecking);
         Assert.Empty(first.Log.Lines);
@@ -71,13 +71,13 @@ public sealed class UpdateWatchTests
         first.Offer(UpdateTrial.Newer);
         stage.Trial = first;
         stage.Updates.Begin();
-        await ProgramStage.UntilAsync(() => stage.Updates.IsReady, "the version");
+        await ProgramStage.UntilAsync(() => stage.Updates.ReadyVersion is not null, "the version");
 
         stage.Trial = second;
         stage.Core.Settings.Server = Other;
         stage.Updates.Check();
 
-        Assert.False(stage.Updates.IsReady);
+        Assert.Null(stage.Updates.ReadyVersion);
         Assert.False(stage.Updates.TryRestart(staysBehind: false));
         await ProgramStage.UntilAsync(() => stage.Updates.Status.State == UpdateState.NothingOffered, "the answer");
     });

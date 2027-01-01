@@ -99,15 +99,16 @@ public sealed partial class WorkspaceView : UserControl
     /// <summary>The person goes on with the one that runs.</summary>
     public event Action? LaterRequested;
 
-    /// <summary>"Yeni sürüm hazır" stands over the pages.</summary>
-    public bool OffersUpdate
-    {
-        get => Update.Visibility == Visibility.Visible;
-        set => Update.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
-    }
 
     /// <summary>The keyboard goes to the page in front, or to what there is to do in its place. Only after the person did something in this window.</summary>
     public void TakeFocus() => Pages.TakeFocus();
+
+    /// <param name="words">What is said of a new version over the pages; null while none is offered.</param>
+    public void OfferUpdate(string? words)
+    {
+        Update.Words.Text = words ?? "";
+        Update.Visibility = words is null ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     /// <summary>Ends all its pages in every state; the workspace is closed already.</summary>
     public Task CloseAsync()

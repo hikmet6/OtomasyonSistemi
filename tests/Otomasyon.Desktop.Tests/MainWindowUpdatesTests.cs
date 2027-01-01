@@ -177,8 +177,14 @@ public sealed class MainWindowUpdatesTests
         run.Open();
 
         await ProgramStage.UntilAsync(() => run.Seen.Buttons.Contains(UpdateTexts.Restart), "the button");
-        Assert.Contains(UpdateTexts.Ready, run.Seen.Texts);
+        const string said = "Yeni sürüm geçen sefer kurulamadı. Bir kez daha deneyebilirsiniz. Yine kurulamazsa yardım eden kişiye günlük dosyaları gerekir.";
+        Assert.Contains(said, run.Seen.Texts);
         await run.StaysAsync();
+
+        // At work it is said as well.
+        await run.Stage.SignInAsync("ayse");
+        Assert.True(run.IsOffered);
+        Assert.Contains(said, run.Seen.Texts);
 
         run.Seen.Press(UpdateTexts.Restart);
         await ProgramStage.UntilAsync(() => run.IsClosed, "the restart");
@@ -514,7 +520,7 @@ public sealed class MainWindowUpdatesTests
             await CheckedAsync();
             Trial.Offer(UpdateTrial.Newer);
             Updates.Check();
-            await ProgramStage.UntilAsync(() => Updates.IsReady, "the version");
+            await ProgramStage.UntilAsync(() => Updates.ReadyVersion is not null, "the version");
         }
 
         public Task CheckedAsync() => ProgramStage.UntilAsync(() => !Updates.IsChecking, "the end of the check");

@@ -35,11 +35,14 @@ internal sealed class UpdateWatch(DesktopSettings settings, Func<Uri, ProgramUpd
 
     public bool IsChecking { get; private set; }
 
-    /// <summary>A restart brings another version.</summary>
-    public bool IsReady => updates?.ReadyVersion is not null;
+    /// <summary>See <see cref="ProgramUpdates.ReadyVersion"/>.</summary>
+    public string? ReadyVersion => updates?.ReadyVersion;
+
+    /// <summary>See <see cref="ProgramUpdates.TriedInVain"/>.</summary>
+    public bool TriedInVain => updates?.TriedInVain ?? false;
 
     /// <summary>It is ready, and the person has not just put it off.</summary>
-    public bool IsOffered => updates?.ReadyVersion is { } version && (version != laterVersion || clock.GetUtcNow() >= laterUntil);
+    public bool IsOffered => ReadyVersion is { } version && (version != laterVersion || clock.GetUtcNow() >= laterUntil);
 
     /// <summary>Checks now, and from now on every half hour.</summary>
     public void Begin()
@@ -85,7 +88,7 @@ internal sealed class UpdateWatch(DesktopSettings settings, Func<Uri, ProgramUpd
     /// <summary>"Sonra".</summary>
     public void PutOff()
     {
-        (laterVersion, laterUntil) = (updates?.ReadyVersion, clock.GetUtcNow() + LaterLasts);
+        (laterVersion, laterUntil) = (ReadyVersion, clock.GetUtcNow() + LaterLasts);
         Changed?.Invoke();
     }
 

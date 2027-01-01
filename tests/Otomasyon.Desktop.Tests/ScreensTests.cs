@@ -54,9 +54,11 @@ public sealed class ScreensTests
             form.Say(DesktopTexts.CertificateNotTrusted);
             return new Card { Title = ProgramTexts.ServerAddress, Text = ProgramTexts.ServerText, Content = form };
         },
-        ["sign-in and a download"] = stage => SigningIn(stage, new UpdateStatus(UpdateState.Downloading, "2027.101.903", 100), isReady: false),
-        ["sign-in and a new version"] = stage => SigningIn(stage, new UpdateStatus(UpdateState.Ready, "2027.101.903"), isReady: true),
-        ["new version"] = _ => new UpdateLine(),
+        ["sign-in and a download"] = stage => SigningIn(stage, new UpdateStatus(UpdateState.Downloading, "2027.101.903", 100), ready: null),
+        ["sign-in and a new version"] = stage => SigningIn(stage, new UpdateStatus(UpdateState.Ready, "2027.101.903"), UpdateTexts.Offer(triedInVain: false)),
+        ["sign-in and a version tried in vain"] = stage => SigningIn(stage, new UpdateStatus(UpdateState.Ready, "2027.101.903"), UpdateTexts.Offer(triedInVain: true)),
+        ["new version"] = _ => new UpdateLine { Words = { Text = UpdateTexts.Offer(triedInVain: false) } },
+        ["version tried in vain"] = _ => new UpdateLine { Words = { Text = UpdateTexts.Offer(triedInVain: true) } },
         ["restarting"] = _ => new Card { Title = UpdateTexts.Restarting, Text = UpdateTexts.RestartingText },
         ["closing"] = _ => new Card { Title = ProgramTexts.Closing, Text = ProgramTexts.ClosingText },
         ["runtime missing"] = _ => Problems(Problem.Of(TabProblem.RuntimeMissing, Folder)),
@@ -149,6 +151,7 @@ public sealed class ScreensTests
     [Theory]
     [InlineData("sign-in and a download")]
     [InlineData("sign-in and a new version")]
+    [InlineData("sign-in and a version tried in vain")]
     public Task What_is_said_of_a_new_version_stands_beside_the_cards_on_a_small_screen_too(string name) => ProgramStage.RunAsync(stage =>
     {
         var screen = All[name](stage);
@@ -172,13 +175,13 @@ public sealed class ScreensTests
     }
 
     /// <summary>The largest card of them all stands over the line.</summary>
-    private static SignInView SigningIn(ProgramStage stage, UpdateStatus status, bool isReady)
+    private static SignInView SigningIn(ProgramStage stage, UpdateStatus status, string? ready)
     {
         var view = new SignInView(stage.Core, stage.Questions, () => true);
         var card = new WaitingCard(stage.Core.SignIn.ComputerName);
         card.Say(LoginTexts.StillWaiting + Environment.NewLine + DesktopTexts.ComputerNotKept, NoteKind.Warning);
         ((Border)view.FindName("Place")).Child = card;
-        view.ShowUpdate(status, isReady);
+        view.ShowUpdate(status, ready);
         return view;
     }
 

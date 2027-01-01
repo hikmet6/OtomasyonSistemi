@@ -62,12 +62,13 @@ internal sealed partial class SignInView : UserControl
     }
 
     /// <summary>A new version on its way, and the way to it when it is there. Somebody may sign in meanwhile.</summary>
-    public void ShowUpdate(UpdateStatus status, bool isReady)
+    /// <param name="ready">What is said of a version that is there; null while none is.</param>
+    public void ShowUpdate(UpdateStatus status, string? ready)
     {
-        var words = isReady ? UpdateTexts.Ready : status.State == UpdateState.Downloading ? UpdateTexts.For(status) : "";
+        var words = ready ?? (status.State == UpdateState.Downloading ? UpdateTexts.For(status) : "");
         Update.Visibility = words.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateWords.Text = words;
-        RestartButton.Visibility = isReady ? Visibility.Visible : Visibility.Collapsed;
+        RestartButton.Visibility = ready is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void Begin()

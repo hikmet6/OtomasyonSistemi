@@ -17,14 +17,17 @@ internal sealed partial class MainWindow
         ending is null && !isAsking && over.Count == 0 && screen is Screen.SignIn or Screen.BrowserProblem
         && parts.Updates.RestartsByItself(Workspaces.All.Count > 0, Place.Child is SignInView { IsInUse: true });
 
+    /// <summary>Null while none is ready.</summary>
+    private string? ReadyWords => parts.Updates.ReadyVersion is null ? null : UpdateTexts.Offer(parts.Updates.TriedInVain);
+
     private void FollowUpdates()
     {
         foreach (var view in views.Values)
         {
-            view.OffersUpdate = parts.Updates.IsOffered;
+            OfferIn(view);
         }
 
-        (Place.Child as SignInView)?.ShowUpdate(parts.Updates.Status, parts.Updates.IsReady);
+        (Place.Child as SignInView)?.ShowUpdate(parts.Updates.Status, ReadyWords);
         RestartByItself();
     }
 
@@ -32,14 +35,16 @@ internal sealed partial class MainWindow
     {
         view.RestartRequested += Restart;
         view.LaterRequested += parts.Updates.PutOff;
-        view.OffersUpdate = parts.Updates.IsOffered;
+        OfferIn(view);
     }
+
+    private void OfferIn(WorkspaceView view) => view.OfferUpdate(parts.Updates.IsOffered ? ReadyWords : null);
 
     private void OfferUpdates(SignInView view)
     {
         view.RestartWanted += Restart;
         view.UseChanged += RestartByItself;
-        view.ShowUpdate(parts.Updates.Status, parts.Updates.IsReady);
+        view.ShowUpdate(parts.Updates.Status, ReadyWords);
     }
 
     /// <summary>A server that gets a new version cuts the live connections, so the moment they are back is when there may be one.</summary>
@@ -74,7 +79,7 @@ internal sealed partial class MainWindow
     /// <summary>Called whenever something happened after which nobody may be at work any more.</summary>
     private async void RestartByItself()
     {
-        if (!parts.Updates.IsReady)
+        if (parts.Updates.ReadyVersion is null)
         {
             return;
         }

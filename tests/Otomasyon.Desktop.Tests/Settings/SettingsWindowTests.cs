@@ -172,6 +172,46 @@ public sealed class SettingsWindowTests
     });
 
     [Fact]
+    public Task A_version_that_did_not_come_into_place_is_said_so() => ProgramStage.RunAsync(async stage =>
+    {
+        using var trial = new UpdateTrial();
+        stage.Trial = trial;
+        trial.Offer(UpdateTrial.Newer);
+        var before = trial.Start();
+        await before.CheckAsync();
+        Assert.True(before.TryRestart([]));
+        var seen = Open(stage, "Program");
+
+        stage.Updates.Begin();
+
+        await ProgramStage.UntilAsync(
+            () => seen.Texts.Contains(
+                "2027.101.903 sürümü geçen sefer kurulamadı. Program yeniden başlatılarak bir kez daha denenebilir. Yine kurulamazsa yardım eden kişiye günlük dosyaları gerekir."),
+            "the sentence");
+    });
+
+    /// <summary>The strip goes on saying that it is ready.</summary>
+    [Fact]
+    public Task A_version_that_is_ready_is_said_also_when_the_server_is_away_afterwards() => ProgramStage.RunAsync(async stage =>
+    {
+        using var trial = new UpdateTrial();
+        stage.Trial = trial;
+        trial.Offer(UpdateTrial.Newer);
+        stage.Updates.Begin();
+        await ProgramStage.UntilAsync(() => stage.Updates is { ReadyVersion: not null, IsChecking: false }, "the version");
+        trial.Server.Before = (_, _) => Task.FromResult(true);
+        var seen = Open(stage, "Program");
+
+        seen.Press("Şimdi denetle");
+
+        await ProgramStage.UntilAsync(
+            () => seen.Texts.Contains(
+                "Yeni sürüm hazır: 2027.101.903. Program yeniden başlatılınca kurulur." + Environment.NewLine
+                + "Son denetimin sonucu: Güncelleme alınamadı: sunucuya ulaşılamadı ya da bağlantı kesildi."),
+            "both");
+    });
+
+    [Fact]
     public Task An_answer_after_the_window_was_closed_changes_no_server() => ProgramStage.RunAsync(async stage =>
     {
         var answer = new TaskCompletionSource<HttpResponseMessage?>();

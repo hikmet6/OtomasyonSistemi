@@ -19,6 +19,23 @@ internal static class UpdateTexts
 
     public const string CheckNow = "Şimdi denetle";
 
+    private const string NextTime = "Yine kurulamazsa yardım eden kişiye günlük dosyaları gerekir.";
+
+    /// <summary>What stands beside "Yeniden başlat".</summary>
+    /// <param name="triedInVain">See <see cref="ProgramUpdates.TriedInVain"/>.</param>
+    public static string Offer(bool triedInVain) =>
+        triedInVain ? $"Yeni sürüm geçen sefer kurulamadı. Bir kez daha deneyebilirsiniz. {NextTime}" : Ready;
+
+    /// <summary>In the settings. A version stays ready when a later check fails, so both are said then.</summary>
+    /// <param name="last">What came of the last check.</param>
+    public static string ForReady(string version, bool triedInVain, UpdateStatus last)
+    {
+        var ready = triedInVain
+            ? $"{version} sürümü geçen sefer kurulamadı. Program yeniden başlatılarak bir kez daha denenebilir. {NextTime}"
+            : For(new UpdateStatus(UpdateState.Ready, version));
+        return last.State == UpdateState.Ready ? ready : $"{ready}{Environment.NewLine}Son denetimin sonucu: {For(last)}";
+    }
+
     public static string LastChecked(DateTimeOffset time) => $"Son denetim: {time:dd.MM.yyyy HH:mm}";
 
     public static string For(UpdateStatus status) => status.State switch

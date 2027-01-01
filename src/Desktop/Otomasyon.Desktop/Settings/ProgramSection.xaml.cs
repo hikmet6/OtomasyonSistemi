@@ -31,6 +31,12 @@ internal sealed partial class ProgramSection : UserControl
         {
             Say(ProgramTexts.Asking, NoteKind.Quiet);
         }
+        else if (updates.ReadyVersion is { } version)
+        {
+            Say(
+                UpdateTexts.ForReady(version, updates.TriedInVain, status),
+                updates.TriedInVain && status.State == UpdateState.Ready ? NoteKind.Warning : UpdateTexts.KindOf(status.State));
+        }
         else
         {
             Say(UpdateTexts.For(status), UpdateTexts.KindOf(status.State));

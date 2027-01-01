@@ -14,7 +14,7 @@
             </look:ButtonRow>
             <look:MaterialIcon DockPanel.Dock="Left" Width="18" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}"
                                Icon="{x:Static icons:Icons+Material+Filled.SystemUpdateAlt}" />
-            <TextBlock x:Name="Words" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Text="{x:Static update:UpdateTexts.Ready}" TextWrapping="Wrap" />
+            <TextBlock x:Name="Words" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
         </DockPanel>
     </look:SharpBorder>
 

@@ -65,6 +65,9 @@ internal sealed partial class ProgramUpdates : IDisposable
     /// </summary>
     public string? ReadyVersion => _ready?.Version.ToString();
 
+    /// <summary>The program was restarted for the version that is ready, and it did not come into place. It no longer restarts for it by itself.</summary>
+    public bool TriedInVain => _ready is not null && _triedInVain;
+
     /// <summary>One of the properties changed. Raised on any thread.</summary>
     public event Action? Changed;
 
