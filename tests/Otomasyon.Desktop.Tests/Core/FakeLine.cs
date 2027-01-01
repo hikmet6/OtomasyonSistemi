@@ -1,11 +1,12 @@
 using Otomasyon.Desktop.Core.Sessions;
 using Otomasyon.SharedKernel.Live;
+using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui.Live;
 
 namespace Otomasyon.Desktop.Tests.Core;
 
 /// <summary>A live connection to no server: the test says what arrives on it, and on which thread.</summary>
-internal sealed class FakeLine(DesktopSession? session = null) : ILiveTransport
+internal sealed class FakeLine(DesktopSession? session = null) : ILiveConnection
 {
     public event Action<LiveSignal>? Received;
 
@@ -24,6 +25,9 @@ internal sealed class FakeLine(DesktopSession? session = null) : ILiveTransport
 
     public bool Stopped { get; private set; }
 
+    /// <summary>How long it was told each time that the computer was away.</summary>
+    public List<TimeSpan> Away { get; } = [];
+
     public Task StartAsync()
     {
         Become(LiveConnectionState.Connecting);
@@ -34,6 +38,12 @@ internal sealed class FakeLine(DesktopSession? session = null) : ILiveTransport
     {
         Stopped = true;
         Become(LiveConnectionState.Disconnected);
+        return Task.CompletedTask;
+    }
+
+    public Task BackInForegroundAsync(TimeSpan hidden)
+    {
+        Away.Add(hidden);
         return Task.CompletedTask;
     }
 

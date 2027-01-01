@@ -8,7 +8,7 @@ using Otomasyon.Modules.Inventory.Contracts;
 namespace Otomasyon.Desktop.Tests.Core;
 
 /// <summary>What the server was asked, as it stood in the request.</summary>
-internal sealed record Asked(HttpMethod Method, string Path, string? Authorization, string? Agent, string Body);
+internal sealed record Asked(HttpMethod Method, string Path, string? Authorization, string? Agent, string Body, string Host);
 
 /// <summary>
 /// The server as far as the core asks it, in place of the program's sockets. Every sign-in gets a session of its own, which a sign-out ends, and each
@@ -83,7 +83,8 @@ internal sealed class FakeServer : HttpMessageHandler
             request.RequestUri!.PathAndQuery,
             request.Headers.Authorization?.ToString(),
             request.Headers.TryGetValues("User-Agent", out var agent) ? string.Join(" ", agent) : null,
-            body);
+            body,
+            request.RequestUri.Host);
         lock (gate)
         {
             asked.Add(what);

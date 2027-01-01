@@ -1,0 +1,15 @@
+<UserControl x:Class="Otomasyon.Desktop.Settings.ComputerSection" x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:app="clr-namespace:Otomasyon.Desktop"
+             xmlns:look="clr-namespace:Otomasyon.Desktop.Look">
+
+    <StackPanel>
+        <TextBlock Style="{DynamicResource QuietText}" Text="{x:Static app:ProgramTexts.NameForAdministrator}" />
+        <TextBlock x:Name="ComputerName" Margin="0,2,0,16" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <TextBlock LineHeight="19" Text="{x:Static app:ProgramTexts.WhyForget}" TextWrapping="Wrap" />
+        <Button x:Name="ForgetButton" Margin="0,12,0,0" HorizontalAlignment="Left" Content="{x:Static app:ProgramTexts.ForgetComputer}" />
+        <look:Note x:Name="Note" Margin="0,8,0,0" />
+    </StackPanel>
+
+</UserControl>

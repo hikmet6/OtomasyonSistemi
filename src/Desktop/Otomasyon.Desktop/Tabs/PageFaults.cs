@@ -15,7 +15,7 @@ internal static class PageFaults
     /// <summary>Caught by nobody. Only the stack is known, and the page is dead: its scripts take nothing more from us.</summary>
     public static void WriteUnhandled(ILogger log, string stack) => log.LogError("A page failed and is dead:{Stack}", Environment.NewLine + stack);
 
-    /// <summary>Work that nobody waited for. The page goes on.</summary>
+    /// <summary>Work that nobody waited for, a page's or anybody's. Whoever it was goes on.</summary>
     public static void WriteLost(ILogger log, AggregateException lost)
     {
         foreach (var exception in lost.Flatten().InnerExceptions)

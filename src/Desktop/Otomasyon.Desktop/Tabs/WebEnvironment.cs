@@ -30,9 +30,6 @@ public sealed class WebEnvironment
     {
         folders = [folder, folder + "-2"];
         this.log = log;
-        // Work of a page that failed while nobody waited for it. .NET says so much later, and not whose it was: it is written down here, once for the
-        // program, and no tab is called broken for it.
-        TaskScheduler.UnobservedTaskException += (_, lost) => PageFaults.WriteLost(log, lost.Exception);
     }
 
     /// <summary>The environment for the next web view; made by the first who asks. Asked before the first tab is opened, it says early what is missing.</summary>

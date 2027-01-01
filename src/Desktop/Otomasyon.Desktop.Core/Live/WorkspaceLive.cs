@@ -1,4 +1,5 @@
 using Otomasyon.SharedKernel.Live;
+using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui.Live;
 
 namespace Otomasyon.Desktop.Core.Live;
@@ -8,9 +9,12 @@ namespace Otomasyon.Desktop.Core.Live;
 /// connection in the name of the session that is there then. A connection raises its events on any thread; they are handed over to the UI thread,
 /// where whatever an earlier connection still had on its way is dropped.
 /// </summary>
-internal sealed class WorkspaceLive(Func<ILiveTransport> connect, IUiThread ui) : ILiveTransport
+internal sealed class WorkspaceLive(Func<ILiveConnection> connect, IUiThread ui) : ILiveTransport
 {
-    private ILiveTransport? connection;
+    /// <summary>A computer that slept or lost its network does not say for how long, and even a moment can have cut the connection without a word.</summary>
+    private static readonly TimeSpan LongAway = TimeSpan.MaxValue;
+
+    private ILiveConnection? connection;
 
     public event Action<LiveSignal>? Received;
 
@@ -60,6 +64,9 @@ internal sealed class WorkspaceLive(Func<ILiveTransport> connect, IUiThread ui) 
         Become(LiveConnectionState.Disconnected);
         return stopped.StopAsync();
     }
+
+    /// <summary>The computer was away and is back. Nothing happens while there is no connection: a locked workspace has none.</summary>
+    public Task BackAgainAsync() => connection?.BackInForegroundAsync(LongAway) ?? Task.CompletedTask;
 
     private void Hand(ILiveTransport from, Action news) => ui.Post(() =>
     {

@@ -55,6 +55,9 @@ public sealed class DesktopSignInTests : IDisposable
     });
 
     [Fact]
+    public void A_waiting_computer_is_named_as_the_administrator_sees_it() => Assert.Equal("Masaüstü uygulaması · MAGAZA-PC", signIn.ComputerName);
+
+    [Fact]
     public Task Its_session_speaks_with_the_token_of_the_answer() => ui.RunAsync(async () =>
     {
         var result = await signIn.SignInAsync("ayse", Password);

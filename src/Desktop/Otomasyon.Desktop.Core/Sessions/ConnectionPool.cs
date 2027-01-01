@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Security;
 
 namespace Otomasyon.Desktop.Core.Sessions;
 
@@ -37,6 +38,9 @@ public sealed class ConnectionPool : IDisposable
         ConnectTimeout = TimeSpan.FromSeconds(15),
         // The program runs for days, and the server may move to another address: a new connection asks for it again.
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        // The usual check and nothing besides: what .NET finds wrong is refused. But its own refusal differs from other faults of a connection only in
+        // the text of a message, and a person has to be told something else.
+        SslOptions = { RemoteCertificateValidationCallback = (_, _, _, errors) => errors == SslPolicyErrors.None ? true : throw new CertificateNotTrustedException(errors) },
     };
 
     private sealed class Way(ConnectionPool pool) : HttpMessageHandler

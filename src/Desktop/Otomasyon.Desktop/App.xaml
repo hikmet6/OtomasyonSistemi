@@ -1,4 +1,15 @@
+<!-- The start opens the window itself (Start/DesktopProgram.cs), and the program ends when that says so: between a screen that says what is wrong and the next try no window is open. -->
 <Application x:Class="Otomasyon.Desktop.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             StartupUri="MainWindow.xaml" />
+             ShutdownMode="OnExplicitShutdown">
+
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Otomasyon.Desktop;component/Look/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+
+</Application>

@@ -1,0 +1,31 @@
+<local:SignInStep x:Class="Otomasyon.Desktop.SignIn.WaitingCard" x:ClassModifier="internal"
+                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  xmlns:app="clr-namespace:Otomasyon.Desktop"
+                  xmlns:auth="clr-namespace:Otomasyon.Web.Ui.Auth;assembly=Otomasyon.Web.Ui"
+                  xmlns:local="clr-namespace:Otomasyon.Desktop.SignIn"
+                  xmlns:look="clr-namespace:Otomasyon.Desktop.Look">
+
+    <look:Card Title="{x:Static auth:LoginTexts.WaitingTitle}" Text="{x:Static auth:LoginTexts.Waiting}">
+        <look:Card.Buttons>
+            <look:ButtonRow>
+                <Button x:Name="OtherButton" Content="{x:Static app:ProgramTexts.SignInAsOther}" IsCancel="True" Style="{DynamicResource QuietButton}" />
+                <Button x:Name="AgainButton" Content="{x:Static app:ProgramTexts.ApprovedTryAgain}" IsDefault="True" Style="{DynamicResource MainButton}" />
+            </look:ButtonRow>
+        </look:Card.Buttons>
+
+        <StackPanel>
+            <look:SharpBorder Background="{DynamicResource PageBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="4">
+                <StackPanel Margin="14,12">
+                    <TextBlock Style="{DynamicResource QuietText}" Text="{x:Static app:ProgramTexts.NameForAdministrator}" />
+                    <TextBlock x:Name="ComputerName" Margin="0,2,0,0" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Margin="0,10,0,0" Style="{DynamicResource QuietText}" Text="{x:Static app:ProgramTexts.PlaceOfApproval}" />
+                    <TextBlock Margin="0,2,0,0" Text="{x:Static app:ProgramTexts.WhereApproved}" TextWrapping="Wrap" />
+                </StackPanel>
+            </look:SharpBorder>
+            <look:Note x:Name="Note" Margin="0,12,0,0" />
+            <look:Note x:Name="NotKept" Margin="0,6,0,0" />
+        </StackPanel>
+    </look:Card>
+
+</local:SignInStep>

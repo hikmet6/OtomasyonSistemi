@@ -1,5 +1,6 @@
 using System.Windows.Threading;
 using Microsoft.Extensions.Logging;
+using Otomasyon.Desktop.Tabs;
 
 namespace Otomasyon.Desktop.Logging;
 
@@ -68,17 +69,23 @@ public sealed class UnhandledErrors : IDisposable
         writeOut();
     }
 
+    /// <summary>
+    /// .NET says this much later, and not whose work it was. It may have been a page's, whose errors can quote what somebody typed: so only the kind of the error
+    /// and its place are written, as for everything else a page fails at. No tab is called broken for it.
+    /// </summary>
     private void OnLostTask(object? sender, UnobservedTaskExceptionEventArgs e)
     {
         e.SetObserved();
-        Log(LogLevel.Error, e.Exception, "An error in a task nobody waited for");
+        Write(() => PageFaults.WriteLost(logger, e.Exception));
     }
 
-    private void Log(LogLevel level, Exception? exception, string message)
+    private void Log(LogLevel level, Exception? exception, string message) => Write(() => logger.Log(level, exception, "{Message}", message));
+
+    private static void Write(Action write)
     {
         try
         {
-            logger.Log(level, exception, "{Message}", message);
+            write();
         }
         catch (Exception)
         {

@@ -1,0 +1,16 @@
+<UserControl x:Class="Otomasyon.Desktop.Settings.ServerForm" x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:app="clr-namespace:Otomasyon.Desktop"
+             xmlns:look="clr-namespace:Otomasyon.Desktop.Look">
+
+    <StackPanel>
+        <TextBox x:Name="AddressBox" look:Field.Hint="{x:Static app:ProgramTexts.ServerAddress}" />
+        <look:Note x:Name="Note" Margin="0,6,0,0" />
+        <look:ButtonRow Margin="0,16,0,0">
+            <Button x:Name="CancelButton" Content="{x:Static app:ProgramTexts.Cancel}" IsCancel="True" Style="{DynamicResource QuietButton}" />
+            <Button x:Name="ConnectButton" Content="{x:Static app:ProgramTexts.Connect}" IsDefault="True" Style="{DynamicResource MainButton}" />
+        </look:ButtonRow>
+    </StackPanel>
+
+</UserControl>

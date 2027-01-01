@@ -21,7 +21,7 @@ namespace Otomasyon.Web.Http;
 /// UI thread takes them there itself (<see cref="ILiveTransport"/>).
 /// </para>
 /// </summary>
-public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOptions> configureHttp) : ILiveTransport, IAsyncDisposable
+public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOptions> configureHttp) : ILiveConnection, IAsyncDisposable
 {
     /// <summary>Hidden longer than this, the app reads again when it comes back even if the connection looks up.</summary>
     private static readonly TimeSpan HiddenLong = TimeSpan.FromSeconds(30);

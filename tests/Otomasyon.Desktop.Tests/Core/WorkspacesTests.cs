@@ -446,6 +446,63 @@ public sealed class WorkspacesTests : IDisposable
     });
 
     [Fact]
+    public Task Before_another_server_is_worked_with_everything_of_the_one_before_is_closed() => desk.RunAsync(async () =>
+    {
+        await SignInAsync("ayse", "mehmet");
+        var other = new Uri("https://baska-sunucu.ornek/");
+
+        await desk.Core.UseServerAsync(other);
+
+        Assert.Equal((0, null), (Workspaces.All.Count, Workspaces.Front));
+        Assert.Empty(Server.Sessions);
+        Assert.Equal(["sunucu.ornek", "sunucu.ornek"], Server.To(FakeServer.LogoutPath).Select(asked => asked.Host));
+        Assert.Equal(other, desk.Core.Settings.Server);
+    });
+
+    [Fact]
+    public Task Nobody_waits_for_the_server_before_to_sign_in_at_the_new_one() => desk.RunAsync(async () =>
+    {
+        await desk.SignInAsync("ayse");
+        var answer = new TaskCompletionSource<HttpResponseMessage?>();
+        Server.Answer = (asked, _) => asked.Path == FakeServer.LogoutPath ? answer.Task : Task.FromResult<HttpResponseMessage?>(null);
+
+        var signingOut = desk.Core.UseServerAsync(new Uri("https://baska-sunucu.ornek/"));
+        await desk.SignInAsync("ayse");
+
+        Assert.False(signingOut.IsCompleted);
+        Assert.Equal(["sunucu.ornek", "baska-sunucu.ornek"], Server.To(FakeServer.LoginPath).Select(asked => asked.Host));
+        answer.SetResult(null);
+        await signingOut;
+        Assert.Single(Workspaces.All);
+    });
+
+    [Fact]
+    public Task With_the_server_that_is_worked_with_already_nothing_closes() => desk.RunAsync(async () =>
+    {
+        var workspace = await desk.SignInAsync("ayse");
+
+        await desk.Core.UseServerAsync(new Uri("https://SUNUCU.ornek"));
+
+        Assert.Equal((workspace, null), (Workspaces.Front, workspace.Locked));
+        Assert.Equal(FakeServer.Address, desk.Core.Settings.Server);
+    });
+
+    /// <summary>More than half a minute away, or the connection would be taken for a living one that was only cut without a word.</summary>
+    [Fact]
+    public Task When_the_computer_is_back_only_the_connection_of_the_person_at_work_tries_at_once() => desk.RunAsync(async () =>
+    {
+        Workspaces.BackAgain();
+        await SignInAsync("ayse", "mehmet");
+
+        Workspaces.BackAgain();
+        Workspaces.SwitchUser();
+        Workspaces.BackAgain();
+
+        Assert.Equal([0, 1], desk.Lines.Select(line => line.Away.Count));
+        Assert.True(desk.Lines[1].Away[0] > TimeSpan.FromSeconds(30));
+    });
+
+    [Fact]
     public Task The_shared_numbers_are_read_again_on_a_move_when_they_are_older_than_a_minute() => desk.RunAsync(async () =>
     {
         Server.People["ayse"] = FakeServer.Person("ayse", InventoryPermissions.ReservationsView, PickListPermissions.Execute);
