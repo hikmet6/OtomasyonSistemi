@@ -326,7 +326,7 @@ Yalnız **bir kez**, yayın yaptığınız bilgisayarda, paketi imzalayan anahta
 deploy/masaustu-paket.sh --anahtar-olustur
 ```
 Görmeniz gereken: `İMZA ANAHTARI OLUŞTURULDU.` ve iki iş. İkisini de yapın: açık yarısını GitHub'a gönderin, özel yarısını USB belleğe kopyalayın.
-`Anahtar zaten var` derse yapılacak bir şey yoktur.
+`HATA: Anahtar zaten var` derse yapılacak bir şey yoktur. `Şimdi iki iş var` derse, önünde ne yazarsa yazsın ikisini de yapın.
 
 `deploy/publish.env` dosyasına sitenin adresini de yazın; yazmazsanız program her bilgisayarda ilk açılışta adresi sorar:
 ```
@@ -334,6 +334,12 @@ OTOMASYON_ADRES="https://stok.firma.com.tr"
 ```
 Sonra her zamanki gibi yayınlayın.
 Görmeniz gereken: `Masaüstü paketi hazır: sürüm ...`, sonunda `YAYIN BAŞARILI`. Kurulum dosyası `https://stok.firma.com.tr/masaustu/` adresinden iner.
+
+**İndirdiğiniz kurulum dosyasını, denetlemeden hiçbir bilgisayarda açmayın** (ilk kurulumda da onarımda da). İmza yalnız güncellemeleri korur; sunucuyu ele geçiren biri kurulum dosyasını değiştirebilir. Yayın ekranındaki `Kurulum dosyasının SHA-256 özeti: ...` satırını saklayın. Dosyayı yayın yaptığınız bilgisayarda indirin ve orada, Git Bash'te denetleyin:
+```bash
+sha256sum ~/Downloads/Otomasyon-Kurulum.exe
+```
+Görmeniz gereken: sakladığınız satırdaki değerin aynısı. Aynıysa dosyayı USB bellekle öteki bilgisayarlara taşıyın. Farklıysa açmayın, geliştiriciye haber verin.
 
 - Gönderilen dosya yaklaşık 60 MB'tan 215 MB'a çıkar. Yükleme hızınız 5 Mbit/s ise 6 dakika, 20 Mbit/s ise 1,5 dakika sürer. İlk seferinde bilgisayarınız ayrıca 250 MB indirir.
 - `No signing parameters provided` uyarısı beklenir: programın satın alınmış bir Windows sertifikası yoktur.
@@ -439,6 +445,7 @@ Ekrandaki son satırları okuyun; ne yapılacağını söyler.
 
 - `Masaüstü paketi hazırlanamadı`: sunucuya hiçbir şey gönderilmedi; nedeni üstündeki satırlardadır.
 - `özel yarısı bu bilgisayarda yok`: USB bellekteki `masaustu-imza.pem` dosyasını ekranda yazan yere kopyalayın ve yeniden yayınlayın.
+- `Dosya sunucuya gönderilemedi`: sunucuda çalışan sürüm değişmedi. İnternet bağlantınızı denetleyip yeniden yayınlayın.
 - `ESKİ SÜRÜM ÇALIŞIYOR`: işiniz sürer. Geliştiriciye günlüğü gönderin.
 - `Bağlantı koptu`: birkaç dakika sonra siteyi açın; açılmıyorsa yeniden yayınlayın.
 - `Uygulama DURDURULMUŞ bırakıldı`: önce düzeltilmiş sürümü yayınlatın. Olmuyorsa ekrandaki `sudo otomasyon-restore --real --release ...` komutunu **aynen** çalıştırın. O yedekten sonra girilenler silinir.

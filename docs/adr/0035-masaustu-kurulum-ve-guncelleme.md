@@ -13,7 +13,8 @@ Dört bilgisayardaki uygulama sunucuyla aynı sürümde kalmalı. Kurulum yönet
 - Paket sunucu sürümünün içindedir; API host'u `/masaustu/` altında anonim verir (web istemcisinin dosyaları gibi; gizli bir şey taşımaz). Uygulama sunucunun sürümünü alır, geri dönüşten sonra eski sürümü de. Paketsiz yayınlanan sürüm öncekinin paketini devralır.
 - Sürüm yayın damgasından gelir: yıl.aygün.saatdakika (ör. `2027.101.903`).
 - Açılışta denetlenir (en çok birkaç saniye) ve yeni sürümle yeniden başlanır. Açıkken yalnız "Yeni sürüm hazır · Yeniden başlat" şeridi çıkar; kimsenin işinin üstüne yeniden başlanmaz.
-- Kod imzalama sertifikası alınmaz (sahip kararı S90, 2027-01-01). Akış dosyası kendi ECDSA P-256 anahtarımızla imzalanır. Özel anahtar yayın yapan bilgisayarda `%USERPROFILE%\.otomasyon\masaustu-imza.pem` dosyasıdır; depoya (git) ve sunucuya girmez. İkinci bir yerde yedeği tutulmalıdır; nasıl yapılacağını yönetim rehberi (`docs/yonetim-rehberi.md`) anlatır. Uygulama açık anahtarı taşır ve yalnız imzası doğru akıştan güncellenir; akıştaki SHA-256 değerleri paketleri kapsar. Böylece ele geçirilen sunucu dört bilgisayara program koyamaz.
+- Kod imzalama sertifikası alınmaz (sahip kararı S90, 2027-01-01). Akış dosyası kendi ECDSA P-256 anahtarımızla imzalanır. Özel anahtar yayın yapan bilgisayarda `%USERPROFILE%\.otomasyon\masaustu-imza.pem` dosyasıdır; depoya (git) ve sunucuya girmez. İkinci bir yerde yedeği tutulmalıdır; nasıl yapılacağını yönetim rehberi (`docs/yonetim-rehberi.md`) anlatır. Uygulama açık anahtarı taşır ve yalnız imzası doğru akıştan güncellenir; akıştaki SHA-256 değerleri paketleri kapsar. Böylece ele geçirilen sunucu kurulu programlara güncelleme olarak program koyamaz.
+- İmza kurulum dosyasını (`Otomasyon-Kurulum.exe`) kapsamaz: ele geçirilen sunucu onu değiştirebilir ve onu çalıştıran bilgisayarda bunu denetleyen bir şey yoktur. Bu yüzden ilk kurulumda ve onarımda yalnız SHA-256 özeti `deploy/masaustu-paket.sh`'in yayında yazdığı değerle aynı olan dosya kullanılır (yönetim rehberi, 8. bölüm).
 - `deploy/masaustu-paket.sh` paketi yayın yapan Windows bilgisayarında hazırlar, `deploy/publish.sh` sürüme koyar. Açık bir anahtarla yalnız web yayınlanır. Sunucu derlemesi ve betikleri Windows istemez.
 
 ## Considered Options
@@ -35,7 +36,7 @@ Dört bilgisayardaki uygulama sunucuyla aynı sürümde kalmalı. Kurulum yönet
 - **Eski bir imzalı akış** yeniden sunulursa en çok kendi eski sürümümüz kurulur. Sunucunun geri dönüşünü izlemek için sürüm düşürmeye izin verilir.
 - **Yayın** 157 MB büyür (60 yerine 216 MB): göndermesi 5 Mbit/s'te 4, 20 Mbit/s'te 1 dakika uzar. Kurulum dosyası paketi bir kez daha içerir.
 - **Yarım kalan indirme** sürdürülmez, baştan başlar: Velopack yarım dosyayı siler.
-- **Güncelleyici çalışırken elektrik kesilirse** eski sürüm açılır ve yeniden başlatmayı kişi kendisi seçer. Velopack'in iki klasörün adını değiştirdiği kısa anda kesilirse program hiç açılmaz; kurulum dosyasını yeniden çalıştırmak düzeltir.
+- **Güncelleyici çalışırken elektrik kesilirse** eski sürüm açılır ve yeniden başlatmayı kişi kendisi seçer. Velopack'in iki klasörün adını değiştirdiği kısa anda kesilirse program hiç açılmaz; özeti denetlenmiş kurulum dosyasını yeniden çalıştırmak düzeltir.
 - **Kurulum ve kaldırma** çalışan programı sormadan kapatır; kaydedilmemiş iş gider.
 - Denendi (2027-01-01, bir Windows 11 bilgisayar, yükseltilmemiş haklarla, deneme kimliği ve anahtarıyla): kurulum, güncelleme, geri dönüş, imzasız ya da bir baytı değişmiş akış, bir baytı değişmiş paket, kapalı sunucu, dolu disk, indirmenin ve güncelleyicinin ortasında sonlandırma, kaldırma.
 - Denenmedi: yönetici olmayan bir Windows hesabı, SmartScreen ve Smart App Control, Defender, WebView2'si olmayan bilgisayar, eski bir bilgisayar.

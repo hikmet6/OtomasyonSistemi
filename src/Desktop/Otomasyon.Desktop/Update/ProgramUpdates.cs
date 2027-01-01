@@ -90,6 +90,12 @@ internal sealed partial class ProgramUpdates : IDisposable
 
         try
         {
+            // It may have been lying there for days since it was compared.
+            if (!IsPackage(Path.Combine(_locator.PackagesDir!, ready.FileName), ready))
+            {
+                throw new UpdateStoppedException(UpdateState.DamagedPackage);
+            }
+
             File.WriteAllText(TriedFile, ready.Version.ToString());
             _manager.WaitExitThenApplyUpdates(ready, restartArgs: arguments);
             return true;
@@ -144,7 +150,7 @@ internal sealed partial class ProgramUpdates : IDisposable
             // Velopack takes any file with the right name for the package, also one that a power cut left behind in pieces. After a try in vain it is
             // fetched anew even if it is whole, because Velopack renews its updater, the other thing that may be damaged, only after a download.
             var file = Path.Combine(_locator.PackagesDir!, package.FileName);
-            if (_triedInVain || !await IsPackageAsync(file, package))
+            if (_triedInVain || !IsPackage(file, package))
             {
                 File.Delete(file);
                 Show(new UpdateStatus(UpdateState.Downloading, version));
@@ -157,15 +163,15 @@ internal sealed partial class ProgramUpdates : IDisposable
         Show(new UpdateStatus(UpdateState.Ready, version));
     }
 
-    private static async Task<bool> IsPackageAsync(string file, VelopackAsset package)
+    private static bool IsPackage(string file, VelopackAsset package)
     {
         if (!File.Exists(file))
         {
             return false;
         }
 
-        await using var content = File.OpenRead(file);
-        return Convert.ToHexString(await SHA256.HashDataAsync(content)) == package.SHA256;
+        using var content = File.OpenRead(file);
+        return Convert.ToHexString(SHA256.HashData(content)) == package.SHA256;
     }
 
     /// <summary>The version the program was last restarted for, until it runs. Kept beside the packages, because it has to outlive the program.</summary>

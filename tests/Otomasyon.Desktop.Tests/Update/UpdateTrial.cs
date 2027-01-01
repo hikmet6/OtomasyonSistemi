@@ -54,7 +54,8 @@ internal sealed class UpdateTrial : IDisposable
     /// <param name="name">Another name for the package in the feed.</param>
     /// <param name="sha256">Another checksum in the feed.</param>
     /// <param name="size">Another size in the feed.</param>
-    public byte[] Offer(string version, string? name = null, string? sha256 = null, long? size = null)
+    /// <param name="id">Another package id in the feed.</param>
+    public byte[] Offer(string version, string? name = null, string? sha256 = null, long? size = null, string id = "OtomasyonDeneme")
     {
         var package = Package(version);
         Server.Files.Clear();
@@ -65,7 +66,7 @@ internal sealed class UpdateTrial : IDisposable
             {
                 new
                 {
-                    PackageId = "OtomasyonDeneme",
+                    PackageId = id,
                     Version = version,
                     Type = "Full",
                     FileName = name ?? NameOf(version),
@@ -87,7 +88,7 @@ internal sealed class UpdateTrial : IDisposable
             Write(zip, "OtomasyonDeneme.nuspec", Encoding.UTF8.GetBytes(
                 $"<package><metadata><id>OtomasyonDeneme</id><version>{version}</version><authors>-</authors><description>-</description></metadata></package>"));
             Write(zip, "lib/app/Squirrel.exe", Encoding.UTF8.GetBytes(UpdaterOf(version)));
-            Write(zip, "lib/app/icerik.bin", RandomNumberGenerator.GetBytes(300_000));
+            Write(zip, "lib/app/icerik.bin", RandomNumberGenerator.GetBytes(1_300_000));
         }
 
         return bytes.ToArray();
@@ -122,7 +123,7 @@ internal sealed class UpdateTrial : IDisposable
         _programs.ForEach(program => program.Dispose());
         Server.Dispose();
         _signer.Dispose();
-        Directory.Delete(_folder, recursive: true);
+        TemporaryFolder.Delete(_folder);
     }
 
     private sealed class Locator(UpdateTrial trial, string? installed)

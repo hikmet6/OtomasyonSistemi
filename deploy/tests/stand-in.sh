@@ -282,6 +282,9 @@ case "$name" in
     ;;
 
   ssh) exit "$(cat "$FAKE/ssh-status" 2>/dev/null || echo 0)" ;;
-  scp) cp "$1" "$FAKE/uploaded.tar.gz" ;;
+  scp)
+    if flag cut-send; then echo "scp: Connection closed" >&2; exit 255; fi
+    cp "$1" "$FAKE/uploaded.tar.gz"
+    ;;
   *) echo "stand-in: unknown tool $name" >&2; exit 127 ;;
 esac

@@ -325,6 +325,35 @@ public sealed class ProgramUpdatesTests : IDisposable
             started);
     }
 
+    /// <summary>It may have been ready for days, and the program would end itself for a package the updater can do nothing with.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_package_that_was_exchanged_or_deleted_since_is_not_handed_over_and_is_fetched_again(bool deleted)
+    {
+        var package = _trial.Offer(UpdateTrial.Newer);
+        var program = _trial.Start();
+        await program.CheckAsync();
+        if (deleted)
+        {
+            File.Delete(_trial.Stored(UpdateTrial.Newer));
+        }
+        else
+        {
+            File.WriteAllText(_trial.Stored(UpdateTrial.Newer), "another program");
+        }
+
+        Assert.False(program.TryRestart([]));
+        Assert.Equal(UpdateState.DamagedPackage, program.Status.State);
+        Assert.Null(program.ReadyVersion);
+        Assert.Empty(_trial.Started);
+
+        await program.CheckAsync();
+        Assert.Equal(package, File.ReadAllBytes(_trial.Stored(UpdateTrial.Newer)));
+        Assert.True(program.RestartsByItself(workspaceOpen: false, passwordBeingTyped: false));
+        Assert.True(program.TryRestart([]));
+    }
+
     /// <summary>
     /// The updater starts the old program again when it could not put the new version in place, and an updater that is itself damaged starts nothing.
     /// Without this the program would restart as soon as somebody starts it, every time.

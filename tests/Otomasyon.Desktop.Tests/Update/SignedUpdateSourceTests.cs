@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net.Http;
+using System.Net.Sockets;
 using System.Text;
 
 using Otomasyon.Desktop.Update;
@@ -54,6 +56,47 @@ public sealed class SignedUpdateSourceTests : IDisposable
         _trial.Offer(UpdateTrial.Newer, name: name);
 
         Assert.Equal(UpdateState.ForeignAddress, await StoppedAsync(ReadAsync));
+    }
+
+    /// <summary>Signed by us all the same: a trial package that was published by mistake.</summary>
+    [Theory]
+    [InlineData("BaskaProgram")]
+    [InlineData("")]
+    public async Task A_package_of_another_program_is_refused(string id)
+    {
+        _trial.Offer(UpdateTrial.Newer, id: id);
+
+        Assert.Equal(UpdateState.ForeignProgram, await StoppedAsync(ReadAsync));
+    }
+
+    [Fact]
+    public async Task A_package_that_names_no_program_is_refused()
+    {
+        _trial.OfferFeed(Encoding.UTF8.GetBytes(
+            $$"""{"Assets":[{"Version":"{{UpdateTrial.Newer}}","Type":"Full","FileName":"{{UpdateTrial.NameOf(UpdateTrial.Newer)}}","SHA256":"{{new string('A', 64)}}","Size":1}]}"""));
+
+        Assert.Equal(UpdateState.ForeignProgram, await StoppedAsync(ReadAsync));
+    }
+
+    /// <summary>The feed is read into memory before its signature is checked.</summary>
+    [Fact]
+    public async Task A_feed_of_more_than_a_megabyte_is_not_read()
+    {
+        _trial.OfferFeed([.. """{"Assets":[]}"""u8, .. Enumerable.Repeat((byte)' ', 1024 * 1024)]);
+
+        await Assert.ThrowsAsync<HttpRequestException>(ReadAsync);
+    }
+
+    [Theory]
+    [InlineData("releases.win.json")]
+    [InlineData("releases.win.json.sig")]
+    public async Task A_feed_that_comes_a_byte_now_and_then_is_given_up(string slow)
+    {
+        _trial.Offer(UpdateTrial.Newer);
+        _trial.Server.Before = (name, answer) => name == slow ? DripAsync(answer, 1000) : Task.FromResult(false);
+        using var source = new SignedUpdateSource(_trial.Server.Address, _trial.Key, TimeSpan.FromMilliseconds(500));
+
+        await AssertGivenUpAsync(() => source.GetReleaseFeed(NoLog, "OtomasyonDeneme", "win"));
     }
 
     /// <summary>Velopack would compare SHA-1 instead, or nothing that fits.</summary>
@@ -136,8 +179,37 @@ public sealed class SignedUpdateSourceTests : IDisposable
             return true;
         };
 
+        await AssertGivenUpAsync(() => DownloadAsync(package));
+    }
+
+    /// <summary>Every further check would join this one, so the program would hear of no other version.</summary>
+    [Fact]
+    public async Task A_package_that_comes_a_byte_now_and_then_is_given_up()
+    {
+        _trial.Offer(UpdateTrial.Newer);
+        var package = Assert.Single((await ReadAsync()).Assets);
+        _trial.Server.Before = (_, answer) => DripAsync(answer, package.Size);
+
+        await AssertGivenUpAsync(() => DownloadAsync(package));
+    }
+
+    /// <summary>Never silent for long, and never done either: for twenty seconds.</summary>
+    private static async Task<bool> DripAsync(NetworkStream answer, long length)
+    {
+        await FeedServer.WriteHeadAsync(answer, "200 OK", $"Content-Length: {length}");
+        for (var sent = 0; sent < 200; sent++)
+        {
+            await answer.WriteAsync(new byte[1]);
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+        }
+
+        return true;
+    }
+
+    private static async Task AssertGivenUpAsync(Func<Task> work)
+    {
         var watch = Stopwatch.StartNew();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => DownloadAsync(package));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(work);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"It took {watch.Elapsed}.");
     }
 

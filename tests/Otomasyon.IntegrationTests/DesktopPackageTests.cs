@@ -66,6 +66,42 @@ public sealed class DesktopPackageTests(DesktopPackageTests.ReleaseFactory facto
         Assert.Empty(await head.Content.ReadAsByteArrayAsync(Ct));
     }
 
+    /// <summary>
+    /// The setup has one name in every release, and after a way back of the server it is the older one: a browser that still has the newer one, whole or
+    /// in part, gets the other file and not a word that its own is good.
+    /// </summary>
+    [Fact]
+    public async Task A_setup_that_was_replaced_by_an_older_one_is_sent_anew()
+    {
+        using var client = factory.CreateClient();
+        using var before = await client.GetAsync(Setup, Ct);
+        factory.Age(Setup);
+
+        using var again = new HttpRequestMessage(HttpMethod.Get, Setup);
+        again.Headers.IfNoneMatch.Add(before.Headers.ETag!);
+        again.Headers.IfModifiedSince = before.Content.Headers.LastModified;
+        using var whole = await client.SendAsync(again, Ct);
+        using var goOn = new HttpRequestMessage(HttpMethod.Get, Setup);
+        goOn.Headers.Range = new RangeHeaderValue(5, null);
+        goOn.Headers.IfRange = new RangeConditionHeaderValue(before.Headers.ETag!);
+        using var rest = await client.SendAsync(goOn, Ct);
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (whole.StatusCode, rest.StatusCode));
+    }
+
+    [Fact]
+    public async Task A_setup_that_is_still_the_same_is_not_sent_twice()
+    {
+        using var client = factory.CreateClient();
+        using var before = await client.GetAsync(Setup, Ct);
+        using var again = new HttpRequestMessage(HttpMethod.Get, Setup);
+        again.Headers.IfNoneMatch.Add(before.Headers.ETag!);
+
+        using var answer = await client.SendAsync(again, Ct);
+
+        Assert.Equal(HttpStatusCode.NotModified, answer.StatusCode);
+    }
+
     /// <summary>A package of another version, files that lie beside the package, files of the release, and no list of what is there.</summary>
     [Theory]
     [InlineData("/masaustu/OtomasyonMasaustu-2027.102.1-full.nupkg")]
@@ -117,6 +153,13 @@ public sealed class DesktopPackageTests(DesktopPackageTests.ReleaseFactory facto
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.WriteAllText(path, Content(file));
             }
+        }
+
+        /// <summary>The file is now one of an hour earlier, with other bytes as far as anybody can tell from outside.</summary>
+        public void Age(string path)
+        {
+            var file = new FileInfo(Path.Combine(_release, $".{path}"));
+            file.LastWriteTimeUtc = file.LastWriteTimeUtc.AddHours(-1);
         }
 
         public static string Content(string path) => $"this is {Path.GetFileName(path)}";

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Net.Http.Headers;
 
 namespace Otomasyon.Api.Site;
 
@@ -38,13 +39,15 @@ internal static class DesktopPackage
 
     private static IResult Send(IWebHostEnvironment site, HttpResponse answer, string name, string cacheControl)
     {
-        if (Find(site, name) is not { PhysicalPath: { } path })
+        if (Find(site, name) is not { PhysicalPath: { } path } file)
         {
             return NotHere();
         }
 
         answer.Headers.CacheControl = cacheControl;
-        return Results.File(path, enableRangeProcessing: true);
+        // The date alone would not do: after a way back the setup is an older file, and to a browser with the newer one that is no change.
+        var release = new EntityTagHeaderValue($"\"{file.LastModified.UtcTicks:x}-{file.Length:x}\"");
+        return Results.File(path, entityTag: release, enableRangeProcessing: true);
     }
 
     /// <summary>Among the files that are there, so that no path is made of what somebody wrote into the address.</summary>

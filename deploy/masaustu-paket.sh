@@ -38,7 +38,7 @@ make_key() {
   if [[ -e "$PUBLIC_KEY" ]]; then
     [[ ! -e "$PRIVATE_KEY" ]] \
       || die "Anahtar zaten var: $(cygpath -w "$PRIVATE_KEY"). Yenisi yapılmaz; kurulu programlar yalnız bu anahtarın imzaladığını alır."
-    die "Depoda bir anahtarın açık yarısı var, özel yarısı ise bu bilgisayarda yok. Yedeğini (USB bellek) şuraya koyun: $(cygpath -w "$PRIVATE_KEY")
+    die "Projede (GitHub) imza anahtarının açık yarısı var, özel yarısı ise bu bilgisayarda yok. Yedeğini (USB bellek) şuraya koyun: $(cygpath -w "$PRIVATE_KEY")
 Yedek de yoksa $PUBLIC_IN_REPOSITORY dosyasını silip bu komutu yeniden çalıştırın; o zaman program her bilgisayara bir kez elle yeniden kurulur."
   fi
   if [[ -e "$PRIVATE_KEY" ]]; then # made in another checkout, or by a run that was cut off here
@@ -82,7 +82,7 @@ done
 
 ((${#ARGUMENTS[@]} == 2)) || die "Kullanım: deploy/masaustu-paket.sh [--adres https://...] <yyyyMMdd-HHmmss> <yeni klasör>"
 STAMP="${ARGUMENTS[0]}"
-TARGET="${ARGUMENTS[1]}"
+TARGET="$(cygpath -au "${ARGUMENTS[1]}")" # named from where the caller stands, and this script leaves that place
 [[ "$STAMP" =~ ^[0-9]{8}-[0-9]{6}$ ]] || die "Geçersiz sürüm: $STAMP"
 [[ ! -e "$TARGET" ]] || die "Klasör zaten var: $TARGET"
 
@@ -138,3 +138,8 @@ mkdir -p "$TARGET"
 mv "$WORK_DIR/paket/releases.win.json" "$WORK_DIR/paket/releases.win.json.sig" "$WORK_DIR/paket/$PACKAGE-$VERSION-full.nupkg" "$TARGET/"
 mv "$WORK_DIR/paket/$PACKAGE-win-Setup.exe" "$TARGET/Otomasyon-Kurulum.exe"
 say "Masaüstü paketi hazır: sürüm $VERSION, $(du -sm "$TARGET" | cut -f 1) MB."
+# The signed feed does not name the setup, so this is how somebody tells ours from one that was exchanged on the server.
+say "Kurulum dosyasının SHA-256 özeti: $(sha256sum < "$TARGET/Otomasyon-Kurulum.exe" | cut -d ' ' -f 1)"
+if [[ -n "${MASAUSTU_KIMLIK:-}${MASAUSTU_ACIK_ANAHTAR:-}" ]]; then
+  say "DENEME PAKETİ, yayınlamayın: kimliği $PACKAGE, anahtarı $PUBLIC_KEY."
+fi

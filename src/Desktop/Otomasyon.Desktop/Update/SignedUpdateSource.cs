@@ -26,7 +26,7 @@ internal sealed partial class SignedUpdateSource : IUpdateSource, IDisposable
 
     /// <param name="server">The address of the server, as the person entered it or the package brought it.</param>
     /// <param name="key">The key that has to have signed the feed.</param>
-    /// <param name="patience">How long the server may stay silent: before an answer, and between two pieces of a package.</param>
+    /// <param name="patience">How long the server may stay silent: before an answer, and for each half megabyte of a package.</param>
     public SignedUpdateSource(Uri server, FeedKey key, TimeSpan patience)
     {
         _folder = new Uri(server, "/masaustu/");
@@ -53,6 +53,12 @@ internal sealed partial class SignedUpdateSource : IUpdateSource, IDisposable
         var feed = Parse(signed);
         foreach (var package in feed.Assets)
         {
+            // Velopack does not compare this. Our key signs trial packages too, and one of those may get published by mistake.
+            if (!string.Equals(package.PackageId, appId, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new UpdateStoppedException(UpdateState.ForeignProgram);
+            }
+
             // A plain name only, because it is also the name of the file on this computer.
             if (!PackageName().IsMatch(package.FileName ?? ""))
             {
@@ -86,7 +92,9 @@ internal sealed partial class SignedUpdateSource : IUpdateSource, IDisposable
         });
 
         using var silence = CancellationTokenSource.CreateLinkedTokenSource(cancelToken);
-        var buffer = new byte[128 * 1024];
+        // Each time is for a whole buffer, or a server that sends a byte now and then would hold the download without end. This gives up on less than
+        // 17 KB a second.
+        var buffer = new byte[512 * 1024];
         long received = 0;
         while (true)
         {
@@ -130,7 +138,7 @@ internal sealed partial class SignedUpdateSource : IUpdateSource, IDisposable
     {
         try
         {
-            return await package.ReadAsync(buffer, cancelToken);
+            return await package.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancelToken);
         }
         catch (IOException exception)
         {

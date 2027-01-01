@@ -20,6 +20,7 @@ internal static class UpdateTexts
         UpdateState.Unreadable => "Güncelleme reddedildi: bilgileri okunamıyor.",
         UpdateState.NoChecksum => "Güncelleme reddedildi: paketinin SHA-256 özeti yok.",
         UpdateState.ForeignAddress => "Güncelleme reddedildi: başka bir adrese yönlendiriyor.",
+        UpdateState.ForeignProgram => "Güncelleme reddedildi: paket başka bir programın.",
         UpdateState.DamagedPackage => "Güncelleme reddedildi: inen paket bozuk ya da değiştirilmiş.",
         _ => throw new ArgumentOutOfRangeException(nameof(status)),
     };

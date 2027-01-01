@@ -1221,7 +1221,20 @@ desktop_package() {
   expect_call "-p:ServerAddress=https://stok.example.com.tr"
   expect_call "--packVersion 2027.101.903"
   expect_call "--shortcuts Desktop,StartMenuRoot"
+  expect_output "Kurulum dosyasının SHA-256 özeti: $(sha256sum < "$FAKE/package/Otomasyon-Kurulum.exe" | cut -d ' ' -f 1)"
+  expect_no_output "DENEME PAKETİ"
   expect_equal "$(grep -cE '^(our notices|notices of microsoft\.)' "$FAKE/packed-notices")" 4
+}
+
+desktop_package_relative_folder() { # named from where the caller stands
+  new_repository
+  add_desktop_key
+  mkdir "$FAKE/elsewhere"
+  cd "$FAKE/elsewhere" || return
+  run "$REPO/deploy/masaustu-paket.sh" 20270101-090305 package
+  expect_code 0
+  expect_file "$FAKE/elsewhere/package/releases.win.json"
+  expect_no_file "$REPO/package"
 }
 
 desktop_package_address() {
@@ -1300,6 +1313,36 @@ publish_desktop_fails() {
   expect_failure
   expect_output "--web-only"
   expect_no_call "scp"
+  expect_no_call "ssh"
+}
+
+publish_desktop_after_trial() { # the key and the id of a trial are still set in the shell
+  new_repository
+  add_desktop_key
+  openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$FAKE/trial.pem" 2> /dev/null
+  openssl pkey -in "$FAKE/trial.pem" -pubout -out "$FAKE/trial.pub.pem"
+  export MASAUSTU_OZEL_ANAHTAR="$FAKE/trial.pem" MASAUSTU_ACIK_ANAHTAR="$FAKE/trial.pub.pem" MASAUSTU_KIMLIK=OtomasyonDeneme
+  run "$REPO/deploy/publish.sh" owner@server.example
+  expect_code 0
+  expect_no_output "DENEME PAKETİ"
+  expect_no_call "trial.pub.pem"
+  expect_no_call "OtomasyonDeneme"
+  mkdir "$FAKE/release"
+  tar -xzf "$FAKE/uploaded.tar.gz" -C "$FAKE/release"
+  openssl dgst -sha256 -verify "$PUBLIC_KEY" -signature "$FAKE/release/masaustu/releases.win.json.sig" \
+    "$FAKE/release/masaustu/releases.win.json" > /dev/null || problem "not signed with the key of the repository"
+  # Of itself the script still serves trials, and says whose package it made.
+  run "$REPO/deploy/masaustu-paket.sh" 20270101-090305 "$FAKE/package"
+  expect_code 0
+  expect_output "DENEME PAKETİ, yayınlamayın: kimliği OtomasyonDeneme, anahtarı"
+}
+
+publish_connection_breaks() {
+  new_repository
+  touch "$FAKE/cut-send"
+  run "$REPO/deploy/publish.sh" owner@server.example
+  expect_code 1
+  expect_output "HATA: Dosya sunucuya gönderilemedi"
   expect_no_call "ssh"
 }
 
@@ -1414,11 +1457,14 @@ check "admin: settings and user" admin_command
 check "every script asks for root" not_root
 check "desktop: key is made once" desktop_key
 check "desktop: package" desktop_package
+check "desktop: package, folder named from elsewhere" desktop_package_relative_folder
 check "desktop: package, address of the server" desktop_package_address
 check "desktop: package, no key or a wrong one" desktop_package_wrong_key
 check "publish: clean tree" publish_clean
 check "publish: package of the desktop app" publish_desktop
 check "publish: package of the desktop app fails" publish_desktop_fails
+check "publish: a trial's key and id in the shell" publish_desktop_after_trial
+check "publish: connection breaks while sending" publish_connection_breaks
 check "publish: dirty tree" publish_dirty
 check "publish: unpushed commit" publish_unpushed
 check "publish: failure is reported" publish_reports_failure
