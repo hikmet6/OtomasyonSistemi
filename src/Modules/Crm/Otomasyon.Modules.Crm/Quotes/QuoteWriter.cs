@@ -25,7 +25,8 @@ internal sealed class QuoteWriter(
     public const string StaleMessage = "Teklif siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
     public const string KeyReusedMessage = "Bu işlem anahtarı başka bir işlem için kullanıldı.";
     public const string SentMessage = "Gönderilen teklif değiştirilemez; revize edin.";
-    public const string ClosedMessage = "Kapatılmış teklif değiştirilemez; önce yeniden açın.";
+    /// <summary>Closing and reopening leave the version of the draft as it is, so the refused form can still be saved.</summary>
+    public const string ClosedMessage = "Teklif kapatılmış; yazdıklarınız duruyor. Başka bir sekmede teklifi yeniden açıp burada Kaydet'e basın.";
 
     /// <summary>A new quote with its first revision (201); the same form with the same key answers the one it made (200).</summary>
     public async Task<QuoteOutcome> CreateAsync(SaveQuoteRequest request, CancellationToken cancellationToken)

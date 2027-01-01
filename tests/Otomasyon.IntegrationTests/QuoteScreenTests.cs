@@ -27,6 +27,7 @@ namespace Otomasyon.IntegrationTests;
 public sealed class QuoteScreenTests
 {
     private const string Stale = "Teklif siz düzenlerken başka biri tarafından değiştirildi; yeniden açın.";
+    private const string Changed = "Teklif bu arada değişti; son haline bakıp yeniden deneyin.";
     private static readonly Guid Id = Guid.NewGuid();
     private static readonly Guid Party = Guid.NewGuid();
     private static readonly Guid Piece = Guid.NewGuid();
@@ -540,6 +541,86 @@ public sealed class QuoteScreenTests
         // Somebody saves the draft: the mark was about the lines before.
         place.Stored = place.Stored with { Current = place.Stored.Current with { RowVersion = Newer } };
         await place.SignalAsync(html => !html.Contains("quote-wrong", StringComparison.Ordinal));
+        Assert.DoesNotContain("Göndermek için net fiyat gerekli.", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Somebody moved the lines before the quote was read again: the second line is another one by now.</summary>
+    [Fact]
+    public async Task A_refusal_about_lines_that_changed_since_marks_none()
+    {
+        await using var place = new Place(Everything);
+        place.Answers.Enqueue(Refused("lines[1].netPrice", "Göndermek için net fiyat gerekli."));
+        await place.ShowAsync();
+        place.Stored = place.Stored with { Current = place.Stored.Current with { RowVersion = Newer } };
+        await place.AnswerAsync("Gönderildi olarak işaretle", "Gönderildi olarak işaretle");
+
+        var html = await place.HtmlAsync();
+        Assert.Contains(Changed, html, StringComparison.Ordinal);
+        Assert.All(["quote-wrong", "Satır 2:"], text => Assert.DoesNotContain(text, html, StringComparison.Ordinal));
+    }
+
+    /// <summary>The refusal is said in words for somebody who looks at the quote, which is read again, and the next press goes with its version.</summary>
+    [Theory]
+    [InlineData("Gönderildi olarak işaretle", "Gönderildi olarak işaretle")]
+    [InlineData("Revize et", "Taslağı aç")]
+    [InlineData("Taslağı sil", "Taslağı sil")]
+    [InlineData("Yeniden aç", "Yeniden aç")]
+    public async Task An_action_on_an_old_page_is_refused_and_goes_again_with_the_newest_version(string button, string yes)
+    {
+        await using var place = new Place(Everything) { Acted = button switch { "Revize et" => Revised(), _ => Sent() } };
+        place.Stored = button switch
+        {
+            "Gönderildi olarak işaretle" => Quote(), "Revize et" => Sent(), "Taslağı sil" => Revised(), _ => Sent() with { CloseKind = QuoteCloseKind.Closed, Status = QuoteStatus.Closed },
+        };
+        place.Answers.Enqueue(ApiResult<QuoteDetail>.Failed([Changed]));
+        await place.ShowAsync();
+        place.Stored = place.Stored with { RowVersion = Newer, Current = place.Stored.Current with { Subject = "Yeni konu", RowVersion = Newer } };
+        await place.AnswerAsync(button, yes);
+        var html = await place.HtmlAsync();
+        Assert.All([Changed, "Yeni konu"], text => Assert.Contains(text, html, StringComparison.Ordinal));
+        Assert.Empty(place.Toasts);
+
+        await place.AnswerAsync(button, yes);
+        Assert.Equal(Newer, ((QuoteActionRequest)place.Actions[1].Request).RowVersion);
+        Assert.Single(place.Toasts);
+        Assert.DoesNotContain(Changed, await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>What somebody saves while the question is open was not on the screen when the button was pressed.</summary>
+    [Fact]
+    public async Task The_question_goes_with_the_version_seen_before_it()
+    {
+        await using var place = new Place(Everything);
+        place.Answers.Enqueue(ApiResult<QuoteDetail>.Failed([Changed]));
+        await place.ShowAsync();
+        var pressed = place.Screen.ClickAsync("Gönderildi olarak işaretle");
+        await place.WindowAsync();
+        place.Stored = place.Stored with { RowVersion = Newer, Current = place.Stored.Current with { Subject = "Yeni konu", RowVersion = Newer } };
+        await place.SignalAsync(html => html.Contains("Yeni konu", StringComparison.Ordinal));
+        await place.PressInWindowAsync("Gönderildi olarak işaretle");
+        await pressed;
+        Assert.Equal(Opened, ((QuoteActionRequest)Assert.Single(place.Actions).Request).RowVersion);
+        Assert.Contains(Changed, await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Two presses before the first drawing: one question or window, and one request.</summary>
+    [Theory]
+    [InlineData("Gönderildi olarak işaretle", "Gönderildi olarak işaretle")]
+    [InlineData("Kapat", "Teklifi kapat")]
+    public async Task A_button_pressed_twice_acts_once(string button, string yes)
+    {
+        var closed = Sent() with { CloseKind = QuoteCloseKind.Lost, Status = QuoteStatus.Lost };
+        await using var place = new Place(Everything) { Acted = button == "Kapat" ? closed : Sent() };
+        await place.ShowAsync();
+        var first = place.Screen.Button(button).OnClick;
+        var pressed = new[] { place.Screen.RunAsync(() => first.InvokeAsync(new())), place.Screen.RunAsync(() => first.InvokeAsync(new())) };
+        await place.WindowAsync();
+        Assert.Single(place.Screen.Parts<MudDialogContainer>());
+        var answer = place.Screen.Button(yes, first: false).OnClick;
+        var answered = new[] { place.Screen.RunAsync(() => answer.InvokeAsync(new())), place.Screen.RunAsync(() => answer.InvokeAsync(new())) };
+        await Task.WhenAll([.. pressed, .. answered]);
+        Assert.Single(place.Actions);
+        Assert.Single(place.Toasts);
     }
 
     /// <summary>With 200 lines every box would be slow if all rows were drawn again; the totals still follow, and so does the next edit there.</summary>
@@ -554,10 +635,16 @@ public sealed class QuoteScreenTests
         await place.Screen.RunAsync(() => place.Screen.Parts<MudNumericField<decimal?>>().First(b => b.Label == "Miktar").ValueChanged.InvokeAsync(7m));
         Assert.Equal(7m, first.Line.Quantity);
         Assert.DoesNotContain("Kimse söylemedi", await place.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Contains("420,00 USD", await place.HtmlAsync(), StringComparison.Ordinal); // 7 × 60: the alternative follows the quantity of its line
         Assert.True(place.Screen.Parts<UnsavedLock>().Single().Unsaved);
 
         await place.Screen.RunAsync(() => place.Screen.Parts<MudNumericField<decimal?>>().Last(b => b.Label == "Miktar").ValueChanged.InvokeAsync(9m));
         Assert.Contains("Kimse söylemedi", await place.HtmlAsync(), StringComparison.Ordinal);
+
+        // A refusal after an edit of the last line reaches the first one.
+        place.Answers.Enqueue(Refused("lines[0].quantity", "Miktar olmaz."));
+        await place.Screen.ClickAsync("Kaydet");
+        Assert.Contains("Miktar olmaz.", await place.HtmlAsync(), StringComparison.Ordinal);
     }
 
     /// <summary>The server names one line; the editor marks every one and takes the user to the first.</summary>
@@ -621,6 +708,30 @@ public sealed class QuoteScreenTests
         await place.AnswerAsync("Gönderildi olarak işaretle", "Gönderildi olarak işaretle");
         Assert.Equal(arrived ? 1 : 0, place.Toasts.Count);
         Assert.Equal(!arrived, (await place.HtmlAsync()).Contains("Sunucuya ulaşılamadı.", StringComparison.Ordinal));
+        if (!arrived)
+        {
+            // It did arrive, only later: the quote shows itself as sent, and nothing above it says otherwise.
+            place.Stored = Sent() with { RowVersion = Newer };
+            await place.SignalAsync(html => html.Contains("Gönderildi olarak işaretlendi", StringComparison.Ordinal));
+            Assert.DoesNotContain("Sunucuya ulaşılamadı.", await place.HtmlAsync(), StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>The deletion never arrived, and somebody sent the draft: there is none any more, but it was not deleted.</summary>
+    [Fact]
+    public async Task A_draft_that_was_sent_meanwhile_is_not_called_deleted()
+    {
+        await using var place = new Place(Everything);
+        place.Answers.Enqueue(Lost());
+        place.Stored = Revised();
+        await place.ShowAsync();
+        place.Stored = Revised() is var revised ? revised with
+        {
+            DraftRevisionNo = null, RowVersion = Newer, Current = revised.Current with { SentAt = Now }, Revisions = [.. revised.Revisions.Select(r => r with { SentAt = Now })],
+        } : null!;
+        await place.AnswerAsync("Taslağı sil", "Taslağı sil");
+        Assert.Empty(place.Toasts);
+        Assert.Contains("Sunucuya ulaşılamadı.", await place.HtmlAsync(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -649,7 +760,7 @@ public sealed class QuoteScreenTests
     {
         var closed = Sent() with { CloseKind = QuoteCloseKind.Lost, LossReason = QuoteLossReason.Price, Status = QuoteStatus.Lost };
         await using var place = new Place(Everything) { Acted = closed };
-        place.Answers.Enqueue(ApiResult<QuoteDetail>.Failed([Stale]));
+        place.Answers.Enqueue(ApiResult<QuoteDetail>.Failed([Changed]));
         place.Stored = Sent();
         await place.ShowAsync();
         var closing = place.Screen.ClickAsync("Kapat");
@@ -662,7 +773,7 @@ public sealed class QuoteScreenTests
         await place.Screen.ClickAsync("Teklifi kapat");
         var window = await place.WindowsAsync();
         Assert.Contains("yazdıklarınız duruyor", window, StringComparison.Ordinal);
-        Assert.DoesNotContain("yeniden açın", window, StringComparison.Ordinal); // the window has read it again itself
+        Assert.DoesNotContain("yeniden deneyin", window, StringComparison.Ordinal); // the window has read it again itself
         await place.Screen.ClickAsync("Teklifi kapat");
         await closing;
 
@@ -671,6 +782,100 @@ public sealed class QuoteScreenTests
         Assert.All(sent, s => Assert.Equal((QuoteCloseKind.Lost, QuoteLossReason.Price, "Rakip ucuz"), (s.Kind, s.LossReason!.Value, s.Note)));
         Assert.Equal(["TKL-000001 kapatıldı (Kaybedildi)."], place.Toasts);
         Assert.Single(place.Screen.Buttons("Yeniden aç"));
+    }
+
+    /// <summary>A refusal that is not about the version is said alone: pressed again as it is, it would come again.</summary>
+    [Fact]
+    public async Task Only_an_old_version_is_offered_to_be_closed_all_the_same()
+    {
+        await using var place = new Place(Everything);
+        place.Answers.Enqueue(Refused("note", "Not uzun."));
+        place.Stored = Sent();
+        await place.ShowAsync();
+        var closing = place.Screen.ClickAsync("Kapat");
+        await place.WindowAsync();
+        place.Stored = place.Stored with { RowVersion = Newer };
+        await place.Screen.ClickAsync("Teklifi kapat");
+        var window = await place.WindowsAsync();
+        Assert.Contains("Not uzun.", window, StringComparison.Ordinal);
+        Assert.DoesNotContain("Yine de kapatmak", window, StringComparison.Ordinal);
+        await place.Screen.ClickAsync("Vazgeç");
+        await closing;
+    }
+
+    /// <summary>The close arrived and its answer did not; with the note corrected the window says with which note the quote was closed, and by whom.</summary>
+    [Fact]
+    public async Task A_quote_closed_already_is_said_with_its_note_and_not_closed_again()
+    {
+        await using var place = new Place(Everything);
+        place.Answers.Enqueue(Lost());
+        place.Answers.Enqueue(ApiResult<QuoteDetail>.Failed(["Kapatılmış teklifte işlem yapılamaz; önce yeniden açın."]));
+        place.Stored = Sent();
+        await place.ShowAsync();
+        var closing = place.Screen.ClickAsync("Kapat");
+        await place.WindowAsync();
+        await place.Screen.TypeAsync("Not (", "Rakip ucz");
+        await place.Screen.ClickAsync("Teklifi kapat");
+        Assert.Contains("Sunucuya ulaşılamadı.", await place.WindowsAsync(), StringComparison.Ordinal);
+        place.Stored = place.Stored with { RowVersion = Newer, CloseKind = QuoteCloseKind.Lost, Status = QuoteStatus.Lost, ClosedAt = Now, ClosedByName = "Ayşe Kaya", CloseNote = "Rakip ucz" };
+        await place.Screen.TypeAsync("Not (", "Rakip ucuz");
+        await place.Screen.ClickAsync("Teklifi kapat");
+
+        var window = await place.WindowsAsync();
+        Assert.All(["Teklif zaten kapatılmış", "Kaybedildi", "Ayşe Kaya", "“Rakip ucz”"], text => Assert.Contains(text, window, StringComparison.Ordinal));
+        Assert.DoesNotContain("önce yeniden açın", window, StringComparison.Ordinal);
+        Assert.True(place.Screen.Button("Teklifi kapat").Disabled);
+        await place.Screen.ClickAsync("Vazgeç");
+        await closing;
+        Assert.Single(place.Screen.Buttons("Yeniden aç"));
+    }
+
+    /// <summary>
+    /// The quote is closed, and a live change was read before or during that. The page reads it once more and that read fails or takes its
+    /// time: the close is no less done, and the old buttons cannot be pressed meanwhile.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_close_is_shown_whatever_was_read_beside_it(bool during)
+    {
+        await using var place = new Place(Everything) { Acted = Sent() with { RowVersion = [9, 9], CloseKind = QuoteCloseKind.Lost, Status = QuoteStatus.Lost } };
+        place.Stored = Sent();
+        await place.ShowAsync();
+        var closing = place.Screen.ClickAsync("Kapat");
+        await place.WindowAsync();
+        var (answer, sending) = (place.Hold(nameof(ICrmClient.CloseQuoteAsync)), Task.CompletedTask);
+        if (during)
+        {
+            sending = place.Screen.ClickAsync("Teklifi kapat");
+        }
+
+        place.Seen = Sent() is var sent ? sent with { Current = sent.Current with { Subject = "Yeni konu" } } : null;
+        await place.SignalAsync(html => html.Contains("Yeni konu", StringComparison.Ordinal));
+        place.Unreadable = true;
+        var reading = place.Hold(nameof(ICrmClient.GetQuoteAsync));
+        if (!during)
+        {
+            sending = place.Screen.ClickAsync("Teklifi kapat");
+        }
+
+        answer.SetResult();
+        await sending;
+        if (during)
+        {
+            for (var i = 0; i < 200 && place.Screen.Parts<MudDialogContainer>().Count > 0; i++)
+            {
+                await Task.Delay(20, TestContext.Current.CancellationToken);
+            }
+
+            Assert.All(place.Screen.Buttons("Kapat"), b => Assert.True(b.Disabled));
+        }
+
+        reading.SetResult();
+        await closing;
+        Assert.Equal(["TKL-000001 kapatıldı (Kaybedildi)."], place.Toasts);
+        Assert.Single(place.Screen.Buttons("Yeniden aç"));
+        Assert.DoesNotContain("başka biri", await place.HtmlAsync(), StringComparison.Ordinal);
     }
 
     /// <summary>After a lost answer the same version goes again, so that the server knows the request.</summary>
@@ -713,6 +918,36 @@ public sealed class QuoteScreenTests
         await place.SignalAsync(html => !html.Contains("Eski revizyon", StringComparison.Ordinal));
         Assert.Empty(place.Screen.Parts<FacetChips<int>>());
         Assert.DoesNotContain("İlk hali", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The slower answer of the revision chosen first changes nothing, and one that cannot be read leaves the last one on the screen.</summary>
+    [Fact]
+    public async Task Of_two_old_revisions_the_one_chosen_last_is_shown()
+    {
+        await using var place = new Place(Everything);
+        place.Stored = Revised() is var revised ? revised with
+        {
+            DraftRevisionNo = 3, Current = revised.Current with { No = 3, Subject = "Son hali" }, Revisions = [.. revised.Revisions, new(3, new(2027, 1, 1), new(2027, 1, 31), null, null)],
+        } : null!;
+        place.Old = Sent().Current with { Subject = "İlk hali" };
+        await place.ShowAsync();
+        var slow = place.Hold(nameof(ICrmClient.GetQuoteRevisionAsync));
+        var first = ChooseAsync(1);
+        place.Old = Sent().Current with { No = 2, Subject = "İkinci hali" };
+        await ChooseAsync(2);
+        slow.SetResult();
+        await first;
+        var html = await place.HtmlAsync();
+        Assert.Contains("İkinci hali", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("İlk hali", html, StringComparison.Ordinal);
+
+        place.Old = null;
+        await ChooseAsync(1);
+        html = await place.HtmlAsync();
+        Assert.All(["R1 okunamadı: Sunucuya ulaşılamadı.", "Son hali"], text => Assert.Contains(text, html, StringComparison.Ordinal));
+        Assert.Equal(3, place.Screen.Parts<FacetChips<int>>().Single().Selected);
+
+        Task ChooseAsync(int no) => place.Screen.RunAsync(() => place.Screen.Parts<FacetChips<int>>().Single().SelectedChanged.InvokeAsync(no));
     }
 
     [Fact]
@@ -839,6 +1074,12 @@ public sealed class QuoteScreenTests
 
         public QuoteDetail Stored { get; set; } = Quote();
 
+        /// <summary>The quote cannot be read.</summary>
+        public bool Unreadable { get; set; }
+
+        /// <summary>What a read answers when it is not the stored quote: it began before the write beside it.</summary>
+        public QuoteDetail? Seen { get; set; }
+
         /// <summary>The card "Yeni aday" comes back with.</summary>
         public PartySummary? NewParty { get; init; }
 
@@ -866,9 +1107,9 @@ public sealed class QuoteScreenTests
             switch (name)
             {
                 case nameof(ICrmClient.GetQuoteAsync):
-                    return ApiResult<QuoteDetail>.Success(Stored);
+                    return Unreadable ? Lost() : ApiResult<QuoteDetail>.Success(Seen ?? Stored);
                 case nameof(ICrmClient.GetQuoteRevisionAsync):
-                    return ApiResult<QuoteRevisionInfo>.Success(Old!);
+                    return Old is { } old ? ApiResult<QuoteRevisionInfo>.Success(old) : ApiResult<QuoteRevisionInfo>.Failed(["Sunucuya ulaşılamadı."]);
                 case nameof(ICrmClient.SendQuoteAsync) or nameof(ICrmClient.ReviseQuoteAsync) or nameof(ICrmClient.DiscardQuoteDraftAsync)
                     or nameof(ICrmClient.CloseQuoteAsync) or nameof(ICrmClient.ReopenQuoteAsync):
                     Actions.Add((name, args[1]!));

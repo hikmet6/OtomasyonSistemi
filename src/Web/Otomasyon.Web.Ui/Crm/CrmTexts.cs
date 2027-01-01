@@ -110,11 +110,9 @@ public static class CrmTexts
         _ => $"R{happened.RevisionNo}: {EventOf(happened.Kind)}",
     };
 
-    /// <summary>
-    /// A refusal as a window says it that has read the quote again by itself: the server's "…değiştirildi; yeniden açın." would send the user
-    /// away from what the window kept.
-    /// </summary>
-    public static string WithoutReopening(string refusal) => refusal.Replace("; yeniden açın.", ".", StringComparison.Ordinal);
+    /// <summary>How, when and by whom a quote was closed: "Kaybedildi · neden: Fiyat · 01.01.2027 11:30 · Ayşe Kaya".</summary>
+    public static string ClosedAs(QuoteDetail quote) => quote.CloseKind is not { } kind ? string.Empty
+        : $"{ClosingOf(kind, quote.LossReason)}{(quote.ClosedAt is { } at ? $" · {OperationTexts.Time(at)}" : null)}{(quote.ClosedByName is { } who ? $" · {who}" : null)}";
 
     public static string OrderStateOf(QuoteOrderState state) => state switch
     {

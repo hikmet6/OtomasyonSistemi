@@ -159,7 +159,7 @@ public sealed class QuoteActionTests(OtomasyonApiFactory factory) : IClassFixtur
         await RefusedAsync(await admin.DiscardAsync(lost), QuoteActions.ClosedMessage);
         await RefusedAsync(await admin.CloseAsync(lost, new(QuoteCloseKind.Closed)), QuoteActions.ClosedMessage);
         using var saved = await admin.SaveDraftAsync(lost, form);
-        await RefusedAsync(saved, QuoteWriter.ClosedMessage);
+        await RefusedAsync(saved, "Teklif kapatılmış; yazdıklarınız duruyor. Başka bir sekmede teklifi yeniden açıp burada Kaydet'e basın.");
 
         var reopened = await admin.DoneAsync(lost, Reopen, lost.RowVersion);
         Assert.Equal((QuoteStatus.Sent, 2, null, null), (reopened.Status, reopened.DraftRevisionNo, reopened.CloseKind, reopened.LossReason));
@@ -168,7 +168,8 @@ public sealed class QuoteActionTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal([QuoteEventKind.Closed, QuoteEventKind.Reopened], reopened.Events.TakeLast(2).Select(e => e.Kind));
         var closing = reopened.Events[^2];
         Assert.Equal((QuoteCloseKind.Lost, QuoteLossReason.DeliveryTime, "Geç kaldık", 2), (closing.CloseKind, closing.LossReason, closing.Note, closing.RevisionNo));
-        var both = await admin.SentAsync(reopened);
+        // As the refusal says: the form that was refused is saved now, with the version it had.
+        var both = await admin.SentAsync(await admin.SavedDraftAsync(lost, form));
         Assert.Equal(3, (await admin.DoneAsync(both, Revise, both.RowVersion)).Current.No);
     }
 
@@ -467,6 +468,9 @@ public sealed class QuoteActionTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal(party.Title, saved.PartyTitle);
     }
 
+    /// <summary>Said to somebody who looks at the quote, not to one who edits it.</summary>
+    internal const string Changed = "Teklif bu arada değişti; son haline bakıp yeniden deneyin.";
+
     private static (QuoteEventKind Kind, int? RevisionNo, string? ByName) Said(QuoteEventInfo entry) => (entry.Kind, entry.RevisionNo, entry.ByName);
 
     private static async Task<(QuoteDetail Quote, SaveQuoteRequest Form)> DraftAsync(HttpClient admin)
@@ -481,7 +485,7 @@ public sealed class QuoteActionTests(OtomasyonApiFactory factory) : IClassFixtur
         Assert.Equal(message, (await StockOperationTestData.ProblemAsync(response)).GetProperty("detail").GetString());
     }
 
-    private static Task StaleAsync(HttpResponseMessage response) => StaleEditTests.AssertStaleAsync(response, "Teklif");
+    private static Task StaleAsync(HttpResponseMessage response) => RefusedAsync(response, Changed);
 
     private async Task<HttpClient> SignedInAsync(HttpClient admin, params string[] permissions) =>
         (await factory.SignedInWithAsync(admin, "teklif." + Guid.NewGuid().ToString("N")[..8], permissions)).Client;

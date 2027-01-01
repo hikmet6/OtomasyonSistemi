@@ -99,10 +99,10 @@
                 </div>
             </MudAlert>
         }
-        @if (quote.CloseKind is { } kind)
+        @if (quote.CloseKind is not null)
         {
             <MudAlert Severity="Severity.Normal" Class="mb-2">
-                <div>@CrmTexts.ClosingOf(kind, quote.LossReason)@(quote.ClosedAt is { } at ? $" · {OperationTexts.Time(at)}" : null)@(quote.ClosedByName is { } closer ? $" · {closer}" : null)</div>
+                <div>@CrmTexts.ClosedAs(quote)</div>
                 @if (quote.CloseNote is { } why)
                 {
                     <div class="crm-text crm-lines">@why</div>
@@ -161,7 +161,7 @@
         }
         else
         {
-            <QuoteLinesTable Lines="revision.Lines" ShowOpen="!closed" Wrong="@(said is { } about && SameVersion(about.Version, revision.RowVersion) ? about.Line : null)" WrongText="@said?.Reason" />
+            <QuoteLinesTable Lines="revision.Lines" ShowOpen="!closed" Wrong="@(old is null ? said?.Line : null)" WrongText="@said?.Reason" />
             <QuoteTotals Totals="QuoteMath.TotalsOf(revision.Lines)" InfoRateUsd="revision.InfoRateUsd" InfoRateEur="revision.InfoRateEur"
                          Uncounted="revision.Lines.Count(l => l.NetPrice is null)" />
         }
@@ -228,10 +228,10 @@
     [Parameter]
     public Guid Id { get; set; }
 
-    /// <summary>What the last action came to, when it is not simply done.</summary>
-    /// <param name="Line">The line of the draft in <paramref name="Version"/> that is marked with <paramref name="Reason"/>.</param>
+    /// <summary>What the last action came to, when it is not simply done. It goes with the next change of the quote: its cause may be gone, and its line another one.</summary>
     /// <param name="InDraft">It can be mended in the draft.</param>
-    private sealed record Said(Severity Severity, string Text, bool InDraft = false, QuoteLinePath? Line = null, string? Reason = null, byte[]? Version = null);
+    /// <param name="Line">The line of the draft that is marked with <paramref name="Reason"/>.</param>
+    private sealed record Said(Severity Severity, string Text, bool InDraft = false, QuoteLinePath? Line = null, string? Reason = null);
 
     private readonly DocumentAnswers answers = new();
     private readonly LatestRead oldReads = new();
@@ -281,8 +281,19 @@
             return;
         }
 
-        (detail, error) = (result.Value ?? detail, result.Succeeded ? null : result.ErrorText);
+        Show(result.Value ?? detail);
+        error = result.Succeeded ? null : result.ErrorText;
         await FollowAsync();
+    }
+
+    private void Show(QuoteDetail? quote)
+    {
+        if (!SameVersion(quote?.RowVersion, detail?.RowVersion) || !SameVersion(quote?.Current.RowVersion, detail?.Current.RowVersion))
+        {
+            said = null;
+        }
+
+        detail = quote;
     }
 
     private bool Left(Guid quote) => disposed || quote != Id;
@@ -351,7 +362,7 @@
 
     private Task DiscardAsync() => detail is not { DraftRevisionNo: { } no } quote ? Task.CompletedTask : ActAsync(
         "Taslağı sil", $"R{no} taslağı silinir ve geri getirilemez. R{no - 1} olduğu gibi kalır.", "Taslağı sil", $"R{no} taslağı silindi.",
-        quote.Current.RowVersion, Client.DiscardQuoteDraftAsync, after => after.DraftRevisionNo is null);
+        quote.Current.RowVersion, Client.DiscardQuoteDraftAsync, after => after.Revisions.All(r => r.No != no));
 
     private Task ReopenAsync() => detail is not { } quote ? Task.CompletedTask : ActAsync(
         "Teklifi yeniden aç", "Teklif yeniden açılır; kapatma bilgisi geçmişte kalır.", "Yeniden aç", "Teklif yeniden açıldı.",
@@ -386,11 +397,12 @@
             return false;
         }
 
-        return await SendAndShowAsync(id, () => send(id, new(version)), isDone, _ => done);
+        return await SendAndShowAsync(id, () => send(id, new(version)), isDone, _ => done, version);
     }
 
     /// <summary>The second half of <see cref="ActAsync"/>, for the page that is busy with it.</summary>
-    private async Task<bool> SendAndShowAsync(Guid id, Func<Task<ApiResult<QuoteDetail>>> send, Func<QuoteDetail, bool> isDone, Func<QuoteDetail, string> done)
+    private async Task<bool> SendAndShowAsync(
+        Guid id, Func<Task<ApiResult<QuoteDetail>>> send, Func<QuoteDetail, bool> isDone, Func<QuoteDetail, string> done, byte[]? version = null)
     {
         var write = answers.Ask();
         var result = await send();
@@ -421,13 +433,14 @@
         }
         else
         {
-            said = result.Succeeded ? new(Severity.Warning, "Teklif bu arada başka biri tarafından değiştirildi; son hali gösteriliyor.") : Refused(result);
+            said = result.Succeeded ? new(Severity.Warning, "Teklif bu arada başka biri tarafından değiştirildi; son hali gösteriliyor.") : Refused(result, version);
         }
 
         return stands;
     }
 
-    private Said Refused(ApiResult result)
+    /// <param name="version">That was refused: the lines the message counts are those of the draft in it.</param>
+    private Said Refused(ApiResult result, byte[]? version)
     {
         if (result.Fields.FirstOrDefault(f => f.Value.Count > 0) is not { Key: { } field, Value: { } messages })
         {
@@ -435,21 +448,30 @@
         }
 
         var line = QuoteLinePath.Read(field);
-        return new(
-            Severity.Error, line is null ? messages[0] : $"{line.Name}: {messages[0]}", InDraft: true, line, messages[0], detail?.Current.RowVersion);
+        return line is not null && !SameVersion(version, detail?.Current.RowVersion) ? new(Severity.Error, QuoteTexts.ChangedMeanwhile)
+            : new(Severity.Error, line is null ? messages[0] : $"{line.Name}: {messages[0]}", InDraft: true, line, messages[0]);
     }
 
     private async Task ShowWrittenAsync(int write, QuoteDetail written)
     {
         if (answers.TakesWritten(write, out var readAgain))
         {
-            (detail, error) = (written, null);
+            Show(written);
+            error = null;
             await FollowAsync();
         }
 
-        if (readAgain)
+        if (!readAgain)
         {
-            await LoadAsync(quiet: true);
+            return;
+        }
+
+        await LoadAsync(quiet: true);
+        if (!Left(written.Id) && written.RowVersion.AsSpan().SequenceCompareTo(detail?.RowVersion) > 0)
+        {
+            // That read failed, and the one shown began before the write.
+            Show(written);
+            await FollowAsync();
         }
     }
 
@@ -468,22 +490,28 @@
         var (id, write) = (Id, answers.Ask());
         (busy, said) = (true, null);
         var dialog = await Dialogs.ShowAsync<QuoteOrderDialog>(
-            "Siparişe çevir", new DialogParameters { [nameof(QuoteOrderDialog.Quote)] = quote }, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+            "Siparişe çevir",
+            new DialogParameters { [nameof(QuoteOrderDialog.Quote)] = quote, [nameof(QuoteOrderDialog.Sending)] = () => { write = answers.Ask(); } },
+            new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
         var answer = await dialog.Result;
         if (Left(id))
         {
             return;
         }
 
-        busy = false;
         if (answer is not { Canceled: false, Data: QuoteOrderDialog.Ordered ordered })
         {
+            busy = false;
             await LoadAsync(quiet: true);
             return;
         }
 
         Snackbar.Add(ordered.OrderCode is { } code ? $"{code} siparişi açıldı." : "Sipariş açıldı.", Severity.Success);
         await ShowWrittenAsync(write, ordered.Quote);
+        if (!Left(id))
+        {
+            busy = false;
+        }
     }
 
     /// <summary>"Tamamla": the order that was cut is made from what was kept of it; sent again it is still one.</summary>
@@ -510,23 +538,31 @@
         var (id, write) = (Id, answers.Ask());
         (busy, said) = (true, null);
         var dialog = await Dialogs.ShowAsync<CloseQuoteDialog>(
-            "Teklifi kapat", new DialogParameters { [nameof(CloseQuoteDialog.Quote)] = quote }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+            "Teklifi kapat",
+            new DialogParameters { [nameof(CloseQuoteDialog.Quote)] = quote, [nameof(CloseQuoteDialog.Sending)] = () => { write = answers.Ask(); } },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
         var answer = await dialog.Result;
         if (Left(id))
         {
             return;
         }
 
-        busy = false;
         if (answer is not { Canceled: false, Data: QuoteDetail written })
         {
+            busy = false;
             // A refusal in the window may have come from a change somebody else made meanwhile.
             await LoadAsync(quiet: true);
             return;
         }
 
         await ShowWrittenAsync(write, written);
-        if (Left(id) || detail is not { } now)
+        if (Left(id))
+        {
+            return;
+        }
+
+        busy = false;
+        if (detail is not { } now)
         {
             return;
         }

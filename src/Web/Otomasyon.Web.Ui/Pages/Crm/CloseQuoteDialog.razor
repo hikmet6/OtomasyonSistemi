@@ -28,7 +28,7 @@
             <DialogRefusal><MudAlert Severity="Severity.Error">@error</MudAlert></DialogRefusal>
         }
         <MudButton Class="touch-target" Disabled="busy" OnClick="() => MudDialog.Cancel()">Vazgeç</MudButton>
-        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="SendAsync">Teklifi kapat</MudButton>
+        <MudButton Class="touch-target" Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || closed)" OnClick="SendAsync">Teklifi kapat</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -47,6 +47,13 @@
     private string? error;
     private bool busy;
 
+    /// <summary>The quote is closed already: a second press could only be refused.</summary>
+    private bool closed;
+
+    /// <summary>Raised right before the quote is closed: what the page reads after that may already know of it.</summary>
+    [Parameter]
+    public Action? Sending { get; set; }
+
     protected override void OnInitialized() => (options, version) = (MudDialog.Options, Quote.RowVersion);
 
     private async Task SendAsync()
@@ -58,11 +65,12 @@
 
         (busy, error) = (true, null);
         await MudDialog.HoldAsync(true, options);
+        Sending?.Invoke();
         var result = await Client.CloseQuoteAsync(
             Quote.Id, new(kind, kind == QuoteCloseKind.Lost ? reason : null, string.IsNullOrWhiteSpace(note) ? null : note.Trim(), version));
-        if (result.Value is { } closed)
+        if (result.Value is { } written)
         {
-            MudDialog.Close(DialogResult.Ok(closed));
+            MudDialog.Close(DialogResult.Ok(written));
             return;
         }
 
@@ -70,10 +78,11 @@
         // After a lost answer the same version goes again: what was done already is not done twice.
         if (!result.NoAnswer && await Client.GetQuoteAsync(Quote.Id) is { Value: { RowVersion: { } newest } now } && version?.SequenceEqual(newest) != true)
         {
-            version = newest;
-            error = now.CloseKind is not null ? "Teklif bu arada başka biri tarafından kapatıldı; bu pencereden çıkabilirsiniz."
+            (version, closed) = (newest, now.CloseKind is not null);
+            error = closed ? $"Teklif zaten kapatılmış: {CrmTexts.ClosedAs(now)}{(now.CloseNote is { } kept ? $" · “{kept}”" : null)}. Bu pencereden çıkabilirsiniz."
                 : now.PendingOrder is not null ? "Teklifte yarım kalan bir sipariş var; o tamamlanmadan teklif kapatılamaz."
-                : $"{CrmTexts.WithoutReopening(error)} Son hali okundu; yazdıklarınız duruyor. Yine de kapatmak için yeniden basın.";
+                : error == QuoteTexts.ChangedMeanwhile ? "Teklif bu arada değişti. Son hali okundu, yazdıklarınız duruyor. Yine de kapatmak için yeniden basın."
+                : error;
         }
 
         busy = false;

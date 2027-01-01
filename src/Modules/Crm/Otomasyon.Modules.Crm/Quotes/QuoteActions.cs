@@ -48,7 +48,7 @@ internal sealed class QuoteActions(
 
             if (RowVersions.IsStale(request.RowVersion, revision.RowVersion))
             {
-                return QuoteOutcome.Conflict(QuoteWriter.StaleMessage);
+                return QuoteOutcome.Conflict(QuoteTexts.ChangedMeanwhile);
             }
 
             var lines = await LinesAsync(revision.Id, cancellationToken);
@@ -80,7 +80,7 @@ internal sealed class QuoteActions(
 
             if (RowVersions.IsStale(request.RowVersion, step.Quote.RowVersion))
             {
-                return QuoteOutcome.Conflict(QuoteWriter.StaleMessage);
+                return QuoteOutcome.Conflict(QuoteTexts.ChangedMeanwhile);
             }
 
             var revision = new QuoteRevision
@@ -126,7 +126,7 @@ internal sealed class QuoteActions(
 
             if (RowVersions.IsStale(request.RowVersion, draft.RowVersion))
             {
-                return QuoteOutcome.Conflict(QuoteWriter.StaleMessage);
+                return QuoteOutcome.Conflict(QuoteTexts.ChangedMeanwhile);
             }
 
             await db.QuoteLines.Where(l => l.RevisionId == draft.Id).ExecuteDeleteAsync(cancellationToken);
@@ -147,7 +147,7 @@ internal sealed class QuoteActions(
         {
             if (RowVersions.IsStale(request.RowVersion, step.Quote.RowVersion))
             {
-                return Task.FromResult<QuoteOutcome?>(QuoteOutcome.Conflict(QuoteWriter.StaleMessage));
+                return Task.FromResult<QuoteOutcome?>(QuoteOutcome.Conflict(QuoteTexts.ChangedMeanwhile));
             }
 
             (step.Quote.CloseKind, step.Quote.LossReason, step.Quote.CloseNote) = (clean.Kind, clean.LossReason, clean.Note);
@@ -162,7 +162,7 @@ internal sealed class QuoteActions(
         {
             if (RowVersions.IsStale(request.RowVersion, step.Quote.RowVersion))
             {
-                return Task.FromResult<QuoteOutcome?>(QuoteOutcome.Conflict(QuoteWriter.StaleMessage));
+                return Task.FromResult<QuoteOutcome?>(QuoteOutcome.Conflict(QuoteTexts.ChangedMeanwhile));
             }
 
             (step.Quote.CloseKind, step.Quote.LossReason, step.Quote.CloseNote, step.Quote.ClosedAt, step.Quote.ClosedBy) = (null, null, null, null, null);
@@ -180,7 +180,7 @@ internal sealed class QuoteActions(
 
             if (RowVersions.IsStale(request.RowVersion, step.Quote.RowVersion))
             {
-                return QuoteOutcome.Conflict(QuoteWriter.StaleMessage);
+                return QuoteOutcome.Conflict(QuoteTexts.ChangedMeanwhile);
             }
 
             if (await db.QuoteLines.SingleOrDefaultAsync(l => l.Id == lineId && l.RevisionId == step.Current.Id, cancellationToken) is not { } line)
