@@ -352,6 +352,44 @@ public sealed class MainWindowUpdatesTests
         Assert.Equal(3, run.Checks);
     });
 
+    /// <summary>Whoever comes after the one it was offered to, and the sign-in between them.</summary>
+    [Fact]
+    public Task It_is_offered_to_everybody_who_comes() => RunAsync(async run =>
+    {
+        await run.Stage.SignInAsync("ayse");
+        run.Open();
+        await run.ReadyAsync();
+
+        run.Stage.Workspaces.SwitchUser();
+        Assert.Contains(UpdateTexts.Ready, run.Seen.Texts);
+        Assert.Contains(UpdateTexts.Restart, run.Seen.Buttons);
+
+        await run.Stage.SignInAsync("mehmet");
+        Assert.True(run.IsOffered);
+        await run.StaysAsync();
+    });
+
+    [Fact]
+    public Task A_server_that_was_given_just_now_is_asked_at_once() => RunAsync(async run =>
+    {
+        run.Trial.Offer(UpdateTrial.Installed);
+        run.Open();
+        await run.CheckedAsync();
+        var checks = run.Checks;
+        run.Stage.Core.Settings.Remember("ayse");
+        run.Stage.Server.Answer = (asked, _) => asked.Path == "/api/health"
+            ? Task.FromResult<HttpResponseMessage?>(FakeServer.Json(new { status = "ok" }))
+            : throw new HttpRequestException("yok");
+        SignIn(run.Seen);
+        await ProgramStage.UntilAsync(() => run.Seen.Buttons.Contains("Sunucu adresi"), "the answer");
+        run.Seen.Press("Sunucu adresi");
+        run.Seen.The<TextBox>().Text = "baska-sunucu.ornek";
+
+        run.Seen.Press("Bağlan");
+
+        await ProgramStage.UntilAsync(() => run.Checks == checks + 1, "the check");
+    });
+
     private static void SignIn(Seen seen)
     {
         seen.The<TextBox>().Text = "ayse";

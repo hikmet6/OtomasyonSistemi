@@ -44,8 +44,8 @@ internal sealed partial class SignInView : UserControl
     /// <summary>The workspace is in front already; this is what has to be said in it.</summary>
     public event Action<string>? SaidAfterwards;
 
-    /// <summary>Somebody is signing in, or the server is asked just now.</summary>
-    public bool IsInUse => !IsEnabled || step.IsInUse;
+    /// <summary>Somebody is signing in.</summary>
+    public bool IsInUse => step.IsInUse;
 
     public void TakeFocus() => step.TakeFocus();
 
@@ -127,7 +127,6 @@ internal sealed partial class SignInView : UserControl
 
         Follow(attempt, result);
         PassKeyboard();
-        UseChanged?.Invoke();
     }
 
     private void Follow(Attempt attempt, SignInResult result)
