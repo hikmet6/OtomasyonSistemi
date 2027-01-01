@@ -289,6 +289,15 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
             var title = web.DocumentTitle;
             Later(() => owner.Titled(title));
         };
+        // The browser goes to a few addresses of its own (about:srcdoc) although Move says no, and shows a page of its own there.
+        web.SourceChanged += (_, _) =>
+        {
+            if (loaded && PageLink.Of(web.Source).Target != LinkTarget.App)
+            {
+                log.LogError("A page left the program for an address of the browser.");
+                Later(() => Stand(TabProblem.ProcessEnded));
+            }
+        };
         web.ProcessFailed += (_, failed) => ProcessFailed(failed);
     }
 

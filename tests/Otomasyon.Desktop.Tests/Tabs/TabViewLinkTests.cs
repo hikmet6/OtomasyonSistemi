@@ -113,6 +113,22 @@ public sealed class TabViewLinkTests
         Assert.Equal(0, asked);
     });
 
+    /// <summary>Move says no to it, and the browser goes there all the same.</summary>
+    [Fact(Explicit = true)]
+    public Task A_page_of_the_browsers_own_is_not_taken_for_ours() => TabStage.RunAsync(async stage =>
+    {
+        var frame = new StageFrame();
+        var view = await stage.OpenDrawnAsync(frame);
+
+        await TabStage.JsAsync(view, "location.href = 'about:srcdoc'");
+        await TabStage.UntilAsync(() => view.Problem is not null, "a word about the page that is gone");
+
+        Assert.Equal(TabProblem.ProcessEnded, view.Problem);
+        await view.ReloadAsync();
+        await stage.DrawnAsync(view, frame, load: 2);
+        Assert.Null(view.Problem);
+    });
+
     /// <summary>The tab may say no: the pinned Ana Sayfa opens everything elsewhere.</summary>
     [Fact(Explicit = true)]
     public Task The_page_stays_where_the_tab_says_no() => TabStage.RunAsync(async stage =>

@@ -24,7 +24,7 @@ public enum TabProblem
     /// <summary>The page does not react to the person. It may come back.</summary>
     NotResponding,
 
-    /// <summary>The page's process has ended, or the browser's behind all tabs.</summary>
+    /// <summary>The page's process has ended, or the browser's behind all tabs; or a page of the browser's own stands in its place.</summary>
     ProcessEnded,
 }
 
