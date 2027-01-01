@@ -11,7 +11,7 @@
 <A4Page BackHref="@DistributionScreen.Address(Id)" BackText="Listeye dön" Ready="ready" Error="@error" Warning="@warning">
     @if (detail is { Header: var header } list)
     {
-        <div class="slip-company"><b>@list.CompanyName</b><div>@list.BranchName</div></div>
+        <CompanyHead Name="@list.CompanyName" BranchName="@list.BranchName" />
         <h1>@DistributionListTexts.One @header.Code</h1>
         <div class="a4-facts">
             <div>Tarih: <b>@OperationTexts.Time(header.CreatedAt)</b></div>

@@ -27,6 +27,16 @@ public sealed class StaleEditTests(OtomasyonApiFactory factory) : IClassFixture<
     }
 
     [Fact]
+    public async Task The_company()
+    {
+        using var admin = await factory.SignedInAsAdministratorAsync();
+
+        await AssertGuardedAsync(
+            admin, "/api/company", async () => (await GetAsync<CompanyDetails>(admin, "/api/company")).Then(c => (c.Name, c.RowVersion)),
+            (name, version) => new SaveCompanyRequest(name, RowVersion: version), "Firma bilgileri");
+    }
+
+    [Fact]
     public async Task A_unit()
     {
         using var admin = await factory.SignedInAsAdministratorAsync();

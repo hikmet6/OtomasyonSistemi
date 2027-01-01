@@ -47,6 +47,9 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
         services.AddScoped<UnreadNumbers>();
         services.AddSingleton<IJSRuntime, NoScripts>();
         services.AddSingleton<NavigationManager, NoNavigation>();
+        // The papers show the company's logo; there is none, a test about one gives its own client.
+        services.AddScoped<CompanyBrand>();
+        services.AddSingleton(Fake.Of<ICompanyClient>((_, _) => Task.FromResult<object>(ApiResult<CompanyDetails>.Success(new("Firma")))));
         add?.Invoke(services);
         return new ComponentRenderer(services.BuildServiceProvider());
     }
@@ -339,5 +342,9 @@ internal sealed class ComponentRenderer : StaticHtmlRenderer, IAsyncDisposable
     private sealed class NoNavigation : NavigationManager
     {
         public NoNavigation() => Initialize("https://localhost/", "https://localhost/");
+
+        protected override void SetNavigationLockState(bool value)
+        {
+        }
     }
 }

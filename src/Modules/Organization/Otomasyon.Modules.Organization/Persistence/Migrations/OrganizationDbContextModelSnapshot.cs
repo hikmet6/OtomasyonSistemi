@@ -106,6 +106,97 @@ namespace Otomasyon.Modules.Organization.Persistence.Migrations
                     b.ToTable("Companies", "org");
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Organization.Persistence.CompanyLogoRow", b =>
+                {
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("char(64)")
+                        .IsFixedLength();
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("CompanyId");
+
+                    b.ToTable("CompanyLogos", "org");
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Organization.Persistence.CompanyProfileRow", b =>
+                {
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Address")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("TaxNumber")
+                        .HasMaxLength(11)
+                        .HasColumnType("nvarchar(11)");
+
+                    b.Property<string>("TaxOffice")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Website")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("CompanyId");
+
+                    b.ToTable("CompanyProfiles", "org");
+                });
+
             modelBuilder.Entity("Otomasyon.Modules.Organization.Persistence.GeneralRate", b =>
                 {
                     b.Property<long>("Id")
@@ -141,11 +232,11 @@ namespace Otomasyon.Modules.Organization.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CompanyId", "Currency", "Id");
-
                     b.HasIndex("CompanyId", "IdempotencyKey")
                         .IsUnique()
                         .HasDatabaseName("IX_GeneralRates_CompanyId_IdempotencyKey");
+
+                    b.HasIndex("CompanyId", "Currency", "Id");
 
                     b.ToTable("GeneralRates", "org", t =>
                         {
@@ -162,6 +253,24 @@ namespace Otomasyon.Modules.Organization.Persistence.Migrations
                     b.HasOne("Otomasyon.Modules.Organization.Persistence.Company", null)
                         .WithMany()
                         .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Organization.Persistence.CompanyLogoRow", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Organization.Persistence.Company", null)
+                        .WithOne()
+                        .HasForeignKey("Otomasyon.Modules.Organization.Persistence.CompanyLogoRow", "CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Organization.Persistence.CompanyProfileRow", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Organization.Persistence.Company", null)
+                        .WithOne()
+                        .HasForeignKey("Otomasyon.Modules.Organization.Persistence.CompanyProfileRow", "CompanyId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

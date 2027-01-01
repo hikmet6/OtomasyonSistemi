@@ -131,6 +131,7 @@ public sealed class ScreenCatalogTests(OtomasyonApiFactory factory) : IClassFixt
         ("cihazlar", [IdentityPermissions.DevicesView]),
         ("zamanlanmis-isler", [JobsPermissions.Manage]),
         ("genel-kur", [OrganizationPermissions.RatesManage]),
+        ("firma-bilgileri", [OrganizationPermissions.CompanyManage]),
         ("bildirimler", []),
     ];
 

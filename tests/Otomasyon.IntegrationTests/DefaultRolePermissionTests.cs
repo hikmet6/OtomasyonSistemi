@@ -75,7 +75,8 @@ public sealed class DefaultRolePermissionTests(OtomasyonApiFactory factory) : IC
     [Theory]
     [InlineData(OrganizationPermissions.BranchesManage)]
     [InlineData(OrganizationPermissions.RatesManage)]
-    public async Task Managing_locations_and_the_general_rate_is_left_to_the_administrator(string key)
+    [InlineData(OrganizationPermissions.CompanyManage)]
+    public async Task Managing_locations_the_general_rate_and_the_company_is_left_to_the_administrator(string key)
     {
         using var admin = await factory.SignedInAsAdministratorAsync();
 

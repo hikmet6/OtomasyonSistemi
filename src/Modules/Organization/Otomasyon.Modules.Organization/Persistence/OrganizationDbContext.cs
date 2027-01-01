@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Otomasyon.Modules.Organization.Contracts;
 
 namespace Otomasyon.Modules.Organization.Persistence;
 
@@ -13,6 +14,10 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
 
     public DbSet<Company> Companies => Set<Company>();
 
+    public DbSet<CompanyProfileRow> CompanyProfiles => Set<CompanyProfileRow>();
+
+    public DbSet<CompanyLogoRow> CompanyLogos => Set<CompanyLogoRow>();
+
     public DbSet<Branch> Branches => Set<Branch>();
 
     public DbSet<GeneralRate> GeneralRates => Set<GeneralRate>();
@@ -24,7 +29,33 @@ internal sealed class OrganizationDbContext(DbContextOptions<OrganizationDbConte
         builder.Entity<Company>(company =>
         {
             company.HasKey(c => c.Id);
-            company.Property(c => c.Name).HasMaxLength(200).IsRequired();
+            company.Property(c => c.Name).HasMaxLength(CompanyLimits.Name).IsRequired();
+        });
+
+        builder.Entity<CompanyProfileRow>(profile =>
+        {
+            profile.ToTable("CompanyProfiles");
+            profile.HasKey(p => p.CompanyId);
+            profile.Property(p => p.CompanyId).ValueGeneratedNever();
+            profile.Property(p => p.Address).HasMaxLength(CompanyLimits.Address);
+            profile.Property(p => p.Phone).HasMaxLength(CompanyLimits.Phone);
+            profile.Property(p => p.Email).HasMaxLength(CompanyLimits.Email);
+            profile.Property(p => p.Website).HasMaxLength(CompanyLimits.Website);
+            profile.Property(p => p.TaxOffice).HasMaxLength(CompanyLimits.TaxOffice);
+            profile.Property(p => p.TaxNumber).HasMaxLength(CompanyLimits.TaxNumber);
+            profile.Property(p => p.RowVersion).IsRowVersion();
+            profile.HasOne<Company>().WithOne().HasForeignKey<CompanyProfileRow>(p => p.CompanyId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        builder.Entity<CompanyLogoRow>(logo =>
+        {
+            logo.ToTable("CompanyLogos");
+            logo.HasKey(l => l.CompanyId);
+            logo.Property(l => l.CompanyId).ValueGeneratedNever();
+            logo.Property(l => l.Content).IsRequired();
+            logo.Property(l => l.ContentType).HasMaxLength(20).IsUnicode(false).IsRequired();
+            logo.Property(l => l.ContentHash).HasMaxLength(64).IsFixedLength().IsUnicode(false).IsRequired();
+            logo.HasOne<Company>().WithOne().HasForeignKey<CompanyLogoRow>(l => l.CompanyId).OnDelete(DeleteBehavior.Restrict);
         });
 
         builder.Entity<Branch>(branch =>

@@ -169,6 +169,8 @@ public static class ScreenCatalog
             has => has(JobsPermissions.Manage)),
         new("genel-kur", GeneralRateTexts.Title, "/genel-kur", Icons.Material.Filled.CurrencyExchange, ScreenGroup.Sistem, ScreenKind.Screen,
             has => has(OrganizationPermissions.RatesManage)),
+        new("firma-bilgileri", CompanyTexts.Title, "/firma-bilgileri", Icons.Material.Filled.Business, ScreenGroup.Sistem, ScreenKind.Screen,
+            has => has(OrganizationPermissions.CompanyManage)),
 
         // For everybody who is signed in: the server shows each person their own (T2-13).
         new("bildirimler", NotificationTexts.Title, NotificationTexts.Path, Icons.Material.Filled.Notifications, ScreenGroup.Sistem, ScreenKind.Screen,

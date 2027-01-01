@@ -1,0 +1,24 @@
+@inject CompanyBrand Brand
+
+@* The head of every paper that names the company (A4Page has its style): the name, the location when there is one, and the logo beside them. *@
+@if (Brand.LogoAddress is { } logo)
+{
+    <div class="slip-company slip-branded"><img src="@logo" alt="" /><div><b>@Name</b>@Place</div></div>
+}
+else
+{
+    <div class="slip-company"><b>@Name</b>@Place</div>
+}
+
+@code {
+    /// <summary>The company as the document's answer names it.</summary>
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? BranchName { get; set; }
+
+    private RenderFragment? Place => BranchName is null ? null : @<div>@BranchName</div>;
+
+    protected override Task OnInitializedAsync() => Brand.RefreshAsync();
+}

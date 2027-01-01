@@ -18,6 +18,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<Operations.UnreadNumbers>();
         // One for each page or window that asks for it.
         services.AddTransient<Organization.GeneralRateReader>();
+        services.AddScoped<Organization.CompanyBrand>();
         services.AddScoped<Navigation.UnsavedChanges>();
         services.AddScoped<Favorites.FavoritesState>();
         services.AddScoped<Pending.PendingWork>();

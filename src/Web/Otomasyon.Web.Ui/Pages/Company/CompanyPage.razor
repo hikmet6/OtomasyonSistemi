@@ -1,0 +1,225 @@
+@page "/firma-bilgileri"
+@attribute [Authorize(Policy = PermissionPolicy.Prefix + OrganizationPermissions.CompanyManage)]
+@inject ICompanyClient Client
+@inject CompanyBrand Brand
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+<PageTitle>@CompanyTexts.Title</PageTitle>
+<UnsavedLock Unsaved="Unsaved" MayLeave="MayDropChangesAsync" />
+
+<MudText Typo="Typo.h4" Class="mb-3">@CompanyTexts.Title</MudText>
+
+@if (readError is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-3" role="alert">@readError</MudAlert>
+    <MudButton Variant="Variant.Outlined" Class="touch-target" OnClick="ReadAsync">Yeniden dene</MudButton>
+}
+else if (saved is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else
+{
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="7">
+            <MudPaper Outlined="true" Class="pa-4">
+                <MudTextField @bind-Value="form.Name" Label="Firma adı" HelperText="Basılan fişlerin başında yazar." Immediate="true" MaxLength="@CompanyLimits.Name"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" />
+                <MudTextField @bind-Value="form.Address" Label="Adres" Lines="2" Sizing="InputSizing.Auto" Immediate="true" MaxLength="@CompanyLimits.Address"
+                              Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3" />
+                <MudGrid Spacing="3" Class="mt-0">
+                    <MudItem xs="12" sm="6">
+                        <MudTextField @bind-Value="form.Phone" Label="Telefon" InputType="InputType.Telephone" Immediate="true" MaxLength="@CompanyLimits.Phone"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField @bind-Value="form.Email" Label="E-posta" InputType="InputType.Email" Immediate="true" MaxLength="@CompanyLimits.Email"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="12">
+                        <MudTextField @bind-Value="form.Website" Label="Web adresi" InputType="InputType.Url" Immediate="true" MaxLength="@CompanyLimits.Website"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField @bind-Value="form.TaxOffice" Label="Vergi dairesi" Immediate="true" MaxLength="@CompanyLimits.TaxOffice"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField @bind-Value="form.TaxNumber" Label="Vergi numarası" InputMode="InputMode.numeric" Immediate="true" MaxLength="@CompanyLimits.TaxNumber"
+                                      Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    </MudItem>
+                </MudGrid>
+                @if (saveError is not null)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3" role="alert">@saveError</MudAlert>
+                }
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="touch-target mt-3" Disabled="busy" OnClick="SaveAsync">Kaydet</MudButton>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="5">
+            <MudPaper Outlined="true" Class="pa-4">
+                <MudText Typo="Typo.h6">Logo</MudText>
+                <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                    Üst çubukta ve basılan fişlerin başında görünür. PNG ya da JPEG; en çok 1 MB, her kenarı en çok @CompanyLimits.LogoSide piksel.
+                </MudText>
+                @if (saved.Logo is { } logo)
+                {
+                    <div class="company-logo mb-3"><img src="@Client.LogoAddress(logo)" alt="Şimdiki logo" /></div>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="mb-3">Henüz logo yok.</MudText>
+                }
+                <MudText Typo="Typo.body2">@(saved.Logo is null ? "Logo dosyası seçin:" : "Değiştirmek için başka dosya seçin:")</MudText>
+                @* A new input after each pick, so the same file, made smaller, can be picked again. *@
+                <InputFile @key="picks" class="company-file" OnChange="LogoChosenAsync" accept="image/png,image/jpeg" disabled="@logoBusy" aria-label="Logo dosyası seç" />
+                @if (logoError is not null)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2" role="alert">@logoError</MudAlert>
+                }
+                @if (saved.Logo is not null)
+                {
+                    <MudButton Variant="Variant.Text" Color="Color.Error" Class="touch-target mt-2" StartIcon="@Icons.Material.Filled.Delete" Disabled="logoBusy" OnClick="RemoveLogoAsync">Logoyu kaldır</MudButton>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private CompanyForm form = new();
+    private CompanyDetails? saved;
+    private string? readError;
+    private string? saveError;
+    private string? logoError;
+    private bool busy;
+    private bool logoBusy;
+    private int picks;
+
+    private bool Unsaved => saved is not null && form.Request(null) != CompanyForm.Of(saved).Request(null);
+
+    protected override Task OnInitializedAsync() => ReadAsync();
+
+    private async Task ReadAsync()
+    {
+        readError = null;
+        var read = await Client.GetAsync();
+        if (read.Value is { } company)
+        {
+            Take(company);
+        }
+        else
+        {
+            readError = read.ErrorText;
+        }
+    }
+
+    private void Take(CompanyDetails company)
+    {
+        (saved, form) = (company, CompanyForm.Of(company));
+        Brand.Show(company);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (busy || saved is null)
+        {
+            return;
+        }
+
+        (busy, saveError) = (true, null);
+        var result = await Client.SaveAsync(form.Request(saved.RowVersion));
+        busy = false;
+        if (result.Value is { } company)
+        {
+            Take(company);
+            Snackbar.Add("Firma bilgileri kaydedildi.", Severity.Success);
+        }
+        else
+        {
+            saveError = result.ErrorText;
+        }
+    }
+
+    private async Task LogoChosenAsync(InputFileChangeEventArgs change)
+    {
+        logoError = null;
+        if (change.FileCount != 1)
+        {
+            return;
+        }
+
+        if (change.File.Size > CompanyLimits.LogoBytes)
+        {
+            logoError = "Logo en çok 1 MB olabilir.";
+            picks++;
+            return;
+        }
+
+        logoBusy = true;
+        try
+        {
+            using var memory = new MemoryStream();
+            await using (var stream = change.File.OpenReadStream(CompanyLimits.LogoBytes))
+            {
+                await stream.CopyToAsync(memory);
+            }
+
+            var result = await Client.SaveLogoAsync(new(memory.ToArray()));
+            if (result.Value is { } logo)
+            {
+                ShowLogo(logo);
+                Snackbar.Add("Logo kaydedildi.", Severity.Success);
+            }
+            else
+            {
+                logoError = result.ErrorText;
+            }
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or JSException)
+        {
+            // Moved or changed between the pick and the read.
+            logoError = "Dosya okunamadı; yeniden seçin.";
+        }
+        finally
+        {
+            logoBusy = false;
+            picks++;
+        }
+    }
+
+    private async Task RemoveLogoAsync()
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Logoyu kaldır", "Üst çubuk ve basılan fişler logosuz görünür. Logo dosyası saklanmaz.", yesText: "Kaldır", cancelText: "Vazgeç");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        (logoBusy, logoError) = (true, null);
+        var result = await Client.RemoveLogoAsync();
+        logoBusy = false;
+        if (result.Succeeded)
+        {
+            ShowLogo(null);
+            Snackbar.Add("Logo kaldırıldı.", Severity.Success);
+        }
+        else
+        {
+            logoError = result.ErrorText;
+        }
+    }
+
+    /// <summary>The logo is saved by itself: what is typed and not saved stays.</summary>
+    private void ShowLogo(CompanyLogoInfo? logo)
+    {
+        saved = saved! with { Logo = logo };
+        Brand.Show(saved);
+    }
+
+    private async Task<bool> MayDropChangesAsync() =>
+        await Dialogs.ShowMessageBoxAsync(
+            "Kaydedilmemiş değişiklikler", "Firma bilgilerindeki değişiklikler kaydedilmedi. Bırakılsın mı?", yesText: "Bırak", cancelText: "Vazgeç") == true;
+}
