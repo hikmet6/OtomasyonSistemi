@@ -39,9 +39,13 @@ public sealed partial class LogUnderLoadTests : IDisposable
             threads.ForEach(thread => thread.Join());
         }
 
-        var (written, missing) = Count(LogReader.Lines(Path.Combine(Folder, "2027-01-01.log")));
-        TestContext.Current.TestOutputHelper!.WriteLine($"written {written}, missing {missing}, longest call {longest.Max() * 1000.0 / Stopwatch.Frequency:0.0} ms");
+        var lines = LogReader.Lines(Path.Combine(Folder, "2027-01-01.log"));
+        var (written, missing) = Count(lines);
+        var gaps = lines.Length - written;
+        TestContext.Current.TestOutputHelper!.WriteLine(
+            $"written {written}, missing {missing} in {gaps} places, longest call {longest.Max() * 1000.0 / Stopwatch.Frequency:0.0} ms");
         Assert.Equal(8 * Each, written + missing);
+        Assert.InRange(gaps, 0, written / 5_000);
         Assert.InRange(TimeSpan.FromSeconds((double)longest.Max() / Stopwatch.Frequency), TimeSpan.Zero, TimeSpan.FromSeconds(1));
     }
 
@@ -66,6 +70,54 @@ public sealed partial class LogUnderLoadTests : IDisposable
         TestContext.Current.TestOutputHelper!.WriteLine($"written {written}, missing {missing}");
         Assert.Equal(Said, written + missing);
         Assert.InRange(written, 10_000, Said - 1);
+    }
+
+    /// <summary>Whoever reads the log looks for what is missing where the line about it stands.</summary>
+    [Fact]
+    public async Task What_is_missing_is_said_where_it_is_missing()
+    {
+        using var log = new LogFileProvider(Folder, new ManualClock());
+        var logger = log.CreateLogger("K");
+        var (first, second, third) = (new Gate(), new Gate(), new Gate());
+
+        // While the writer stands at the first gate, 10 000 find room: 5000 numbers, the second gate and 4999 numbers.
+        logger.LogError(first, "Kapı");
+        await first.Reached.WaitAsync(Ct);
+        Say(0, 5_000);
+        logger.LogError(second, "Kapı");
+        Say(5_000, 15_000);
+
+        // Now half of them, so the next one finds room before the writer has come to the end of the others.
+        first.Open();
+        await second.Reached.WaitAsync(Ct);
+        Say(15_000, 15_001);
+        second.Open();
+
+        // And once more with nobody after them.
+        logger.LogError(third, "Kapı");
+        await third.Reached.WaitAsync(Ct);
+        Say(15_001, 30_000);
+        third.Open();
+        log.WriteOut();
+
+        var lines = LogReader.Lines(Path.Combine(Folder, "2027-01-01.log")).Where(line => !line.EndsWith("kapı", StringComparison.OrdinalIgnoreCase)).Select(Words).ToArray();
+        Assert.Equal(
+            [
+                .. Numbers(0, 9_999), "(5001 entries are missing here", .. Numbers(15_000, 25_001), "(4999 entries are missing here",
+            ],
+            lines);
+
+        void Say(int from, int to)
+        {
+            for (var i = from; i < to; i++)
+            {
+                logger.LogInformation("{Number}", i);
+            }
+        }
+
+        static IEnumerable<string> Numbers(int from, int to) => Enumerable.Range(from, to - from).Select(number => $"Information K: {number}");
+
+        static string Words(string line) => line["2027-01-01 15:20:01.123 ".Length..].Split(": they")[0];
     }
 
     /// <summary>On a busy computer the thread of the log may have to wait for its first turn until more is said than it keeps.</summary>
@@ -169,6 +221,24 @@ public sealed partial class LogUnderLoadTests : IDisposable
 
         Assert.InRange(gaps, 0, missing);
         return (lines.Length - lines.Count(line => Missing().IsMatch(line)), missing);
+    }
+
+    /// <summary>Holds the thread up that puts it into words, and that is the log's own. What waits for it goes on on another one.</summary>
+    private sealed class Gate : Exception
+    {
+        private readonly TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ManualResetEventSlim open = new();
+
+        public Task Reached => reached.Task;
+
+        public void Open() => open.Set();
+
+        public override string ToString()
+        {
+            reached.SetResult();
+            open.Wait(TimeSpan.FromSeconds(20));
+            return "kapı";
+        }
     }
 
     [GeneratedRegex(@"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} Information (\w+): (\d+)$")]

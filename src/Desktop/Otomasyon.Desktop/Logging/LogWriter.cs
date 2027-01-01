@@ -5,7 +5,11 @@ using Microsoft.Extensions.Logging;
 
 namespace Otomasyon.Desktop.Logging;
 
-internal sealed record LogEntry(DateTimeOffset Time, LogLevel Level, string Category, string Message, Exception? Exception);
+internal sealed record LogEntry(DateTimeOffset Time, LogLevel Level, string Category, string Message, Exception? Exception)
+{
+    /// <summary>So many directly before this one found no room in the log.</summary>
+    public int MissingBefore { get; init; }
+}
 
 /// <summary>
 /// Writes what is said on all threads on one of its own, so nobody who says something waits for the disk, the window least of all. While the disk does not take
@@ -33,6 +37,9 @@ internal sealed class LogWriter : IDisposable
     private readonly TimeProvider clock;
     private readonly ITimer countIsDue;
     private readonly Thread thread;
+
+    /// <summary>For the count of those that found no room since the last one that did. Nobody has it for longer than a moment.</summary>
+    private readonly Lock gate = new();
     private int missing;
 
     // From here on the writer's thread alone.
@@ -41,6 +48,7 @@ internal sealed class LogWriter : IDisposable
     private string? last;
     private DateTimeOffset repeatedAt;
     private int repeats;
+    private int missingToSay;
 
     public LogWriter(string folder, TimeProvider clock)
     {
@@ -54,13 +62,17 @@ internal sealed class LogWriter : IDisposable
 
     public void Add(LogEntry entry)
     {
-        if (waiting.Count < (entry.Level == LogLevel.Critical ? MostWaiting + ForTheEnd : MostWaiting))
+        lock (gate)
         {
-            Offer(entry);
-        }
-        else
-        {
-            Interlocked.Increment(ref missing);
+            // The next one that finds room takes the count along, so it is said where they are missing.
+            if (HasRoomFor(entry) && Offer(entry with { MissingBefore = missing }))
+            {
+                missing = 0;
+            }
+            else
+            {
+                missing++;
+            }
         }
     }
 
@@ -81,6 +93,17 @@ internal sealed class LogWriter : IDisposable
         countIsDue.Dispose();
     }
 
+    private bool HasRoomFor(LogEntry entry)
+    {
+        if (entry.Level == LogLevel.Critical)
+        {
+            return waiting.Count < MostWaiting + ForTheEnd;
+        }
+
+        // Once it is full, nothing gets in until half is written: one gap and then many in a row, not a gap before every one.
+        return waiting.Count < (missing == 0 ? MostWaiting : MostWaiting / 2);
+    }
+
     private bool Offer(object next)
     {
         try
@@ -98,26 +121,47 @@ internal sealed class LogWriter : IDisposable
     {
         foreach (var next in waiting.GetConsumingEnumerable())
         {
+            var mark = next as TaskCompletionSource;
             if (next is LogEntry entry)
             {
                 Take(entry);
             }
-            else
+
+            var isLast = waiting.Count == 0;
+            if (isLast)
+            {
+                TakeOverMissing();
+            }
+
+            if (mark is not null || (isLast && missingToSay > 0))
             {
                 SayRepeats();
-                Save();
-                ((TaskCompletionSource)next).SetResult();
+                SayMissing(clock.GetLocalNow());
             }
 
-            if (waiting.Count == 0 || text.Length >= MostAtOnce)
+            if (mark is not null || isLast || text.Length >= MostAtOnce)
             {
                 Save();
             }
+
+            mark?.SetResult();
         }
 
+        TakeOverMissing();
         SayRepeats();
+        SayMissing(clock.GetLocalNow());
         Save();
         files.Close();
+    }
+
+    /// <summary>When nobody came after them who would have taken the count along.</summary>
+    private void TakeOverMissing()
+    {
+        lock (gate)
+        {
+            missingToSay += missing;
+            missing = 0;
+        }
     }
 
     private void Take(LogEntry entry)
@@ -138,6 +182,7 @@ internal sealed class LogWriter : IDisposable
             words = $"{words[..MostOfOne]} (cut: it had {words.Length} characters)"; // One alone must not fill what the whole log may have.
         }
 
+        missingToSay += entry.MissingBefore;
         if (words == last)
         {
             repeatedAt = entry.Time;
@@ -150,6 +195,7 @@ internal sealed class LogWriter : IDisposable
         }
 
         SayRepeats();
+        SayMissing(entry.Time);
         last = words;
         Line(entry.Time, words);
     }
@@ -163,15 +209,17 @@ internal sealed class LogWriter : IDisposable
         }
     }
 
+    private void SayMissing(DateTimeOffset at)
+    {
+        if (missingToSay > 0)
+        {
+            Line(at, $"({missingToSay} entries are missing here: they came faster than they could be written)");
+            (missingToSay, last) = (0, null); // "The entry above" is this line now.
+        }
+    }
+
     private void Save()
     {
-        if (Interlocked.Exchange(ref missing, 0) is > 0 and var count)
-        {
-            SayRepeats();
-            Line(clock.GetLocalNow(), $"({count} entries are missing here: they came faster than they could be written)");
-            last = null; // "The entry above" is this line now.
-        }
-
         if (text.Length == 0)
         {
             return;
