@@ -54,6 +54,8 @@ public sealed class TabViewClosingTests
             GC.WaitForPendingFinalizers();
             return closed.All(view => !view.IsAlive);
         }, "every closed tab to be let go");
+        // What a start that nobody waits for any more still throws would turn up by now.
+        Assert.Empty(stage.Log);
     });
 
     [Fact]
