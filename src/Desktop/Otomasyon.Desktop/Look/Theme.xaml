@@ -10,6 +10,7 @@
         <ResourceDictionary Source="Scrolling.xaml" />
         <ResourceDictionary Source="Menus.xaml" />
         <ResourceDictionary Source="Progress.xaml" />
+        <ResourceDictionary Source="Rail.xaml" />
     </ResourceDictionary.MergedDictionaries>
 
 </ResourceDictionary>

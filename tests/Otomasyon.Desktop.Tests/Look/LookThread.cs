@@ -14,6 +14,9 @@ internal static class LookThread
 
     public static Task<T> RunAsync<T>(Func<T> work) => Dispatcher.InvokeAsync(work).Task;
 
+    /// <summary>Lets what is waiting on this thread run, in the middle of a test on it.</summary>
+    public static void DoEvents() => Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+
     private static Dispatcher Start()
     {
         var started = new TaskCompletionSource<Dispatcher>();

@@ -37,7 +37,8 @@ internal sealed record Ink(string Where, Color Colour, Color Ground, bool IsText
         switch (element)
         {
             case Border border:
-                if (border.BorderThickness != default && Solid(border.BorderBrush) is { } edge)
+                // One in the colour of the ground is a gap, not an edge: around the number on an icon.
+                if (border.BorderThickness != default && Solid(border.BorderBrush) is { } edge && edge != ground)
                 {
                     found.Add(new Ink(Name(border, "edge"), edge, ground, IsText: false));
                 }

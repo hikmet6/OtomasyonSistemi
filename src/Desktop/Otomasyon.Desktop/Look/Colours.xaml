@@ -31,7 +31,7 @@
     <!-- States on navy; under the mouse it is the lighter navy. -->
     <SolidColorBrush x:Key="PressedOnNavyBrush" Color="#0F2438" />
     <SolidColorBrush x:Key="QuietTextOnNavyBrush" Color="#D3DDE7" />
-    <SolidColorBrush x:Key="SwitchedOffTextOnNavyBrush" Color="#8EA1B4" />
+    <SolidColorBrush x:Key="SwitchedOffTextOnNavyBrush" Color="#A0B2C3" />
 
     <!-- What went well, what needs a look, what went wrong; the last one is the look it needs on navy, where the dark one would drown. -->
     <SolidColorBrush x:Key="FineBrush" Color="#1E7B45" />
