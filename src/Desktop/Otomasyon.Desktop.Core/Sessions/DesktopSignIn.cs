@@ -99,7 +99,7 @@ public sealed class DesktopSignIn
         {
             // The second one is the pool's, when nobody takes the connection (see ConnectionPool).
             logger.LogWarning(exception, "The server was not reached for a sign-in.");
-            return SignInResult.NotReached(DesktopTexts.ServerNotReached);
+            return SignInResult.NotReached(exception.InnerException is CertificateNotTrustedException ? DesktopTexts.CertificateNotTrusted : DesktopTexts.ServerNotReached);
         }
     }
 

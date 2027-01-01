@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Security;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Desktop.Core;
@@ -146,6 +147,17 @@ public sealed class DesktopSignInTests : IDisposable
         Assert.Equal((SignInStatus.ServerNotReached, DesktopTexts.ServerNotReached), (unreached.Status, unreached.Text));
         Assert.Equal((SignInStatus.ServerNotReached, DesktopTexts.ServerNotReached), (unconnected.Status, unconnected.Text));
         Assert.Equal((SignInStatus.NoAnswer, DesktopTexts.NoAnswer), (unanswered.Status, unanswered.Text));
+    });
+
+    /// <summary>After the address of the server or its certificate changed: "ulaşılamadı" would send the person to the network cable.</summary>
+    [Fact]
+    public Task A_certificate_that_is_not_trusted_is_told_as_that() => ui.RunAsync(async () =>
+    {
+        server.Answer = (_, _) => throw new HttpRequestException("ssl", new CertificateNotTrustedException(SslPolicyErrors.RemoteCertificateNameMismatch));
+
+        var result = await signIn.SignInAsync("ayse", Password);
+
+        Assert.Equal((SignInStatus.ServerNotReached, DesktopTexts.CertificateNotTrusted), (result.Status, result.Text));
     });
 
     [Fact]
