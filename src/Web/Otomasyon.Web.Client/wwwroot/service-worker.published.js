@@ -4,7 +4,14 @@
 self.importScripts('./service-worker-assets.js');
 self.addEventListener('install', event => event.waitUntil(onInstall(event)));
 self.addEventListener('activate', event => event.waitUntil(onActivate(event)));
-self.addEventListener('fetch', event => event.respondWith(onFetch(event)));
+self.addEventListener('fetch', event => {
+    // The desktop app's package (ADR 0035), in any case as the server's routes: a redirect to a large download, which the
+    // browser makes as if there were no worker. Answered here, its address would show the app's "Sayfa bulunamadı".
+    const address = new URL(event.request.url);
+    if (address.origin !== self.origin || !/^\/masaustu(\/|$)/i.test(address.pathname)) {
+        event.respondWith(onFetch(event));
+    }
+});
 
 // A new version waits until the user chooses "Yenile" (js/pwa.js); it never takes over on its own.
 self.addEventListener('message', event => {
