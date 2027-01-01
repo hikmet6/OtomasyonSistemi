@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using MudBlazor;
 using Otomasyon.Desktop.Pages;
 using Otomasyon.IntegrationTests;
@@ -9,6 +10,7 @@ using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Web.Ui.Favorites;
+using Otomasyon.Web.Ui.Identity;
 using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Navigation;
 using Otomasyon.Web.Ui.Preferences;
@@ -155,6 +157,30 @@ public sealed class DesktopHomeTests
         Assert.Equal("Ürün Ara", await PanelAsync(screen, home, PageTexts.FavoriteScreens));
     }
 
+    /// <summary>Without that it looks as if the button did nothing. Afterwards it is gone, and the keyboard with it.</summary>
+    [Fact]
+    public async Task While_they_are_asked_for_again_the_button_shows_it_and_then_the_keyboard_is_in_the_panel()
+    {
+        var answers = new Queue<Task<object>>([Task.FromResult<object>(ApiResult<FavoritesResponse>.Failed(["Sunucuya ulaşılamadı."]))]);
+        var scripts = new StageScripts();
+        await using var screen = PageStage.At("/", [CatalogPermissions.ProductsView], services => services
+            .AddSingleton(Fake.Of<IFavoritesClient>((_, _) => answers.Dequeue())).AddSingleton<IPreferenceStore>(new StagePreferences()).AddSingleton<IJSRuntime>(scripts), Guid.NewGuid());
+        var home = await ShowAsync(screen);
+        Assert.DoesNotContain("desk-small\" aria-busy=\"true\"", await screen.HtmlAsync(home), StringComparison.Ordinal);
+        var second = new TaskCompletionSource<object>();
+        answers.Enqueue(second.Task);
+
+        var pressing = screen.PressAsync(PageTexts.TryAgain, nth: 1);
+        await screen.PressAsync(PageTexts.TryAgain, nth: 1);
+        var html = await screen.HtmlAsync(home);
+        Assert.Single(Regex.Matches(html, "desk-small\" aria-busy=\"true\""));
+        Assert.Empty(scripts.Focused);
+
+        second.SetResult(await new StageFavorites().GetAsync());
+        await pressing;
+        Assert.Equal(Regex.Match(html, $"<h2 id=\"(panel-\\w+)\">{PageTexts.FavoriteReports}</h2>").Groups[1].Value, Assert.Single(scripts.Focused));
+    }
+
     [Fact]
     public async Task The_panels_fold_and_stay_so_the_next_time()
     {
@@ -199,6 +225,24 @@ public sealed class DesktopHomeTests
     /// <summary>The words in the rows of a panel, or what stands there instead.</summary>
     private static async Task<string> PanelAsync(ComponentRenderer screen, HtmlRootComponent home, string title) =>
         PageStage.Words(Regex.Match(await screen.HtmlAsync(home), $"""(?s)<h2 id="panel-\w+">{title}</h2>.*?<div class="desk-panel-rows">(.*?)</section>""").Groups[1].Value);
+
+    /// <summary>Notes what is to get the keyboard.</summary>
+    private sealed class StageScripts : IJSRuntime
+    {
+        public List<string> Focused { get; } = [];
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => InvokeAsync<TValue>(identifier, default, args);
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+        {
+            if (identifier == "focusPanel")
+            {
+                Focused.Add((string)args![0]!);
+            }
+
+            return ValueTask.FromResult<TValue>(default!);
+        }
+    }
 
     private sealed class StagePreferences : IPreferenceStore
     {

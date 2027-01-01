@@ -5,3 +5,12 @@ document.addEventListener("visibilitychange", () => {
         document.querySelector(".desk-search input")?.focus();
     }
 });
+
+// A button that goes when its work is done takes the keyboard with it. The heading of its panel gets it: the rows come next.
+window.focusPanel = id => {
+    const heading = document.getElementById(id);
+    if (heading) {
+        heading.tabIndex = -1;
+        heading.focus();
+    }
+};

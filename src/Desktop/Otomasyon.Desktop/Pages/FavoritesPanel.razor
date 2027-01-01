@@ -2,11 +2,11 @@
 @inject ISnackbar Snackbar
 
 @* The favorite screens or the favorite reports, in the order they were added. *@
-<HomePanel Title="@Title">
+<HomePanel @ref="panel" Title="@Title">
     @if (Favorites.LoadError is { } loadError)
     {
         @* On the web the next visit asks again; this view stays open all day. *@
-        <p class="desk-panel-error" role="alert">@loadError <button type="button" class="desk-small" @onclick="OnTryAgain">@PageTexts.TryAgain</button></p>
+        <p class="desk-panel-error" role="alert">@loadError <button type="button" class="desk-small" aria-busy="@(trying ? "true" : "false")" @onclick="TryAgainAsync">@PageTexts.TryAgain</button></p>
     }
     else if (Entries.Count == 0)
     {
@@ -37,7 +37,9 @@
 </HomePanel>
 
 @code {
+    private HomePanel panel = default!;
     private bool removing;
+    private bool trying;
 
     [Parameter, EditorRequired]
     public string Title { get; set; } = default!;
@@ -51,6 +53,22 @@
 
     [Parameter]
     public EventCallback OnTryAgain { get; set; }
+
+    private async Task TryAgainAsync()
+    {
+        if (trying)
+        {
+            return;
+        }
+
+        trying = true;
+        await OnTryAgain.InvokeAsync();
+        trying = false;
+        if (Favorites.LoadError is null)
+        {
+            await panel.TakeFocusAsync();
+        }
+    }
 
     private async Task RemoveHiddenAsync()
     {

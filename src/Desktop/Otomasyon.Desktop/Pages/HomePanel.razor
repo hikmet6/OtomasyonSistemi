@@ -1,3 +1,6 @@
+@using Microsoft.JSInterop
+@inject IJSRuntime Scripts
+
 @* A panel of the home view: a dark head with its name, and rows that scroll by themselves. *@
 <section class="desk-panel" aria-labelledby="@id">
     <header>
@@ -19,4 +22,7 @@
 
     [Parameter, EditorRequired]
     public RenderFragment ChildContent { get; set; } = default!;
+
+    /// <summary>After what was pressed in it is gone.</summary>
+    public async Task TakeFocusAsync() => await Scripts.InvokeVoidAsync("focusPanel", id);
 }
