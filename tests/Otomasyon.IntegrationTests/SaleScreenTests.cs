@@ -23,7 +23,7 @@ public sealed class SaleScreenTests
     private static readonly Guid Condition = Guid.NewGuid();
     private static readonly BinInfo ShelfA = new(Guid.NewGuid(), Branch, "DEPO", BinKind.Shelf, "AA01", null, true, true);
     private static readonly BinInfo ShelfB = ShelfA with { Id = Guid.NewGuid(), Code = "AA02" };
-    private static readonly BinContentRow First = Row("6204", ShelfA);
+    private static readonly BinContentRow First = Row("6204-ZZ", ShelfA);
     private static readonly BinContentRow Second = Row("6205", ShelfA);
     private static readonly BinContentRow OnB = Row("6206", ShelfB);
     private static readonly PartyListItem Ayse = Customer("Ayşe Makina");
@@ -168,7 +168,7 @@ public sealed class SaleScreenTests
         await desk.ScanAsync("B:BASKA:AA01");
 
         Assert.Empty(desk.Screen.Parts<QuantityField>());
-        Assert.DoesNotContain("6204", await desk.HtmlAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("6204-ZZ", await desk.HtmlAsync(), StringComparison.Ordinal);
     }
 
     [Fact]

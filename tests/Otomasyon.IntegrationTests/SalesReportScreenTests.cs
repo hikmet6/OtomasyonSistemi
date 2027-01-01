@@ -371,14 +371,14 @@ public sealed class SalesReportScreenTests
         var opened = await desk.BeginAsync<SaleGroupsPage>();
         Assert.Equal((0, 5), await desk.BoxesAsync());
         await desk.PickDayAsync("Başlangıç", new DateTime(2026, 1, 5));
-        await desk.Screen.RunAsync(() => desk.Screen.Parts<MudTextField<string>>().Single(b => b.Label == "İç kod ya da tam kod içinde").ValueChanged.InvokeAsync("6004"));
+        await desk.Screen.RunAsync(() => desk.Screen.Parts<MudTextField<string>>().Single(b => b.Label == "İç kod ya da tam kod içinde").ValueChanged.InvokeAsync("6004-ZZ"));
         Assert.Equal((0, "/esdeger-satislari"), (desk.Asked.Count, desk.Address));
 
         waits.SetResult();
         await opened();
         Assert.Equal(new SaleReportQuery(ReportDesk.Depot.Id, Today.AddDays(-89), Today), Assert.Single(desk.Asked).Query);
         Assert.Equal((5, 0), await desk.BoxesAsync());
-        Assert.DoesNotContain("6004", await desk.HtmlAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("6004-ZZ", await desk.HtmlAsync(), StringComparison.Ordinal);
     }
 
     /// <summary>Pressed before the page knows its filters, "Excel'e aktar" would make a file without the 90 days and the remembered location.</summary>
