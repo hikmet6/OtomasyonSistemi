@@ -274,6 +274,24 @@ public sealed class TabLiveTransportTests : IDisposable
         Assert.Equal(1, tab.Reads);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task A_page_that_was_built_during_a_cut_reads_again_once_when_the_connection_is_back(bool shown) => ui.RunAsync(async () =>
+    {
+        await ConnectedAsync();
+        await BecomeAsync(LiveConnectionState.Reconnecting);
+        var tab = await OpenAsync(shown);
+        Assert.Equal(0, tab.Reads);
+
+        // What changed between its first reading and now came over no connection.
+        await BecomeAsync(LiveConnectionState.Connected);
+        tab.Transport.Show(true);
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.Equal(1, tab.Reads);
+    });
+
     [Fact]
     public Task A_page_that_was_built_behind_reads_again_only_for_what_came_after_it() => ui.RunAsync(async () =>
     {

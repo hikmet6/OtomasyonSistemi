@@ -38,6 +38,9 @@ internal sealed class TabLiveTransport : ILiveTransport, IDisposable
     /// <summary>As the screens of this tab were last told.</summary>
     public LiveConnectionState State { get; private set; } = LiveConnectionState.Disconnected;
 
+    /// <summary>Cut or stopped: what happens now will not come over it. One that is being made is there in a moment.</summary>
+    private bool LineIsAway => line.State is LiveConnectionState.Reconnecting or LiveConnectionState.Disconnected;
+
     public Task StartAsync()
     {
         if (!started)
@@ -49,8 +52,8 @@ internal sealed class TabLiveTransport : ILiveTransport, IDisposable
 
         metBefore = false;
         readAt = null;
-        // A page that is built while the workspace is locked may have asked without a session, and in vain.
-        missed = line.State == LiveConnectionState.Disconnected;
+        // A page that is built behind meanwhile has read before the connection is back, or in vain: a locked workspace may have no session.
+        missed = !shown && LineIsAway;
         Show(shown);
         return Task.CompletedTask;
     }
@@ -108,7 +111,7 @@ internal sealed class TabLiveTransport : ILiveTransport, IDisposable
         {
             CatchUp();
         }
-        else if (line.State is LiveConnectionState.Reconnecting or LiveConnectionState.Disconnected)
+        else if (LineIsAway)
         {
             missed = true;
         }
