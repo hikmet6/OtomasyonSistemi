@@ -101,8 +101,10 @@ public sealed class SettingsWindowTests
 
         seen.Press("Şimdi denetle");
         Assert.Contains(ProgramTexts.Asking, seen.Texts);
-        Assert.False(seen.Button("Şimdi denetle").IsEnabled);
-        await ProgramStage.UntilAsync(() => seen.Button("Şimdi denetle").IsEnabled, "the answer");
+        // Switched off it would lose the keyboard. Pressed again it asks nothing twice.
+        seen.Press("Şimdi denetle");
+        await ProgramStage.UntilAsync(() => !stage.Updates.IsChecking, "the answer");
+        Assert.Equal(["releases.win.json", "releases.win.json.sig"], trial.Server.Requests);
 
         Assert.Contains("Program sunucuyla aynı sürümde.", seen.Texts);
         Assert.Contains(UpdateTexts.LastChecked(stage.Updates.LastChecked!.Value), seen.Texts);

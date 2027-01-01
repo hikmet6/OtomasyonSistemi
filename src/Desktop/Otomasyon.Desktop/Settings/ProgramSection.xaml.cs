@@ -15,6 +15,7 @@ internal sealed partial class ProgramSection : UserControl
         this.updates = updates;
         InitializeComponent();
         Version.Text = ProgramTexts.Version(version);
+        // Never switched off: that would take the keyboard from who pressed it. One check at a time is the updates' own rule.
         CheckButton.Click += (_, _) => updates.CheckNow();
         LogButton.Click += (_, _) => openLog();
         updates.Changed += Show;
@@ -45,7 +46,6 @@ internal sealed partial class ProgramSection : UserControl
         LastChecked.Text = updates.LastChecked is { } time ? UpdateTexts.LastChecked(time) : "";
         LastChecked.Visibility = updates.LastChecked is null ? Visibility.Collapsed : Visibility.Visible;
         CheckButton.Visibility = status.State == UpdateState.NeverUpdates ? Visibility.Collapsed : Visibility.Visible;
-        CheckButton.IsEnabled = !updates.IsChecking;
 
         void Say(string text, NoteKind kind)
         {
