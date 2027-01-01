@@ -287,6 +287,27 @@ public sealed class WorkspaceTabsTests : IDisposable
         Assert.Equal([tabs.Home], tabs.All);
     });
 
+    /// <summary>The person went to another tab without answering, and presses the same button again.</summary>
+    [Fact]
+    public Task A_question_left_open_comes_to_the_front_again_for_whoever_presses_the_button_once_more() => ui.RunAsync(async () =>
+    {
+        var (tab, other) = (tabs.OpenNew("/a")!, tabs.OpenNew("/b")!);
+        var page = Load(tab);
+        page.Unsaved = new();
+        var closing = tabs.CloseAsync(tab);
+        tabs.Activate(other);
+
+        var again = tabs.CloseAsync(tab);
+        Assert.Same(tab, tabs.Active);
+        tabs.Activate(other);
+        var leaving = tabs.MayLeaveAsync();
+        Assert.Same(tab, tabs.Active);
+
+        page.Unsaved.SetResult(false);
+        Assert.Equal((false, false, false), (await closing, await again, await leaving));
+        Assert.Equal(1, page.Questions);
+    });
+
     [Fact]
     public Task A_broken_tab_is_closed_without_a_question() => ui.RunAsync(async () =>
     {

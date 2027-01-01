@@ -119,7 +119,7 @@ public sealed class WorkspaceTab : Observable, ITabFrame
 
     /// <summary>
     /// Whether the page may go, by its own question about what nobody saved. A page that has one comes to the front, where it can be answered; one that
-    /// breaks meanwhile has nothing left to ask for. Asked twice, it is one question.
+    /// breaks meanwhile has nothing left to ask for. Asked twice, it is one question, which comes to the front again.
     /// </summary>
     internal Task<bool> MayLeaveAsync()
     {
@@ -128,7 +128,14 @@ public sealed class WorkspaceTab : Observable, ITabFrame
             return Task.FromResult(true);
         }
 
-        return asked.Question is { IsCompleted: false } open ? open : asked.Question = AskAsync(asked);
+        if (asked.Question is { IsCompleted: false } open)
+        {
+            // Somebody went to another tab without answering. Left behind, it would make the button they press now a dead one.
+            tabs.Activate(this);
+            return open;
+        }
+
+        return asked.Question = AskAsync(asked);
     }
 
     /// <returns>False without a page that could go.</returns>
