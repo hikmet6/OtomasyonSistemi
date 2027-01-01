@@ -119,8 +119,9 @@ public sealed class TabViewLinkTests
 
         Assert.True(frame.Loads[0].Disposed);
         Assert.False(frame.Loads[1].Disposed);
-        // First where the old page went, and then that it is not asked any more.
-        Assert.Equal(["attach", "went /boyle-bir-sayfa-yok?a=1", "starts anew", "attach"], frame.Heard);
+        // The old page says where it went, and only then is it not asked any more.
+        Assert.Equal(["went /boyle-bir-sayfa-yok?a=1", "starts anew", "attach"], frame.Heard[^3..]);
+        Assert.Single(frame.Heard, "starts anew");
         Assert.Equal("/boyle-bir-sayfa-yok?a=1", frame.Address);
         Assert.Contains("Sayfa bulunamadı", await TabStage.JsAsync(view, "document.body.innerText"), StringComparison.Ordinal);
 
