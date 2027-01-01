@@ -15,8 +15,6 @@ internal static class FrameTexts
 
     public const string NoSuchScreen = "Bu adda bir ekran yok.";
 
-    public const string Tasks = "Görevler";
-
     public const string NewTab = "Yeni sekme";
 
     public const string OpenAgain = "Aynısını yeni sekmede aç";

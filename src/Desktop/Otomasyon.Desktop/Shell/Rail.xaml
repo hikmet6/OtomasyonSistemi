@@ -2,6 +2,7 @@
              x:ClassModifier="internal"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:core="clr-namespace:Otomasyon.Desktop.Core;assembly=Otomasyon.Desktop.Core"
              xmlns:icons="clr-namespace:MudBlazor;assembly=MudBlazor"
              xmlns:look="clr-namespace:Otomasyon.Desktop.Look"
              xmlns:notifications="clr-namespace:Otomasyon.Web.Ui.Notifications;assembly=Otomasyon.Web.Ui"
@@ -18,7 +19,7 @@
         <StackPanel>
             <look:RailButton x:Name="Menu" Click="OnMenu" Content="{x:Static shell:FrameTexts.Menu}" Icon="{x:Static icons:Icons+Material+Filled.Menu}" PanelOpen="False" />
             <look:RailButton x:Name="Notifications" Click="OnNotifications" Content="{x:Static notifications:NotificationTexts.Title}" Icon="{x:Static icons:Icons+Material+Filled.Notifications}" />
-            <look:RailButton x:Name="Tasks" Click="OnTasks" Content="{x:Static shell:FrameTexts.Tasks}" Icon="{x:Static icons:Icons+Material+Filled.PendingActions}" />
+            <look:RailButton x:Name="Tasks" Click="OnTasks" Content="{x:Static core:DesktopTexts.Tasks}" Icon="{x:Static icons:Icons+Material+Filled.PendingActions}" />
         </StackPanel>
     </DockPanel>
 

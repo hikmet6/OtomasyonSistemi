@@ -6,6 +6,9 @@ public static class DesktopTexts
     /// <summary>The tab of the home view, and every other tab while it shows that view.</summary>
     public const string Home = "Ana Sayfa";
 
+    /// <summary>What waits for somebody: the button of the rail, and its tab.</summary>
+    public const string Tasks = "Görevler";
+
     /// <summary>A tab at a page that is no screen of the menu and has not told its title yet.</summary>
     public const string SomePage = "Sayfa";
 

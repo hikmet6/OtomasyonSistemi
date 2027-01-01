@@ -100,6 +100,8 @@ public sealed class RailOfWorkspaceTests
         Assert.NotEqual(0, stage.PageOf(tabs.Active).Focused);
         Hand.Click(view.Rail.Tasks);
         Assert.Equal("/gorevler", tabs.Active.Address);
+        // No screen of the menu, and still its tab is called from the first moment as the button is.
+        Assert.Equal((view.Rail.Tasks.Content, view.Rail.Tasks.Icon), (tabs.Active.Title, tabs.Active.Icon));
 
         // A second time it is the same tab.
         Hand.Click(view.Rail.Notifications);

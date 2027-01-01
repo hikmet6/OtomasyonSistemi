@@ -1,5 +1,6 @@
 using MudBlazor;
 using Otomasyon.Web.Ui.Navigation;
+using Otomasyon.Web.Ui.Pending;
 
 namespace Otomasyon.Desktop.Core.Tabs;
 
@@ -19,14 +20,20 @@ internal static class TabLabel
             return pageTitle;
         }
 
-        return IsHome(address) ? DesktopTexts.Home : ScreenAt(address)?.Title ?? DesktopTexts.SomePage;
+        return FromFrame(address)?.Title ?? ScreenAt(address)?.Title ?? DesktopTexts.SomePage;
     }
 
     /// <summary>An SVG drawing, as <see cref="ScreenEntry.Icon"/>.</summary>
     public static string Icon(string address) =>
-        IsHome(address) ? Icons.Material.Filled.Home : ScreenAt(address)?.Icon ?? Icons.Material.Filled.InsertDriveFile;
+        FromFrame(address)?.Icon ?? ScreenAt(address)?.Icon ?? Icons.Material.Filled.InsertDriveFile;
 
-    private static bool IsHome(string address) => TabAddress.PathOf(address) == TabAddress.Home;
+    /// <summary>The pages the frame around the tabs leads to without the menu, which does not have them.</summary>
+    private static (string Title, string Icon)? FromFrame(string address) => TabAddress.PathOf(address) switch
+    {
+        TabAddress.Home => (DesktopTexts.Home, Icons.Material.Filled.Home),
+        PendingRoutes.Tasks => (DesktopTexts.Tasks, Icons.Material.Filled.PendingActions),
+        _ => null,
+    };
 
     /// <summary>The screen a page belongs to: a page under a screen's route has none of its own in the menu.</summary>
     private static ScreenEntry? ScreenAt(string address)
