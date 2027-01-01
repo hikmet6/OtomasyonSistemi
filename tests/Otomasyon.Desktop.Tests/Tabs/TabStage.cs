@@ -238,7 +238,8 @@ internal sealed class TabStage
     private ServiceProvider MakeServices()
     {
         var services = new ServiceCollection();
-        services.AddLogging(log => log.ClearProviders().AddProvider(new Lines(Log)).SetMinimumLevel(LogLevel.Warning));
+        // Finished before it comes here, as the program's own is.
+        services.AddSingleton(LoggerFactory.Create(log => log.AddProvider(new LogLines(Log)).SetMinimumLevel(LogLevel.Warning)));
         services.AddSingleton<IOutsidePrograms>(new Programs(Outside));
         services.AddTabViews();
         services.AddAuthorizationCore();
@@ -273,22 +274,6 @@ internal sealed class TabStage
     private sealed class Answers(Func<Task<HttpResponseMessage>> server) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => server();
-    }
-
-    private sealed class Lines(ConcurrentQueue<string> lines) : ILoggerProvider, ILogger
-    {
-        public ILogger CreateLogger(string categoryName) => this;
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            lines.Enqueue(formatter(state, exception) + exception);
-
-        public void Dispose()
-        {
-        }
     }
 }
 
