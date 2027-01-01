@@ -89,6 +89,15 @@
         </Style.Triggers>
     </Style>
 
+    <!-- A row of a list that is pressed and not chosen: as wide as its place, its words from the left. -->
+    <Style x:Key="RowButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusWithin}" />
+        <Setter Property="Height" Value="36" />
+        <Setter Property="Padding" Value="10,0" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+    </Style>
+
     <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
         <Setter Property="ContentTemplate" Value="{StaticResource IconOnly}" />
         <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />

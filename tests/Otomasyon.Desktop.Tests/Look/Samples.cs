@@ -21,6 +21,7 @@ internal sealed record Sample(Func<FrameworkElement> Make, params string[] Groun
         ["main button"] = new(() => Button("MainButton", "Giriş yap"), Light),
         ["ordinary button"] = new(() => new Button { Content = "Yeniden dene" }, Light),
         ["quiet button"] = new(() => Button("QuietButton", "Başka kullanıcı"), Light),
+        ["button as a row"] = new(() => Button("RowButton", "Ali Veli"), Light),
         ["icon button"] = new(() => Button("IconButton", Icons.Material.Filled.Close), Light),
         ["button on navy"] = new(() => Button("ButtonOnNavy", "Ali Veli"), Navy),
         ["icon button on navy"] = new(() => Button("IconButtonOnNavy", Icons.Material.Filled.Add), Navy),
