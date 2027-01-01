@@ -27,8 +27,8 @@ Kaynaklar: sahip kararları `sorular.md`, araştırma `arastirma-calisma-ortami.
 |---|---|---|
 | `src/Web/Otomasyon.Web.Http` | `net10.0` | `Web.Client`'tan taşınan tipli API istemcileri (`ApiHttp`, bütün `Http*Client`'lar, `SessionExpiryHandler`, SignalR taşıması). Davranış değişmez; tarayıcı ve masaüstü aynı kopyayı kullanır |
 | `src/Desktop/Otomasyon.Desktop.Core` | `net10.0`, WPF yok | Oturum ve token ile giriş istemcisi, çalışma alanı ve sekme modeli, canlı bağlantı paylaşımı, ayar modeli, güncelleme kararı, yazdırma işi modeli |
-| `src/Desktop/Otomasyon.Desktop` | `net10.0-windows10.0.19041.0`, `EnableWindowsTargeting` | WPF pencereleri, kendi WebView2 sekmelerimiz, yazıcılar, DPAPI, güncelleyici, dosya pencereleri |
-| `tests/Otomasyon.Desktop.Tests` | `net10.0-windows10.0.19041.0` | `Desktop.Core` ve WPF projesinin testleri |
+| `src/Desktop/Otomasyon.Desktop` | `net10.0-windows`, `EnableWindowsTargeting` | WPF pencereleri, kendi WebView2 sekmelerimiz, yazıcılar, DPAPI, güncelleyici, dosya pencereleri |
+| `tests/Otomasyon.Desktop.Tests` | `net10.0-windows` | `Desktop.Core` ve WPF projesinin testleri |
 
 - `Web.Client`'ta kalanlar: yönlendirici, çerezli `AuthenticationStateProvider`, JS uyarlamaları, `wwwroot`.
 - SignalR istemci paketi yalnız `Web.Http`'dedir.

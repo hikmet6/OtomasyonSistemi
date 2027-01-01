@@ -5,7 +5,7 @@ Blocked by: 03, 04
 
 ## Kapsam
 
-- `src/Desktop/Otomasyon.Desktop` (`net10.0-windows10.0.19041.0`, `EnableWindowsTargeting`).
+- `src/Desktop/Otomasyon.Desktop` (`net10.0-windows`, `EnableWindowsTargeting`).
 - Koyu sol şerit, sekme şeridi ve "+", yandan açılan ağaç menü, ortak Blazor yerleşimli sayfa çubuğu, durum çubuğu ve masaüstünün simgeli ana sayfası (`../spec.md` "Görünüm").
 - Referans resim: ana kopyada `.superpowers/sdd/execution-plan/dia-referans.png` (git'e girmez). Başka bir firmanın programıdır; depoya konmaz, logosu, metni ve çizimleri kopyalanmaz.
 - Sekme başına, kendi host'umuz `TabView` ile bağlanan bir WebView2; gizli sekme, kapatma, gizli kip, ekranların hatırladıkları (`IPreferenceStore`) ve canlı sinyal ADR 0036'daki gibidir.
