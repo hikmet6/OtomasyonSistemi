@@ -24,6 +24,7 @@
     <SolidColorBrush x:Key="ChosenBrush" Color="#D5E5F4" />
     <SolidColorBrush x:Key="SwitchedOffBrush" Color="#EBEEF2" />
     <SolidColorBrush x:Key="SwitchedOffTextBrush" Color="#596672" />
+    <SolidColorBrush x:Key="SwitchedOffIconBrush" Color="#818E9B" />
 
     <!-- States on the accent. -->
     <SolidColorBrush x:Key="AccentUnderMouseBrush" Color="#1A5F99" />

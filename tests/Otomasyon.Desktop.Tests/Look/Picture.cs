@@ -25,7 +25,8 @@ internal sealed class Picture
         }
     }
 
-    public bool IsSameAs(Picture other) => Width == other.Width && _pixels.AsSpan().SequenceEqual(other._pixels);
+    /// <summary>How far the two pixels that differ most are from each other, in one of their colours: 0 when the pictures are the same, 255 for black and white.</summary>
+    public int Difference(Picture other) => _pixels.Zip(other._pixels, (one, another) => Math.Abs(one - another)).Max();
 
     /// <param name="element">An element without a parent.</param>
     /// <param name="size">The room it gets, in the units of WPF.</param>

@@ -7,6 +7,9 @@ namespace Otomasyon.Desktop.Tests.Look;
 /// <summary>Everything of the look in each of its states: one sees which one it is in, and can read it there.</summary>
 public sealed class StatesTests
 {
+    /// <summary>Two tones no farther apart than this, of 255, look the same to whoever does not know that there are two.</summary>
+    private const int Alike = 10;
+
     public static TheoryData<string> Buttons => [.. Sample.All.Keys.Where(name => name.Contains("button") || name.StartsWith("check box"))];
 
     public static MatrixTheoryData<string, double> NamesAndScales => new(Sample.All.Keys, [1, 1.25, 1.5, 1.75, 2]);
@@ -77,7 +80,7 @@ public sealed class StatesTests
     {
         var (usual, now) = await LookThread.RunAsync(() => (Drawn(name, State.Usual), Drawn(name, state)));
 
-        Assert.False(usual.IsSameAs(now));
+        Assert.InRange(usual.Difference(now), Alike + 1, 255);
     }
 
     [Theory]
@@ -86,7 +89,7 @@ public sealed class StatesTests
     {
         var (underMouse, pressed) = await LookThread.RunAsync(() => (Drawn(name, State.UnderMouse), Drawn(name, State.Pressed)));
 
-        Assert.False(underMouse.IsSameAs(pressed));
+        Assert.InRange(underMouse.Difference(pressed), Alike + 1, 255);
     }
 
     /// <summary>Not by a hair either, which WPF does on some scales when it puts a part onto whole pixels but not the room around it.</summary>
