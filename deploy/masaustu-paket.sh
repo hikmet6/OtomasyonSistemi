@@ -38,7 +38,7 @@ make_key() {
   if [[ -e "$PUBLIC_KEY" ]]; then
     [[ ! -e "$PRIVATE_KEY" ]] \
       || die "Anahtar zaten var: $(cygpath -w "$PRIVATE_KEY"). Yenisi yapılmaz; kurulu programlar yalnız bu anahtarın imzaladığını alır."
-    die "Depoda bir anahtarın açık yarısı var, özel yarısı ise bu bilgisayarda yok. Yedeğini (USB bellek) şuraya koyun: $(cygpath -w "$PRIVATE_KEY")
+    die "Projede (GitHub) imza anahtarının açık yarısı var, özel yarısı ise bu bilgisayarda yok. Yedeğini (USB bellek) şuraya koyun: $(cygpath -w "$PRIVATE_KEY")
 Yedek de yoksa $PUBLIC_IN_REPOSITORY dosyasını silip bu komutu yeniden çalıştırın; o zaman program her bilgisayara bir kez elle yeniden kurulur."
   fi
   if [[ -e "$PRIVATE_KEY" ]]; then # made in another checkout, or by a run that was cut off here

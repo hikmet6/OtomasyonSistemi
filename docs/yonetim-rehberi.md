@@ -326,7 +326,7 @@ Yalnız **bir kez**, yayın yaptığınız bilgisayarda, paketi imzalayan anahta
 deploy/masaustu-paket.sh --anahtar-olustur
 ```
 Görmeniz gereken: `İMZA ANAHTARI OLUŞTURULDU.` ve iki iş. İkisini de yapın: açık yarısını GitHub'a gönderin, özel yarısını USB belleğe kopyalayın.
-`Anahtar zaten var` derse yapılacak bir şey yoktur.
+`HATA: Anahtar zaten var` derse yapılacak bir şey yoktur. `Şimdi iki iş var` derse, önünde ne yazarsa yazsın ikisini de yapın.
 
 `deploy/publish.env` dosyasına sitenin adresini de yazın; yazmazsanız program her bilgisayarda ilk açılışta adresi sorar:
 ```
