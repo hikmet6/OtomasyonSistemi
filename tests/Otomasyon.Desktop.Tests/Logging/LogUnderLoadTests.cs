@@ -72,6 +72,25 @@ public sealed partial class LogUnderLoadTests : IDisposable
         Assert.InRange(written, 10_000, Said - 1);
     }
 
+    /// <summary>Protected, or held by a program that does not end: that is no reason for the next days to be without a log.</summary>
+    [Fact]
+    public async Task What_the_file_of_a_day_does_not_take_goes_to_the_next_when_the_day_is_over()
+    {
+        var clock = new ManualClock();
+        Directory.CreateDirectory(Folder);
+        using var log = new LogFileProvider(Folder, clock);
+        await using var held = new FileStream(Path.Combine(Folder, "2027-01-01.log"), FileMode.Create, FileAccess.Write, FileShare.None);
+        log.CreateLogger("K").LogInformation("Akşam");
+        log.WriteOut(); // Gives up after a while.
+
+        clock.Advance(TimeSpan.FromHours(9));
+        log.CreateLogger("K").LogInformation("Sabah");
+
+        Assert.Equal(
+            ["2027-01-01 15:20:01.123 Information K: Akşam", "2027-01-02 00:20:01.123 Information K: Sabah"],
+            await LogReader.WaitForAsync(Path.Combine(Folder, "2027-01-02.log"), lines => lines.Length == 2));
+    }
+
     /// <summary>Ten thousand entries of everyday size are little, ten thousand as long as an entry may be are four gigabytes.</summary>
     [Fact]
     public async Task What_waits_for_the_disk_is_bounded_by_its_size_too()

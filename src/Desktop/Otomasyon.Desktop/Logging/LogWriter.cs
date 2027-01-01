@@ -58,7 +58,7 @@ internal sealed class LogWriter : IDisposable
     {
         files = new LogFolder(folder);
         this.clock = clock;
-        day = DateOnly.FromDateTime(clock.GetLocalNow().DateTime); // From the start: what is written first may be a count of missing entries.
+        day = DayOf(clock.GetLocalNow()); // From the start: what is written first may be a count of missing entries.
         countIsDue = clock.CreateTimer(_ => Offer(new TaskCompletionSource()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         thread = new Thread(Run) { IsBackground = true, Name = "Log" };
         thread.Start();
@@ -176,7 +176,7 @@ internal sealed class LogWriter : IDisposable
 
     private void Take(LogEntry entry)
     {
-        var today = DateOnly.FromDateTime(entry.Time.DateTime);
+        var today = DayOf(entry.Time);
         if (today != day)
         {
             SayRepeats();
@@ -239,7 +239,14 @@ internal sealed class LogWriter : IDisposable
         text.Clear();
         while (!TryAppend(bytes) && !waiting.IsAddingCompleted)
         {
-            Thread.Sleep(NextTry);
+            var today = DayOf(clock.GetLocalNow());
+            if (day == today)
+            {
+                Thread.Sleep(NextTry);
+            }
+
+            // A file may refuse for good. What is left of a day that is over goes to the next one's then; every line has its date.
+            day = today;
         }
     }
 
@@ -257,6 +264,8 @@ internal sealed class LogWriter : IDisposable
             return false;
         }
     }
+
+    private static DateOnly DayOf(DateTimeOffset time) => DateOnly.FromDateTime(time.DateTime);
 
     private void Line(DateTimeOffset time, string words) =>
         text.Append(time.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture)).Append(' ').AppendLine(words);
