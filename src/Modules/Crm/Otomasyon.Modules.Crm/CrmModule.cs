@@ -53,7 +53,7 @@ public static class CrmModule
             "Teklifleri fiyatlarıyla görür", sales));
         services.AddSingleton(new PermissionDefinition(
             CrmPermissions.QuotesManage, "CRM", "Teklifler", "Yönet",
-            "Teklif yazar, gönderir, revize eder ve kapatır; teklifleri de görür. Siparişe çevirmek için sipariş oluşturma ve fiyat görme yetkileri de gerekir", sales));
+            "Teklif yazar, gönderir, revize eder, kapatır; teklifleri de görür. Siparişe çevirmek için sipariş oluşturma ve fiyat görme de gerekir. Teklif yazmak için ürün ve cari görme yetkileri de gerekir.", sales));
         services.AddSingleton(new PermissionDefinition(
             CrmPermissions.QuoteSettingsManage, "CRM", "Teklif Ayarları", "Yönet",
             "Yeni tekliflerin varsayılanlarını, PDF'e basılan genel koşulları ve banka bilgilerini değiştirir", [StartingRoles.BranchManager]));
