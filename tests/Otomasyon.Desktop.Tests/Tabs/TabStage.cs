@@ -38,7 +38,7 @@ internal sealed class TabStage
     {
         window = new Window
         {
-            Content = room, Left = 0, Top = 0, Width = 900, Height = 600,
+            Title = "Otomasyon denemesi: sekme testleri", Content = room, Left = 0, Top = 0, Width = 900, Height = 600,
             WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowActivated = false,
         };
         Services = MakeServices();

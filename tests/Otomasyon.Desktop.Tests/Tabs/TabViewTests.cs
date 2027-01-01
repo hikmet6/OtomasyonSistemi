@@ -115,7 +115,7 @@ public sealed class TabViewTests
         {
             OnFollow = _ =>
             {
-                var question = new Window { Left = -20000, Top = 0, Width = 200, Height = 100, WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false };
+                var question = new Window { Title = "Otomasyon denemesi: soru", Left = 60, Top = 60, Width = 260, Height = 120, ShowActivated = false };
                 question.Loaded += async (_, _) =>
                 {
                     // While it waits the page behind it goes on, and so does its talk with us.
