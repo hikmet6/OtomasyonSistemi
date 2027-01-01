@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Otomasyon.Desktop.Tests.Start;
 
 /// <summary>
@@ -19,5 +21,20 @@ internal sealed class TempFolder : IDisposable
             .Order(StringComparer.Ordinal),
     ];
 
-    public void Dispose() => Core.TempFolder.Delete(Path);
+    public void Dispose()
+    {
+        var clock = Stopwatch.StartNew();
+        // Looked at again each time: while the scanner still has a file open that is deleted already, .NET leaves the empty folder there and says nothing.
+        while (Directory.Exists(Path))
+        {
+            try
+            {
+                Directory.Delete(Path, recursive: true);
+            }
+            catch (IOException) when (clock.Elapsed < TimeSpan.FromSeconds(5))
+            {
+                Thread.Sleep(20);
+            }
+        }
+    }
 }
