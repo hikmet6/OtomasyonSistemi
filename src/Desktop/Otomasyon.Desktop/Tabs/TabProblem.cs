@@ -12,7 +12,7 @@ public enum TabProblem
     /// <summary>The browser's folder cannot be made or written.</summary>
     FolderNotWritable,
 
-    /// <summary>The browser did not start within <see cref="WebEnvironment.StartLimit"/>. The next try uses another folder.</summary>
+    /// <summary>The browser did not start within <see cref="WebEnvironment.StartLimit"/>. The next try uses another folder. Or it did, and the page did not come.</summary>
     NotStartedInTime,
 
     /// <summary>It did not start for a reason of its own, which stands in the log.</summary>

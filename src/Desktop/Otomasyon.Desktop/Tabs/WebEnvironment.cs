@@ -19,6 +19,9 @@ public sealed class WebEnvironment
     /// <summary>A start takes a second or two. Without an end it is when a browser process outlived a program that was killed and still holds the folder.</summary>
     public static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(60);
 
+    /// <summary>So long a page may take to its first drawing when the browser is there.</summary>
+    internal TimeSpan PageLimit { get; init; } = StartLimit;
+
     private readonly string[] folders;
     private readonly ILogger<WebEnvironment> log;
     private int used;

@@ -51,6 +51,9 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
 
     private readonly CancellationTokenSource closing = new();
 
+    /// <summary>The page is drawn for the first time, or it is known what keeps it from that.</summary>
+    private readonly TaskCompletionSource arrived = new();
+
     private Task<CoreWebView2Environment>? browser;
     private TabProblem? problem;
     private bool loaded;
@@ -216,6 +219,24 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
         await AddRootComponentAsync(typeof(HeadOutlet), "head::after", ParameterView.Empty);
         // Put together as text: resolved against the app's own, an address that begins with "//" or "C:" would leave it.
         Navigate(PageLink.App.GetLeftPart(UriPartial.Authority) + frame.Address);
+        _ = WaitForPageAsync();
+    }
+
+    /// <summary>Nothing says that a page does not come: without this the tab would stand there for ever, on its way.</summary>
+    private async Task WaitForPageAsync()
+    {
+        try
+        {
+            await arrived.Task.WaitAsync(environment.PageLimit, closing.Token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (TimeoutException)
+        {
+            log.LogError("A page was not there within {Limit}.", environment.PageLimit);
+            await GiveUpAsync(TabProblem.NotStartedInTime);
+        }
     }
 
     /// <summary>A start that comes after all must not bring up a page in a tab that says it has none.</summary>
@@ -448,6 +469,10 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
             case CoreWebView2ProcessFailedKind.RenderProcessExited:
                 Later(() => Stand(TabProblem.ProcessEnded));
                 break;
+            case CoreWebView2ProcessFailedKind.UtilityProcessExited when !arrived.Task.IsCompleted:
+                // The one that fetches the page, and the page with it. The browser starts another, but asks for nothing again.
+                Later(owner.StartsAnew);
+                break;
             case CoreWebView2ProcessFailedKind.RenderProcessUnresponsive:
                 Later(() => Stand(problem ?? TabProblem.NotResponding));
                 break;
@@ -468,6 +493,7 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
 
     private void Stand(TabProblem? now)
     {
+        arrived.TrySetResult();
         problem = now;
         owner.Stands(now);
     }

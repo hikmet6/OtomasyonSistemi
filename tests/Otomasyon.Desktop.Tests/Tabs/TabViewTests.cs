@@ -83,6 +83,38 @@ public sealed class TabViewTests
     });
 
     [Fact(Explicit = true)]
+    public Task A_page_that_never_comes_is_given_up_and_can_be_opened_anew() => TabStage.RunAsync(async stage =>
+    {
+        var frame = new StageFrame();
+        var view = await stage.OpenLostAsync(frame, TimeSpan.FromSeconds(1));
+        Assert.True(view.IsStarting);
+        await TabStage.UntilAsync(() => !view.IsStarting, "the end of the wait");
+
+        Assert.Equal(TabProblem.NotStartedInTime, view.Problem);
+        await view.ReloadAsync();
+        await stage.DrawnAsync(view, frame);
+        // Not given up a second time.
+        await Task.Delay(1500);
+        Assert.Null(view.Problem);
+    });
+
+    /// <summary>The browser fetches pages in a process of its own, and when that ends it does not say what was lost.</summary>
+    [Fact(Explicit = true)]
+    public Task A_page_lost_with_the_process_that_fetches_it_is_asked_for_again() => TabStage.RunAsync(async stage =>
+    {
+        var frame = new StageFrame();
+        var view = await stage.OpenLostAsync(frame, TimeSpan.FromMinutes(1));
+
+        foreach (var process in TabStage.Web(view).Environment.GetProcessInfos().Where(process => process.Kind == CoreWebView2ProcessKind.Utility))
+        {
+            TabStage.Kill(process.ProcessId);
+        }
+
+        await stage.DrawnAsync(view, frame);
+        Assert.Null(view.Problem);
+    });
+
+    [Fact(Explicit = true)]
     public Task Nothing_of_a_page_is_written_to_the_disk() => TabStage.RunAsync(async stage =>
     {
         // In two halves, so this very test does not stand in the folder as a whole.

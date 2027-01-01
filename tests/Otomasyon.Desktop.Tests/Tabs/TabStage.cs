@@ -49,7 +49,7 @@ internal sealed class TabStage
 
     public string Folder { get; } = Path.Combine(Path.GetTempPath(), "otomasyon-sekme-" + Guid.NewGuid().ToString("N"));
 
-    public WebEnvironment Browser { get; }
+    public WebEnvironment Browser { get; private set; }
 
     public ServiceProvider Services { get; }
 
@@ -125,6 +125,24 @@ internal sealed class TabStage
     {
         var view = new TabView(Browser, Services, frame) { Visibility = visibility };
         room.Children.Add(view);
+        return view;
+    }
+
+    /// <summary>Opens a tab whose page never comes. It is there when the browser has been told not to fetch it.</summary>
+    /// <param name="limit">So long the tab waits for it.</param>
+    public async Task<TabView> OpenLostAsync(StageFrame frame, TimeSpan limit)
+    {
+        Browser = new WebEnvironment(Folder, Services.GetRequiredService<ILogger<WebEnvironment>>()) { PageLimit = limit };
+        var view = Open(frame);
+        var lost = new TaskCompletionSource();
+        var control = (WebView2)view.Child!;
+        control.CoreWebView2InitializationCompleted += (_, _) => control.CoreWebView2.NavigationStarting += (_, move) =>
+        {
+            browsers.Add((int)control.CoreWebView2.BrowserProcessId);
+            move.Cancel = true;
+            lost.TrySetResult();
+        };
+        await lost.Task.WaitAsync(Patience);
         return view;
     }
 
