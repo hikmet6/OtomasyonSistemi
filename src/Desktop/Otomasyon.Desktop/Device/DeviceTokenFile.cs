@@ -2,14 +2,15 @@ using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Otomasyon.Desktop.Core.Sessions;
 
 namespace Otomasyon.Desktop.Device;
 
 /// <summary>
-/// The token the server knows this computer by (ADR 0034), sealed by Windows for the user who is signed in there: a copy of the file is worth nothing to another
-/// user or on another computer. Writing and forgetting throw when they fail, as whoever calls has to say so to the person.
+/// The tokens the servers know this computer by (ADR 0034), each with the address of its server, sealed together by Windows for the user who is signed in there:
+/// a copy of the file is worth nothing to another user or on another computer. Writing and forgetting throw when they fail, as whoever calls has to say so to the person.
 /// </summary>
 public sealed class DeviceTokenFile(string path, ILogger<DeviceTokenFile> logger) : IDeviceTokenStore
 {
@@ -21,45 +22,61 @@ public sealed class DeviceTokenFile(string path, ILogger<DeviceTokenFile> logger
 
     private readonly string next = path + ".yeni";
 
+    // Of two writes at once, the second has to know what the first wrote.
+    private readonly Lock writing = new();
+
     /// <summary>
     /// Null when there is none, and also when it cannot be opened: then the computer registers itself anew at the next sign-in. Throws when another program keeps it
     /// to itself: that one is still good, and the next sign-in may not put another in its place.
     /// </summary>
-    public string? Read()
+    public string? Read(Uri server) => ReadAll().GetValueOrDefault(Of(server));
+
+    /// <summary>The old one stays until the new one is whole, and those of other servers stay with it.</summary>
+    public void Write(Uri server, string token)
     {
-        try
+        lock (writing)
         {
-            byte[] content = [];
-            Patiently(() => content = File.ReadAllBytes(path));
-            return Encoding.UTF8.GetString(ProtectedData.Unprotect(content, Entropy, DataProtectionScope.CurrentUser));
-        }
-        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return null;
-        }
-        catch (Exception exception) when (exception is CryptographicException or IOException or UnauthorizedAccessException && !IsHeld(exception))
-        {
-            logger.LogWarning(exception, "The token of this computer cannot be opened and counts as none");
-            return null;
+            var tokens = ReadAll();
+            tokens[Of(server)] = token;
+            var content = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(tokens), Entropy, DataProtectionScope.CurrentUser);
+            Patiently(() =>
+            {
+                using (var file = new FileStream(next, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    file.Write(content);
+                    file.Flush(flushToDisk: true); // The name may be on the disk before the content is: a power cut in between would leave an empty file.
+                }
+
+                File.Move(next, path, overwrite: true);
+            });
         }
     }
-
-    /// <summary>The old one stays until the new one is whole.</summary>
-    public void Write(string token) => Patiently(() =>
-    {
-        using (var file = new FileStream(next, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            file.Write(ProtectedData.Protect(Encoding.UTF8.GetBytes(token), Entropy, DataProtectionScope.CurrentUser));
-            file.Flush(flushToDisk: true); // The name may be on the disk before the content is: a power cut in between would leave an empty file.
-        }
-
-        File.Move(next, path, overwrite: true);
-    });
 
     public void Forget()
     {
         File.Delete(path);
         File.Delete(next); // Of a write that was cut short: it may hold a whole token too.
+    }
+
+    private static string Of(Uri server) => server.GetLeftPart(UriPartial.Authority);
+
+    private Dictionary<string, string> ReadAll()
+    {
+        try
+        {
+            byte[] content = [];
+            Patiently(() => content = File.ReadAllBytes(path));
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(ProtectedData.Unprotect(content, Entropy, DataProtectionScope.CurrentUser)) ?? [];
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return [];
+        }
+        catch (Exception exception) when (exception is CryptographicException or JsonException or IOException or UnauthorizedAccessException && !IsHeld(exception))
+        {
+            logger.LogWarning(exception, "The token of this computer cannot be opened and counts as none");
+            return [];
+        }
     }
 
     private static void Patiently(Action step)

@@ -23,7 +23,7 @@ public sealed class DesktopAppSignInTests(LiveHubApiFactory factory) : IClassFix
                 Assert.Equal((LoginTexts.ForOutcome(LoginOutcome.DevicePending), false), (waiting.Text, waiting.ComputerNotKept));
                 Assert.Empty(app.Workspaces.All);
                 // What makes the next one the same computer, though nobody was let in.
-                Assert.NotNull(computer.Token);
+                Assert.Single(computer.Tokens);
                 var device = await DesktopDevices.OfAsync(admin, user.UserName);
                 Assert.Equal((DeviceStatus.Pending, DesktopClient.Agent), (device.Status, device.UserAgent));
 

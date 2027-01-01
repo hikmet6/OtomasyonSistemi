@@ -176,6 +176,20 @@ public sealed class DesktopSignInTests : IDisposable
         Assert.Equal("GIZLI-ESKI", Read(Assert.Single(server.Requests)).DeviceToken);
     });
 
+    /// <summary>A mistyped address may lead to somebody else's server: with our token that one would be this computer at ours.</summary>
+    [Fact]
+    public Task Another_server_is_not_told_what_this_one_knows_the_computer_by() => ui.RunAsync(async () =>
+    {
+        await signIn.SignInAsync("ayse", Password);
+        settings.Server = new Uri("https://baska-sunucu.ornek/");
+
+        await signIn.SignInAsync("ayse", Password);
+        settings.Server = FakeServer.Address;
+        await signIn.SignInAsync("ayse", Password);
+
+        Assert.Equal([null, null, "GIZLI-CIHAZ"], server.Requests.Select(asked => Read(asked).DeviceToken));
+    });
+
     /// <summary>It may be slow, and another program may have the file for a moment.</summary>
     [Fact]
     public Task The_window_does_not_wait_for_the_disk() => ui.RunAsync(async () =>

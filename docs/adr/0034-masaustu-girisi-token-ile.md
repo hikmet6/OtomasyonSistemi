@@ -26,7 +26,7 @@ Web çerezle girer. Bu karar ADR 0004'ün "masaüstü uygulaması geldiğinde to
 ## İstemcide saklama
 
 - Oturum token'ı yalnız programın belleğindedir: her açılışta şifre istenir.
-- Cihaz token'ı DPAPI (`CurrentUser`) ile uygulamanın veri klasöründe durur.
+- Cihaz token'ı DPAPI (`CurrentUser`) ile uygulamanın veri klasöründe, onu veren sunucunun adresiyle birlikte durur ve yalnız o sunucuya gönderilir.
 
 ## Considered Options
 

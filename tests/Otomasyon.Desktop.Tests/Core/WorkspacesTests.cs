@@ -609,8 +609,8 @@ public sealed class WorkspacesTests : IDisposable
         Assert.Equal((mehmet, null), (Workspaces.Front, mehmet.Locked));
         Assert.Equal([mehmet], Workspaces.All);
         Assert.Equal("Bearer GIZLI-SON", Assert.Single(Server.To(FakeServer.LogoutPath)).Authorization);
-        // The one of the server that is worked with now.
-        Assert.Equal("GIZLI-CIHAZ", desk.Computer.Token);
+        // Each server knows the computer by its own.
+        Assert.Equal(("GIZLI-BASKA", "GIZLI-CIHAZ"), (desk.Computer.Token, desk.Computer.Tokens[desk.Core.Settings.Server]));
     });
 
     [Fact]

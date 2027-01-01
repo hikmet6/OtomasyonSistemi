@@ -75,7 +75,7 @@ public sealed class DesktopSignIn
         string? known;
         try
         {
-            known = await Task.Run(computer.Read);
+            known = await Task.Run(() => computer.Read(server));
         }
         catch (Exception exception)
         {
@@ -107,9 +107,9 @@ public sealed class DesktopSignIn
     {
         var body = await ReadBodyAsync(answer);
         // Whatever the server says of the person, it says too what it knows this computer by. That is not for now any more when the computer was forgotten
-        // meanwhile, or works with another server, whose token would be lost.
-        var isLate = forgotten != before || server != settings.Server;
-        var kept = isLate || body?.DeviceToken is not { Length: > 0 } token || await WriteComputerAsync(token, before);
+        // meanwhile.
+        var isLate = forgotten != before;
+        var kept = isLate || body?.DeviceToken is not { Length: > 0 } token || await WriteComputerAsync(server, token, before);
         var outcome = await LoginAnswer.OutcomeAsync(answer);
         if (outcome != LoginOutcome.Succeeded)
         {
@@ -139,11 +139,11 @@ public sealed class DesktopSignIn
         }
     }
 
-    private async Task<bool> WriteComputerAsync(string token, int before)
+    private async Task<bool> WriteComputerAsync(Uri server, string token, int before)
     {
         try
         {
-            await Task.Run(() => computer.Write(token));
+            await Task.Run(() => computer.Write(server, token));
             if (forgotten != before)
             {
                 computer.Forget(); // Somebody asked for that while it was being written.
