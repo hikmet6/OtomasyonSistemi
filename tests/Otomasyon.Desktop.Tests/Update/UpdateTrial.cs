@@ -88,7 +88,7 @@ internal sealed class UpdateTrial : IDisposable
             Write(zip, "OtomasyonDeneme.nuspec", Encoding.UTF8.GetBytes(
                 $"<package><metadata><id>OtomasyonDeneme</id><version>{version}</version><authors>-</authors><description>-</description></metadata></package>"));
             Write(zip, "lib/app/Squirrel.exe", Encoding.UTF8.GetBytes(UpdaterOf(version)));
-            Write(zip, "lib/app/icerik.bin", RandomNumberGenerator.GetBytes(300_000));
+            Write(zip, "lib/app/icerik.bin", RandomNumberGenerator.GetBytes(1_300_000));
         }
 
         return bytes.ToArray();
