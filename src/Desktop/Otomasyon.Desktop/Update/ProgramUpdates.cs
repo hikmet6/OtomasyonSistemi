@@ -26,6 +26,7 @@ internal sealed partial class ProgramUpdates : IDisposable
     private Task _check = Task.CompletedTask;
     private volatile VelopackAsset? _ready;
     private volatile bool _triedInVain;
+    private volatile bool _disposed;
 
     /// <param name="server">The server this program works with.</param>
     /// <param name="key">The key that signs its updates; without one this copy stays as it is.</param>
@@ -108,7 +109,12 @@ internal sealed partial class ProgramUpdates : IDisposable
         }
     }
 
-    public void Dispose() => _source?.Dispose();
+    /// <summary>A check that is under way breaks off, and nobody is told what came of it.</summary>
+    public void Dispose()
+    {
+        _disposed = true;
+        _source?.Dispose();
+    }
 
     private async Task CheckOnceAsync(UpdateManager manager)
     {
@@ -124,6 +130,10 @@ internal sealed partial class ProgramUpdates : IDisposable
                 File.Delete(TriedFile);
                 Show(new UpdateStatus(UpdateState.UpToDate));
             }
+        }
+        catch (Exception) when (_disposed)
+        {
+            return;
         }
         catch (Exception exception)
         {
