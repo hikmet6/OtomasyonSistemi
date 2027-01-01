@@ -46,6 +46,11 @@ public sealed class DesktopThemeTests
             paper.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
     }
 
+    /// <summary>A shelving list is no sheet of its own: it is printed in its page, and the web's has an edge of 16 pixels. Without it every line would stand 4 mm further left.</summary>
+    [Fact]
+    public void A_list_printed_in_its_page_has_the_edge_of_the_web() =>
+        Assert.Matches(@"@media print \{\s+\.app-content \{\s+padding: 16px;\s+\}", Css);
+
     /// <summary>On a white field or table and on the ground of the page; 4.5:1 is what the web's accessibility rules (WCAG 2, AA) ask of text.</summary>
     [Theory]
     [InlineData(DesktopTheme.Text)]
