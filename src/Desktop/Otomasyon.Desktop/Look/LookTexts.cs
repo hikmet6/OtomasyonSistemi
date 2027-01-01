@@ -8,6 +8,12 @@ public static class LookTexts
     /// <summary>The name of the strip for a screen reader.</summary>
     public const string Tabs = "Sekmeler";
 
+    public const string Cut = "Kes";
+
+    public const string Copy = "Kopyala";
+
+    public const string Paste = "Yapıştır";
+
     public static string Starting(string tab) => $"{tab}, açılıyor";
 
     public static string Broken(string tab) => $"{tab}, çalışmıyor";
