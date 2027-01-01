@@ -36,6 +36,8 @@ internal static class FileTexts
 
     public static string OpenedBehind(string fileName) => $"PDF arkadaki bir sekmede açıldı: {fileName}";
 
+    public static string NoPdf(string fileName) => $"Açılamadı: {fileName}. Sunucudan gelen dosya PDF değil; yeniden deneyin.";
+
     public static string NotSaved(string fileName, Exception exception) => $"Kaydedilemedi: {fileName}. {Why(exception)}";
 
     /// <summary>Read by the person when they come back.</summary>

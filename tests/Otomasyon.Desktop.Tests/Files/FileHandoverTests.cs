@@ -12,6 +12,7 @@ namespace Otomasyon.Desktop.Tests.Files;
 public sealed class FileHandoverTests
 {
     private static readonly byte[] Content = [1, 2, 3];
+    private static readonly byte[] Pdf = [.. "%PDF-1.7"u8];
 
     [Fact]
     public Task A_file_is_saved_where_the_person_wants_it_and_the_status_line_leads_there() => ProgramStage.RunAsync(async stage =>
@@ -196,7 +197,7 @@ public sealed class FileHandoverTests
     {
         var (ayse, mehmet) = (await stage.SignInAsync("ayse"), await stage.SignInAsync("mehmet"));
         var said = Said(mehmet);
-        var file = new ExcelFile("TK-000002-R1.pdf", Content);
+        var file = new ExcelFile("TK-000002-R1.pdf", Pdf);
 
         await Files(mehmet).OpenAsync("application/pdf", () => Task.FromResult<ExcelFile?>(file));
 
@@ -216,7 +217,7 @@ public sealed class FileHandoverTests
 
         var opening = Files(ayse).OpenAsync("application/pdf", () => file.Task);
         ayse.Tabs.Activate(ayse.Tabs.Home);
-        file.SetResult(new("teklif.pdf", Content));
+        file.SetResult(new("teklif.pdf", Pdf));
         await opening;
 
         Assert.Same(ayse.Tabs.Home, ayse.Tabs.Active);
@@ -235,6 +236,24 @@ public sealed class FileHandoverTests
         Assert.Empty(stage.PlacesAsked);
     });
 
+    /// <summary>What takes a file from the server takes any answer that is a success.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("[]")]
+    [InlineData("%PD")]
+    [InlineData("<html></html>")]
+    public Task What_is_no_pdf_opens_nothing_and_says_so(string answer) => ProgramStage.RunAsync(async stage =>
+    {
+        var ayse = await stage.SignInAsync("ayse");
+        var said = Said(ayse);
+
+        await Files(ayse).OpenAsync("application/pdf", () => Task.FromResult<ExcelFile?>(new("teklif.pdf", System.Text.Encoding.UTF8.GetBytes(answer))));
+
+        Assert.Single(ayse.Tabs.All);
+        Assert.Empty(stage.PlacesAsked);
+        Assert.Equal(("Açılamadı: teklif.pdf. Sunucudan gelen dosya PDF değil; yeniden deneyin.", true, null), Assert.Single(said));
+    });
+
     [Fact]
     public Task Without_room_for_a_tab_it_says_so_and_offers_to_save() => ProgramStage.RunAsync(async stage =>
     {
@@ -246,10 +265,10 @@ public sealed class FileHandoverTests
             return stage.Folder.Of(request.FileName);
         };
 
-        await Files(ayse).OpenAsync("application/pdf", () => Task.FromResult<ExcelFile?>(new("teklif.pdf", Content)));
+        await Files(ayse).OpenAsync("application/pdf", () => Task.FromResult<ExcelFile?>(new("teklif.pdf", Pdf)));
 
         Assert.Equal(WorkspaceTabs.Most, ayse.Tabs.All.Count);
-        Assert.Equal(Content, File.ReadAllBytes(stage.Folder.Of("teklif.pdf")));
+        Assert.Equal(Pdf, File.ReadAllBytes(stage.Folder.Of("teklif.pdf")));
         Assert.Contains("Kaydedildi: teklif.pdf", seen.Texts);
     });
 
@@ -272,7 +291,7 @@ public sealed class FileHandoverTests
         var files = Files(ayse);
         await stage.Workspaces.CloseAllAsync();
 
-        await files.OpenAsync("application/pdf", () => Task.FromResult<ExcelFile?>(new("teklif.pdf", Content)));
+        await files.OpenAsync("application/pdf", () => Task.FromResult<ExcelFile?>(new("teklif.pdf", Pdf)));
 
         Assert.Empty(ayse.Tabs.All);
         Assert.Empty(stage.PlacesAsked);

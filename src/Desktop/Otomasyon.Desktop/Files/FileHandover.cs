@@ -32,6 +32,13 @@ internal sealed class FileHandover(WorkspaceTabs tabs, StatusLine status, IOutsi
             return;
         }
 
+        // The viewer would say of anything else, "[]" or nothing at all, that it cannot be opened, under a button of its own that does nothing here.
+        if (contentType == FileKind.PdfType && !found.Content.AsSpan().StartsWith("%PDF-"u8))
+        {
+            status.Say(FileTexts.NoPdf(found.FileName), warning: true);
+            return;
+        }
+
         // Whoever has gone to another tab meanwhile may be typing there.
         var behind = tabs.Active != asking;
         // Without room for one more tab the tabs have said so.
