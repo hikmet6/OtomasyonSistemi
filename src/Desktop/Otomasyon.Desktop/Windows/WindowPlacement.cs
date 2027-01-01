@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Extensions.Logging;
 
 namespace Otomasyon.Desktop.Windows;
@@ -18,7 +18,7 @@ public sealed partial class WindowPlacement(string path, ILogger<WindowPlacement
     private const uint ComesBackMaximised = 2;
 
     /// <summary>
-    /// Before the window is shown for the first time; it gets its handle here. Without a file it comes to the middle of the main screen, as large as it was designed,
+    /// Directly before the window is shown for the first time; it gets its handle here. Without a file it comes to the middle of the main screen, as large as it was designed,
     /// and maximised when it was designed so. Its least size is set here and not by whoever designs it: on a small screen it has to be less, or the window would be
     /// larger than the screen.
     /// </summary>
@@ -31,26 +31,38 @@ public sealed partial class WindowPlacement(string path, ILogger<WindowPlacement
         window.MinWidth = Math.Min(WindowPlace.LeastWidth, place.Width / place.Scale);
         window.MinHeight = Math.Min(WindowPlace.LeastHeight, place.Height / place.Scale);
 
-        // Twice: brought to a screen with another scale it hears of that and changes its size by itself, and then it is there.
+        // Twice: a window that comes to a screen with another scale is told so and changes its size by itself, and after that it is there already.
         var handle = new WindowInteropHelper(window).EnsureHandle();
-        SetWindowPos(handle, 0, place.Left, place.Top, place.Width, place.Height, LeaveOrderAndFocus);
-        SetWindowPos(handle, 0, place.Left, place.Top, place.Width, place.Height, LeaveOrderAndFocus);
+        Put();
+        Put();
         if (place.IsMaximised)
         {
             window.WindowState = WindowState.Maximized;
         }
+
+        // Nobody says whether Windows tells a hidden window at once or only when it is shown. So once more then, before anything is drawn.
+        window.Dispatcher.BeginInvoke(() =>
+        {
+            if (window.WindowState == WindowState.Normal)
+            {
+                Put();
+            }
+        });
+
+        void Put() => SetWindowPos(handle, 0, place.Left, place.Top, place.Width, place.Height, LeaveOrderAndFocus);
     }
 
     /// <summary>In the window's Closing event: afterwards it has no place any more.</summary>
     public void Save(Window window)
     {
-        var bounds = window.RestoreBounds;
-        if (bounds.IsEmpty)
+        if (PresentationSource.FromVisual(window)?.CompositionTarget is not { } target)
         {
-            return;
+            return; // Never shown, or closed already.
         }
 
-        var scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
+        // The scale WPF made the units of the next line with.
+        var scale = target.TransformToDevice.M11;
+        var bounds = window.RestoreBounds;
         var place = new WindowPlace(
             Pixels(bounds.Left, scale), Pixels(bounds.Top, scale), Pixels(bounds.Width, scale), Pixels(bounds.Height, scale), scale, IsMaximised(window));
         try

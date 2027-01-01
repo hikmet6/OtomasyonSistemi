@@ -11,6 +11,9 @@ namespace Otomasyon.Desktop.Tests.Windows;
 /// <summary>The part that talks to Windows, with real windows on the screens of this computer.</summary>
 public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
 {
+    private const int Moved = 0x47;
+    private const int Shown = 0x18;
+
     private readonly TempFolder temp = new();
     private readonly RecordingLogger<WindowPlacement> logger = new();
     private readonly UiThread ui;
@@ -130,6 +133,52 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
         Assert.Single(logger.Entries);
     }
 
+    /// <summary>
+    /// Told that its new screen has another scale, a window changes its size by itself, and would come back larger with every start. This computer may have one
+    /// screen only, so here the window does it on a cue: when it is moved, or when it is shown.
+    /// </summary>
+    [Theory]
+    [InlineData(Moved, false)]
+    [InlineData(Moved, true)]
+    [InlineData(Shown, false)]
+    public void One_that_changes_its_size_on_the_way_is_put_right(int cue, bool maximised)
+    {
+        File.WriteAllText(
+            Path, $$"""{"Left":137,"Top":41,"Width":1311,"Height":777,"Scale":1,"IsMaximised":{{(maximised ? "true" : "false")}}}""");
+        var window = ui.Run(() =>
+        {
+            var made = new GrowsOnCue(cue);
+            placement.Restore(made);
+            made.Show();
+            return made;
+        });
+        ui.Settle();
+
+        ui.Run(() =>
+        {
+            Assert.True(window.HasGrown);
+            Assert.Equal(maximised ? WindowState.Maximized : WindowState.Normal, window.WindowState);
+            window.WindowState = WindowState.Normal;
+            Assert.Equal(new Int32Rect(137, 41, 1311, 777), PlaceOf(window));
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void One_that_was_never_shown_or_is_closed_already_leaves_the_file_as_it_was()
+    {
+        ui.Run(() =>
+        {
+            var window = new Window();
+            placement.Restore(window);
+            placement.Save(window);
+            window.Close();
+            placement.Save(window);
+        });
+
+        Assert.Empty(Directory.GetFiles(temp.Path));
+    }
+
     [Fact]
     public void A_place_on_no_screen_is_not_used()
     {
@@ -205,5 +254,28 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
         public int Top;
         public int Right;
         public int Bottom;
+    }
+
+    private sealed class GrowsOnCue(int cue) : Window
+    {
+        public bool HasGrown { get; private set; }
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(Listen);
+        }
+
+        private nint Listen(nint window, int message, nint first, nint second, ref bool handled)
+        {
+            if (message == cue && !HasGrown)
+            {
+                HasGrown = true;
+                var place = PlaceOf(this);
+                Move(this, place.X, place.Y, place.Width * 5 / 4, place.Height * 5 / 4);
+            }
+
+            return 0;
+        }
     }
 }
