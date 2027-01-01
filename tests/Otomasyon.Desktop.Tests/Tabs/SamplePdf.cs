@@ -3,15 +3,15 @@ using System.Text;
 
 namespace Otomasyon.Desktop.Tests.Tabs;
 
-/// <summary>A small PDF made here: A4 sheets, each filled with one colour, so that a picture tells whether it is shown, and with links that fill a half each.</summary>
+/// <summary>A small PDF made here: A4 sheets, each filled with one colour, so that a picture tells whether it is shown, and with links that fill a quarter each.</summary>
 internal static class SamplePdf
 {
     /// <summary>The first sheet; the others are green. The browser paints nothing else like it.</summary>
     public static readonly System.Windows.Media.Color First = System.Windows.Media.Color.FromRgb(255, 0, 255);
 
     /// <param name="ballast">Bytes nobody sees, to make it as large as one with pictures.</param>
-    /// <param name="upper">Where the upper half of the first sheet leads.</param>
-    /// <param name="lower">Where the lower half leads.</param>
+    /// <param name="upper">Where the first quarter of the first sheet leads, from the top.</param>
+    /// <param name="lower">Where the second quarter leads. A view as wide as the sheet shows no more than these two.</param>
     public static byte[] Make(int sheets = 1, int ballast = 0, string? upper = null, string? lower = null)
     {
         List<byte[]> parts =
@@ -22,7 +22,7 @@ internal static class SamplePdf
         ];
         for (var at = 0; at < sheets; at++)
         {
-            var links = at > 0 ? "" : Link(421, 842, upper) + Link(0, 421, lower);
+            var links = at > 0 ? "" : Link(631, 842, upper) + Link(421, 631, lower);
             parts.Add(Text($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << >> /Contents {5 + (at * 2)} 0 R /Annots [{links}] >>"));
             parts.Add(Stream(Encoding.ASCII.GetBytes((at == 0 ? "1 0 1" : "0 1 0") + " rg 0 0 595 842 re f")));
         }

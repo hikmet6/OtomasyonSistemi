@@ -131,9 +131,9 @@ internal sealed class TabStage
     }
 
     /// <summary>Opens a tab with a file.</summary>
-    public DocumentView Open(WorkspaceTab tab)
+    public DocumentView Open(WorkspaceTab tab, Visibility visibility = Visibility.Visible)
     {
-        var view = new DocumentView(Browser, Services, tab);
+        var view = new DocumentView(Browser, Services, tab) { Visibility = visibility };
         view.StartingChanged += () =>
         {
             if (view.Page.Child is WebView2 { CoreWebView2: { } web })

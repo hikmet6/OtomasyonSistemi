@@ -24,6 +24,10 @@ public sealed class DocumentViewTests
         await ShownAsync(view);
         Assert.Equal("\"application/pdf\"", await Web(view).ExecuteScriptAsync("document.contentType"));
         Assert.True(view.Print.IsEnabled);
+        // These two are in the bar above it: the viewer would write by itself.
+        var hidden = Web(view).Settings.HiddenPdfToolbarItems;
+        Assert.All((CoreWebView2PdfToolbarItems[])[CoreWebView2PdfToolbarItems.Save, CoreWebView2PdfToolbarItems.SaveAs, CoreWebView2PdfToolbarItems.Print],
+            item => Assert.True(hidden.HasFlag(item)));
 
         TabStage.Kill(await RendererAsync(view));
         await TabStage.UntilAsync(() => view.Problem == TabProblem.ProcessEnded, "the end of its process");
@@ -32,10 +36,13 @@ public sealed class DocumentViewTests
         await ShownAsync(view);
         Assert.Null(view.Problem);
 
-        // And a second time beside it, as when somebody presses "PDF aç" again.
+        // And a second time behind it, as when somebody goes to another tab before the file comes. It starts when it is shown.
+        var second = stage.Open(tab, Visibility.Collapsed);
+        await Task.Delay(300);
         view.Visibility = Visibility.Collapsed;
         Assert.Equal(CoreWebView2MemoryUsageTargetLevel.Low, Web(view).MemoryUsageTargetLevel);
-        await ShownAsync(stage.Open(tab));
+        second.Visibility = Visibility.Visible;
+        await ShownAsync(second);
     });
 
     [Fact(Explicit = true)]
@@ -43,22 +50,29 @@ public sealed class DocumentViewTests
     {
         var view = stage.Open(Tab(SamplePdf.Make(upper: "https://ornek.com/urun?a=1", lower: "https://0.0.0.1/stok-durumu")));
         await ShownAsync(view);
+        List<string> pressed = [];
+        Web(view).NavigationStarting += (_, move) => pressed.Add(move.Cancel ? move.Uri : "followed " + move.Uri);
+        Web(view).NewWindowRequested += (_, window) => pressed.Add(window.Handled ? window.Uri : "followed " + window.Uri);
 
-        // The viewer paints the sheet before it knows the links of it: pressed until it does.
-        await TabStage.UntilAsync(
-            async () =>
-            {
-                await PressAsync(view, 0.35);
-                await Task.Delay(200);
-                return stage.Outside.Count > 0;
-            },
-            "the link");
-        await PressAsync(view, 0.75);
+        await PressUntilAsync(0.3, () => stage.Outside.Count > 0);
+        await PressUntilAsync(0.75, () => pressed.Contains("https://0.0.0.1/stok-durumu"));
+        // What comes of a link comes when its event is over.
         await Task.Delay(300);
 
+        Assert.DoesNotContain(pressed, address => address.StartsWith("followed", StringComparison.Ordinal));
         Assert.All(stage.Outside, address => Assert.Equal("https://ornek.com/urun?a=1", address));
         Assert.Null(view.Problem);
         await ShownAsync(view);
+
+        // The viewer paints the sheet before it knows the links of it: pressed until it does.
+        Task PressUntilAsync(double down, Func<bool> holds) => TabStage.UntilAsync(
+            async () =>
+            {
+                await PressAsync(view, down);
+                await Task.Delay(200);
+                return holds();
+            },
+            "the link");
     });
 
     /// <summary>The person closes it, and the bytes go: in the program at once, and on the disk they never were.</summary>
@@ -105,23 +119,29 @@ public sealed class DocumentViewTests
         Assert.Empty(stage.Log);
     });
 
-    /// <summary>A page is not to write a file past the program either.</summary>
+    /// <summary>Neither a file nor a page is to write one past the program.</summary>
     [Fact(Explicit = true)]
-    public Task No_page_downloads_by_itself() => TabStage.RunAsync(async stage =>
+    public Task Nothing_is_downloaded_by_itself() => TabStage.RunAsync(async stage =>
     {
-        var view = await stage.OpenDrawnAsync(new StageFrame());
-        bool? refused = null;
-        TabStage.Web(view).DownloadStarting += (_, download) => refused = download is { Cancel: true, Handled: true };
+        var file = stage.Open(Tab(SamplePdf.Make()));
+        await ShownAsync(file);
+        await RefusedAsync(Web(file));
+        file.Visibility = Visibility.Collapsed;
+        await RefusedAsync(TabStage.Web(await stage.OpenDrawnAsync(new StageFrame())));
 
-        await TabStage.JsAsync(view, """
-            const link = document.createElement('a');
-            link.href = URL.createObjectURL(new Blob(['gizli']));
-            link.download = 'kendiliginden.txt';
-            link.click();
-            """);
-        await TabStage.UntilAsync(() => refused is not null, "the download");
-
-        Assert.True(refused);
+        static async Task RefusedAsync(CoreWebView2 web)
+        {
+            bool? refused = null;
+            web.DownloadStarting += (_, download) => refused = download is { Cancel: true, Handled: true };
+            await web.ExecuteScriptAsync("""
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(new Blob(['gizli']));
+                link.download = 'kendiliginden.txt';
+                link.click();
+                """);
+            await TabStage.UntilAsync(() => refused is not null, "the download");
+            Assert.True(refused);
+        }
     });
 
     private static WorkspaceTab Tab(byte[] content, string name = "teklif.pdf") =>
