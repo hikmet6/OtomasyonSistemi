@@ -8,19 +8,13 @@ public sealed class LiveTextsTests
 {
     private static readonly DateTimeOffset Since = new(2026, 12, 1, 9, 0, 0, TimeSpan.Zero);
 
-    [Theory]
-    [InlineData(LiveConnectionState.Disconnected)]
-    [InlineData(LiveConnectionState.Connecting)]
-    [InlineData(LiveConnectionState.Reconnecting)]
-    public void A_connection_that_is_not_up_says_so_in_turkish(LiveConnectionState state) =>
-        Assert.Equal("Canlı güncelleme kesildi; yeniden bağlanılıyor. Veriler Yenile ile okunur.", LiveTexts.StatusText(state));
+    [Fact]
+    public void A_connection_that_is_cut_says_so_in_turkish() =>
+        Assert.Equal("Canlı güncelleme kesildi; yeniden bağlanılıyor. Veriler Yenile ile okunur.", LiveTexts.Cut);
 
     [Fact]
-    public void A_connection_that_is_up_says_nothing()
-    {
-        Assert.Null(LiveTexts.StatusText(LiveConnectionState.Connected));
+    public void A_connection_that_is_up_says_nothing() =>
         Assert.False(LiveTexts.ShowsSince(LiveConnectionState.Connected, Since, Since.AddHours(1)));
-    }
 
     [Fact]
     public void The_cut_mark_shows_after_eight_seconds_so_a_start_or_a_short_cut_does_not_flicker()

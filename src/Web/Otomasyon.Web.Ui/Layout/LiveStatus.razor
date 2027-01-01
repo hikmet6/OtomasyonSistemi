@@ -5,14 +5,18 @@
    seconds without it, so the start and a short drop do not flicker. The words are in the title and the label (the phone
    shows the icon); the span alone carries them and the icon's svg is hidden, so a screen reader reads the words once
    (review 17 platform M-3, browser check B-1). *@
-@if (Live.IsAvailable && LiveTexts.ShowsSince(Live.State, Live.StateSince, DateTimeOffset.UtcNow) && LiveTexts.StatusText(Live.State) is { } text)
+@if (Live.IsAvailable && LiveTexts.ShowsSince(Live.State, Live.StateSince, DateTimeOffset.UtcNow))
 {
-    <span class="live-status" role="img" aria-label="@text" title="@text" style="display: inline-flex; opacity: 0.6">
+    <span class="live-status" role="img" aria-label="@Text" title="@Text" style="display: inline-flex; opacity: 0.6">
         <MudIcon Icon="@Icons.Material.Filled.CloudOff" Color="Color.Inherit" aria-hidden="true" />
     </span>
 }
 
 @code {
+    /// <summary>What it says of a cut: on a host without the web's Yenile, something else.</summary>
+    [Parameter]
+    public string Text { get; set; } = LiveTexts.Cut;
+
     private CancellationTokenSource? waiting;
 
     protected override void OnInitialized()

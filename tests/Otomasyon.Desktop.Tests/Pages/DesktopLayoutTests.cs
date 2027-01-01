@@ -22,7 +22,9 @@ public sealed class DesktopLayoutTests
 
         Assert.Equal(searches, screen.Parts<GlobalSearch>().Count);
         Assert.Single(screen.Parts<LocationPicker>());
-        Assert.Single(screen.Parts<LiveStatus>());
+        // Most pages have no "Yenile", of which the web speaks here.
+        Assert.Equal(PageTexts.Cut, Assert.Single(screen.Parts<LiveStatus>()).Text);
+        Assert.DoesNotContain("Yenile ", PageTexts.Cut, StringComparison.Ordinal);
     }
 
     /// <summary>The location, the counts and the live connection are the workspace's: a hundred tabs must not ask a hundred times.</summary>

@@ -4,7 +4,7 @@ using Otomasyon.Desktop.Tabs;
 namespace Otomasyon.Desktop.Shell;
 
 /// <summary>
-/// What the frame around the pages tells people. What the web says too stands there: the connection (<c>LiveTexts</c>), the notifications
+/// What the frame around the pages tells people. What the web says too stands there: the notifications
 /// (<c>NotificationTexts</c>), the screens and their groups (<c>ScreenCatalog</c>); what the rest of the program says too, in <see cref="ProgramTexts"/>.
 /// </summary>
 internal static class FrameTexts
@@ -27,8 +27,11 @@ internal static class FrameTexts
 
     public const string SignOut = "Çıkış yap";
 
-    /// <summary>While the live connection is up; when it is cut the words are the web's.</summary>
+    /// <summary>While the live connection is up.</summary>
     public const string Connected = "Bağlı";
+
+    /// <summary>Short, as the message beside it needs the room; what it means is in <see cref="PageTexts.Cut"/>.</summary>
+    public const string Cut = "Bağlantı kesik";
 
     public const string Reopen = "Yeniden aç";
 

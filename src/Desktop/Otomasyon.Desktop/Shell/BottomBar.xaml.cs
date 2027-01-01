@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Shapes;
 using Otomasyon.Desktop.Look;
+using Otomasyon.Desktop.Pages;
 using Otomasyon.Web.Ui.Live;
 
 namespace Otomasyon.Desktop.Shell;
@@ -66,18 +68,20 @@ internal sealed partial class BottomBar : UserControl, IDisposable
 
         if (live.State == LiveConnectionState.Connected)
         {
-            Say(FrameTexts.Connected, "FineBrush");
+            Say(FrameTexts.Connected, FrameTexts.Connected, null, "FineBrush");
         }
         else if (LiveTexts.ShowsSince(live.State, live.StateSince, now))
         {
-            Say(LiveTexts.StatusText(live.State)!, "WarningBrush");
+            Say(FrameTexts.Cut, PageTexts.Cut, PageTexts.Cut, "WarningBrush");
         }
 
         untilShown!.Change(LiveTexts.UntilShown(live.State, live.StateSince, now) ?? Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
 
-        void Say(string words, string colour)
+        void Say(string words, string aloud, string? tip, string colour)
         {
             ConnectionText.Text = words;
+            AutomationProperties.SetName(ConnectionText, aloud);
+            Connection.ToolTip = tip;
             Dot.SetResourceReference(Shape.FillProperty, colour);
             Connection.Visibility = Visibility.Visible;
         }

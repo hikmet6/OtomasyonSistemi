@@ -1,6 +1,8 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Media;
 using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Desktop.Pages;
 using Otomasyon.Desktop.Shell;
 using Otomasyon.Desktop.Tests.Core;
 using Otomasyon.Desktop.Tests.Look;
@@ -63,12 +65,15 @@ public sealed class BottomBarTests
 
         Become(LiveConnectionState.Reconnecting);
         stage.Clock.Advance(TimeSpan.FromSeconds(8));
-        Assert.Equal((LiveTexts.Cut, "WarningBrush"), Said(bar));
+        Assert.Equal(("Bağlantı kesik", "WarningBrush"), Said(bar));
+        // What it means stands behind the short word, which leaves the room to the message.
+        Assert.Equal((PageTexts.Cut, PageTexts.Cut), (bar.Connection.ToolTip, AutomationProperties.GetName(bar.ConnectionText)));
         // It tries again and again, and that is no other news.
         Become(LiveConnectionState.Connecting);
-        Assert.Equal((LiveTexts.Cut, "WarningBrush"), Said(bar));
+        Assert.Equal(("Bağlantı kesik", "WarningBrush"), Said(bar));
         Become(LiveConnectionState.Connected);
         Assert.Equal(("Bağlı", "FineBrush"), Said(bar));
+        Assert.Equal((null, "Bağlı"), (bar.Connection.ToolTip, AutomationProperties.GetName(bar.ConnectionText)));
 
         void Become(LiveConnectionState state)
         {
@@ -86,7 +91,7 @@ public sealed class BottomBarTests
         Assert.Equal(Visibility.Collapsed, bar.Connection.Visibility);
 
         stage.Clock.Advance(TimeSpan.FromSeconds(8));
-        Assert.Equal((LiveTexts.Cut, "WarningBrush"), Said(bar));
+        Assert.Equal(("Bağlantı kesik", "WarningBrush"), Said(bar));
     });
 
     /// <summary>Somebody else worked here for a while.</summary>
@@ -104,7 +109,7 @@ public sealed class BottomBarTests
         stage.Clock.Advance(TimeSpan.FromSeconds(7.9));
         Assert.Equal(Visibility.Collapsed, bar.Connection.Visibility);
         stage.Clock.Advance(TimeSpan.FromSeconds(0.1));
-        Assert.Equal((LiveTexts.Cut, "WarningBrush"), Said(bar));
+        Assert.Equal(("Bağlantı kesik", "WarningBrush"), Said(bar));
 
         stage.Line.Become(LiveConnectionState.Connected);
         stage.Settle();
