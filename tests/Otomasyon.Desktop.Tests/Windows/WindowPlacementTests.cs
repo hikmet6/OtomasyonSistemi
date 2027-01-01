@@ -7,11 +7,12 @@ using Otomasyon.Desktop.Windows;
 
 namespace Otomasyon.Desktop.Tests.Windows;
 
-/// <summary>The part that talks to Windows, with real windows on the screens of this computer.</summary>
+/// <summary>The part that talks to Windows. A window has its place before anybody sees it, so none is shown here but in the one test that says why.</summary>
 public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
 {
     private const int Moved = 0x47;
-    private const int Shown = 0x18;
+    private const uint ComesBackMaximised = 2;
+    private const uint Hidden = 0;
 
     private readonly TempFolder temp = new();
     private readonly RecordingLogger<WindowPlacement> logger = new();
@@ -28,7 +29,7 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
 
     public void Dispose() => temp.Dispose();
 
-    [Fact(Explicit = true)]
+    [Fact]
     public void The_next_window_stands_where_the_last_one_was_closed()
     {
         Use(window => Move(window, 137, 41, 1311, 777));
@@ -37,14 +38,10 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
         Assert.Empty(logger.Entries);
     }
 
-    [Fact(Explicit = true)]
+    [Fact]
     public void One_that_was_maximised_is_so_again_and_goes_back_to_its_place()
     {
-        Use(window =>
-        {
-            Move(window, 137, 41, 1311, 777);
-            window.WindowState = WindowState.Maximized;
-        });
+        Close(WindowState.Maximized);
 
         Assert.Equal(WindowState.Maximized, Use(window => window.WindowState));
         Use(window =>
@@ -56,22 +53,47 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
     }
 
     /// <summary>Somebody closes it from the taskbar. It must not start down there, where nobody sees it.</summary>
-    [Theory(Explicit = true)]
+    [Theory]
     [InlineData(WindowState.Normal)]
     [InlineData(WindowState.Maximized)]
     public void One_that_was_closed_while_minimised_comes_back_as_it_was_before(WindowState before)
     {
+        Close(WindowState.Minimized, wasMaximised: before == WindowState.Maximized);
+
+        Assert.Equal((before, new Int32Rect(137, 41, 1311, 777)), Use(window => (window.WindowState, PlaceOf(window))));
+    }
+
+    /// <summary>Explicit, as it shows two windows for a moment: only on the screen does Windows itself send one to the taskbar and let the next fill the screen.</summary>
+    [Fact(Explicit = true)]
+    public void On_the_screen_one_that_went_to_the_taskbar_maximised_fills_the_screen_again()
+    {
         Use(window =>
         {
+            window.Show();
             Move(window, 137, 41, 1311, 777);
-            window.WindowState = before;
+            window.WindowState = WindowState.Maximized;
             window.WindowState = WindowState.Minimized;
         });
 
-        Assert.Equal((before, new Rect(137, 41, 1311, 777)), Use(window => (window.WindowState, window.RestoreBounds)));
+        var next = ui.Run(() =>
+        {
+            var window = Designed();
+            placement.Restore(window);
+            window.Show();
+            return window;
+        });
+        ui.Settle();
+
+        ui.Run(() =>
+        {
+            Assert.Equal(WindowState.Maximized, next.WindowState);
+            Assert.InRange(PlaceOf(next).Width, SystemParameters.WorkArea.Width, double.MaxValue);
+            Assert.Equal(new Rect(137, 41, 1311, 777), next.RestoreBounds);
+            next.Close();
+        });
     }
 
-    [Theory(Explicit = true)]
+    [Theory]
     [InlineData(WindowState.Normal)]
     [InlineData(WindowState.Maximized)]
     public void The_first_time_it_is_as_it_was_designed_in_the_middle(WindowState designed)
@@ -80,8 +102,7 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
             window =>
             {
                 Assert.Equal(designed, window.WindowState);
-                window.WindowState = WindowState.Normal;
-                var (place, area) = (PlaceOf(window), SystemParameters.WorkArea);
+                var (place, area) = (window.RestoreBounds, SystemParameters.WorkArea);
                 Assert.Equal((1200, 700), (place.Width, place.Height));
                 Assert.InRange(place.X + 600 - (area.Left + (area.Width / 2)), -1, 1);
                 Assert.InRange(place.Y + 350 - (area.Top + (area.Height / 2)), -1, 1);
@@ -90,7 +111,7 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
         Assert.Empty(logger.Entries);
     }
 
-    [Fact(Explicit = true)]
+    [Fact]
     public void Without_a_size_of_its_own_it_has_the_least()
     {
         Assert.Equal((1024, 640), Use(window => (PlaceOf(window).Width, PlaceOf(window).Height), () => new Window()));
@@ -122,7 +143,7 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
         Assert.Equal(LogLevel.Warning, Assert.Single(logger.Entries).Level);
     }
 
-    [Fact(Explicit = true)]
+    [Fact]
     public void After_a_damaged_one_the_next_file_is_whole()
     {
         File.WriteAllText(Path, "");
@@ -134,21 +155,25 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
 
     /// <summary>
     /// Told that its new screen has another scale, a window changes its size by itself, and would come back larger with every start. This computer may have one
-    /// screen only, so here the window does it on a cue: when it is moved, or when it is shown.
+    /// screen only, so here it does that of its own accord: while it is put in its place, or after that, as if Windows told it only when it is shown.
     /// </summary>
-    [Theory(Explicit = true)]
-    [InlineData(Moved, false)]
-    [InlineData(Moved, true)]
-    [InlineData(Shown, false)]
-    public void One_that_changes_its_size_on_the_way_is_put_right(int cue, bool maximised)
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void One_that_changes_its_size_on_the_way_is_put_right(bool atOnce, bool maximised)
     {
         File.WriteAllText(
             Path, $$"""{"Left":137,"Top":41,"Width":1311,"Height":777,"Scale":1,"IsMaximised":{{(maximised ? "true" : "false")}}}""");
         var window = ui.Run(() =>
         {
-            var made = new GrowsOnCue(cue);
+            var made = new Growing(atOnce);
             placement.Restore(made);
-            made.Show();
+            if (!atOnce)
+            {
+                made.Grow();
+            }
+
             return made;
         });
         ui.Settle();
@@ -157,20 +182,40 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
         {
             Assert.True(window.HasGrown);
             Assert.Equal(maximised ? WindowState.Maximized : WindowState.Normal, window.WindowState);
-            window.WindowState = WindowState.Normal;
             Assert.Equal(new Int32Rect(137, 41, 1311, 777), PlaceOf(window));
             window.Close();
         });
     }
 
+    /// <summary>It is shown by the time it is put right once more, and fills the screen. Here it gets another size in place of that one.</summary>
     [Fact]
-    public void One_that_was_never_shown_or_is_closed_already_leaves_the_file_as_it_was()
+    public void One_that_fills_the_screen_goes_on_doing_so()
+    {
+        Close(WindowState.Maximized);
+        var window = ui.Run(() =>
+        {
+            var made = Designed();
+            placement.Restore(made);
+            Move(made, 0, 0, 1400, 800);
+            return made;
+        });
+        ui.Settle();
+
+        ui.Run(() =>
+        {
+            Assert.Equal(new Int32Rect(0, 0, 1400, 800), PlaceOf(window));
+            window.Close();
+        });
+    }
+
+    [Fact]
+    public void One_that_has_no_place_yet_or_is_closed_already_leaves_the_file_as_it_was()
     {
         ui.Run(() =>
         {
             var window = new Window();
-            placement.Restore(window);
             placement.Save(window);
+            placement.Restore(window);
             window.Close();
             placement.Save(window);
         });
@@ -188,7 +233,7 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
         Assert.Empty(logger.Entries);
     }
 
-    [Fact(Explicit = true)]
+    [Fact]
     public void A_file_that_cannot_be_written_stops_nobody_from_closing()
     {
         Directory.CreateDirectory(Path);
@@ -201,7 +246,7 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
     /// <summary>It is put in its place before anybody sees it, and does not jump there.</summary>
     private Int32Rect PlaceAtStart() => ui.Run(() =>
     {
-        var window = new Window { Width = 1200, Height = 700 };
+        var window = Designed();
         placement.Restore(window);
         Assert.False(IsWindowVisible(new WindowInteropHelper(window).Handle));
         var place = PlaceOf(window);
@@ -217,17 +262,36 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
         },
         design);
 
-    /// <summary>The life of a main window: put in its place, shown, used, closed with its place kept.</summary>
+    /// <summary>The life of a main window, without what is seen of it: put in its place, used, closed with its place kept.</summary>
     private T Use<T>(Func<Window, T> use, Func<Window>? design = null) => ui.Run(() =>
     {
-        var window = design is null ? new Window { Width = 1200, Height = 700 } : design();
+        var window = (design ?? Designed)();
         placement.Restore(window);
-        window.Show();
         window.Closing += (_, _) => placement.Save(window);
         var result = use(window);
         window.Close();
         return result;
     });
+
+    /// <summary>Closes one that stood at 137, 41 before it came into this state. It is made in it: without being shown a window does not get there later.</summary>
+    private void Close(WindowState state, bool wasMaximised = false) => ui.Run(() =>
+    {
+        var window = new Window { Left = 137, Top = 41, Width = 1311, Height = 777, WindowState = state };
+        var handle = new WindowInteropHelper(window).EnsureHandle();
+        if (wasMaximised)
+        {
+            // What Windows notes by itself when it sends a maximised one to the taskbar.
+            var placed = new Placement { Length = Marshal.SizeOf<Placement>() };
+            GetWindowPlacement(handle, ref placed);
+            (placed.Flags, placed.Show) = (ComesBackMaximised, Hidden);
+            SetWindowPlacement(handle, placed);
+        }
+
+        placement.Save(window);
+        window.Close();
+    });
+
+    private static Window Designed() => new() { Title = "Otomasyon denemesi", Width = 1200, Height = 700 };
 
     private static void Move(Window window, int left, int top, int width, int height) =>
         SetWindowPos(new WindowInteropHelper(window).Handle, 0, left, top, width, height, 0x14);
@@ -247,6 +311,21 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(nint window);
 
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowPlacement(nint window, ref Placement placed);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPlacement(nint window, in Placement placed);
+
+    /// <summary>The beginning of WINDOWPLACEMENT; the rest of its 44 bytes is given back as it came.</summary>
+    [StructLayout(LayoutKind.Sequential, Size = 44)]
+    private struct Placement
+    {
+        public int Length;
+        public uint Flags;
+        public uint Show;
+    }
+
     private struct Edges
     {
         public int Left;
@@ -255,9 +334,16 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
         public int Bottom;
     }
 
-    private sealed class GrowsOnCue(int cue) : Window
+    private sealed class Growing(bool whenMoved) : Window
     {
         public bool HasGrown { get; private set; }
+
+        public void Grow()
+        {
+            HasGrown = true;
+            var place = PlaceOf(this);
+            Move(this, place.X, place.Y, place.Width * 5 / 4, place.Height * 5 / 4);
+        }
 
         protected override void OnSourceInitialized(EventArgs e)
         {
@@ -267,11 +353,9 @@ public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
 
         private nint Listen(nint window, int message, nint first, nint second, ref bool handled)
         {
-            if (message == cue && !HasGrown)
+            if (message == Moved && whenMoved && !HasGrown)
             {
-                HasGrown = true;
-                var place = PlaceOf(this);
-                Move(this, place.X, place.Y, place.Width * 5 / 4, place.Height * 5 / 4);
+                Grow();
             }
 
             return 0;
