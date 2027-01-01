@@ -316,6 +316,33 @@ public sealed class WorkspacesTests : IDisposable
     });
 
     [Fact]
+    public Task Only_pages_from_before_other_permissions_are_marked_and_only_as_long_as_they_are_there() => desk.RunAsync(async () =>
+    {
+        var before = FakeServer.Person("ayse", "a.gor", "b.gor");
+        Server.People["ayse"] = before;
+        var ayse = await desk.SignInAsync("ayse");
+        var (filtered, goes) = (Open(ayse, "/a"), Open(ayse, "/b"));
+        Open(ayse, "/c");
+        ayse.Tabs.OpenNew("/sayfasi-yolda");
+
+        Server.People["ayse"] = before with { Permissions = ["b.gor", "a.gor"] };
+        await desk.SignInAsync("ayse");
+        Assert.Empty(Marked());
+
+        Server.People["ayse"] = before with { Permissions = ["a.gor"] };
+        await desk.SignInAsync("ayse");
+        Assert.Equal(["/a", "/b", "/c"], Marked());
+
+        filtered.Move("/a?durum=toplanacak");
+        goes.Move("/d");
+        Assert.Equal(["/a?durum=toplanacak", "/c"], Marked());
+        ayse.Tabs.All[3].StartsAnew();
+        Assert.Equal(["/a?durum=toplanacak"], Marked());
+
+        IEnumerable<string> Marked() => ayse.Tabs.All.Where(tab => tab.HasOldPermissions).Select(tab => tab.Address);
+    });
+
+    [Fact]
     public Task Signing_out_asks_every_tab_that_has_a_question_until_one_stays() => desk.RunAsync(async () =>
     {
         var ayse = await desk.SignInAsync("ayse");

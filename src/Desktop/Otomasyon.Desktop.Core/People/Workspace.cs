@@ -107,7 +107,8 @@ public sealed class Workspace : Observable
     }
 
     /// <summary>
-    /// Opens it with a new session of the same person: the same tabs, the permissions as they are now, and each tab reads once what it missed.
+    /// Opens it with a new session of the same person: the same tabs, the permissions as they are now, and each tab reads once what it missed. When the
+    /// permissions are others, the tabs say of their pages that these still have the old ones.
     /// </summary>
     /// <returns>The end of the session before, which the server may still know.</returns>
     internal Task ResumeAsync(DesktopSession next)
@@ -117,6 +118,11 @@ public sealed class Workspace : Observable
         session = next;
         Changed(nameof(User));
         person.Become(next.User);
+        if (!last.User.Permissions.ToHashSet().SetEquals(next.User.Permissions))
+        {
+            Tabs.PermissionsChanged();
+        }
+
         // Forgotten first, or it would take the same name for the same start and keep the counts of the old permissions.
         Shell.Stop();
         Open();

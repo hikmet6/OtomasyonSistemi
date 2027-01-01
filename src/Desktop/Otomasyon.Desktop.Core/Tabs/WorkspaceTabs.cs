@@ -166,6 +166,15 @@ public sealed class WorkspaceTabs : Observable
         Active.Show(show);
     }
 
+    /// <summary>The person has others than before. What is open was built for those.</summary>
+    internal void PermissionsChanged()
+    {
+        foreach (var tab in all.ToArray())
+        {
+            tab.PermissionsChanged();
+        }
+    }
+
     /// <summary>The workspace closes, and nobody is asked any more.</summary>
     internal void CloseAll()
     {
