@@ -1,11 +1,13 @@
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Otomasyon.Desktop.Look;
+using Icons = MudBlazor.Icons;
 
 namespace Otomasyon.Desktop.Tests.Look;
 
-/// <summary>The hint and the icon of a text box and of a password box.</summary>
+/// <summary>The hint, the icon and the menu of a text box and of a password box.</summary>
 public sealed class FieldTests
 {
     [Fact]
@@ -82,6 +84,50 @@ public sealed class FieldTests
         });
 
         Assert.Equal(expected, name);
+    }
+
+    /// <summary>A box that has none shows the grey one of WPF. It is not opened here: it would stand on the screen of whoever works there.</summary>
+    [Fact]
+    public async Task A_right_click_brings_up_a_menu_of_ours()
+    {
+        var menus = await LookThread.RunAsync(() => new Control[] { new TextBox(), new PasswordBox() }.Select(Rows).Select(rows => rows.Select(row => (row.Header, row.Icon, row.Command)).ToList()).ToList());
+
+        Assert.All(menus, rows => Assert.Equal(
+            [
+                ("Kes", Icons.Material.Filled.ContentCut, ApplicationCommands.Cut),
+                ("Kopyala", Icons.Material.Filled.ContentCopy, ApplicationCommands.Copy),
+                ("Yapıştır", Icons.Material.Filled.ContentPaste, ApplicationCommands.Paste),
+            ],
+            rows));
+    }
+
+    /// <summary>While the menu is open the keyboard is in the menu, and that is where a command goes that is not told where.</summary>
+    [Fact]
+    public async Task The_menu_works_on_what_it_was_opened_on()
+    {
+        var right = await LookThread.RunAsync(() =>
+        {
+            var rows = Rows(new TextBox());
+            var menu = (ContextMenu)rows[0].Parent;
+
+            // Whoever asks for the menu first brings it into being. Its rows find out that they stand in it a moment later, in the program before it is drawn.
+            LookThread.DoEvents();
+
+            // Not a box: that would look into the clipboard of whoever works there.
+            var place = new Border();
+            menu.PlacementTarget = place;
+            var targets = rows.Select(row => row.CommandTarget).ToList();
+            menu.PlacementTarget = null;
+            return targets.Select(target => target == place).ToList();
+        });
+
+        Assert.Equal([true, true, true], right);
+    }
+
+    private static List<MenuItem> Rows(Control box)
+    {
+        Themed.Show(box);
+        return box.ContextMenu is { } menu ? [.. menu.Items.Cast<MenuItem>()] : [];
     }
 
     /// <summary>Whether the hint is there: at first, and after each thing that is done.</summary>

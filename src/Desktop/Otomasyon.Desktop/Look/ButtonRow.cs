@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace Otomasyon.Desktop.Look;
 
@@ -46,10 +47,13 @@ public sealed class ButtonRow : Panel
 
     private List<List<UIElement>> Rows(double width)
     {
+        // What a part wants WPF puts onto whole pixels: what comes back may be less by up to half a pixel. To break a row for that would put its last
+        // button below the edge of the window that was made for it.
+        var room = width + (0.5 / VisualTreeHelper.GetDpi(this).DpiScaleX);
         List<List<UIElement>> rows = [];
-        foreach (UIElement button in InternalChildren)
+        foreach (var button in InternalChildren.Cast<UIElement>().Where(button => button.Visibility != Visibility.Collapsed))
         {
-            if (rows.LastOrDefault() is { } row && WidthOf([.. row, button]) <= width)
+            if (rows.LastOrDefault() is { } row && WidthOf([.. row, button]) <= room)
             {
                 row.Add(button);
             }

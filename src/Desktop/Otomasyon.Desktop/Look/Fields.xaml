@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:icons="clr-namespace:MudBlazor;assembly=MudBlazor"
                     xmlns:look="clr-namespace:Otomasyon.Desktop.Look">
 
     <ResourceDictionary.MergedDictionaries>
@@ -42,8 +43,19 @@
         </ControlTemplate.Triggers>
     </ControlTemplate>
 
+    <!-- What a right click brings up: a box without one shows the grey menu of WPF. While it is open the keyboard is in it, so its rows are told whom to ask. -->
+    <ContextMenu x:Key="FieldMenu">
+        <MenuItem Command="Cut" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" Header="{x:Static look:LookTexts.Cut}"
+                  Icon="{x:Static icons:Icons+Material+Filled.ContentCut}" />
+        <MenuItem Command="Copy" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" Header="{x:Static look:LookTexts.Copy}"
+                  Icon="{x:Static icons:Icons+Material+Filled.ContentCopy}" />
+        <MenuItem Command="Paste" CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}" Header="{x:Static look:LookTexts.Paste}"
+                  Icon="{x:Static icons:Icons+Material+Filled.ContentPaste}" />
+    </ContextMenu>
+
     <Style x:Key="FieldStyle" TargetType="Control">
         <Setter Property="Template" Value="{StaticResource FieldShape}" />
+        <Setter Property="ContextMenu" Value="{StaticResource FieldMenu}" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="AutomationProperties.Name" Value="{Binding Path=(look:Field.Hint), RelativeSource={RelativeSource Self}}" />
         <Setter Property="Height" Value="28" />

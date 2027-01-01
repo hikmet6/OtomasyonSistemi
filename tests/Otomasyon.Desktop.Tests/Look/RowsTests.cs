@@ -3,6 +3,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using Otomasyon.Desktop.Look;
 
 namespace Otomasyon.Desktop.Tests.Look;
 
@@ -47,6 +48,31 @@ public sealed class RowsTests
         Assert.Equal([true, false, true], open);
     }
 
+    /// <summary>A screen reader finds it in the row as a button, and would have nothing to say about it.</summary>
+    [Fact]
+    public async Task What_opens_and_closes_a_row_has_a_name()
+    {
+        var name = await LookThread.RunAsync(() => new ToggleButtonAutomationPeer(Themed.Part<ToggleButton>(ThreeDeep().Items[0])).GetName());
+
+        Assert.Equal("Aç ya da kapat", name);
+    }
+
+    /// <summary>To WPF everything that stands open below a row is a part of it.</summary>
+    [Fact]
+    public async Task The_ring_of_the_keyboard_is_around_a_row_and_not_around_the_rows_below_it()
+    {
+        var (whole, row, ring) = await LookThread.RunAsync(() =>
+        {
+            var branch = ThreeDeep().Items[0];
+            var around = new Control { Style = branch.FocusVisualStyle };
+            Themed.Lay(around, branch.RenderSize);
+            return (branch.RenderSize, LayoutInformation.GetLayoutSlot(Themed.Part<Border>(branch, "Row")), new Rect(Themed.Part<SharpBorder>(around).TranslatePoint(default, around), Themed.Part<SharpBorder>(around).RenderSize));
+        });
+
+        Assert.Equal(3 * row.Height, whole.Height);
+        Assert.Equal(row, ring);
+    }
+
     /// <summary>A last one is pressed to be chosen: nothing may lie over it.</summary>
     [Fact]
     public async Task A_row_with_nothing_below_it_is_not_covered()
@@ -68,6 +94,29 @@ public sealed class RowsTests
         });
 
         Assert.Equal(lefts[0], lefts[1]);
+    }
+
+    /// <summary>A name that ends within a letter looks like a whole one, and like that of the other printer.</summary>
+    [Theory]
+    [InlineData("check box")]
+    [InlineData("choice box")]
+    [InlineData("choice")]
+    [InlineData("row of a list")]
+    [InlineData("row of a tree")]
+    [InlineData("row of a menu")]
+    public async Task Words_there_is_no_room_for_end_in_dots(string name)
+    {
+        var (cut, trimming) = await LookThread.RunAsync(() =>
+        {
+            var element = Sample.All[name].Make();
+            var stage = Themed.Show(element);
+            element.Width = element.ActualWidth - 10;
+            stage.UpdateLayout();
+            return (Themed.CutOff(element), Themed.Parts<TextBlock>(element).Single().TextTrimming);
+        });
+
+        Assert.Empty(cut);
+        Assert.Equal(TextTrimming.CharacterEllipsis, trimming);
     }
 
     /// <summary>Nothing of ours moves, so nothing of it has to ask Windows whether it may. WPF itself would let these fade in for 150 ms.</summary>

@@ -24,7 +24,7 @@
                             <look:MaterialIcon x:Name="Mark" Margin="-1" Foreground="{StaticResource WhiteBrush}" Icon="{x:Static icons:Icons+Material+Filled.Check}"
                                                Visibility="Collapsed" />
                         </look:SharpBorder>
-                        <ContentPresenter Margin="7,0,4,0" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True" />
+                        <ContentPresenter Margin="7,0,4,0" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" RecognizesAccessKey="True" Style="{StaticResource OneLine}" />
                     </DockPanel>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
@@ -88,7 +88,7 @@
                     <Border x:Name="Row" Height="26" Background="Transparent" CornerRadius="3">
                         <Grid>
                             <Border x:Name="Here" Width="3" Margin="0,5" HorizontalAlignment="Left" Background="{StaticResource AccentBrush}" CornerRadius="1.5" Visibility="Collapsed" />
-                            <ContentPresenter Margin="9,0" VerticalAlignment="Center" />
+                            <ContentPresenter Margin="9,0" VerticalAlignment="Center" Style="{StaticResource OneLine}" />
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
@@ -130,7 +130,8 @@
                         <DockPanel>
                             <look:MaterialIcon DockPanel.Dock="Right" Width="18" Margin="0,0,6,0" Icon="{x:Static icons:Icons+Material+Filled.ExpandMore}" />
                             <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" Content="{TemplateBinding SelectionBoxItem}"
-                                              ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" />
+                                              ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              Style="{StaticResource OneLine}" />
                         </DockPanel>
                         <!-- Over both, so that the box opens wherever it is pressed. -->
                         <ToggleButton ClickMode="Press" Focusable="False" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"

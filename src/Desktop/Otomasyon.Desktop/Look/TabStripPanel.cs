@@ -18,8 +18,8 @@ public sealed class TabStripPanel : Panel
     private TabStripLayout? _layout;
     private double _offset;
 
-    /// <summary>The chosen tab the strip has been scrolled to; what the wheel does after that stands until another one is chosen or the room changes.</summary>
-    private TabHeader? _shown;
+    /// <summary>The chosen tab the strip has been scrolled to, and in which room; what the wheel does after that stands until one of the two is another.</summary>
+    private (TabHeader Chosen, double Room)? _shown;
 
     public TabStripPanel() => RequestBringIntoView += OnRequestBringIntoView;
 
@@ -34,7 +34,6 @@ public sealed class TabStripPanel : Panel
             child.Measure(new Size(double.PositiveInfinity, availableSize.Height));
         }
 
-        _shown = null;
         var layout = LayOut(availableSize.Width);
         foreach (var tab in Tabs)
         {
@@ -48,10 +47,10 @@ public sealed class TabStripPanel : Panel
     {
         var tabs = Tabs;
         _layout = LayOut(finalSize.Width);
-        if (tabs.Find(tab => tab.IsSelected) is { } chosen && chosen != _shown)
+        if (tabs.Find(tab => tab.IsSelected) is { } chosen && _shown != (chosen, finalSize.Width))
         {
             _offset = _layout.Showing(tabs.IndexOf(chosen), _offset);
-            _shown = chosen;
+            _shown = (chosen, finalSize.Width);
         }
 
         _offset = _layout.Within(_offset);

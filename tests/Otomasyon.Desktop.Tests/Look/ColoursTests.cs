@@ -43,10 +43,17 @@ public sealed partial class ColoursTests
         Assert.True(ink.Contrast >= 3, $"{ink.Contrast:0.00}:1");
     }
 
+    /// <summary>With how much shines through in front, or in short, it is a colour too.</summary>
+    [Theory]
+    [InlineData("#E7EDF4")]
+    [InlineData("#FFE7EDF4")]
+    [InlineData("#EEE")]
+    public void A_colour_is_found_however_long_its_number_is(string number) => Assert.Matches(Colour(), $"""<Border Background="{number}" />""");
+
     [Fact]
     public void No_file_of_the_look_but_one_names_a_colour() => Assert.Equal(["Colours.xaml"], LookFiles.With(Colour()));
 
     /// <summary>A number, one of the colours .NET and Windows have names for, or such a name as the value in a XAML file.</summary>
-    [GeneratedRegex("""#[0-9A-Fa-f]{6}\b|\b(Colors|Brushes|SystemColors)\b|Color\.From|(Brush|Background|Foreground|Fill|Stroke|Color)"?( Value)?="(?!Transparent|\{)[A-Za-z]""")]
+    [GeneratedRegex("""#[0-9A-Fa-f]{3,8}\b|\b(Colors|Brushes|SystemColors)\b|Color\.From|(Brush|Background|Foreground|Fill|Stroke|Color)"?( Value)?="(?!Transparent|\{)[A-Za-z]""")]
     private static partial Regex Colour();
 }

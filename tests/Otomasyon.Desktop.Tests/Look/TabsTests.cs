@@ -13,6 +13,19 @@ namespace Otomasyon.Desktop.Tests.Look;
 /// <summary>The tabs as elements in their strip: what they show, where they stand, and what mouse, keyboard and screen reader do with them.</summary>
 public sealed class TabsTests
 {
+    /// <summary>What happens to the tabs while somebody is looking for one among them. After each of them WPF measures the strip anew.</summary>
+    private static readonly Dictionary<string, Action<TabStripPanel>> Happenings = new()
+    {
+        ["the mouse comes to a tab"] = strip => States.Put(Tab(strip, 13), State.UnderMouse),
+        ["a page has another title"] = strip => Tab(strip, 13).Title = "Stok",
+        ["a tab is closed"] = strip => strip.Children.RemoveAt(12),
+        ["a tab is opened behind"] = strip => strip.Children.Insert(14, new TabHeader { Title = "Stok" }),
+    };
+
+    public static TheoryData<string> WhatHappens => [.. Happenings.Keys];
+
+    public static MatrixTheoryData<State, double> GroundsAndScales => new([State.UnderMouse, State.Usual], [1, 1.25, 1.5, 1.75, 2]);
+
     [Theory]
     [InlineData(TabMark.None, "Stok Kartları")]
     [InlineData(TabMark.Starting, "Stok Kartları, açılıyor")]
@@ -242,8 +255,7 @@ public sealed class TabsTests
             strip.UpdateLayout();
             var atEnd = Seen(strip);
 
-            strip.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, 120 * 20) { RoutedEvent = Mouse.MouseWheelEvent });
-            strip.UpdateLayout();
+            Wheel(strip, 20);
             var atBeginning = Seen(strip);
 
             Tab(strip, 13).IsSelected = false;
@@ -256,6 +268,46 @@ public sealed class TabsTests
         Assert.Equal([8, 9, 10, 11, 12, 13], first);
         Assert.Equal([0, 1, 2, 3, 4, 13], wheeled);
         Assert.Contains(7, back);
+    }
+
+    [Theory]
+    [MemberData(nameof(WhatHappens))]
+    public async Task What_the_wheel_has_brought_into_sight_stays_where_it_is_when_something_happens_to_a_tab(string what)
+    {
+        var (before, after) = await LookThread.RunAsync(() =>
+        {
+            var strip = Strip(14, chosen: 0);
+            Lay(strip, 500);
+            Wheel(strip, -20);
+            var last = Tab(strip, 13);
+            var place = LayoutInformation.GetLayoutSlot(last);
+
+            Happenings[what](strip);
+            strip.UpdateLayout();
+            return (place, LayoutInformation.GetLayoutSlot(last));
+        });
+
+        Assert.Equal(new Rect(400, 0, 72, 36), before);
+        Assert.Equal(before, after);
+    }
+
+    [Fact]
+    public async Task The_strip_goes_back_to_the_chosen_tab_when_it_gets_another_room()
+    {
+        var (wheeled, resized) = await LookThread.RunAsync(() =>
+        {
+            var strip = Strip(14, chosen: 8);
+            Lay(strip, 500);
+            Wheel(strip, 20);
+            var atBeginning = Seen(strip);
+
+            strip.Width = 540;
+            strip.UpdateLayout();
+            return (atBeginning, Seen(strip));
+        });
+
+        Assert.Equal([0, 1, 2, 3, 4, 8], wheeled);
+        Assert.Equal([2, 3, 4, 5, 6, 7, 8], resized);
     }
 
     /// <summary>It shows that there are more, without a word that is cut hard.</summary>
@@ -318,6 +370,34 @@ public sealed class TabsTests
         Assert.Contains(0, after);
     }
 
+    /// <summary>The cross comes out at the tab the keyboard is on and goes from the one before, and for both WPF measures the strip anew.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    [InlineData(2)]
+    public async Task Every_tab_is_seen_whole_while_the_keyboard_is_on_it(double scale)
+    {
+        var seen = await LookThread.RunAsync(() =>
+        {
+            var strip = Strip(14, chosen: 0);
+            strip.Resources = Themed.Theme;
+            Themed.Lay(strip, new Size(500, 36), scale);
+            return Enumerable.Range(0, 14).Where(index =>
+            {
+                States.PutKeyboardInto(Tab(strip, index), true);
+                Tab(strip, index).BringIntoView();
+                strip.UpdateLayout();
+                var whole = Seen(strip).Contains(index);
+                States.PutKeyboardInto(Tab(strip, index), false);
+                return whole;
+            }).ToList();
+        });
+
+        Assert.Equal(Enumerable.Range(0, 14), seen);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(1.25)]
@@ -337,6 +417,42 @@ public sealed class TabsTests
         Assert.Contains(line, beforeOther);
 
         List<Color> Around(Picture picture, double edge) => [.. Enumerable.Range((int)(edge * scale) - 4, 8).Select(x => picture[x, (int)(20 * scale)])];
+    }
+
+    /// <summary>The ground of a tab begins a little to the left of it, on the line of the tab before it. Before the first one the strip ends. It has a ground under the mouse, and when it is chosen.</summary>
+    [Theory]
+    [MemberData(nameof(GroundsAndScales))]
+    public async Task The_first_tab_does_not_paint_on_what_stands_beside_the_strip(State state, double scale)
+    {
+        var (beside, head) = await LookThread.RunAsync(() =>
+        {
+            var strip = Strip(2, chosen: state == State.Usual ? 0 : -1);
+            States.Put(Tab(strip, 0), state);
+            var panelHead = new Border { Width = 40, Background = Themed.Brush("PanelHeadBrush") };
+            var picture = Picture.Of(new DockPanel { Resources = Themed.Theme, UseLayoutRounding = true, Children = { panelHead, strip } }, new Size(640, 36), scale);
+            return (Enumerable.Range(0, picture.Height).Select(y => picture[(int)(40 * scale) - 1, y]).Distinct(), Themed.Colour("PanelHeadBrush"));
+        });
+
+        Assert.Equal([head], beside);
+    }
+
+    /// <summary>Keeping to its own edge is no loss to it: what has room in the strip is there whole.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    [InlineData(2)]
+    public async Task A_strip_with_room_for_all_its_tabs_is_not_cut_off(double scale)
+    {
+        var cut = await LookThread.RunAsync(() =>
+        {
+            var stage = new DockPanel { Resources = Themed.Theme, UseLayoutRounding = true, Children = { Strip(3, chosen: 0) } };
+            Themed.Lay(stage, new Size(640, 36), scale);
+            return Themed.CutOff(stage);
+        });
+
+        Assert.Empty(cut);
     }
 
     [Theory]
@@ -376,6 +492,13 @@ public sealed class TabsTests
     {
         strip.Width = width;
         Themed.Show(strip);
+    }
+
+    /// <param name="lines">Towards the first tab; below zero towards the last one.</param>
+    private static void Wheel(TabStripPanel strip, int lines)
+    {
+        strip.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, Mouse.MouseWheelDeltaForOneLine * lines) { RoutedEvent = Mouse.MouseWheelEvent });
+        strip.UpdateLayout();
     }
 
     /// <summary>The tabs that are seen whole.</summary>

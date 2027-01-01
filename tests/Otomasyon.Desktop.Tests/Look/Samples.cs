@@ -44,6 +44,8 @@ internal sealed record Sample(Func<FrameworkElement> Make, params string[] Groun
         ["row of a tree"] = new(() => new TreeViewItem { Header = "Stok Giriş" }, Light),
         ["row of a tree, chosen"] = new(() => new TreeViewItem { Header = "Stok Giriş", IsSelected = true }, Light) { Quiet = [State.UnderMouse, State.Pressed] },
         ["row of a tree with rows below it"] = new(() => new TreeViewItem { Header = "Stok", Items = { "Stok Kartları" } }, Light),
+        // The row below it has its place and is not seen: what tells it from a closed one is its own arrow.
+        ["row of a tree with rows below it, open"] = new(() => new TreeViewItem { Header = "Stok", Items = { new TreeViewItem { Visibility = Visibility.Hidden } }, IsExpanded = true }, Light),
         ["row of a menu"] = new(() => new MenuItem { Header = "Kapat", Icon = Icons.Material.Filled.Close }, Sheet),
         ["handle of a scroll bar"] = new(() => new Thumb { Width = 10, Height = 40, Style = (Style)Themed.Theme["ScrollHandle"] }, Light) { Quiet = [State.Keyboard, State.SwitchedOff] },
         ["progress bar"] = new(() => new ProgressBar { Value = 40, Width = 100 }, Light) { Quiet = [State.UnderMouse, State.Pressed, State.Keyboard] },

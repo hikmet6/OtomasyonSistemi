@@ -72,6 +72,7 @@ public sealed class MaterialIconTests
     [Theory]
     [InlineData(null, 24)]
     [InlineData(18.0, 18)]
+    [InlineData(48.0, 48)]
     public async Task An_icon_is_as_large_as_its_width_or_24(double? width, double expected)
     {
         var size = await LookThread.RunAsync(() =>

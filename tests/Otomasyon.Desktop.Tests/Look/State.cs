@@ -61,6 +61,9 @@ internal static class States
         element.UpdateLayout();
     }
 
+    /// <summary>Only what an element knows of the keyboard, without the ring: to go with it from one element to the next.</summary>
+    public static void PutKeyboardInto(UIElement element, bool isIn) => element.SetValue(KeyboardWithin, isIn);
+
     private static void PutMouse(FrameworkElement element)
     {
         element.SetValue(UnderMouse, true);
@@ -75,7 +78,7 @@ internal static class States
 
     private static void PutKeyboard(FrameworkElement element)
     {
-        element.SetValue(KeyboardWithin, true);
+        PutKeyboardInto(element, true);
         Highlight(element);
         if (element.FocusVisualStyle is { } ring)
         {

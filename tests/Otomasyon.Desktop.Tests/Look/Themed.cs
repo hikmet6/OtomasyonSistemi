@@ -41,18 +41,23 @@ internal static class Themed
         Lay(window, SizeToContent, scale);
         return inside;
 
+        // As a window does it: it asks once how much its content wants, and does not ask again when it has given it that.
         void SizeToContent()
         {
             inside.Measure(new Size(window.MaxWidth, double.PositiveInfinity));
-            Arrange(inside, new Size(Math.Max(inside.DesiredSize.Width, window.MinWidth), inside.DesiredSize.Height));
+            inside.Arrange(new Rect(0, 0, Math.Max(inside.DesiredSize.Width, window.MinWidth), inside.DesiredSize.Height));
+            inside.UpdateLayout();
         }
     }
 
-    /// <summary>The parts of an element that stand in less room than they want. What scrolls cuts off what does not fit, as it should.</summary>
+    /// <summary>
+    /// The parts of an element that stand in less room than they want. What scrolls cuts off what does not fit, as it should. A part that keeps to its own edge has a
+    /// clip also where it has all its room: that one is as large as the part.
+    /// </summary>
     public static List<string> CutOff(FrameworkElement element) =>
     [
         .. Parts<FrameworkElement>(element)
-            .Where(part => part is not ScrollContentPresenter && LayoutInformation.GetLayoutClip(part) is not null)
+            .Where(part => part is not ScrollContentPresenter && LayoutInformation.GetLayoutClip(part) is { } clip && !clip.Bounds.Contains(new Rect(part.RenderSize)))
             .Select(part => $"{part.GetType().Name} {part.Name}"),
     ];
 

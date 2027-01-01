@@ -96,6 +96,12 @@
         <Setter Property="Width" Value="28" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="Foreground" Value="{StaticResource QuietTextBrush}" />
+        <Style.Triggers>
+            <!-- Nothing else says so here: it has no ground and no edge, and an icon may be paler than words. -->
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{StaticResource SwitchedOffIconBrush}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- On the rail and in the strip of tabs, where the light ones would be blinding. -->
