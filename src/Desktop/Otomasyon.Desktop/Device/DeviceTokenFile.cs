@@ -2,6 +2,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Otomasyon.Desktop.Core.Sessions;
 
 namespace Otomasyon.Desktop.Device;
 
@@ -9,7 +10,7 @@ namespace Otomasyon.Desktop.Device;
 /// The token the server knows this computer by (ADR 0034), sealed by Windows for the user who is signed in there: a copy of the file is worth nothing to another
 /// user or on another computer. Writing and forgetting throw when they fail, as whoever calls has to say so to the person.
 /// </summary>
-public sealed class DeviceTokenFile(string path, ILogger<DeviceTokenFile> logger)
+public sealed class DeviceTokenFile(string path, ILogger<DeviceTokenFile> logger) : IDeviceTokenStore
 {
     /// <summary>Our own part of the key: any program of the same user may ask Windows to open a file it sealed for that user.</summary>
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("Otomasyon.Desktop.DeviceToken.v1");

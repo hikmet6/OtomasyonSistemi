@@ -25,8 +25,6 @@ internal sealed class ProgramStage : IDisposable
 
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
 
-    private readonly TempFolder folder = new();
-
     private ProgramStage()
     {
         // The feeds note when they read by the real clock, and the age of that is measured with this one.
@@ -34,13 +32,13 @@ internal sealed class ProgramStage : IDisposable
         Core = new DesktopCore(
             new DesktopHost
             {
-                DataFolder = folder.Path,
+                DataFolder = Folder.Path,
                 Version = "1.2.3",
                 Computer = Computer,
                 Ui = new WindowThread(Dispatcher.CurrentDispatcher),
                 Clock = Clock,
                 Logs = Logs,
-                AddTabServices = FakeWindow.AddTabServices,
+                AddTabServices = TabServices.Add,
             },
             new ConnectionPool("Otomasyon-Masaustu/1.2.3 (Windows 10.0.19045; MAGAZA-PC)", Server),
             session =>
@@ -51,6 +49,8 @@ internal sealed class ProgramStage : IDisposable
         Core.Settings.Server = FakeServer.Address;
         Questions = new Questions(Answer);
     }
+
+    public TempFolder Folder { get; } = new();
 
     public FakeServer Server { get; } = new();
 
@@ -121,7 +121,7 @@ internal sealed class ProgramStage : IDisposable
     {
         Core.Dispose();
         Logs.Dispose();
-        folder.Dispose();
+        Folder.Dispose();
     }
 
     private void Answer(Window window)

@@ -12,6 +12,9 @@ internal static class ProgramTexts
 
     public const string Asking = "Sunucuya soruluyor…";
 
+    /// <summary>In the status line, until slice 07 writes the files of the desktop app.</summary>
+    public const string NoDownloads = "Masaüstü uygulaması henüz dosya kaydedemiyor ve açamıyor. Bu dosyayı web uygulamasından alın.";
+
     // Signing in.
     public const string SignIn = "Giriş";
 
