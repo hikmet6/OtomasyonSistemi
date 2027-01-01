@@ -25,6 +25,10 @@ public static class DesktopTexts
 
     public const string NoAnswer = "Sunucu cevap vermedi. Biraz sonra yeniden deneyin.";
 
+    public const string NoRoom = "Bu bilgisayarda en çok 3 kişi açık kalabilir. Önce birinin çalışma alanını kapatın.";
+
+    public const string Busy = "Önceki giriş denemesi sürüyor. Cevabını bekleyin.";
+
     /// <summary>Beside the outcome of a sign-in, whatever it is.</summary>
     public const string ComputerNotKept = "Bu bilgisayarın kaydı diske yazılamadı. Bir sonraki girişte yeniden yönetici onayı gerekebilir.";
 }

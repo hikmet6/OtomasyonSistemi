@@ -65,7 +65,7 @@ public sealed class DesktopSessionTests : IDisposable
         {
             if (asked.Authorization != "Bearer GIZLI-OTURUM-1")
             {
-                return null;
+                return new HttpResponseMessage(HttpStatusCode.OK);
             }
 
             await late.Task;

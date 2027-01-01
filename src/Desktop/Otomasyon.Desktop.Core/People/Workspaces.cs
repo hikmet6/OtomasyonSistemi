@@ -1,0 +1,216 @@
+using System.Collections.ObjectModel;
+using Otomasyon.Desktop.Core.Sessions;
+using Otomasyon.Desktop.Core.Settings;
+using Otomasyon.Web.Ui.Live;
+
+namespace Otomasyon.Desktop.Core.People;
+
+/// <summary>
+/// Who has something open on this computer, and who is at work now (ADR 0036). At most one workspace is open, the one in front; the others are locked,
+/// and the way back into one is the password of its person.
+/// </summary>
+public sealed class Workspaces : Observable
+{
+    public const int Most = 3;
+
+    /// <summary>How long the end of the program waits for the server.</summary>
+    public static readonly TimeSpan LeaveLimit = TimeSpan.FromSeconds(3);
+
+    private readonly DesktopHost host;
+    private readonly DesktopSettings settings;
+    private readonly DesktopSignIn signIn;
+    private readonly Func<DesktopSession, ILiveTransport> connect;
+    private readonly ObservableCollection<Workspace> all = [];
+
+    // Sessions that are being signed out while the person goes on already; the end of the program waits for them too.
+    private readonly List<Task> closing = [];
+    private bool signingIn;
+
+    // Moves on when everything is closed: a sign-in that waited for its answer then belongs to what was closed.
+    private int turn;
+
+    internal Workspaces(DesktopHost host, DesktopSettings settings, DesktopSignIn signIn, Func<DesktopSession, ILiveTransport> connect)
+    {
+        this.host = host;
+        this.settings = settings;
+        this.signIn = signIn;
+        this.connect = connect;
+        All = new(all);
+    }
+
+    public ReadOnlyObservableCollection<Workspace> All { get; }
+
+    /// <summary>
+    /// The one on the screen. Locked as well, when its session ended while the person was at work: the next sign-in is most likely theirs. Null when
+    /// nobody is at work.
+    /// </summary>
+    public Workspace? Front { get; private set => Set(ref field, value); }
+
+    /// <summary>The locked ones that have more open than "Ana Sayfa": what in them was not saved is lost when the program ends, and nobody can be asked.</summary>
+    public IReadOnlyList<Workspace> LockedWithTabs => [.. all.Where(workspace => workspace.Locked is not null && workspace.Tabs.All.Count > 1)];
+
+    /// <summary>
+    /// Signs in at the server and brings the person's workspace to the front: the one they have here with all its tabs, or a new one. Whoever was in
+    /// front is locked.
+    /// </summary>
+    public async Task<SignInResult> SignInAsync(string userName, string password)
+    {
+        host.Ui.Verify();
+        if (signingIn)
+        {
+            return SignInResult.Busy();
+        }
+
+        // Before the server is asked: it would open a session there that finds no place here.
+        if (all.Count == Most && !all.Any(workspace => DesktopSettings.SameName.Equals(workspace.User.UserName, userName)))
+        {
+            return SignInResult.NoRoom();
+        }
+
+        signingIn = true;
+        var begun = turn;
+        try
+        {
+            var result = await signIn.SignInAsync(userName, password);
+            if (result.Session is not { } session || begun == turn && TryOpen(session))
+            {
+                return result;
+            }
+
+            _ = Track(session.CloseAsync());
+            return begun == turn ? SignInResult.NoRoom() : SignInResult.NoAnswer();
+        }
+        finally
+        {
+            signingIn = false;
+        }
+    }
+
+    /// <summary>"Kullanıcı değiştir": locks the workspace in front, and nobody is in front.</summary>
+    public void SwitchUser()
+    {
+        host.Ui.Verify();
+        Front?.Lock(LockReason.Switched);
+        Front = null;
+    }
+
+    /// <summary>"Çıkış yap" of the person in front: after the questions of their tabs the session is signed out and everything of theirs is closed.</summary>
+    /// <returns>False when they stay, or when nobody is at work.</returns>
+    public async Task<bool> SignOutAsync()
+    {
+        host.Ui.Verify();
+        if (Front is not { Locked: null } leaving || !await MayLeaveAsync())
+        {
+            return false;
+        }
+
+        await EndAsync(leaving);
+        return true;
+    }
+
+    /// <summary>
+    /// Closes somebody's locked workspace without them, so that the computer stays usable. What was not saved in it is lost: the window says so before,
+    /// with the number of its tabs.
+    /// </summary>
+    public Task CloseAsync(Workspace workspace)
+    {
+        host.Ui.Verify();
+        return workspace.Locked is null
+            ? throw new InvalidOperationException("The workspace of the person at work is closed by signing out, which asks about unsaved changes.")
+            : EndAsync(workspace);
+    }
+
+    /// <summary>Before the program ends: the questions of the workspace in front. Of the locked ones, <see cref="LockedWithTabs"/> is for a warning.</summary>
+    /// <returns>False when the person stays.</returns>
+    public async Task<bool> MayLeaveAsync()
+    {
+        host.Ui.Verify();
+        if (Front is not { Locked: null } front)
+        {
+            return true;
+        }
+
+        // Locked while its question was open, the answer came from whoever was there before the lock.
+        return await front.Tabs.MayLeaveAsync() && front == Front && front.Locked is null;
+    }
+
+    /// <summary>
+    /// Closes everything and asks nobody: the program ends, or works with another server from now on. All sessions are signed out together; after
+    /// <see cref="LeaveLimit"/> the rest is left to run out.
+    /// </summary>
+    public async Task CloseAllAsync()
+    {
+        host.Ui.Verify();
+        turn++;
+        foreach (var workspace in all.ToArray())
+        {
+            _ = EndAsync(workspace);
+        }
+
+        try
+        {
+            await Task.WhenAll(closing).WaitAsync(LeaveLimit, host.Clock);
+        }
+        catch (TimeoutException)
+        {
+            // Each of them is logged by its session if it comes to nothing.
+        }
+    }
+
+    /// <returns>False when there is no room for one more person.</returns>
+    private bool TryOpen(DesktopSession session)
+    {
+        // By the id and not by the typed name: a name can have passed to another person.
+        var known = all.FirstOrDefault(workspace => workspace.IsOf(session));
+        if (known is null && all.Count == Most)
+        {
+            return false;
+        }
+
+        if (known != Front)
+        {
+            Front?.Lock(LockReason.Switched);
+        }
+
+        if (known is null)
+        {
+            all.Add(known = Create(session));
+        }
+        else
+        {
+            _ = Track(known.ResumeAsync(session));
+        }
+
+        Front = known;
+        return true;
+    }
+
+    private Workspace Create(DesktopSession session)
+    {
+        Workspace? created = null;
+        // A screen signs out its own person and nobody else, whoever is in front by then.
+        return created = new Workspace(host, settings, connect, session, () => created == Front ? SignOutAsync() : Task.CompletedTask);
+    }
+
+    private async Task EndAsync(Workspace workspace)
+    {
+        if (!all.Remove(workspace))
+        {
+            return;
+        }
+
+        if (Front == workspace)
+        {
+            Front = null;
+        }
+
+        await Track(workspace.CloseAsync());
+    }
+
+    private Task Track(Task task)
+    {
+        closing.RemoveAll(other => other.IsCompleted);
+        closing.Add(task);
+        return task;
+    }
+}

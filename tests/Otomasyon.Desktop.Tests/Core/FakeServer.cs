@@ -1,6 +1,9 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.Modules.Inventory.Contracts;
 
 namespace Otomasyon.Desktop.Tests.Core;
 
@@ -8,8 +11,8 @@ namespace Otomasyon.Desktop.Tests.Core;
 internal sealed record Asked(HttpMethod Method, string Path, string? Authorization, string? Agent, string Body);
 
 /// <summary>
-/// The server as far as the core asks it, in place of the program's sockets. It answers a sign-in with a session of its own for each, a sign-out with
-/// 204 and everything else with an empty list, unless the test says otherwise.
+/// The server as far as the core asks it, in place of the program's sockets. Every sign-in gets a session of its own, which a sign-out ends, and each
+/// person has a number of things waiting; a list nobody thought of is empty. The test can answer anything itself.
 /// </summary>
 internal sealed class FakeServer : HttpMessageHandler
 {
@@ -19,15 +22,24 @@ internal sealed class FakeServer : HttpMessageHandler
 
     public static readonly Uri Address = new("https://sunucu.ornek/");
 
+    public static readonly Guid Branch = Guid.NewGuid();
+
     private readonly Lock gate = new();
     private readonly List<Asked> asked = [];
-    private int sessions;
+    private readonly ConcurrentDictionary<string, string> sessions = [];
+    private int signIns;
 
     /// <summary>The test's own answer; null leaves the request to the server's usual one.</summary>
     public Func<Asked, CancellationToken, Task<HttpResponseMessage?>>? Answer { get; set; }
 
     /// <summary>Who signs in under a name; anybody, with no permission, unless the test says otherwise.</summary>
     public Dictionary<string, CurrentUserResponse> People { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>By name, how many unread notifications and orders to pick a person has; one of each without an entry.</summary>
+    public ConcurrentDictionary<string, int> Waiting { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The tokens of the sessions there are.</summary>
+    public IReadOnlyCollection<string> Sessions => [.. sessions.Keys.Order()];
 
     public IReadOnlyList<Asked> Requests
     {
@@ -59,6 +71,9 @@ internal sealed class FakeServer : HttpMessageHandler
         }
     }
 
+    /// <summary>An administrator ends a session: from now on its token is refused.</summary>
+    public void End(int session) => sessions.TryRemove(TokenOf(session), out _);
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -81,20 +96,36 @@ internal sealed class FakeServer : HttpMessageHandler
 
     private HttpResponseMessage Usual(Asked what)
     {
-        switch (what.Path)
+        if (what.Path == LoginPath)
         {
-            case LoginPath:
-                var login = System.Text.Json.JsonSerializer.Deserialize<DesktopLoginRequest>(what.Body, System.Text.Json.JsonSerializerOptions.Web)!;
-                if (!People.TryGetValue(login.UserName, out var person))
-                {
-                    People[login.UserName] = person = Person(login.UserName);
-                }
-
-                return Json(new DesktopLoginResponse(TokenOf(Interlocked.Increment(ref sessions)), "GIZLI-CIHAZ", person));
-            case LogoutPath:
-                return new HttpResponseMessage(HttpStatusCode.NoContent);
-            default:
-                return Json(Array.Empty<object>());
+            var login = JsonSerializer.Deserialize<DesktopLoginRequest>(what.Body, JsonSerializerOptions.Web)!;
+            var person = People.TryGetValue(login.UserName, out var known) ? known : People[login.UserName] = Person(login.UserName);
+            var token = TokenOf(Interlocked.Increment(ref signIns));
+            sessions[token] = person.UserName;
+            return Json(new DesktopLoginResponse(token, "GIZLI-CIHAZ", person));
         }
+
+        var shown = what.Authorization?["Bearer ".Length..] ?? "";
+        if (what.Path == LogoutPath)
+        {
+            sessions.TryRemove(shown, out _);
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+
+        if (!sessions.TryGetValue(shown, out var name))
+        {
+            return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        }
+
+        var waiting = Waiting.GetValueOrDefault(name, 1);
+        return what.Path.Split('?')[0] switch
+        {
+            "/api/devices/current" => Json(new CurrentDeviceResponse(Guid.NewGuid(), "Tezgâh", Channels.DesktopApp, Branch)),
+            "/api/stock/branches" => Json<StockBranchSummary[]>([new(Branch, "MAGAZA", "Mağaza")]),
+            "/api/notifications/summary" => Json(new NotificationSummary(waiting, waiting)),
+            "/api/notifications" => Json(new NotificationPage([], null)),
+            "/api/orders/summary" => Json(new OrderSummary(waiting, 0, ToPick: waiting)),
+            _ => Json(Array.Empty<object>()),
+        };
     }
 }

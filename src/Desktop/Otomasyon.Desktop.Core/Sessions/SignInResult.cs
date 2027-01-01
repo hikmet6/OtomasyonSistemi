@@ -55,4 +55,8 @@ public sealed class SignInResult
     internal static SignInResult NotReached(string text) => new(SignInStatus.ServerNotReached, text);
 
     internal static SignInResult NoAnswer() => new(SignInStatus.NoAnswer, DesktopTexts.NoAnswer);
+
+    internal static SignInResult NoRoom() => new(SignInStatus.NoRoom, DesktopTexts.NoRoom);
+
+    internal static SignInResult Busy() => new(SignInStatus.Busy, DesktopTexts.Busy);
 }
