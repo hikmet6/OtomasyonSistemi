@@ -124,6 +124,24 @@ public sealed class LogLimitsTests : IDisposable
         Assert.Equal(["2026-12-31.log", "2027-01-01.log"], Files());
     }
 
+    /// <summary>They cannot go, and there is no room beside them: today's own lines are the last that may be given up for that.</summary>
+    [Fact]
+    public void Beside_files_that_somebody_holds_open_today_keeps_a_little_room()
+    {
+        Write(new DateOnly(2026, 12, 31), 20 * Megabyte);
+        using var held = new FileStream(temp.Of("Gunluk", "2026-12-31.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var log = new LogFileProvider(temp.Of("Gunluk"), clock);
+        for (var i = 0; i < 50; i++)
+        {
+            log.CreateLogger("K").LogInformation("{Number} {Filler}", i, new string('x', 100_000));
+            log.WriteOut();
+        }
+
+        var numbers = LogReader.Lines(temp.Of("Gunluk", "2027-01-01.log")).Select(line => int.Parse(line.Split(": ")[1].Split(' ')[0])).ToArray();
+        Assert.Equal(Enumerable.Range(numbers[0], 50 - numbers[0]), numbers);
+        Assert.InRange(numbers.Length, 4, 10);
+    }
+
     [Fact]
     public void What_is_not_the_logs_own_is_left_alone()
     {

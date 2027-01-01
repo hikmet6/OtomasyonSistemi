@@ -11,6 +11,10 @@ internal sealed class LogFolder(string folder)
 {
     private const int MostDays = 14;
     private const long MostBytes = 20 * 1024 * 1024;
+
+    /// <summary>Today has so much in any case, also beside files that somebody holds open and that therefore cannot go.</summary>
+    private const long LeastOfToday = 1024 * 1024;
+
     private const string DayFormat = "yyyy-MM-dd";
     private const string Extension = ".log";
 
@@ -81,10 +85,11 @@ internal sealed class LogFolder(string folder)
             }
         }
 
-        if (others + current.Length + needed > MostBytes)
+        var most = Math.Max(MostBytes - others, LeastOfToday);
+        if (current.Length + needed > most)
         {
             // Half of what it may have, so the next lines do not each ask for room again.
-            KeepNewest(current, Math.Max(0, MostBytes - others - needed) / 2);
+            KeepNewest(current, Math.Max(0, most - needed) / 2);
         }
     }
 
