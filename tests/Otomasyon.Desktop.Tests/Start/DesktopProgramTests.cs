@@ -1,6 +1,9 @@
+using System.Diagnostics;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using Otomasyon.Desktop.SignIn;
 using Otomasyon.Desktop.Start;
 using Otomasyon.Desktop.Tabs;
 using Otomasyon.Desktop.Tests.Device;
@@ -97,6 +100,33 @@ public sealed class DesktopProgramTests
         await Task.Run(() => BackAgainTests.Power(BackAgainTests.ResumeForAPerson));
 
         await ProgramStage.UntilAsync(() => run.Trial.Server.Requests.Count >= 4, "the check after it");
+    }, hasUpdates: true);
+
+    /// <summary>
+    /// The timer that forgets it stood still as long as the computer slept. The program makes its own clock, which cannot be moved, so the password is made older
+    /// here than it is; the real timer would come in five minutes.
+    /// </summary>
+    [Fact]
+    public Task A_computer_that_wakes_up_forgets_the_password_it_kept_too_long() => RunAsync(async run =>
+    {
+        // It hangs up without an answer.
+        run.Trial.Server.Before = (_, _) => Task.FromResult(true);
+        run.Program.Start();
+        var seen = Seen.In(run.Shown[0]);
+        seen.The<TextBox>().Text = "ayse";
+        seen.The<PasswordBox>().Password = ProgramStage.Password;
+        seen.Press("Giriş yap");
+        await ProgramStage.UntilAsync(() => seen.Buttons.Contains(ProgramTexts.TryAgain), "the further try");
+        var kept = typeof(SignInView).GetField("kept", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var view = seen.The<SignInView>();
+        var attempt = Assert.IsType<Attempt>(kept.GetValue(view));
+        kept.SetValue(
+            view, new Attempt(attempt.UserName, attempt.Password, attempt.Server, attempt.Typed - ((long)SignInView.KeptFor.TotalSeconds * Stopwatch.Frequency)));
+
+        await Task.Run(() => BackAgainTests.Power(BackAgainTests.ResumeForAPerson));
+
+        await ProgramStage.UntilAsync(() => seen.Texts.Contains(ProgramTexts.PasswordForgotten), "the word that it is forgotten");
+        Assert.Null(kept.GetValue(view));
     }, hasUpdates: true);
 
     [Theory]
