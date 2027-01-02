@@ -28,7 +28,12 @@ public sealed class MainWindowLockTests
         var window = Open(stage, out var isClosed);
         var seen = Seen.In(window);
         var page = Unsaved(await stage.SignInAsync("ayse"));
-        await ReadyAsync(stage, trial);
+        if (wish != "server")
+        {
+            // Not there: with everybody signed out by the change of the server, the program would restart for it by itself.
+            await ReadyAsync(stage, trial);
+        }
+
         var (title, yes) = wish switch
         {
             "restart" => (UpdateTexts.RestartQuestion, UpdateTexts.Restart),
