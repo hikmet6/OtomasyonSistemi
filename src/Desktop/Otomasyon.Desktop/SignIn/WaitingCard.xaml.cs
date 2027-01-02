@@ -17,6 +17,9 @@ internal sealed partial class WaitingCard : SignInStep
 
     public event Action? Back;
 
+    /// <summary>It keeps the password for the next try.</summary>
+    public override bool IsInUse => true;
+
     protected override Note Outcome => Note;
 
     public override void TakeFocus() => AgainButton.Focus();

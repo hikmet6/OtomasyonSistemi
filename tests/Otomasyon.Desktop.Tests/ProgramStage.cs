@@ -7,12 +7,15 @@ using Otomasyon.Desktop.Core;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Core.Sessions;
 using Otomasyon.Desktop.Core.Tabs;
+using Otomasyon.Desktop.Files;
 using Otomasyon.Desktop.Shell;
 using Otomasyon.Desktop.Start;
 using Otomasyon.Desktop.Tabs;
 using Otomasyon.Desktop.Tests.Core;
 using Otomasyon.Desktop.Tests.Look;
 using Otomasyon.Desktop.Tests.Shell;
+using Otomasyon.Desktop.Tests.Update;
+using Otomasyon.Desktop.Update;
 using Otomasyon.Desktop.Windows;
 using Otomasyon.IntegrationTests;
 using Otomasyon.Web.Ui.Live;
@@ -33,6 +36,7 @@ internal sealed class ProgramStage : IDisposable
     {
         // The feeds note when they read by the real clock, and the age of that is measured with this one.
         Clock.Advance(DateTimeOffset.UtcNow - Clock.GetUtcNow());
+        Questions = new Questions(Answer);
         Core = new DesktopCore(
             new DesktopHost
             {
@@ -42,7 +46,12 @@ internal sealed class ProgramStage : IDisposable
                 Ui = new WindowThread(Dispatcher.CurrentDispatcher),
                 Clock = Clock,
                 Logs = Logs,
-                AddTabServices = TabServices.Add,
+                AddTabServices = services =>
+                {
+                    TabServices.Add(services, Questions, AskPlace);
+                    // In place of the real one, which would open them.
+                    services.AddSingleton<IOutsidePrograms>(new OutsideList(OpenedOutside));
+                },
             },
             new ConnectionPool("Otomasyon-Masaustu/1.2.3 (Windows 10.0.19045; MAGAZA-PC)", Server),
             session =>
@@ -51,7 +60,6 @@ internal sealed class ProgramStage : IDisposable
                 return Lines[^1];
             });
         Core.Settings.Server = FakeServer.Address;
-        Questions = new Questions(Answer);
     }
 
     public TempFolder Folder { get; } = new();
@@ -82,8 +90,24 @@ internal sealed class ProgramStage : IDisposable
     /// <summary>What the person does in such a window instead of pressing one button.</summary>
     public Action<Window>? InOver { get; set; }
 
+    /// <summary>What the window of Windows that asks for the place of a file was opened with.</summary>
+    public List<SaveRequest> PlacesAsked { get; } = [];
+
+    /// <summary>The path the person chooses there; null is its cross.</summary>
+    public Func<SaveRequest, string?> Place { get; set; } = _ => null;
+
     /// <summary>What comes of making the browser behind the tabs ready; it is there unless the test says otherwise.</summary>
     public Func<Task> Browser { get; set; } = () => Task.CompletedTask;
+
+    /// <summary>The installed copy this program is, and the server it has its versions from. Without one it is a copy that does not update itself.</summary>
+    public UpdateTrial? Trial { get; set; }
+
+    public UpdateWatch Updates => field ??= new UpdateWatch(
+        Core.Settings,
+        server => Trial?.Start() ?? new ProgramUpdates(server, key: null, locator: null!, Logs.CreateLogger<ProgramUpdates>()),
+        StartOptions.Read(["--veri", Folder.Path]),
+        new WindowThread(Dispatcher.CurrentDispatcher),
+        Clock);
 
     /// <summary>What was opened in other programs.</summary>
     public List<string> OpenedOutside { get; } = [];
@@ -148,6 +172,7 @@ internal sealed class ProgramStage : IDisposable
         Outside = new OutsideList(OpenedOutside),
         Folder = new DataFolder(Folder.Path),
         Version = "1.2.3",
+        Updates = Updates,
         Clock = Clock,
         Log = Logs.CreateLogger<MainWindow>(),
         ShowOver = (window, _) => Answer(window),
@@ -156,9 +181,16 @@ internal sealed class ProgramStage : IDisposable
 
     public void Dispose()
     {
+        Updates.Dispose();
         Core.Dispose();
         Logs.Dispose();
         Folder.Dispose();
+    }
+
+    private string? AskPlace(SaveRequest request)
+    {
+        PlacesAsked.Add(request);
+        return Place(request);
     }
 
     private void Answer(Window window)

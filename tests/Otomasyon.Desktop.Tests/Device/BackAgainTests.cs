@@ -9,11 +9,15 @@ using Otomasyon.Desktop.Windows;
 
 namespace Otomasyon.Desktop.Tests.Device;
 
+[Collection(Collection)]
 public sealed class BackAgainTests : IDisposable
 {
+    /// <summary>What Windows says here reaches the whole test program, so nobody else who listens or speaks runs at the same time.</summary>
+    public const string Collection = "what Windows says of power";
+
     private const uint PowerBroadcast = 0x218;
     private const int Suspend = 4;
-    private const int ResumeForAPerson = 7;
+    internal const int ResumeForAPerson = 7;
     private const int PowerStatusChange = 10;
     private const int ResumeByItself = 18;
 
@@ -98,7 +102,7 @@ public sealed class BackAgainTests : IDisposable
     }
 
     /// <summary>What Windows sends to every window on the screen; here to the one .NET listens with in this program, and to no other.</summary>
-    private static void Power(int what)
+    internal static void Power(int what)
     {
         nint listener = 0;
         EnumWindows(

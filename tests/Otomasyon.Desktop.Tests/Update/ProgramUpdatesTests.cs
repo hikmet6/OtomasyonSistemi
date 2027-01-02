@@ -325,6 +325,33 @@ public sealed class ProgramUpdatesTests : IDisposable
             started);
     }
 
+    /// <summary>The program takes a moment to end. Another version that came meanwhile would throw away the package the updater waits with.</summary>
+    [Fact]
+    public async Task A_check_that_has_just_begun_ends_with_the_restart_and_leaves_the_package_to_the_updater()
+    {
+        _trial.Offer(UpdateTrial.Newer);
+        var program = _trial.Start();
+        await program.CheckAsync();
+        _trial.Offer(UpdateTrial.Older);
+        var (asked, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _trial.Server.Before = async (_, _) =>
+        {
+            asked.TrySetResult();
+            await answer.Task;
+            return false;
+        };
+        var check = program.CheckAsync();
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+
+        Assert.True(program.TryRestart([]));
+        answer.SetResult();
+        await check;
+        await program.CheckAsync();
+
+        Assert.True(File.Exists(_trial.Stored(UpdateTrial.Newer)));
+        Assert.Equal(["releases.win.json", "releases.win.json.sig", UpdateTrial.NameOf(UpdateTrial.Newer), "releases.win.json"], _trial.Server.Requests);
+    }
+
     /// <summary>It may have been ready for days, and the program would end itself for a package the updater can do nothing with.</summary>
     [Theory]
     [InlineData(false)]

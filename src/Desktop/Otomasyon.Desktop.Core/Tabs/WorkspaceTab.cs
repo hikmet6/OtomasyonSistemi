@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Desktop.Core.Live;
+using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Live;
 
 namespace Otomasyon.Desktop.Core.Tabs;
@@ -7,10 +8,12 @@ namespace Otomasyon.Desktop.Core.Tabs;
 /// <summary>
 /// One tab of a workspace. It outlives its page: the web view may load the page anew after a crash, and then everything known of the page before is
 /// dropped, while the tab keeps its address, its title and its place. Only the page that is attached has a say in it.
+/// A tab may show a file instead (<see cref="IsDocument"/>). Nothing attaches itself there, so nobody is asked before it closes and no signal reaches it.
 /// </summary>
 public sealed class WorkspaceTab : Observable, ITabFrame
 {
     private readonly WorkspaceTabs tabs;
+    private readonly string? documentName;
     private AttachedPage? page;
     private bool closed;
 
@@ -21,15 +24,28 @@ public sealed class WorkspaceTab : Observable, ITabFrame
         IsPinned = isPinned;
     }
 
+    /// <summary>A tab with a file. It has no address, so nothing finds it by one and nothing opens it again.</summary>
+    internal WorkspaceTab(WorkspaceTabs tabs, ExcelFile document)
+        : this(tabs, "", isPinned: false)
+    {
+        documentName = document.FileName;
+        Document = document;
+    }
+
     /// <summary>"Ana Sayfa", the first tab: it cannot be closed and stays at "/".</summary>
     public bool IsPinned { get; }
 
     public string Address { get; private set; }
 
-    public string Title => TabLabel.Title(PageTitle, Address);
+    public bool IsDocument => documentName is not null;
+
+    /// <summary>The file the tab shows. It is nowhere else, and goes when the tab closes.</summary>
+    public ExcelFile? Document { get; private set; }
+
+    public string Title => documentName ?? TabLabel.Title(PageTitle, Address);
 
     /// <summary>An SVG drawing, as the icons of the menu.</summary>
-    public string Icon => TabLabel.Icon(Address);
+    public string Icon => IsDocument ? TabLabel.DocumentIcon : TabLabel.Icon(Address);
 
     /// <summary>Whether a person sees it now: the tab in front of the workspace in front, unless that is locked. At most one of the program is.</summary>
     public bool IsShown { get; private set => Set(ref field, value); }
@@ -130,8 +146,12 @@ public sealed class WorkspaceTab : Observable, ITabFrame
         IsBroken = true;
     }
 
-    /// <summary><see cref="IsBroken"/> stays what it is until the new page is there.</summary>
-    public void StartsAnew() => Drop(mayLeave: false);
+    /// <summary><see cref="IsBroken"/> stays what it is until the new page is there. A file does not say that it is there.</summary>
+    public void StartsAnew()
+    {
+        Drop(mayLeave: false);
+        IsBroken = IsBroken && !IsDocument;
+    }
 
     /// <summary>
     /// Whether the page may go, by its own question about what nobody saved. A page that has one comes to the front, where it can be answered; one that
@@ -172,6 +192,7 @@ public sealed class WorkspaceTab : Observable, ITabFrame
     internal void Close()
     {
         closed = true;
+        Document = null;
         Show(false);
         Drop(mayLeave: true);
     }

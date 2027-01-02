@@ -14,8 +14,13 @@ internal sealed partial class BottomBar : UserControl, IDisposable
 {
     private ITimer? untilShown;
     private Action? followConnection;
+    private StatusWay? way;
 
-    public BottomBar() => InitializeComponent();
+    public BottomBar()
+    {
+        InitializeComponent();
+        Way.Click += (_, _) => way?.Go();
+    }
 
     /// <summary>A locked workspace has no connection, and that is no cut. Opened again, the bar begins as after the first sign-in: with nothing.</summary>
     public bool IsLocked
@@ -38,7 +43,7 @@ internal sealed partial class BottomBar : UserControl, IDisposable
     {
         Server.Text = server;
         Version.Text = ProgramTexts.Version(version);
-        messages.Said += (text, warning) => ShowMessage(clock.GetLocalNow(), text, warning);
+        messages.Said += (text, warning, offered) => ShowMessage(clock.GetLocalNow(), text, warning, offered);
         untilShown = clock.CreateTimer(_ => ShowConnection(live, clock.GetUtcNow()), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         followConnection = () => ShowConnection(live, clock.GetUtcNow());
         live.StateChanged += followConnection;
@@ -47,8 +52,11 @@ internal sealed partial class BottomBar : UserControl, IDisposable
 
     public void Dispose() => untilShown?.Dispose();
 
-    private void ShowMessage(DateTimeOffset when, string text, bool warning)
+    private void ShowMessage(DateTimeOffset when, string text, bool warning, StatusWay? offered)
     {
+        way = offered;
+        Way.Content = offered?.Words;
+        Way.Visibility = offered is null ? Visibility.Collapsed : Visibility.Visible;
         MessageTime.Text = when.ToString("HH:mm", CultureInfo.InvariantCulture);
         Message.Text = text;
         // Where there is no room for all of it.

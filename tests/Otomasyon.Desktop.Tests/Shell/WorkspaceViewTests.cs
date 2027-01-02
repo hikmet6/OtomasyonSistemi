@@ -88,6 +88,25 @@ public sealed class WorkspaceViewTests
         static string NameOf(UIElement stop) => UIElementAutomationPeer.CreatePeerForElement(stop).GetName();
     });
 
+    /// <summary>Pressed, the button takes the keyboard with it when it goes.</summary>
+    [Theory]
+    [InlineData("Sonra")]
+    [InlineData("Yeniden başlat")]
+    public Task After_the_answer_to_a_new_version_the_keyboard_is_in_the_page_again(string answer) => ShellStage.RunAsync(async stage =>
+    {
+        var view = await stage.OpenAsync();
+        var page = stage.PageOf(stage.Core.Workspaces.Front!.Tabs.OpenNew("/hareketler")!);
+        page.Arrive();
+        view.LaterRequested += () => view.OfferUpdate(null);
+        view.OfferUpdate("Yeni sürüm hazır");
+        stage.Settle();
+        var before = page.Focused;
+
+        Hand.Click(Themed.Parts<Button>(view.Update).Single(button => (string)button.Content == answer));
+
+        Assert.Equal(before + 1, page.Focused);
+    });
+
     /// <summary>As the program makes it: with the real tabs, whose way to a page ends here before a browser is started.</summary>
     /// <summary>The list of the screens gives the keyboard on to one of its rows. On the way back it has to let go of it.</summary>
     [Theory]

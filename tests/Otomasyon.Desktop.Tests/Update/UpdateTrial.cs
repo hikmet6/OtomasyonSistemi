@@ -44,6 +44,9 @@ internal sealed class UpdateTrial : IDisposable
 
     public LogLines Log { get; } = new();
 
+    /// <summary>Each start of the program, the newest last.</summary>
+    public IReadOnlyList<ProgramUpdates> Programs => _programs;
+
     public static string NameOf(string version) => $"OtomasyonDeneme-{version}-full.nupkg";
 
     /// <summary>The file of a version's package on this computer.</summary>

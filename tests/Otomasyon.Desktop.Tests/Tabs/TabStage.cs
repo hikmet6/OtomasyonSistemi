@@ -14,9 +14,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
+using Otomasyon.Desktop.Core.People;
+using Otomasyon.Desktop.Core.Tabs;
 using Otomasyon.Desktop.Tabs;
+using Otomasyon.Desktop.Tests.Core;
 using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui;
+using Otomasyon.Web.Ui.Excel;
 
 namespace Otomasyon.Desktop.Tests.Tabs;
 
@@ -103,7 +107,7 @@ internal sealed class TabStage
         }
         finally
         {
-            foreach (var view in stage.room.Children.OfType<TabView>().ToList())
+            foreach (var view in stage.room.Children.OfType<ITabView>().ToList())
             {
                 await stage.CloseAsync(view);
             }
@@ -146,6 +150,21 @@ internal sealed class TabStage
         return view;
     }
 
+    /// <summary>Opens a tab with a file.</summary>
+    public DocumentView Open(WorkspaceTab tab, Visibility visibility = Visibility.Visible)
+    {
+        var view = new DocumentView(Browser, Services, tab) { Visibility = visibility };
+        view.StartingChanged += () =>
+        {
+            if (view.Page.Child is WebView2 { CoreWebView2: { } web })
+            {
+                browsers.Add((int)web.BrowserProcessId);
+            }
+        };
+        room.Children.Add(view);
+        return view;
+    }
+
     /// <summary>Opens a tab and waits until its page is drawn.</summary>
     public async Task<TabView> OpenDrawnAsync(StageFrame frame, Visibility visibility = Visibility.Visible)
     {
@@ -182,9 +201,9 @@ internal sealed class TabStage
         });
     }
 
-    public async Task CloseAsync(TabView view)
+    public async Task CloseAsync(ITabView view)
     {
-        room.Children.Remove(view);
+        room.Children.Remove(view.Element);
         await view.CloseAsync();
     }
 
@@ -281,9 +300,11 @@ internal sealed class TabStage
         services.AddSingleton(LoggerFactory.Create(log => log.AddProvider(new LogLines(Log)).SetMinimumLevel(LogLevel.Warning)));
         services.AddSingleton<IOutsidePrograms>(new Programs(Outside));
         services.AddTabViews();
+        services.AddSingleton(System.Reflection.DispatchProxy.Create<IFileDownloader, Uncalled>());
         services.AddAuthorizationCore();
         services.AddOtomasyonUi();
         services.AddOtomasyonApiClients(_ => new HttpClient(new Answers(() => Server())) { BaseAddress = new Uri("https://localhost") });
+        services.AddScoped<CompanyLogo>();
         services.AddCascadingAuthenticationState();
         services.AddSingleton<AuthenticationStateProvider, Somebody>();
         services.AddScoped<Trace>();

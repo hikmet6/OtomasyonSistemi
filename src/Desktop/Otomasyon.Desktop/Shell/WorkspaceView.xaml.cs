@@ -24,7 +24,7 @@ public sealed partial class WorkspaceView : UserControl
     private bool menuFromKeyboard;
 
     public WorkspaceView(DesktopCore core, Workspace workspace, WebEnvironment browser, string version)
-        : this(core, workspace, version, tab => new TabView(browser, workspace.TabServices, tab))
+        : this(core, workspace, version, tab => tab.IsDocument ? new DocumentView(browser, workspace.TabServices, tab) : new TabView(browser, workspace.TabServices, tab))
     {
     }
 
@@ -65,6 +65,18 @@ public sealed partial class WorkspaceView : UserControl
         Pages.Used += TakeFocusSoon;
         Pages.Show(tabs, open, clock);
 
+        Update.RestartRequested += () =>
+        {
+            RestartRequested?.Invoke();
+            // If a page asks about what was not saved, that is answered in the page.
+            TakeFocusSoon();
+        };
+        Update.LaterRequested += () =>
+        {
+            LaterRequested?.Invoke();
+            TakeFocusSoon();
+        };
+
         tabs.PropertyChanged += (_, _) => TakeFocusSoon();
         workspace.PropertyChanged += (_, change) =>
         {
@@ -81,8 +93,22 @@ public sealed partial class WorkspaceView : UserControl
     /// <summary>"Ayarlar" in the menu of the person.</summary>
     public event Action? SettingsRequested;
 
+    /// <summary>The person wants the new version now.</summary>
+    public event Action? RestartRequested;
+
+    /// <summary>The person goes on with the one that runs.</summary>
+    public event Action? LaterRequested;
+
+
     /// <summary>The keyboard goes to the page in front, or to what there is to do in its place. Only after the person did something in this window.</summary>
     public void TakeFocus() => Pages.TakeFocus();
+
+    /// <param name="words">What is said of a new version over the pages; null while none is offered.</param>
+    public void OfferUpdate(string? words)
+    {
+        Update.Words.Text = words ?? "";
+        Update.Visibility = words is null ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     /// <summary>Ends all its pages in every state; the workspace is closed already.</summary>
     public Task CloseAsync()

@@ -17,6 +17,9 @@ public sealed partial class WindowPlacement(string path, ILogger<WindowPlacement
     private const uint LeaveOrderAndFocus = 0x0014;
     private const uint ComesBackMaximised = 2;
 
+    /// <summary>It began in the taskbar and nobody has seen it yet: what stands in the file still counts.</summary>
+    private bool isUnseen;
+
     /// <summary>
     /// Directly before the window is shown for the first time; it gets its handle here. Without a file it comes to the middle of the main screen, as large as it was designed,
     /// and maximised when it was designed so. Its least size is set here and not by whoever designs it: on a small screen it has to be less, or the window would be
@@ -52,11 +55,30 @@ public sealed partial class WindowPlacement(string path, ILogger<WindowPlacement
         void Put() => SetWindowPos(handle, 0, place.Left, place.Top, place.Width, place.Height, LeaveOrderAndFocus);
     }
 
+    /// <summary>As <see cref="Restore"/>, but the window begins in the taskbar and takes no keyboard. The first time somebody wants to see it, it comes to its place.</summary>
+    public void RestoreToTaskbar(Window window)
+    {
+        Restore(window);
+        var wanted = window.WindowState;
+        (window.ShowActivated, window.WindowState, isUnseen) = (false, WindowState.Minimized, true);
+        window.StateChanged += ComeBack;
+
+        void ComeBack(object? sender, EventArgs e)
+        {
+            if (window.WindowState != WindowState.Minimized)
+            {
+                window.StateChanged -= ComeBack;
+                isUnseen = false;
+                window.WindowState = wanted;
+            }
+        }
+    }
+
     /// <summary>In the window's Closing event: afterwards it has no place any more.</summary>
     public void Save(Window window)
     {
         var handle = new WindowInteropHelper(window).Handle;
-        if (handle == 0 || HwndSource.FromHwnd(handle)?.CompositionTarget is not { } target)
+        if (isUnseen || handle == 0 || HwndSource.FromHwnd(handle)?.CompositionTarget is not { } target)
         {
             return; // It has no place yet, or none any more.
         }

@@ -5,6 +5,7 @@ using Otomasyon.Desktop.Device;
 using Otomasyon.Desktop.Logging;
 using Otomasyon.Desktop.Shell;
 using Otomasyon.Desktop.Tabs;
+using Otomasyon.Desktop.Update;
 using Otomasyon.Desktop.Windows;
 
 namespace Otomasyon.Desktop.Start;
@@ -86,21 +87,28 @@ internal sealed class DesktopProgram(Surroundings surroundings) : IDisposable
         var version = typeof(DesktopProgram).Assembly.GetName().Version!.ToString(3);
         log.LogInformation("Version {Version} starts", version);
         var clock = new UiTimeProvider(ui);
+        var thread = new WindowThread(ui);
         var core = new DesktopCore(new DesktopHost
         {
             DataFolder = folder.Root,
             Version = version,
             Computer = new DeviceTokenFile(folder.DeviceToken, logs.CreateLogger<DeviceTokenFile>()),
-            Ui = new WindowThread(ui),
+            Ui = thread,
             Clock = clock,
             Logs = logs,
-            AddTabServices = TabServices.Add,
+            AddTabServices = services => TabServices.Add(
+                services, new Questions(window => surroundings.ShowOver(window, Window!)), request => surroundings.AskPlace(request, Window!)),
         });
         made.Push(core);
         if (core.Settings.Server is null && surroundings.PackagedServer is { } packaged)
         {
             core.Settings.Server = packaged;
         }
+
+        var updateLog = logs.CreateLogger<ProgramUpdates>();
+        var updates = new UpdateWatch(
+            core.Settings, server => new ProgramUpdates(server, surroundings.UpdateKey(), surroundings.Installation(), updateLog), options, thread, clock);
+        made.Push(updates);
 
         var browser = new WebEnvironment(folder.WebView, logs.CreateLogger<WebEnvironment>());
         var place = new WindowPlacement(folder.WindowPlacement, logs.CreateLogger<WindowPlacement>());
@@ -112,6 +120,7 @@ internal sealed class DesktopProgram(Surroundings surroundings) : IDisposable
             Outside = new OutsidePrograms(logs.CreateLogger<OutsidePrograms>()),
             Folder = folder,
             Version = version,
+            Updates = updates,
             Clock = clock,
             Log = logs.CreateLogger<MainWindow>(),
             ShowOver = surroundings.ShowOver,
@@ -121,11 +130,22 @@ internal sealed class DesktopProgram(Surroundings surroundings) : IDisposable
         var back = new BackAgain(clock);
         made.Push(back);
         back.Happened += core.Workspaces.BackAgain;
+        // While nobody is at work no live connection tells of it, and the clock of the checks stood still as long as the computer slept.
+        back.Happened += updates.Check;
 
-        surroundings.Show(window, place);
+        if (options.StaysBehind)
+        {
+            surroundings.ShowBehind(window, place);
+        }
+        else
+        {
+            surroundings.Show(window, place);
+        }
+
         window.Closed += (_, _) => surroundings.End();
         Window = window;
         window.MakeBrowserReady();
+        updates.Begin();
         instance.Answer(ui, window.ComeToFront);
         return null;
     }

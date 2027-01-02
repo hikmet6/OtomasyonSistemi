@@ -46,6 +46,45 @@ public sealed class WebEnvironment
         return current;
     }
 
+    /// <summary>Starts a web view, and the browser where it is not running yet.</summary>
+    /// <param name="open">Makes the view in the environment it gets.</param>
+    /// <param name="owner">Where a failure is written.</param>
+    /// <param name="closing">
+    /// Closing ends the wait. The control does not always end a start in which it is disposed: the limit would run out, and a browser that is well would be
+    /// taken for one that does not start.
+    /// </param>
+    /// <returns>Why there is none; null when there is one, and when it was closed meanwhile.</returns>
+    internal async Task<TabProblem?> StartViewAsync(Func<Task<CoreWebView2Environment>, Task> open, ILogger owner, CancellationToken closing)
+    {
+        var environment = GetAsync();
+        try
+        {
+            await open(environment).WaitAsync(StartLimit, closing);
+            return null;
+        }
+        catch (OperationCanceledException) when (closing.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (TimeoutException)
+        {
+            NotInTime(environment);
+            return TabProblem.NotStartedInTime;
+        }
+        catch (WebStartException exception)
+        {
+            owner.LogError(exception, "A tab cannot start.");
+            return exception.Problem;
+        }
+        catch (Exception exception)
+        {
+            owner.LogError(exception, "A tab cannot start.");
+            // It may be the browser's environment that is broken. The next start makes one of its own.
+            Ended(environment);
+            return TabProblem.NotStarted;
+        }
+    }
+
     /// <summary>The start from this environment did not end in time. The next one uses the other folder, which nobody holds.</summary>
     internal void NotInTime(Task<CoreWebView2Environment> environment)
     {

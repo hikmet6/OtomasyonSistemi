@@ -13,13 +13,15 @@ using Otomasyon.Desktop.Shell;
 using Otomasyon.Desktop.SignIn;
 using Otomasyon.Desktop.Start;
 using Otomasyon.Desktop.Tabs;
+using Otomasyon.Desktop.Update;
 using Otomasyon.Desktop.Windows;
 
 namespace Otomasyon.Desktop;
 
 /// <summary>
 /// The window of the program: the workspace of the person at work, and when nobody is, the one screen that leads on from there. What is shown follows from the
-/// core alone (<see cref="Follow"/>). How it is left stands in MainWindow.Leaving.cs.
+/// core alone (<see cref="Follow"/>). How it is left stands in MainWindow.Leaving.cs, and what comes of new versions in
+/// MainWindow.Updates.cs.
 /// </summary>
 internal sealed partial class MainWindow : Window
 {
@@ -45,6 +47,7 @@ internal sealed partial class MainWindow : Window
         InitializeComponent();
         ((INotifyCollectionChanged)Workspaces.All).CollectionChanged += (_, _) => Follow();
         Workspaces.PropertyChanged += OnCoreChanged;
+        parts.Updates.Changed += FollowUpdates;
         Follow();
     }
 
@@ -132,6 +135,7 @@ internal sealed partial class MainWindow : Window
     /// <summary>Shows what the core says now. Called after every change, also in the middle of one: a workspace that is gone may still be the one in front.</summary>
     private void Follow()
     {
+        RestartByItself();
         foreach (var (workspace, view) in views.Where(pair => !Workspaces.All.Contains(pair.Key)).ToList())
         {
             views.Remove(workspace);
@@ -146,6 +150,8 @@ internal sealed partial class MainWindow : Window
             var view = parts.MakeView(workspace);
             view.Visibility = Visibility.Collapsed;
             view.SettingsRequested += OpenSettings;
+            OfferUpdates(view);
+            CheckAfterCuts(workspace);
             views.Add(workspace, view);
             Views.Children.Add(view);
             workspace.PropertyChanged += OnCoreChanged;
@@ -203,6 +209,7 @@ internal sealed partial class MainWindow : Window
         Screen.SignIn => MakeSignIn(),
         Screen.Address => MakeAddress(),
         Screen.BrowserProblem => MakeProblem(browserProblem!),
+        Screen.Closing when isRestarting => new Card { Title = UpdateTexts.Restarting, Text = UpdateTexts.RestartingText },
         Screen.Closing => new Card { Title = ProgramTexts.Closing, Text = ProgramTexts.ClosingText },
         _ => null,
     };
@@ -217,6 +224,7 @@ internal sealed partial class MainWindow : Window
             Follow();
         };
         view.SaidAfterwards += SayInFront;
+        OfferUpdates(view);
         return view;
     }
 
@@ -269,7 +277,7 @@ internal sealed partial class MainWindow : Window
             return; // Opened already, or the person who wanted it is not at work any more.
         }
 
-        var window = new SettingsWindow(parts.Core, questions, parts.Version, () => parts.Outside.Open(parts.Folder.Log));
+        var window = new SettingsWindow(parts.Core, questions, parts.Version, parts.Updates, () => parts.Outside.Open(parts.Folder.Log));
         ShowOver(window);
         (Place.Child as SignInView)?.PeopleChanged();
         if (window.NewServer is { } address)
@@ -289,6 +297,7 @@ internal sealed partial class MainWindow : Window
         finally
         {
             over.Remove(window);
+            RestartByItself();
         }
     }
 

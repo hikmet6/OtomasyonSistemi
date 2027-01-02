@@ -18,14 +18,22 @@ internal sealed partial class ProgramUpdates : IDisposable
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(30);
 
+    /// <summary>For the end of a check that was broken off. Everything it waits for ends at once; only reading and writing a package takes a moment.</summary>
+    private static readonly TimeSpan EndLimit = TimeSpan.FromSeconds(5);
+
+    private readonly Uri _server;
+    private readonly FeedKey? _key;
     private readonly IVelopackLocator _locator;
     private readonly ILogger<ProgramUpdates> _logger;
-    private readonly SignedUpdateSource? _source;
-    private readonly UpdateManager? _manager;
+    private SignedUpdateSource? _source;
+    private UpdateManager? _manager;
     private readonly Lock _gate = new();
     private Task _check = Task.CompletedTask;
     private volatile VelopackAsset? _ready;
     private volatile bool _triedInVain;
+
+    /// <summary>The program ends, or has had enough of this server: no check goes on or begins.</summary>
+    private volatile bool _isOver;
 
     /// <param name="server">The server this program works with.</param>
     /// <param name="key">The key that signs its updates; without one this copy stays as it is.</param>
@@ -33,6 +41,8 @@ internal sealed partial class ProgramUpdates : IDisposable
     /// <param name="logger">The program's log.</param>
     public ProgramUpdates(Uri server, FeedKey? key, IVelopackLocator locator, ILogger<ProgramUpdates> logger)
     {
+        _server = server;
+        _key = key;
         _locator = locator;
         _logger = logger;
         if (key is null || locator.CurrentlyInstalledVersion is null)
@@ -41,8 +51,7 @@ internal sealed partial class ProgramUpdates : IDisposable
             return;
         }
 
-        _source = new SignedUpdateSource(server, key, Patience);
-        _manager = new UpdateManager(_source, new UpdateOptions { AllowVersionDowngrade = true }, locator);
+        Reach();
     }
 
     /// <summary>What came out of the last check, or how far the running one is.</summary>
@@ -56,6 +65,9 @@ internal sealed partial class ProgramUpdates : IDisposable
     /// </summary>
     public string? ReadyVersion => _ready?.Version.ToString();
 
+    /// <summary>The program was restarted for the version that is ready, and it did not come into place. It no longer restarts for it by itself.</summary>
+    public bool TriedInVain => _ready is not null && _triedInVain;
+
     /// <summary>One of the properties changed. Raised on any thread.</summary>
     public event Action? Changed;
 
@@ -64,7 +76,7 @@ internal sealed partial class ProgramUpdates : IDisposable
     {
         lock (_gate)
         {
-            return _manager is null || !_check.IsCompleted ? _check : _check = Task.Run(() => CheckOnceAsync(_manager));
+            return _manager is null || _isOver || !_check.IsCompleted ? _check : _check = Task.Run(() => CheckOnceAsync(_manager));
         }
     }
 
@@ -88,6 +100,9 @@ internal sealed partial class ProgramUpdates : IDisposable
             return false;
         }
 
+        // Another version it brings would take the package away from the updater. If it has just come to its end with one, that one is ready now.
+        EndCheck();
+        ready = _ready ?? ready;
         try
         {
             // It may have been lying there for days since it was compared.
@@ -103,12 +118,31 @@ internal sealed partial class ProgramUpdates : IDisposable
         catch (Exception exception)
         {
             _ready = null;
+            Reach();
             Stop(exception);
             return false;
         }
     }
 
-    public void Dispose() => _source?.Dispose();
+    /// <summary>A check that is under way breaks off, and nobody is told what came of it.</summary>
+    public void Dispose()
+    {
+        _isOver = true;
+        _source?.Dispose();
+    }
+
+    private void Reach()
+    {
+        _source = new SignedUpdateSource(_server, _key!, Patience);
+        _manager = new UpdateManager(_source, new UpdateOptions { AllowVersionDowngrade = true }, _locator);
+        _isOver = false;
+    }
+
+    private void EndCheck()
+    {
+        Dispose();
+        _check.Wait(EndLimit);
+    }
 
     private async Task CheckOnceAsync(UpdateManager manager)
     {
@@ -124,6 +158,10 @@ internal sealed partial class ProgramUpdates : IDisposable
                 File.Delete(TriedFile);
                 Show(new UpdateStatus(UpdateState.UpToDate));
             }
+        }
+        catch (Exception) when (_isOver)
+        {
+            return;
         }
         catch (Exception exception)
         {

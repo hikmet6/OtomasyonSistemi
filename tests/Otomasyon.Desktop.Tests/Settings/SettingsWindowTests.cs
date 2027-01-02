@@ -1,6 +1,10 @@
 using System.Windows;
 using System.Windows.Controls;
+using Otomasyon.Desktop.Look;
 using Otomasyon.Desktop.Settings;
+using Otomasyon.Desktop.Tests.Look;
+using Otomasyon.Desktop.Tests.Update;
+using Otomasyon.Desktop.Update;
 
 namespace Otomasyon.Desktop.Tests.Settings;
 
@@ -117,11 +121,157 @@ public sealed class SettingsWindowTests
     });
 
     [Fact]
+    public Task A_copy_without_our_key_says_that_it_does_not_update_itself_and_has_no_button_for_it() => ProgramStage.RunAsync(stage =>
+    {
+        stage.Updates.Begin();
+        var seen = Open(stage, "Program");
+
+        Assert.Contains("Bu kopya kendini güncellemez.", seen.Texts);
+        Assert.DoesNotContain(seen.Texts, text => text.StartsWith("Son denetim", StringComparison.Ordinal));
+        Assert.Equal(["Günlük klasörünü aç", "Kapat"], seen.Buttons);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task The_program_says_what_came_of_the_last_check_and_when_that_was() => ProgramStage.RunAsync(async stage =>
+    {
+        using var trial = new UpdateTrial();
+        stage.Trial = trial;
+        trial.Offer(UpdateTrial.Installed);
+        var seen = Open(stage, "Program");
+        Assert.Contains("Henüz denetlenmedi.", seen.Texts);
+
+        seen.Press("Şimdi denetle");
+        Assert.Contains(ProgramTexts.Asking, seen.Texts);
+        // Switched off it would lose the keyboard. Pressed again it asks nothing twice.
+        seen.Press("Şimdi denetle");
+        await ProgramStage.UntilAsync(() => !stage.Updates.IsChecking, "the answer");
+        Assert.Equal(["releases.win.json", "releases.win.json.sig"], trial.Server.Requests);
+
+        Assert.Contains("Program sunucuyla aynı sürümde.", seen.Texts);
+        Assert.Contains(UpdateTexts.LastChecked(stage.Updates.LastChecked!.Value), seen.Texts);
+        Assert.Equal("Son denetim: 02.01.2027 09:05", UpdateTexts.LastChecked(new DateTimeOffset(2027, 1, 2, 9, 5, 0, TimeSpan.Zero)));
+    });
+
+    [Fact]
+    public Task Once_closed_the_window_hears_nothing_of_the_checks_any_more() => ProgramStage.RunAsync(async stage =>
+    {
+        using var trial = new UpdateTrial();
+        stage.Trial = trial;
+        var seen = Open(stage, "Program");
+        seen.Press("Kapat");
+
+        stage.Updates.Begin();
+        await ProgramStage.UntilAsync(() => stage.Updates.LastChecked is not null, "the answer");
+
+        Assert.Contains("Henüz denetlenmedi.", seen.Texts);
+    });
+
+    [Theory]
+    [InlineData("releases.win.json.sig", "Güncelleme reddedildi: imzası yok.")]
+    [InlineData("releases.win.json", "Sunucuda masaüstü paketi yok.")]
+    public Task What_was_refused_is_said_in_words_while_the_window_is_open(string missing, string reason) => ProgramStage.RunAsync(async stage =>
+    {
+        using var trial = new UpdateTrial();
+        stage.Trial = trial;
+        trial.Offer(UpdateTrial.Newer);
+        trial.Server.Files.Remove(missing, out _);
+        var seen = Open(stage, "Program");
+
+        // The check is the program's own, nobody has pressed anything.
+        stage.Updates.Begin();
+
+        await ProgramStage.UntilAsync(() => seen.Texts.Contains(reason), "the reason");
+        Assert.DoesNotContain(ProgramTexts.Asking, seen.Texts);
+    });
+
+    [Fact]
+    public Task How_far_a_download_is_is_seen_there_too_also_when_it_has_begun_before() => ProgramStage.RunAsync(async stage =>
+    {
+        using var trial = new UpdateTrial();
+        stage.Trial = trial;
+        var package = trial.Offer(UpdateTrial.Newer);
+        var (more, rest) = (new TaskCompletionSource(), new TaskCompletionSource());
+        trial.Server.Before = async (name, answer) =>
+        {
+            if (name != UpdateTrial.NameOf(UpdateTrial.Newer))
+            {
+                return false;
+            }
+
+            await FeedServer.WriteHeadAsync(answer, "200 OK", $"Content-Length: {package.Length}");
+            await answer.WriteAsync(package.AsMemory(0, 600 * 1024));
+            // Not over the thread of the window, which stands still below.
+            await more.Task.ConfigureAwait(false);
+            await answer.WriteAsync(package.AsMemory(600 * 1024, 500 * 1024));
+            await rest.Task;
+            await answer.WriteAsync(package.AsMemory(1100 * 1024));
+            return true;
+        };
+        stage.Updates.Begin();
+        await ProgramStage.UntilAsync(() => stage.Updates.Status.Percent == 40, "the percentage");
+
+        var seen = Open(stage, "Program");
+        Assert.Contains("Yeni sürüm indiriliyor… %40", seen.Texts);
+
+        // The next step is seen, and no screen reader says each of a hundred.
+        var note = seen.All<Note>().Single(note => note.Text.Length > 0);
+        more.SetResult();
+        Assert.True(SpinWait.SpinUntil(() => stage.Updates.Status.Percent > 40, TimeSpan.FromSeconds(20)));
+        ScreenReader.Listens(stage.Updates.PutOff);
+        Assert.Contains("Yeni sürüm indiriliyor… %80", seen.Texts);
+        Assert.False(ScreenReader.Heard(note));
+        rest.SetResult();
+
+        await ProgramStage.UntilAsync(() => seen.Texts.Contains("Yeni sürüm hazır: 2027.101.903. Program yeniden başlatılınca kurulur."), "the version");
+    });
+
+    [Fact]
+    public Task A_version_that_did_not_come_into_place_is_said_so() => ProgramStage.RunAsync(async stage =>
+    {
+        using var trial = new UpdateTrial();
+        stage.Trial = trial;
+        trial.Offer(UpdateTrial.Newer);
+        var before = trial.Start();
+        await before.CheckAsync();
+        Assert.True(before.TryRestart([]));
+        var seen = Open(stage, "Program");
+
+        stage.Updates.Begin();
+
+        await ProgramStage.UntilAsync(
+            () => seen.Texts.Contains(
+                "2027.101.903 sürümü geçen sefer kurulamadı. Program yeniden başlatılarak bir kez daha denenebilir. Yine kurulamazsa yardım eden kişiye günlük dosyaları gerekir."),
+            "the sentence");
+    });
+
+    /// <summary>The strip goes on saying that it is ready.</summary>
+    [Fact]
+    public Task A_version_that_is_ready_is_said_also_when_the_server_is_away_afterwards() => ProgramStage.RunAsync(async stage =>
+    {
+        using var trial = new UpdateTrial();
+        stage.Trial = trial;
+        trial.Offer(UpdateTrial.Newer);
+        stage.Updates.Begin();
+        await ProgramStage.UntilAsync(() => stage.Updates is { ReadyVersion: not null, IsChecking: false }, "the version");
+        trial.Server.Before = (_, _) => Task.FromResult(true);
+        var seen = Open(stage, "Program");
+
+        seen.Press("Şimdi denetle");
+
+        await ProgramStage.UntilAsync(
+            () => seen.Texts.Contains(
+                "Yeni sürüm hazır: 2027.101.903. Program yeniden başlatılınca kurulur." + Environment.NewLine
+                + "Son denetimin sonucu: Güncelleme alınamadı: sunucuya ulaşılamadı ya da bağlantı kesildi."),
+            "both");
+    });
+
+    [Fact]
     public Task An_answer_after_the_window_was_closed_changes_no_server() => ProgramStage.RunAsync(async stage =>
     {
         var answer = new TaskCompletionSource<HttpResponseMessage?>();
         stage.Server.Answer = (_, _) => answer.Task;
-        var window = new SettingsWindow(stage.Core, stage.Questions, "1.2.3", () => { });
+        var window = new SettingsWindow(stage.Core, stage.Questions, "1.2.3", stage.Updates, () => { });
         var seen = Seen.In(window);
         seen.The<TextBox>().Text = "baska-sunucu.ornek";
 
@@ -135,7 +285,7 @@ public sealed class SettingsWindowTests
 
     private static Seen Open(ProgramStage stage, string? section = null, Action? openLog = null)
     {
-        var seen = Seen.In(new SettingsWindow(stage.Core, stage.Questions, "1.2.3", openLog ?? (() => { })));
+        var seen = Seen.In(new SettingsWindow(stage.Core, stage.Questions, "1.2.3", stage.Updates, openLog ?? (() => { })));
         if (section is not null)
         {
             Choose(seen, section);
@@ -147,7 +297,7 @@ public sealed class SettingsWindowTests
     /// <summary>What stands in the window, without it: in a window that is not opened no part can take the keyboard.</summary>
     private static Seen Inside(ProgramStage stage, string section)
     {
-        var window = new SettingsWindow(stage.Core, stage.Questions, "1.2.3", () => { });
+        var window = new SettingsWindow(stage.Core, stage.Questions, "1.2.3", stage.Updates, () => { });
         var inside = (FrameworkElement)window.Content;
         window.Content = null;
         var seen = new Seen(inside);
