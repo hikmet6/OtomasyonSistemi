@@ -107,13 +107,15 @@ internal sealed class AdministratorRecovery(IdentityModuleDbContext db, UserMana
     public Task<RecoveryResult> ActivateAsync(string userName, CancellationToken cancellationToken = default) =>
         OfAdministratorAsync(userName, async user =>
         {
-            if (user.IsActive && (await attempts.RefusalsAsync(user.Id, cancellationToken)).Count == 0)
+            // Also where nobody is refused: wrong ones of a closed device would count again as soon as it is opened.
+            var refused = (await attempts.RefusalsAsync(user.Id, cancellationToken)).Count > 0;
+            await attempts.ForgetAsync(user.Id, cancellationToken);
+            if (user.IsActive && !refused)
             {
                 return Unchanged($"{user.UserName} zaten aktif ve kilitli değil. {NewBrowserNote}");
             }
 
             user.IsActive = true;
-            await attempts.ForgetAsync(user.Id, cancellationToken);
             return Done(await users.UpdateSecurityStampAsync(user), $"{user.UserName} aktif ve kilidi açık. {NewBrowserNote}");
         }, cancellationToken);
 
@@ -171,7 +173,7 @@ internal sealed class AdministratorRecovery(IdentityModuleDbContext db, UserMana
         _ => "bilgisayar",
     };
 
-    private static bool Stands(RecoveryResult result) => result.Outcome == RecoveryOutcome.Changed;
+    private static bool Stands(RecoveryResult result) => result.Outcome != RecoveryOutcome.Refused;
 
     private static RecoveryResult Refused(string message) => new(RecoveryOutcome.Refused, message);
 

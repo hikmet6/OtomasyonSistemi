@@ -77,7 +77,12 @@ internal sealed class DeviceAttempts(IdentityModuleDbContext db, TimeProvider cl
         var counts = (await db.WrongPasswordCounts
                 .AsNoTracking()
                 .Where(w => w.UserId == userId)
-                .Join(db.RegisteredDevices, w => w.DeviceId, d => d.Id, (w, d) => new { Wrong = w, d.Name, d.Status })
+                .Join(db.RegisteredDevices, w => w.DeviceId, d => d.Id, (w, d) => new
+                {
+                    Wrong = w,
+                    d.Name,
+                    Open = d.Status == DeviceStatus.Approved && (d.AllowAllUsers || d.AllowedUsers.Any(u => u.UserId == userId)),
+                })
                 .ToListAsync(cancellationToken))
             .Where(c => Lasts(c.Wrong, now))
             .OrderBy(c => c.Wrong.LastAt)
@@ -86,9 +91,9 @@ internal sealed class DeviceAttempts(IdentityModuleDbContext db, TimeProvider cl
         // Together they never pass the limit, so every device has room again as soon as the oldest ones are over.
         List<RecoveryRefusal> refusals = counts.Sum(c => c.Wrong.Count) < PerUser ? [] : [new(null, null, EndOf(counts[0].Wrong))];
 
-        // On a device that was revoked meanwhile no password helps; its wrong ones only count among all.
+        // On a device that was revoked or limited to others meanwhile no password helps; its wrong ones only count among all.
         refusals.AddRange(counts
-            .Where(c => c.Status == DeviceStatus.Approved && c.Wrong.Count >= Limits.MaxFailedAccessAttempts)
+            .Where(c => c.Open && c.Wrong.Count >= Limits.MaxFailedAccessAttempts)
             .Select(c => new RecoveryRefusal(c.Wrong.DeviceId, c.Name, EndOf(c.Wrong))));
         return refusals;
     }

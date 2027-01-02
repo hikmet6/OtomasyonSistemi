@@ -251,6 +251,33 @@ public sealed class AdminCommandTests(DeviceFlowApiFactory factory) : IClassFixt
         Assert.Equal([person], revoked); // it is closed to everybody now, with the right password too
     }
 
+    /// <summary>On a device that is open to others only, no password of the administrator helps, so a time at which it would is not true.</summary>
+    [Fact]
+    public async Task Status_names_no_device_that_is_closed_to_the_administrator_and_counts_its_wrong_ones_all_the_same()
+    {
+        var admin = await factory.AdministratorAsync();
+        var (user, other) = (await AdministratorNamedAsync("cihazi.kapanan"), await AdministratorNamedAsync("cihazi.alan"));
+        var seats = await Seat.SignedInAsync(factory, admin, user, 5);
+        await seats[0].GuessAsync(user.UserName, 5);
+        var open = await LinesOfAsync(user);
+        await CloseAsync(seats[0], Closing.OpenToOthers, other);
+        var limited = await LinesOfAsync(user);
+
+        foreach (var seat in seats.Skip(1).Take(3))
+        {
+            await seat.GuessAsync(user.UserName, 5);
+        }
+
+        await CloseAsync(seats[1], Closing.Revoked, other);
+        var all = await LinesOfAsync(user);
+
+        Assert.EndsWith(NameOf(seats[0]), Assert.Single(open.Skip(1)), StringComparison.Ordinal);
+        Assert.Single(limited);
+        Assert.Equal(["bütün onaylı cihazlarda", NameOf(seats[2]), NameOf(seats[3])], all.Skip(1).Select(l => l.Split("saatine kadar): ")[1]));
+        Assert.Equal(423, await seats[4].SignInAsync(user.UserName));
+        seats.ForEach(s => s.Dispose());
+    }
+
     /// <summary>The worst case: so many copied keys that every approved device of the administrator refuses.</summary>
     [Theory]
     [InlineData("activate")]
@@ -323,6 +350,30 @@ public sealed class AdminCommandTests(DeviceFlowApiFactory factory) : IClassFixt
             Assert.Equal(200, await seat.SignInAsync(user.UserName));
             seat.Dispose();
         }
+    }
+
+    /// <summary>A closed device refuses nobody, so there is nothing to lift; but opened again in time it would go on with the old wrong ones.</summary>
+    [Theory]
+    [InlineData(Closing.Revoked)]
+    [InlineData(Closing.OpenToOthers)]
+    public async Task After_activate_no_wrong_password_counts_any_more_though_nobody_was_refused(Closing closing)
+    {
+        var admin = await factory.AdministratorAsync();
+        var (user, other) = (await AdministratorNamedAsync($"sayisi.kalan.{closing}"), await AdministratorNamedAsync($"yerine.gelen.{closing}"));
+        using var closed = await Seat.SignedInAsync(factory, admin, Door.Web, user);
+        using var own = await Seat.SignedInAsync(factory, admin, Door.App, user);
+        await closed.GuessAsync(user.UserName, 5);
+        await own.GuessAsync(user.UserName, 3);
+        await CloseAsync(closed, closing, other);
+
+        var activated = await RunAsync("activate", user.UserName);
+        await LiveDevices.ApproveAsync(admin, closed.DeviceId, Channels.Computer);
+
+        Assert.Equal(0, activated.Code);
+        Assert.Contains($"{user.UserName} zaten aktif ve kilitli değil.", activated.Out, StringComparison.Ordinal);
+        Assert.Empty(activated.Journal);
+        Assert.Equal(200, await closed.SignInAsync(user.UserName));
+        Assert.Equal([401, 401, 401, 401, 423], await own.GuessAsync(user.UserName, 5));
     }
 
     /// <summary>The running service counts the attempts from unapproved browsers itself, where the command does not reach.</summary>
@@ -525,6 +576,26 @@ public sealed class AdminCommandTests(DeviceFlowApiFactory factory) : IClassFixt
         var io = new Recorded { Typed = new Queue<string>(typed) };
         var code = await RunAsync(io, command);
         return new Result(code, io.OutText, io.ErrorText, io.Journal);
+    }
+
+    /// <summary>How a browser is closed to a user who could sign in on it.</summary>
+    public enum Closing
+    {
+        Revoked = 1,
+        OpenToOthers = 2,
+    }
+
+    private async Task CloseAsync(Seat seat, Closing closing, UserSummary other)
+    {
+        var admin = await factory.AdministratorAsync();
+        if (closing == Closing.OpenToOthers)
+        {
+            await LiveDevices.ApproveAsync(admin, seat.DeviceId, Channels.Computer, [other.Id]);
+            return;
+        }
+
+        using var revoke = await admin.PostAsJsonAsync($"/api/devices/{seat.DeviceId}/revoke", new { });
+        Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
     }
 
     private static string RefusedLine(DateTimeOffset until, string where) => $"      kilitli ({IstanbulTime.Of(until):dd.MM.yyyy HH:mm} saatine kadar): {where}";

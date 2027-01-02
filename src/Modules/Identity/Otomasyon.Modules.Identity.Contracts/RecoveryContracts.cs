@@ -33,7 +33,7 @@ public enum RecoveryOutcome
     /// <summary>Refused; nothing was changed.</summary>
     Refused = 0,
 
-    /// <summary>It was already so; nothing was changed.</summary>
+    /// <summary>It was already so; at most wrong passwords that kept nobody out were forgotten.</summary>
     Unchanged = 1,
 
     Changed = 2,
