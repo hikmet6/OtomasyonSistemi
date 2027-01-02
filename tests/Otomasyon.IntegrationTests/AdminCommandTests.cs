@@ -247,10 +247,7 @@ public sealed class AdminCommandTests(DeviceFlowApiFactory factory) : IClassFixt
         Assert.Equal([person], before);
         Assert.Equal(2, refused.Count);
         Assert.Equal(person, refused[0]);
-        Assert.Contains(
-            refused[1],
-            new[] { earliest, latest }.Select(until =>
-                $"      kilitli ({IstanbulTime.Of(until):dd.MM.yyyy HH:mm} saatine kadar): {copied.DeviceId}  Cihaz {copied.DeviceId.ToString("N")[..6]}"));
+        Assert.Contains(refused[1], new[] { earliest, latest }.Select(until => RefusedLine(until, NameOf(copied))));
         Assert.Equal([person], revoked); // it is closed to everybody now, with the right password too
     }
 
@@ -270,15 +267,29 @@ public sealed class AdminCommandTests(DeviceFlowApiFactory factory) : IClassFixt
         }
 
         var refused = await seats[4].SignInAsync(user.UserName);
+        var first = DateTimeOffset.UtcNow.AddMinutes(-10); // on the first device, and on each further one a minute later
+        for (var i = 0; i < 4; i++)
+        {
+            await DesktopDevices.SqlAsync(
+                factory,
+                $"UPDATE [identity].[WrongPasswordCounts] SET [LastAt] = '{first.AddMinutes(i):O}' WHERE [UserId] = '{user.Id}' AND [DeviceId] = '{seats[i].DeviceId}'");
+        }
+
         var before = await LinesOfAsync(user);
         var lifted = await RunAsync([NewPassword, NewPassword], command, user.UserName);
         var after = await LinesOfAsync(user);
 
+        var person = $"  {user.UserName} ({user.FullName}): aktif";
         Assert.Equal(423, refused);
-        Assert.Equal(6, before.Count);
-        Assert.EndsWith("saatine kadar): bütün onaylı cihazlarda", before[1], StringComparison.Ordinal);
+        Assert.Equal(
+            [
+                person,
+                RefusedLine(first.AddMinutes(15), "bütün onaylı cihazlarda"),
+                .. seats.Take(4).Select((seat, i) => RefusedLine(first.AddMinutes(15 + i), NameOf(seat))),
+            ],
+            before);
         Assert.Equal((0, 1), (lifted.Code, lifted.Journal.Count));
-        Assert.Equal([$"  {user.UserName} ({user.FullName}): aktif"], after);
+        Assert.Equal([person], after);
         foreach (var seat in seats)
         {
             Assert.Equal(200, await seat.SignInAsync(user.UserName, password));
@@ -487,6 +498,10 @@ public sealed class AdminCommandTests(DeviceFlowApiFactory factory) : IClassFixt
         var code = await RunAsync(io, command);
         return new Result(code, io.OutText, io.ErrorText, io.Journal);
     }
+
+    private static string RefusedLine(DateTimeOffset until, string where) => $"      kilitli ({IstanbulTime.Of(until):dd.MM.yyyy HH:mm} saatine kadar): {where}";
+
+    private static string NameOf(Seat seat) => $"{seat.DeviceId}  Cihaz {seat.DeviceId.ToString("N")[..6]}";
 
     /// <summary>What <c>status</c> says of the administrator, with the lines that belong to it.</summary>
     private async Task<List<string>> LinesOfAsync(UserSummary user)

@@ -83,14 +83,8 @@ internal sealed class DeviceAttempts(IdentityModuleDbContext db, TimeProvider cl
             .OrderBy(c => c.Wrong.LastAt)
             .ToList();
 
-        // On all of them until so many of the oldest are over that the rest stays under the limit.
-        List<RecoveryRefusal> refusals = [];
-        var onAll = counts.Sum(c => c.Wrong.Count);
-        for (var oldest = 0; onAll >= PerUser; oldest++)
-        {
-            onAll -= counts[oldest].Wrong.Count;
-            refusals = [new RecoveryRefusal(null, null, EndOf(counts[oldest].Wrong))];
-        }
+        // Together they never pass the limit, so every device has room again as soon as the oldest ones are over.
+        List<RecoveryRefusal> refusals = counts.Sum(c => c.Wrong.Count) < PerUser ? [] : [new(null, null, EndOf(counts[0].Wrong))];
 
         // On a device that was revoked meanwhile no password helps; its wrong ones only count among all.
         refusals.AddRange(counts

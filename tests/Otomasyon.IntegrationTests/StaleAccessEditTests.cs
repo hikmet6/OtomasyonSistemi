@@ -7,8 +7,8 @@ namespace Otomasyon.IntegrationTests;
 
 /// <summary>
 /// Two people open the same user, role or device; the first saves, the second is refused with 409 and the first one's change
-/// stands (<see cref="StaleEditTests"/>). Here the save carries what the window read instead of a version of the row: signing in
-/// writes the user's and the device's rows as well. A save that says nothing of it is still taken.
+/// stands (<see cref="StaleEditTests"/>). Here the save carries what the window read instead of a version of the row: a sign-in
+/// writes the row of its device as well, and a role or a password that of its user. A save that says nothing of it is still taken.
 /// </summary>
 public sealed class StaleAccessEditTests(DeviceFlowApiFactory factory) : IClassFixture<DeviceFlowApiFactory>
 {
@@ -144,7 +144,7 @@ public sealed class StaleAccessEditTests(DeviceFlowApiFactory factory) : IClassF
         Assert.Equal(DeviceStatus.Revoked, (await DeviceAsync(admin, id)).Status);
     }
 
-    /// <summary>A wrong password, a sign-in and a request write the user's and the device's rows: no open window grows old by them.</summary>
+    /// <summary>A wrong password is counted for the user, and a sign-in writes the row of its device: no open window grows old by them.</summary>
     [Fact]
     public async Task Signing_in_makes_no_open_window_stale()
     {
