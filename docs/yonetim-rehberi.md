@@ -553,7 +553,7 @@ Görmeniz gereken: `Masaüstü paketi hazır: sürüm ...`, `Kurulum dosyasını
 3. Öteki bilgisayarlara USB bellekle taşıyın.
 4. Bilgisayarda Otomasyon açıksa **kapatın**. Kurulum çalışan programı sormadan kapatır; kaydedilmemiş iş gider.
 5. **Akıllı Uygulama Denetimi** (yalnız Windows 11): **Windows Güvenliği** › **Uygulama ve tarayıcı denetimi** › **Akıllı Uygulama Denetimi** ayarları. **Açık** ise bu programı engelleyebilir; tek bir programa izin verme yolu yoktur. Kapatmadan önce geliştiriciye danışın: kapatmak bilgisayarın korumasını azaltır.
-6. Dosyaya çift tıklayın. Mavi **“Windows PC'nizi korudu”** penceresi çıkabilir; programın satın alınmış bir imzası olmadığı içindir. Dosyayı denetlediyseniz **Ek bilgi** › **Yine de çalıştır**.
+6. Dosyaya çift tıklayın. Windows mavi bir uyarı penceresi (**“Windows PC'nizi korudu”**, sözleri biraz farklı olabilir) gösterebilir; programın satın alınmış bir imzası olmadığı içindir. Dosyayı denetlediyseniz **Ek bilgi** › **Yine de çalıştır**.
 7. Program `%LocalAppData%\OtomasyonMasaustu` klasörüne kurulur; masaüstüne ve Başlat menüsüne **Otomasyon** simgesi konur. Program kendiliğinden açılabilir; açılmazsa simgeye çift tıklayın.
 
 #### Dosyayı denetlemek (SHA-256: dosyanın parmak izi)
@@ -573,16 +573,17 @@ Görmeniz gereken: `Hash` altında aynı değer (büyük ya da küçük harf far
 
 ### İlk giriş ve bilgisayarın onayı
 1. **Sunucu adresi** sorulursa `stok.firma.com.tr` yazıp **Bağlan** deyin. (Paket adresle yayınlandıysa sorulmaz.)
-2. **Giriş** ekranında **Kullanıcı adı** ve **Şifre**, sonra **Giriş yap**.
-3. Yeni bilgisayarda **Cihaz onay bekliyor** çıkar. **Yöneticinizin göreceği ad** bilgisayarın adıdır. Bu pencereyi açık bırakın.
+2. **Giriş** ekranında altta **Sunucu:** yazar; sizin adresiniz mi diye bakın. Sonra **Kullanıcı adı** ve **Şifre**, **Giriş yap**.
+3. Yeni bilgisayarda **Cihaz onay bekliyor** çıkar. **Yöneticinizin göreceği ad** bilgisayarın adıdır; yöneticiye söyleyin.
 4. Yönetici, onaylı bir bilgisayardan web'de **Cihazlar** ekranını (Sistem altında) açar, **Onay bekleyenler** listesinde **Onayla** der: **Cihaz adı** verir, **Lokasyon** ve **Kullanıcılar** seçer, **Onayla**. Türü **Masaüstü uygulaması**'dır, değiştirilemez.
-5. Kurulan bilgisayarda **Onaylandı, yeniden dene**'ye basın. Şifre yeniden sorulmaz.
+5. Kurulan bilgisayarda **Onaylandı, yeniden dene**'ye basın. Şifreyi yazalı 5 dakika geçtiyse yeniden sorulur.
 
 ### Gündelik kullanım
-- **Şifre** programın her açılışında sorulur.
+- **Şifre** programın her açılışında sorulur. Sunucuya ulaşılamazsa yazdığınız şifre 5 dakika tutulur, sonra yeniden sorulur.
+- Giriş ekranının sağında **Bu program … için hazırlandı, ama şimdi … adresine bağlı** uyarısı çıkarsa biri sunucu adresini değiştirmiştir. Değişiklikten haberiniz yoksa **giriş yapmayın**: şifreniz o adrese gider. **Ayarlar** › **Sunucu**'da doğru adresi yazıp **Bağlan** deyin.
 - **Kişi değiştirmek:** sağ üstte adınıza basın › **Kullanıcı değiştir**. Sizin ekranlarınız kilitlenir; dönünce şifrenizi girersiniz, sekmeleriniz aynen durur. En çok 3 kişi açık kalabilir. **Çıkış yap** yalnız sizinkini kapatır.
 - **Oturumunuz sona erdi** yazarsa şifrenizi yeniden girin; sekmeler durur.
-- **Kaydedilmemiş iş:** sekmeyi kapatırken, çıkarken ve programı kapatırken sorulur. Bilgisayar kapanırken ya da kurulum çalışırken **sorulmaz**.
+- **Kaydedilmemiş iş:** sekmeyi kapatırken, çıkarken ve programı kapatırken yalnız şu ekranlarda sorulur: teklif, teklif ayarları, firma bilgileri, roller, kişisel izinler ve yazılmakta olan Excel listesi. **Stok Giriş, Stok Çıkış, Raf Taşı / Düzelt, Yeni sipariş ve öteki ekranlar sormaz**: doldurduğunuz form sekmeyle birlikte gider; önce kaydedin. Bilgisayar kapanırken ya da kurulum çalışırken hiçbir ekranda sorulmaz.
 - **Sekmeler:** menüden bir ekran seçince sekmede açılır, açıksa ona gidilir. **+** (Yeni sekme) ile ya da Ctrl veya orta tıkla bir tane daha açılır. Sekmeye sağ tık: **Aynısını yeni sekmede aç**, **Kapat**, **Diğerlerini kapat**. En çok 12 sekme; **Ana Sayfa** kapanmaz. Klavye kısayolu yoktur.
 - **Excel ve PDF indirmek:** kaydetme penceresi açılır; kaydedince alttaki satırda **Klasörü aç** çıkar.
 - **PDF aç:** dosya programın içinde bir sekmede açılır; üstünde **Yazdır** ve **Kaydet** vardır.
@@ -602,7 +603,7 @@ Program yazıcı seçimini yalnız açık kaldığı sürece hatırlar. Her aç�
 Program açılışta, sonra yarım saatte bir, ayrıca bağlantı geri gelince sunucuya bakar ve yeni sürümü kendisi indirir (giriş ekranında **Yeni sürüm indiriliyor…**).
 
 - Giriş ekranında kimse bir şey yapmıyorsa ve açık çalışma alanı yoksa kendiliğinden yeniden başlar.
-- Biri çalışıyorsa **Yeni sürüm hazır** şeridi çıkar: **Yeniden başlat** (kaydedilmemiş iş sorulur) ya da **Sonra** (4 saat susar).
+- Biri çalışıyorsa **Yeni sürüm hazır** şeridi çıkar: **Yeniden başlat** (önce kaydedin; programı kapatırken olduğu gibi her ekran sormaz) ya da **Sonra** (4 saat susar).
 - **Yeni sürüm geçen sefer kurulamadı** yazarsa **Yeniden başlat** ile bir kez daha deneyin. Yine olmazsa günlük dosyalarını geliştiriciye gönderin.
 - Elle bakmak için: **Ayarlar** › **Program** › **Şimdi denetle**. **Güncelleme reddedildi** yazarsa geliştiriciye haber verin.
 - Program hiç açılmıyorsa (güncelleme sırasında elektrik kesilmesi gibi) denetlenmiş kurulum dosyasını yeniden çalıştırın.
@@ -611,6 +612,8 @@ Program açılışta, sonra yarım saatte bir, ayrıca bağlantı geri gelince s
 
 ### Sunucunun adresi değişirse
 Her bilgisayarda **Ayarlar** › **Sunucu**: yeni adresi yazıp **Bağlan**. Açık oturumlar kapanır. Yeni adreste bilgisayar **yeni** sayılır; yeniden onaylanır. Yeni paketteki adres, kayıtlı adresin yerini kendiliğinden almaz.
+
+`deploy/publish.env` dosyasındaki `OTOMASYON_ADRES` satırını da yeni adresle değiştirip yayınlayın. Programlar bu sürümü alana kadar giriş ekranında **Bu program … için hazırlandı** uyarısı durur; değişikliği siz yaptıysanız giriş yapabilirsiniz.
 
 ### Bilgisayar kaybolursa ya da biri işten ayrılırsa
 **Kaybolan ya da çalınan bilgisayar:**
