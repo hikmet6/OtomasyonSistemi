@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Windows;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -38,9 +39,19 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
     /// <summary>
     /// Three turns of the page's own drawing. The browser begins with a picture while the one before is still on its way to the screen: only the third says
     /// that the first has arrived. After two, one change of 27 still showed a page half drawn; after three, none.
+    /// The very first picture of a page that was opened behind takes longer than that: in 27 of 40 first showings it came up to 26 ms after the third turn, and in 4
+    /// the bare ground was seen. The browser says itself when it is on the screen ("first-contentful-paint"), so there the page waits for that.
     /// </summary>
-    private const string ThreePictures =
-        """{"expression":"new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(done))))","awaitPromise":true}""";
+    private static readonly string ThreePictures = JsonSerializer.Serialize(new
+    {
+        expression = """
+            new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+                if (performance.getEntriesByName('first-contentful-paint').length) return done();
+                new PerformanceObserver((_, watch) => { watch.disconnect(); requestAnimationFrame(done); }).observe({ type: 'paint', buffered: true });
+            }))))
+            """,
+        awaitPromise = true,
+    });
 
     private static readonly TimeSpan CloseLimit = TimeSpan.FromSeconds(3);
 
