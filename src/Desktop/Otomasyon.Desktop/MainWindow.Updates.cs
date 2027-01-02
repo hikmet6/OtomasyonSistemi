@@ -14,7 +14,7 @@ internal sealed partial class MainWindow
 
     /// <summary>Nobody is in the middle of anything. A locked workspace is somebody's work too.</summary>
     private bool MayRestartByItself =>
-        ending is null && !isAsking && over.Count == 0 && screen is Screen.SignIn or Screen.BrowserProblem
+        ending is null && asking is null && over.Count == 0 && screen is Screen.SignIn or Screen.BrowserProblem
         && parts.Updates.RestartsByItself(Workspaces.All.Count > 0, Place.Child is SignInView { IsInUse: true });
 
     /// <summary>Null while none is ready.</summary>

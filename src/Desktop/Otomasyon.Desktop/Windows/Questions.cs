@@ -15,11 +15,17 @@ internal sealed record Question(string Title, string Text, string Yes, params IR
 /// <param name="showOver">Shows a window over ours and returns when it is closed.</param>
 internal sealed class Questions(Action<Window> showOver)
 {
+    /// <param name="isWanted">Looked at just before the window comes: what was asked for may be over by then.</param>
     /// <returns>True only for a yes.</returns>
-    public async Task<bool> AskAsync(Question question)
+    public async Task<bool> AskAsync(Question question, Func<bool>? isWanted = null)
     {
         // Out of the event it is asked in: a web view does not bear a window that waits inside one of its own.
         await Dispatcher.Yield();
+        if (isWanted?.Invoke() == false)
+        {
+            return false;
+        }
+
         var window = new QuestionWindow(question);
         showOver(window);
         return window.IsYes;

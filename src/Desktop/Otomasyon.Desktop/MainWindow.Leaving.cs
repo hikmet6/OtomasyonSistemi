@@ -11,13 +11,12 @@ namespace Otomasyon.Desktop;
 internal sealed partial class MainWindow
 {
     private readonly List<Task> closingViews = [];
-    private bool isAsking;
 
-    /// <summary>While the pages are asked; after them the window asks about the others itself.</summary>
-    private bool areAskingPages;
-
-    /// <summary>What the person wanted last: to close the program, or to start it again. They may change their mind while a page still asks.</summary>
-    private LeaveWish? wish;
+    /// <summary>
+    /// What is asked now. A lock takes it away at once (<see cref="EndAsking"/>), while the code that waits for the answer learns of it only later: it goes on
+    /// only if this is still its own.
+    /// </summary>
+    private Asking? asking;
     private bool mayClose;
     private bool isClosed;
     private Task? ending;
@@ -63,33 +62,38 @@ internal sealed partial class MainWindow
             return;
         }
 
-        wish = wanted;
-        if (isAsking)
+        if (asking is { } open)
         {
-            BringQuestion();
+            open.Wish = wanted;
+            BringQuestion(open);
             return;
         }
 
-        isAsking = true;
+        var own = asking = new Asking { Wish = wanted };
         try
         {
             await Dispatcher.Yield();
+            if (asking != own)
+            {
+                return;
+            }
+
             CloseOver();
-            if (!await PagesMayLeaveAsync())
+            if (!await PagesMayLeaveAsync(own))
             {
                 return;
             }
 
             // What the others are asked about is also what is done.
-            wanted = wish;
-            if (!await OthersMayLeaveAsync(wanted.Title, wanted.Yes))
+            wanted = own.Wish;
+            if (!await OthersMayLeaveAsync(own, wanted.Title, wanted.Yes))
             {
                 return;
             }
         }
         finally
         {
-            isAsking = false;
+            Ended(own);
         }
 
         // Windows may be shutting down by now: then only the end counts.
@@ -123,26 +127,26 @@ internal sealed partial class MainWindow
             return;
         }
 
-        if (isAsking)
+        if (asking is { } open)
         {
             // The cross was pressed, a page asks, and the person went to the settings instead of answering.
-            BringQuestion();
+            BringQuestion(open);
             SayInFront(ProgramTexts.AnswerFirst);
             return;
         }
 
-        isAsking = true;
+        var own = asking = new Asking();
         try
         {
             if (address != parts.Core.Settings.Server
-                && !(await PagesMayLeaveAsync() && await OthersMayLeaveAsync(ProgramTexts.ChangeServerQuestion, ProgramTexts.ChangeServer)))
+                && !(await PagesMayLeaveAsync(own) && await OthersMayLeaveAsync(own, ProgramTexts.ChangeServerQuestion, ProgramTexts.ChangeServer)))
             {
                 return;
             }
         }
         finally
         {
-            isAsking = false;
+            Ended(own);
         }
 
         if (ending is not null)
@@ -158,33 +162,60 @@ internal sealed partial class MainWindow
         await signingOut;
     }
 
-    /// <summary>The pages of the person in front ask themselves.</summary>
-    private async Task<bool> PagesMayLeaveAsync()
+    /// <summary>
+    /// The person at work was locked out, and what they were asked or had wanted is over in this moment. What is wanted from now on is a wish of its own.
+    /// </summary>
+    private void EndAsking()
     {
-        areAskingPages = true;
+        if (asking is not null)
+        {
+            asking = null;
+            CloseOver();
+        }
+    }
+
+    /// <summary>After a lock another one may be there already, which goes on.</summary>
+    private void Ended(Asking own)
+    {
+        if (asking == own)
+        {
+            asking = null;
+        }
+    }
+
+    /// <summary>The pages of the person in front ask themselves.</summary>
+    private async Task<bool> PagesMayLeaveAsync(Asking own)
+    {
+        own.IsOfPages = true;
         try
         {
-            return await AskPagesAsync();
+            return await AskPagesAsync() && asking == own;
         }
         finally
         {
-            areAskingPages = false;
+            own.IsOfPages = false;
         }
     }
 
     /// <summary>The others nobody can ask, so the person in front is.</summary>
-    private async Task<bool> OthersMayLeaveAsync(string title, string yes)
+    private async Task<bool> OthersMayLeaveAsync(Asking own, string title, string yes)
     {
         var others = Workspaces.LockedWithTabs;
-        return others.Count == 0 || await questions.AskAsync(new Question(
+        if (others.Count == 0)
+        {
+            return true;
+        }
+
+        var question = new Question(
             title, ProgramTexts.OthersAreLost, yes,
-            [.. others.Select(workspace => ProgramTexts.Of(workspace.User.UserName, ProgramTexts.Open(workspace.Tabs.All.Count)))]));
+            [.. others.Select(workspace => ProgramTexts.Of(workspace.User.UserName, ProgramTexts.Open(workspace.Tabs.All.Count)))]);
+        return await questions.AskAsync(question, () => asking == own) && asking == own;
     }
 
     /// <summary>The one that a page asks already. Whoever wanted it first waits for the answer.</summary>
-    private void BringQuestion()
+    private void BringQuestion(Asking open)
     {
-        if (areAskingPages)
+        if (open.IsOfPages)
         {
             _ = AskPagesAsync();
         }
@@ -238,4 +269,14 @@ internal sealed partial class MainWindow
     /// <param name="Yes">The word for it.</param>
     /// <param name="MayEnd">The last word, when nobody has anything against it any more.</param>
     private sealed record LeaveWish(string Title, string Yes, Func<bool> MayEnd);
+
+    /// <summary>One round of questions, from the wish to the last answer.</summary>
+    private sealed class Asking
+    {
+        /// <summary>What the person wanted last: to close the program, or to start it again. They may change their mind while a page still asks.</summary>
+        public LeaveWish? Wish { get; set; }
+
+        /// <summary>While the pages are asked; after them the window asks about the others itself.</summary>
+        public bool IsOfPages { get; set; }
+    }
 }

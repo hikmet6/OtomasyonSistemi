@@ -133,7 +133,16 @@ internal sealed partial class MainWindow : Window
 
     private Color ColourOf(string brush) => ((SolidColorBrush)FindResource(brush)).Color;
 
-    private void OnCoreChanged(object? sender, PropertyChangedEventArgs e) => Follow();
+    private void OnCoreChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // Only the one at work can become locked; what is locked already does not say so again.
+        if (sender is Workspace { Locked: not null } && e.PropertyName == nameof(Workspace.Locked))
+        {
+            EndAsking();
+        }
+
+        Follow();
+    }
 
     /// <summary>Shows what the core says now. Called after every change, also in the middle of one: a workspace that is gone may still be the one in front.</summary>
     private void Follow()
