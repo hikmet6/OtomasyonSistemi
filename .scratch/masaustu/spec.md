@@ -43,6 +43,7 @@ Ayrıntı: ADR 0034.
 - Cihaz token'ı bu bilgisayarda DPAPI (`CurrentUser`) ile, uygulamanın veri klasöründe saklanır.
 - Her bilgisayar bir kez yönetici onayından geçer. Masaüstü kapısından kaydolan cihaz baştan "Masaüstü uygulaması" türündedir; onay bu türü değiştiremez ve tarayıcıya veremez.
 - Yönetici, bekleyen cihazın hangi bilgisayar olduğunu kullanıcı aracısından görür: `Otomasyon-Masaustu/<sürüm> (Windows <sürüm>; <bilgisayar adı>)`.
+- Yeniden deneme için tutulan şifre (onay bekleyen cihaz, ulaşılamayan sunucu) 5 dakika sonra unutulur ve yalnız yazıldığı sunucuya gider. Giriş ekranı sunucunun adresini gösterir; paketin adresinden başkaysa uyarır.
 - Hız sınırı, kilitleme, işyeri ağı, kanal için giriş izni, günlük satırları ve Türkçe ret sözleri çerezli girişle ortaktır.
 
 ## Çalışma alanı ve hızlı kullanıcı değiştirme
@@ -62,7 +63,7 @@ Ayrıntı: ADR 0034.
 - Sekme içindeki bağlantı sekmede kalır. `target=_blank`, Ctrl ve orta tık uygulamada yeni sekme açar. Dış adresler bilgisayarın tarayıcısında açılır.
 - "Ana Sayfa" hep açıktır, ilk sıradadır, kapatılamaz ve yerinden gitmez: oradan seçilen ekran kendi sekmesinde açılır.
 - Son sekmeden sonraki "+" ana sayfa görünümlü yeni bir sekme açar; orada seçilen ekran o sekmede açılır, başka sekmede açık olsa da.
-- Sekme adı sayfa başlığından gelir. Kapatırken o sekmenin `UnsavedChanges`'ı sorar.
+- Sekme adı sayfa başlığından gelir. Kapatırken o sekmenin `UnsavedChanges`'ı sorar; "Stok Giriş", "Stok Çıkış", "Raf Taşı / Düzelt" ve "Yeni sipariş" ekranları ona soru vermez, doldurulan form sormadan gider.
 - Çalışma alanı başına en çok 12 sekme.
 - Gizli sekme canlı sinyal almaz; yeniden gösterilince, sinyal kaçırdıysa, bir kez "yeniden oku" alır (`ILiveTransport.Resumed`).
 - Çalışma alanı başına tek hub bağlantısı vardır; sekmeler paylaşır. Her olay ve ortak ekranların zamanlayıcıları ekranlara arayüz iş parçacığında ulaşır (arayüz iş parçacığının `TimeProvider`'ı).

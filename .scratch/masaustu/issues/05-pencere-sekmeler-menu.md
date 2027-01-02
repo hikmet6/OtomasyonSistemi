@@ -21,7 +21,7 @@ Blocked by: 03, 04
 - [ ] Yazı karşıtlığı en az 4,5:1'dir; %100, %125 ve %150 Windows ölçeğinde bir şey kesilmez, üst üste binmez.
 - [ ] Pencere ilk çalıştığında, ince ayardan önce, sahibe iki görüntü gösterilir: ana sayfa ve birkaç sekme açıkken sıradan bir ekran. Yalnız deneme verisiyle.
 - [ ] Sekme içindeki bağlantı sekmede kalır; `target=_blank`, Ctrl ve orta tık yeni sekme açar; dış adres tarayıcıda açılır.
-- [ ] Sekme adı sayfa başlığıdır; kaydedilmemiş değişiklik varken kapatma ve çıkış sorar.
+- [ ] Sekme adı sayfa başlığıdır; `UnsavedChanges`'a sorusunu veren ekranlarda (teklif, teklif ayarları, firma bilgileri, roller, kişisel izinler, yazılan Excel listesi) kaydedilmemiş değişiklik varken kapatma ve çıkış sorar. "Stok Giriş", "Stok Çıkış", "Raf Taşı / Düzelt" ve "Yeni sipariş" ekranları web'de de sormaz; onlara soru eklemek ortak ekranların ayrı bir işidir.
 - [ ] Kullanıcı değiştirip dönünce aynı sekmeler görünür.
 - [ ] WebView2 yok ya da eski, sunucuya ulaşılamıyor ve cihaz onay bekliyor durumlarının ne yapılacağını söyleyen Türkçe ekranı vardır.
 - [ ] Yalnız `https` adresi kabul edilir; `http` yalnız localhost için.
