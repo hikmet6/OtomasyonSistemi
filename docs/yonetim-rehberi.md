@@ -7,7 +7,7 @@
 > | Yedeğin **özel anahtarı** (`AGE-SECRET-KEY-1...`) | Yedekleri açar. Kaybolursa **hiçbir yedek açılamaz**. | Parola yöneticisi **ve** dükkan dışında bir kağıt. Sunucuda durmaz. |
 > | **SSH anahtarı** (bilgisayardaki `id_ed25519` dosyası) ve parolası | Sunucuya girmenizi ve yayın yapmanızı sağlar. | Bilgisayarda. Bir kopyası şifreli bir USB bellekte. |
 > | **Sağlayıcı konsolu**: panel girişi, sunucunun kullanıcı adı ve parolası | SSH kapanırsa sunucuya girmenin tek yolu. | Parola yöneticisi. |
-> | **Masaüstü imza anahtarı** (bilgisayardaki `masaustu-imza.pem` dosyası, 8. bölüm) | Bilgisayarlardaki masaüstü programı yalnız bu anahtarın imzaladığı sürümü alır. Kaybolursa program her bilgisayara elle yeniden kurulur. Başkasının eline geçmemeli: sunucuya da girerse bilgisayarlara program koyabilir. | Yayın yaptığınız bilgisayarda. Bir kopyası USB bellekte, kilitli bir yerde. Git'e ve sunucuya konmaz. |
+> | **Masaüstü imza anahtarı** (bilgisayardaki `masaustu-imza.pem` dosyası, 15. bölüm) | Bilgisayarlardaki masaüstü programı yalnız bu anahtarın imzaladığı sürümü alır. Kaybolursa program her bilgisayara elle yeniden kurulur. Başkasının eline geçmemeli: sunucuya da girerse bilgisayarlara program koyabilir. | Yayın yaptığınız bilgisayarda. Bir kopyası USB bellekte, kilitli bir yerde. Git'e ve sunucuya konmaz. |
 >
 > Yedek hedefinin (Google hesabı, client ID ve client secret) bilgilerini de parola yöneticisine yazın. Bunlar hiçbir yedeğin içinde yoktur.
 
@@ -145,7 +145,7 @@ Görmeniz gereken: `Derleniyor`, `Paketleniyor`, `Sunucuya gönderiliyor`, ... `
 `Uygulama durduruluyor` yazısından sonra Ctrl-C'ye basmayın.
 
 Adresi her seferinde yazmamak için `deploy/publish.env` dosyasına `OTOMASYON_SSH="root@SUNUCU_IP"` satırını koyabilirsiniz.
-`MASAÜSTÜ PAKETİ YOK` satırı yayını durdurmaz; masaüstü programını istediğinizde 8. bölümdeki adımları yapın.
+`MASAÜSTÜ PAKETİ YOK` satırı yayını durdurmaz; masaüstü programını istediğinizde 15. bölümdeki adımları yapın.
 
 İlk yöneticinin parolasını okuyun (sunucuda):
 ```bash
@@ -319,32 +319,8 @@ Görmeniz gereken: `YAYIN BAŞARILI`. Açık ekranlarda **Yeni sürüm hazır ·
 - `Sürümün zamanı ... tutmuyor`: bilgisayarın saatini ve saat dilimini düzeltin.
 - Çok uzun süren bir güncellemede sonuna `--wait 1200` (saniye) ekleyin.
 - Yayın, sunucudaki kurulum ve yedek betiklerini güncellemez. Onlar değişirse `scp` ve `server-setup.sh` yinelenir.
-### Masaüstü programını yayınlamak
-Ayrı bir komutu yoktur: `deploy/publish.sh` programın paketini de hazırlar ve sürüme koyar. Kurulu programlar yeni sürümü kendileri alır.
-Yalnız **bir kez**, yayın yaptığınız bilgisayarda, paketi imzalayan anahtarı oluşturun:
-```bash
-deploy/masaustu-paket.sh --anahtar-olustur
-```
-Görmeniz gereken: `İMZA ANAHTARI OLUŞTURULDU.` ve iki iş. İkisini de yapın: açık yarısını GitHub'a gönderin, özel yarısını USB belleğe kopyalayın.
-`HATA: Anahtar zaten var` derse yapılacak bir şey yoktur. `Şimdi iki iş var` derse, önünde ne yazarsa yazsın ikisini de yapın.
-
-`deploy/publish.env` dosyasına sitenin adresini de yazın; yazmazsanız program her bilgisayarda ilk açılışta adresi sorar:
-```
-OTOMASYON_ADRES="https://stok.firma.com.tr"
-```
-Sonra her zamanki gibi yayınlayın.
-Görmeniz gereken: `Masaüstü paketi hazır: sürüm ...`, sonunda `YAYIN BAŞARILI`. Kurulum dosyası `https://stok.firma.com.tr/masaustu/` adresinden iner.
-
-**İndirdiğiniz kurulum dosyasını, denetlemeden hiçbir bilgisayarda açmayın** (ilk kurulumda da onarımda da). İmza yalnız güncellemeleri korur; sunucuyu ele geçiren biri kurulum dosyasını değiştirebilir. Yayın ekranındaki `Kurulum dosyasının SHA-256 özeti: ...` satırını saklayın. Dosyayı yayın yaptığınız bilgisayarda indirin ve orada, Git Bash'te denetleyin:
-```bash
-sha256sum ~/Downloads/Otomasyon-Kurulum.exe
-```
-Görmeniz gereken: sakladığınız satırdaki değerin aynısı. Aynıysa dosyayı USB bellekle öteki bilgisayarlara taşıyın. Farklıysa açmayın, geliştiriciye haber verin.
-
-- Gönderilen dosya yaklaşık 60 MB'tan 215 MB'a çıkar. Yükleme hızınız 5 Mbit/s ise 6 dakika, 20 Mbit/s ise 1,5 dakika sürer. İlk seferinde bilgisayarınız ayrıca 250 MB indirir.
-- `No signing parameters provided` uyarısı beklenir: programın satın alınmış bir Windows sertifikası yoktur.
-- Sonuna `--web-only` eklerseniz paket hazırlanmaz, kurulu programlar eski sürümde kalır. Yalnız paket hazırlanamıyorsa ve web'in yayını bekleyemiyorsa kullanın.
-- Sunucu, masaüstü programından önce kurulduysa `scp` ve `server-setup.sh` bir kez yinelenir (3. bölüm). Yoksa `--web-only` ile yapılan yayında paket sunucudan kalkar.
+### Masaüstü programı
+Yayınlamak, kurmak ve kullanmak 15. bölümdedir.
 ### Dün geceki yedek iyi mi?
 ```bash
 sudo otomasyon-backup --status
@@ -531,3 +507,128 @@ Teklifle ilgili işlerde ek yetkiler de gerekir (Satış Personeli ve Şube Soru
 - Teklif yazmak için ürünleri ve müşterileri görebilmek.
 - Teklif dosyasını (PDF) açmak için müşterinin ayrıntılarını (adres, telefon) görebilmek.
 - Teklifi siparişe çevirmek için sipariş açma, satış fiyatını görme, raf ve ürün görme.
+
+## 15. Masaüstü uygulaması
+Web'deki ekranları Windows'ta kendi penceresinde, sekmelerle gösteren programdır. Web yedek olarak açık kalır. İnternet gerekir.
+
+**Henüz denenmedi:** bitmiş programın bir bilgisayara kurulması, gerçek yazıcıda kâğıda basmak (Epson L3250), Windows 10 ve gerçek sunucu. İlk bilgisayarı sakin bir saatte kurun.
+
+### Bilgisayarda ne gerekir
+- **Windows 10 ya da 11**, 64 bit. Bakmak için: Windows tuşu + R, `winver` yazın, Enter. Açılan pencerede Windows'un adı ve sürümü yazar. Windows 10 ise sürümün `22H2` olduğuna bakın. Microsoft programın altyapısını Windows 10 22H2'de resmen desteklemiyor; çalışması beklenir.
+- **WebView2** (Microsoft'un ekranları gösteren ücretsiz parçası). Yoksa kurulum dosyası getirir. Sonradan eksik ya da eski çıkarsa program söyler: **Microsoft’un sayfasını aç** deyin, “Evergreen Bootstrapper” dosyasını indirip kurun, **Yeniden dene**'ye basın.
+- Yönetici hakkı gerekmez. Program yalnız kuran **Windows kullanıcısına** kurulur: aynı bilgisayarda iki Windows hesabı varsa ikisinde de kurulur ve ikisi de ayrıca onaylanır.
+
+### Yayınlamak
+Ayrı bir komutu yoktur: `deploy/publish.sh` programın paketini de hazırlar ve sürüme koyar. Kurulu programlar yeni sürümü kendileri alır.
+
+**İmza anahtarı** (yalnız **bir kez**, yayın yaptığınız bilgisayarda):
+```bash
+deploy/masaustu-paket.sh --anahtar-olustur
+```
+Görmeniz gereken: `İMZA ANAHTARI OLUŞTURULDU.` ve iki iş. İkisini de yapın: açık yarısını GitHub'a gönderin, özel yarısını USB belleğe kopyalayın.
+`HATA: Anahtar zaten var` derse yapılacak bir şey yoktur. `Şimdi iki iş var` derse, önünde ne yazarsa yazsın ikisini de yapın.
+
+`deploy/publish.env` dosyasına sitenin adresini de yazın; yazmazsanız program her bilgisayarda ilk açılışta adresi sorar:
+```
+OTOMASYON_ADRES="https://stok.firma.com.tr"
+```
+Sonra her zamanki gibi yayınlayın.
+Görmeniz gereken: `Masaüstü paketi hazır: sürüm ...`, `Kurulum dosyasının SHA-256 özeti: ...` (saklayın) ve sonunda `YAYIN BAŞARILI`.
+
+- Gönderilen dosya yaklaşık 60 MB'tan 215 MB'a çıkar. Yükleme hızınız 5 Mbit/s ise 6 dakika, 20 Mbit/s ise 1,5 dakika sürer. İlk seferinde bilgisayarınız ayrıca 250 MB indirir.
+- `No signing parameters provided` uyarısı beklenir: programın satın alınmış bir Windows sertifikası yoktur.
+- Sonuna `--web-only` eklerseniz paket hazırlanmaz, kurulu programlar eski sürümde kalır. Yalnız paket hazırlanamıyorsa ve web'in yayını bekleyemiyorsa kullanın.
+- Sunucu, masaüstü programından önce kurulduysa `scp` ve `server-setup.sh` bir kez yinelenir (3. bölüm). Yoksa `--web-only` ile yapılan yayında paket sunucudan kalkar.
+
+### Anahtarın kopyası ve kaybı
+Özel yarısı `C:\Users\<Windows adınız>\.otomasyon\masaustu-imza.pem` dosyasıdır. Kopyası USB bellekte, kilitli bir yerde durur.
+
+- Dosya bu bilgisayarda yoksa USB'deki kopyayı aynı yere koyun.
+- **Kopyası da yoksa** ya da anahtar başkasının eline geçtiyse geliştiriciye yaptırın: projedeki `src/Desktop/Otomasyon.Desktop/Update/masaustu-imza.pub.pem` dosyası (ve çalınan anahtarın `.pem` dosyası) silinir, `--anahtar-olustur` yeniden çalıştırılır, yeni açık yarı gönderilir ve yayın yapılır.
+- Sonra **her bilgisayara programı bir kez elle yeniden kurun** (aşağıdaki adımlar). Eski programlar yeni anahtarın sürümünü almaz. Ayarlar ve bilgisayarın kaydı ayrı klasörde durur.
+
+### Bir bilgisayara ilk kurulum
+1. **Dosyayı alın:** yayın yaptığınız bilgisayarda tarayıcıdan `https://stok.firma.com.tr/masaustu/` adresini açın. `Otomasyon-Kurulum.exe` iner. “Masaüstü programı bu adreste yok” yazıyorsa paket henüz yayınlanmamıştır.
+2. **Denetleyin** (aşağıda). Dosyayı denetlemeden hiçbir bilgisayarda açmayın.
+3. Öteki bilgisayarlara USB bellekle taşıyın.
+4. Bilgisayarda Otomasyon açıksa **kapatın**. Kurulum çalışan programı sormadan kapatır; kaydedilmemiş iş gider.
+5. **Akıllı Uygulama Denetimi** (yalnız Windows 11): **Windows Güvenliği** › **Uygulama ve tarayıcı denetimi** › **Akıllı Uygulama Denetimi** ayarları. **Açık** ise bu programı engelleyebilir; tek bir programa izin verme yolu yoktur. Kapatmadan önce geliştiriciye danışın: kapatmak bilgisayarın korumasını azaltır.
+6. Dosyaya çift tıklayın. Mavi **“Windows PC'nizi korudu”** penceresi çıkabilir; programın satın alınmış bir imzası olmadığı içindir. Dosyayı denetlediyseniz **Ek bilgi** › **Yine de çalıştır**.
+7. Program `%LocalAppData%\OtomasyonMasaustu` klasörüne kurulur; masaüstüne ve Başlat menüsüne **Otomasyon** simgesi konur. Program kendiliğinden açılabilir; açılmazsa simgeye çift tıklayın.
+
+#### Dosyayı denetlemek (SHA-256: dosyanın parmak izi)
+Yayın ekranındaki `Kurulum dosyasının SHA-256 özeti: ...` satırını saklayın. İmza yalnız güncellemeleri korur; sunucuyu ele geçiren biri kurulum dosyasını değiştirebilir.
+
+Yayın yaptığınız bilgisayarda, Git Bash'te:
+```bash
+sha256sum ~/Downloads/Otomasyon-Kurulum.exe
+```
+Görmeniz gereken: sakladığınız satırdaki değerin aynısı.
+
+USB ile götürdüğünüz bilgisayarda, Başlat'a `PowerShell` yazıp açın (`E:` yerine USB belleğin harfi):
+```powershell
+Get-FileHash E:\Otomasyon-Kurulum.exe
+```
+Görmeniz gereken: `Hash` altında aynı değer (büyük ya da küçük harf fark etmez). Farklıysa dosyayı açmayın, geliştiriciye haber verin.
+
+### İlk giriş ve bilgisayarın onayı
+1. **Sunucu adresi** sorulursa `stok.firma.com.tr` yazıp **Bağlan** deyin. (Paket adresle yayınlandıysa sorulmaz.)
+2. **Giriş** ekranında **Kullanıcı adı** ve **Şifre**, sonra **Giriş yap**.
+3. Yeni bilgisayarda **Cihaz onay bekliyor** çıkar. **Yöneticinizin göreceği ad** bilgisayarın adıdır. Bu pencereyi açık bırakın.
+4. Yönetici, onaylı bir bilgisayardan web'de **Cihazlar** ekranını (Sistem altında) açar, **Onay bekleyenler** listesinde **Onayla** der: **Cihaz adı** verir, **Lokasyon** ve **Kullanıcılar** seçer, **Onayla**. Türü **Masaüstü uygulaması**'dır, değiştirilemez.
+5. Kurulan bilgisayarda **Onaylandı, yeniden dene**'ye basın. Şifre yeniden sorulmaz.
+
+### Gündelik kullanım
+- **Şifre** programın her açılışında sorulur.
+- **Kişi değiştirmek:** sağ üstte adınıza basın › **Kullanıcı değiştir**. Sizin ekranlarınız kilitlenir; dönünce şifrenizi girersiniz, sekmeleriniz aynen durur. En çok 3 kişi açık kalabilir. **Çıkış yap** yalnız sizinkini kapatır.
+- **Oturumunuz sona erdi** yazarsa şifrenizi yeniden girin; sekmeler durur.
+- **Kaydedilmemiş iş:** sekmeyi kapatırken, çıkarken ve programı kapatırken sorulur. Bilgisayar kapanırken ya da kurulum çalışırken **sorulmaz**.
+- **Sekmeler:** menüden bir ekran seçince sekmede açılır, açıksa ona gidilir. **+** (Yeni sekme) ile ya da Ctrl veya orta tıkla bir tane daha açılır. Sekmeye sağ tık: **Aynısını yeni sekmede aç**, **Kapat**, **Diğerlerini kapat**. En çok 12 sekme; **Ana Sayfa** kapanmaz. Klavye kısayolu yoktur.
+- **Excel ve PDF indirmek:** kaydetme penceresi açılır; kaydedince alttaki satırda **Klasörü aç** çıkar.
+- **PDF aç:** dosya programın içinde bir sekmede açılır; üstünde **Yazdır** ve **Kaydet** vardır.
+- Bir sekmede **Yeniden aç** çıkarsa basın; kaydedilmemiş bilgiler gitmiş olabilir.
+
+### Yazdırmak
+Sayfadaki **Yazdır** (PDF'te üstteki **Yazdır**) olağan yazdırma penceresini açar: yazıcı olarak **Epson L3250**'yi, kâğıt olarak **A4**'ü seçin. Kâğıtlarda ölçek **Gerçek boyut** olmalı; teklif PDF'i **Yazdırılabilir alana sığdır** ile açılır.
+
+Program yazıcı seçimini yalnız açık kaldığı sürece hatırlar. Her açılışta Epson hazır gelsin diye **bir kez**:
+1. Windows **Ayarlar**'ında yazıcılar bölümünü açın (Windows 11: **Bluetooth ve cihazlar** › **Yazıcılar ve tarayıcılar**; Windows 10: **Cihazlar** › **Yazıcılar ve tarayıcılar**).
+2. **Windows'un varsayılan yazıcımı yönetmesine izin ver** ayarını kapatın. Açıksa son kullanılan yazıcı varsayılan olur.
+3. Epson'ı seçip **Varsayılan olarak ayarla** deyin.
+
+İlk baskıda her kâğıttan birer tane basıp kenarların kesilmediğine ve yazının boyuna bakın.
+
+### Yeni sürümler
+Program açılışta, sonra yarım saatte bir, ayrıca bağlantı geri gelince sunucuya bakar ve yeni sürümü kendisi indirir (giriş ekranında **Yeni sürüm indiriliyor…**).
+
+- Giriş ekranında kimse bir şey yapmıyorsa ve açık çalışma alanı yoksa kendiliğinden yeniden başlar.
+- Biri çalışıyorsa **Yeni sürüm hazır** şeridi çıkar: **Yeniden başlat** (kaydedilmemiş iş sorulur) ya da **Sonra** (4 saat susar).
+- **Yeni sürüm geçen sefer kurulamadı** yazarsa **Yeniden başlat** ile bir kez daha deneyin. Yine olmazsa günlük dosyalarını geliştiriciye gönderin.
+- Elle bakmak için: **Ayarlar** › **Program** › **Şimdi denetle**. **Güncelleme reddedildi** yazarsa geliştiriciye haber verin.
+- Program hiç açılmıyorsa (güncelleme sırasında elektrik kesilmesi gibi) denetlenmiş kurulum dosyasını yeniden çalıştırın.
+
+**Günlük dosyaları:** **Ayarlar** › **Program** › **Günlük klasörünü aç** (`%LocalAppData%\Otomasyon\Masaustu\Gunluk`). Son 14 gün durur. **Ayarlar**, giriş ekranında altta ve sağ üstteki adınızın menüsündedir.
+
+### Sunucunun adresi değişirse
+Her bilgisayarda **Ayarlar** › **Sunucu**: yeni adresi yazıp **Bağlan**. Açık oturumlar kapanır. Yeni adreste bilgisayar **yeni** sayılır; yeniden onaylanır. Yeni paketteki adres, kayıtlı adresin yerini kendiliğinden almaz.
+
+### Bilgisayar kaybolursa ya da biri işten ayrılırsa
+**Kaybolan ya da çalınan bilgisayar:**
+1. Web'de **Cihazlar** › o bilgisayarda **İptal et**. Açık oturumları bir sonraki işlemde kapanır.
+2. O bilgisayarı kullananlara **Kullanıcılar** ekranında **Şifre sıfırla**.
+3. İptal ettiğiniz kaydı bir daha **Yeniden onayla** yapmayın.
+
+**İşten ayrılan kişi:**
+1. **Kullanıcılar** › **Pasife al**. Açık oturumları kapanır.
+2. Kullandığı bilgisayar ve telefonları **Cihazlar**'da **İptal et**. Bilgisayarın kaydı kopyalanmış olabilir; kopyanın süresi dolmaz.
+3. Kullanmaya devam edeceğiniz bilgisayarda: **Ayarlar** › **Bu bilgisayar** › **Bu bilgisayarın kaydını unut** › **Unut**. Sonra giriş yapın ve **yeni** kaydı onaylayın. (Tarayıcıda aynı iş için site çerezlerini silin.)
+4. Adını giriş ekranından kaldırmak için **Ayarlar** › **Kişiler** › **Listeden kaldır**.
+
+### Bilinen sınırlar
+- İnternet yoksa program çalışmaz.
+- Yazdırırken her seferinde yazdırma penceresi açılır (penceresiz yazdırma sonraya bırakıldı).
+- Kamerayla barkod okunmaz; **Elle yaz** kullanılır. Klavye gibi yazan USB okuyucu aynı kutularda çalışır.
+- PDF sekmesi gri kalırsa ya da görüntüleyicinin kendi **Yenile** düğmesi bir şey yapmazsa sekmeyi kapatıp yeniden **PDF aç** deyin.
+- PDF'te arama kutusu açıkken pencereyi taşırsanız kutu eski yerinde kalır.
+- Program tek penceredir; ikinci kez başlatınca açık olan öne gelir.
+- Programı kaldırmak (Windows'ta yüklü uygulamalar listesinden) ayarları, günlüğü ve bilgisayarın kaydını silmez.
