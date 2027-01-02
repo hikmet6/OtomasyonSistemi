@@ -8,6 +8,7 @@ using Otomasyon.Desktop.Windows;
 namespace Otomasyon.Desktop.Tests.Windows;
 
 /// <summary>The part that talks to Windows. A window has its place before anybody sees it, so none is shown here but in the one test that says why.</summary>
+[Collection(InFrontTests.Collection)]
 public sealed class WindowPlacementTests : IClassFixture<UiThread>, IDisposable
 {
     private const int Moved = 0x47;

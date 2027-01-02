@@ -7,6 +7,7 @@ using Otomasyon.Desktop.Windows;
 
 namespace Otomasyon.Desktop.Tests.Windows;
 
+[Collection(InFrontTests.Collection)]
 public sealed class TitleBarTests(UiThread ui) : IClassFixture<UiThread>
 {
     private const uint WholeAsOnTheScreen = 2;

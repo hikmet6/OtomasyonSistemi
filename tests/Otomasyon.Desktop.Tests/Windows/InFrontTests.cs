@@ -4,8 +4,12 @@ using Otomasyon.Desktop.Windows;
 namespace Otomasyon.Desktop.Tests.Windows;
 
 /// <summary>All of them are explicit: only a window on the screen comes to the front there, and it takes the keyboard.</summary>
+[Collection(Collection)]
 public sealed class InFrontTests(UiThread ui) : IClassFixture<UiThread>
 {
+    /// <summary>The tests that show a window of their own one after another: only one of all windows can be the one in front.</summary>
+    public const string Collection = "windows on the screen";
+
     [Theory(Explicit = true)]
     [InlineData(WindowState.Normal)]
     [InlineData(WindowState.Maximized)]

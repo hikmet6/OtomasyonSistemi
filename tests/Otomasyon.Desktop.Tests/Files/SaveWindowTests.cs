@@ -7,6 +7,7 @@ using Otomasyon.Web.Ui.Excel;
 namespace Otomasyon.Desktop.Tests.Files;
 
 /// <summary>What is ours about the save window of Windows. It is not opened here: it shows the folders of whoever runs the tests.</summary>
+[Collection(Windows.InFrontTests.Collection)]
 public sealed class SaveWindowTests(UiThread ui) : IClassFixture<UiThread>
 {
     [Fact]
