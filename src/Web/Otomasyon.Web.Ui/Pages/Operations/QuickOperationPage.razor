@@ -24,7 +24,7 @@
 else
 {
     <MudStack Spacing="2" Class="op-quick">
-        <OperationLocationSelect Session="session" OnChosen="LocationChosen" OnChanged="LocationChanged" OnReadAgain="LocationFoundAsync" Disabled="busy" />
+        <OperationLocationSelect Session="session" OnChosen="LocationChosen" OnChanged="StateHasChanged" OnReadAgain="LocationFoundAsync" Disabled="busy" />
         <ListNotRead Error="@session.ConditionsNotRead" />
 
         <MudText Typo="Typo.h6">1) Raf</MudText>
@@ -207,9 +207,6 @@ else
     private string? binError;
     private bool loadingBin;
     private BinInfo? bin;
-
-    /// <summary>The shelf was scanned while the shelves of a location just chosen were still read, so <see cref="LocationChanged"/> is yet to come.</summary>
-    private bool binAhead;
     private List<BinContentRow> rows = [];
     private BinContentRow? chosenRow;
     private bool chosenRowChanged;
@@ -379,7 +376,7 @@ else
             ResetBin();
         }
 
-        (bin, binAhead) = (found.Value, session.ReadingBins);
+        bin = found.Value;
         binText = OperationTexts.BinName(bin);
         await LoadRowsAsync();
         if (binRead.IsLatest(asked))
@@ -455,7 +452,8 @@ else
 
     /// <summary>
     /// Another location was chosen in the box: the shelf shown, or still looked up, is of the one before. Its form does not wait for the new
-    /// shelves, or it could be saved at the location before until they are there.
+    /// shelves, or it could be saved at the location before until they are there. What is done from now on is for the new location, so nothing
+    /// is left to clear when they come.
     /// </summary>
     private void LocationChosen()
     {
@@ -465,24 +463,12 @@ else
         ResetBin();
     }
 
-    /// <summary>
-    /// Raised once the shelves of the location are there: a shelf of it scanned meanwhile stays, with what was chosen, sent or written on it.
-    /// </summary>
-    private void LocationChanged()
-    {
-        var ahead = binAhead && bin is not null && bin.BranchId == session.Branch?.BranchId;
-        binAhead = false;
-        if (!ahead)
-        {
-            LocationChosen();
-        }
-    }
-
     /// <summary>A shelf that was refused for want of the locations is looked up now.</summary>
     private Task LocationFoundAsync() => bin is null && binError is not null ? LoadBinAsync() : Task.CompletedTask;
 
     private void ResetBin()
     {
+        shelfRead.Start(); // rows still on their way, or why they could not be read, are of the shelf that goes
         bin = null;
         rows = [];
         ClearProduct();

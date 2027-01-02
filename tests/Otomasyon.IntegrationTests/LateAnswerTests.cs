@@ -366,6 +366,39 @@ public sealed class LateAnswerTests
         Assert.Equal((Depot, string.Empty), (desk.Location, desk.Scanned));
     }
 
+    /// <summary>
+    /// Hızlı İşlem: what was done since the choice is not taken away by the shelves of the new location: a code that was refused, one only typed so
+    /// far, a shelf still looked up.
+    /// </summary>
+    [Theory]
+    [InlineData("refused")]
+    [InlineData("typed")]
+    [InlineData("looked up")]
+    public async Task What_was_done_at_the_shelf_box_since_the_choice_stays_when_the_shelves_come(string what)
+    {
+        await using var desk = new Desk();
+        await desk.OpenAsync(typeof(QuickOperationPage));
+        var (shelves, lookup) = (new TaskCompletionSource(), new TaskCompletionSource());
+        (desk.Shelves, desk.SlowAt) = (shelves.Task, Shop);
+        var moving = desk.ChooseLocationAsync(Shop);
+        desk.Lookup = what == "looked up" ? lookup.Task : Task.CompletedTask;
+        var done = what switch
+        {
+            "refused" => ScanAsync(desk, "ZZ99"),
+            "typed" => desk.Screen.TypeAsync(ShelfBox, "AA0"),
+            _ => ScanAsync(desk, "AA01"),
+        };
+        shelves.SetResult();
+        await moving;
+        lookup.SetResult();
+        await done;
+
+        Assert.Equal(
+            what switch { "refused" => ("ZZ99", "Raf bulunamadı.", false), "typed" => ("AA0", null, false), _ => ("AA01", (string?)null, true) },
+            (desk.Scanned, desk.ScanError, (await desk.HtmlAsync()).Contains("MGZ · AA01", StringComparison.Ordinal)));
+        Assert.Empty(desk.Screen.Parts<MudProgressLinear>());
+    }
+
     /// <summary>Stok Çıkış drops the shelves of the location before at once: one chosen while it asks for the lines in turn stays, sent or not.</summary>
     [Theory]
     [InlineData(true)]

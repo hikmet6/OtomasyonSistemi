@@ -246,6 +246,51 @@ public sealed class ChosenLocationTests
         Assert.Empty(desk.Screen.Parts<MudProgressLinear>());
     }
 
+    /// <summary>
+    /// The shop, the depot and the shop again in quick succession: its shelves come twice, and the second time a shelf was opened and its form filled
+    /// in between. Both stay.
+    /// </summary>
+    [Fact]
+    public async Task A_form_filled_between_two_answers_for_its_location_stays()
+    {
+        await using var desk = new Desk(InventoryPermissions.StockExitInternalUse);
+        await desk.OpenAsync(typeof(QuickOperationPage));
+        var (first, second) = (new TaskCompletionSource(), new TaskCompletionSource());
+        desk.ShopShelves = first.Task;
+        var one = desk.ChooseLocationAsync(Shop);
+        await desk.ChooseLocationAsync(Depot);
+        desk.ShopShelves = second.Task;
+        var two = desk.ChooseLocationAsync(Shop);
+        first.SetResult();
+        await one;
+        await desk.ScanAsync("AA01");
+        await desk.FillAsync("İç kullanım");
+        second.SetResult();
+        await two;
+
+        Assert.Equal((Shop, "AA01"), (desk.Location, desk.Scanned));
+        await desk.Screen.ClickAsync("İç kullanım · kaydet");
+        Assert.Equal([("MGZ", "MGZ:AA01")], desk.Booked);
+    }
+
+    /// <summary>The rows of the shelf before could not be read, and the answer comes after the choice: it is not said under the box of the new location.</summary>
+    [Fact]
+    public async Task What_was_wrong_with_the_shelf_before_is_not_said_at_the_new_location()
+    {
+        await using var desk = new Desk(InventoryPermissions.StockExitInternalUse);
+        await desk.OpenAsync(typeof(QuickOperationPage));
+        var (rows, shelves) = (new TaskCompletionSource(), new TaskCompletionSource());
+        (desk.Rows, desk.RowsFail, desk.ShopShelves) = (rows.Task, true, shelves.Task);
+        var scan = desk.ScanAsync("AA01");
+        var choosing = desk.ChooseLocationAsync(Shop);
+        rows.SetResult();
+        await scan;
+        shelves.SetResult();
+        await choosing;
+
+        Assert.DoesNotContain("Bağlantı yok.", await desk.HtmlAsync(), StringComparison.Ordinal);
+    }
+
     /// <summary>A scan moves the form to another location, and before its shelves are there a third one, or the first again, is chosen in the box: that choice stands.</summary>
     [Theory]
     [InlineData(Way.Label, false)]
@@ -297,6 +342,7 @@ public sealed class ChosenLocationTests
                 return name switch
                 {
                     nameof(IStockClient.GetProductStockAsync) => Of(new ProductStockDetail(Product.ProductId, new ProductStockLevels(Product.ProductId, []), [])),
+                    nameof(IStockClient.GetBinContentsAsync) when RowsFail => ApiResult<BinContents>.Failed(["Bağlantı yok."]),
                     nameof(IStockClient.GetBinContentsAsync) => Of(new BinContents(DepotShelf, 1,
                         [new BinContentRow(Product.ProductId, "RLM-1", "6205", Product.BaseUnitId, Guid.NewGuid(), new DateOnly(2026, 1, 1), Condition, 5, DocumentRef.None)])),
                     _ => throw new NotSupportedException(name),
@@ -321,6 +367,9 @@ public sealed class ChosenLocationTests
 
         /// <summary>The rows of a shelf.</summary>
         public Task Rows { get; set; } = Task.CompletedTask;
+
+        /// <summary>The rows of a shelf cannot be read.</summary>
+        public bool RowsFail { get; set; }
 
         /// <summary>The server has the shop under the depot's code by now.</summary>
         public bool CodesChanged { get; set; }
