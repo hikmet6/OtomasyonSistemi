@@ -16,6 +16,8 @@ namespace Otomasyon.Web.Http;
 /// minutes) until the server refuses the session: then it stops until the next sign-in. Back in the foreground
 /// (<see cref="BackInForegroundAsync"/>) these waits begin anew, so it reconnects at once if it is down; the screens read again when it is
 /// connected again, not before (a read made while the hub was still down could miss what came in meanwhile; review 17 platform I-4).
+/// They begin anew too when a connection is lost that had stood for a while (<see cref="Stood"/>). One lost sooner counts as a failed try:
+/// a hub that takes each connection and drops it again would otherwise be asked without a pause.
 /// <para>
 /// A connection that was stopped has no say any more, and the host can ask for each whether it is still in use (the second argument of
 /// <paramref name="configureHttp"/>): its closing may be answered when the next person is signed in.
@@ -31,6 +33,9 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
     /// <summary>Hidden longer than this, the app reads again when it comes back even if the connection looks up.</summary>
     private static readonly TimeSpan HiddenLong = TimeSpan.FromSeconds(30);
 
+    /// <summary>A connection lost sooner than this counts as a failed try.</summary>
+    private static readonly TimeSpan Stood = TimeSpan.FromSeconds(5);
+
     private readonly TimeProvider clock = clock ?? TimeProvider.System;
 
     /// <summary>Guards the fields below and <see cref="State"/>; never held while an event is raised or a wait is cancelled.</summary>
@@ -42,6 +47,9 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
 
     /// <summary>The tries since the waits last began anew; they say how long the next one waits (<see cref="RetryDelay"/>).</summary>
     private int tries;
+
+    /// <summary>When <see cref="State"/> became Connected; it says something only as long as that is so.</summary>
+    private long connectedAt;
 
     private bool refused;
     private HubConnection? starting;
@@ -185,14 +193,17 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
         built.On<LiveSignal>(LiveWire.ChangedMethod, signal => Received?.Invoke(signal));
         built.Closed += error =>
         {
-            // Lost (or closed to reconnect after a long time hidden): start again with the same delays, unless refused.
+            // Lost (or closed to reconnect after a long time hidden, when the waits have begun anew already): start again, unless refused.
             CancellationToken? again = null;
             lock (gate)
             {
                 if (ReferenceEquals(built, connection) && running is { } run && !refused)
                 {
                     again = run.Token;
-                    tries = 0;
+                    if (State == LiveConnectionState.Connected && clock.GetElapsedTime(connectedAt) >= Stood)
+                    {
+                        tries = 0;
+                    }
                 }
             }
 
@@ -232,11 +243,13 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
 
         try
         {
-            do
+            await StartUntilUpAsync(hub, stop);
+            while (MustStartAgain(hub))
             {
+                // The start may have called it connected after Closed had called it lost, and the next try may be a while away.
+                Changed(hub, LiveConnectionState.Reconnecting);
                 await StartUntilUpAsync(hub, stop);
             }
-            while (MustStartAgain(hub));
         }
         catch (Exception)
         {
@@ -369,6 +382,10 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
             }
 
             State = state;
+            if (state == LiveConnectionState.Connected)
+            {
+                connectedAt = clock.GetTimestamp();
+            }
         }
 
         StateChanged?.Invoke();

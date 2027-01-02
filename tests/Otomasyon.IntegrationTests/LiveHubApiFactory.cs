@@ -5,8 +5,10 @@ using System.Threading.Channels;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Api.Live;
+using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.SharedKernel.Live;
 
 namespace Otomasyon.IntegrationTests;
@@ -39,6 +41,53 @@ public class LiveHubApiFactory : DeviceFlowApiFactory
 public sealed class ShortLivedHubApiFactory : LiveHubApiFactory
 {
     protected override IEnumerable<(string Key, string Value)> Settings => [("Live:MaxConnectionHours", "0.0005")];
+}
+
+/// <summary>
+/// A hub that a test can make drop every connection it takes: it finds nobody behind the session then, as when that ends between the check of
+/// the request and the connection.
+/// </summary>
+public sealed class DroppingHubApiFactory : LiveHubApiFactory
+{
+    private volatile Action? dropped;
+
+    /// <summary>Until the result is disposed the hub drops each connection, and tells of it.</summary>
+    internal IDisposable DropEach(Action tell)
+    {
+        dropped = tell;
+        return new Dropping(this);
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.ConfigureTestServices(services =>
+        {
+            var real = services.Single(s => s.ServiceType == typeof(ILiveAccess)).ImplementationType!;
+            services.AddScoped<ILiveAccess>(provider => new Access((ILiveAccess)ActivatorUtilities.CreateInstance(provider, real), this));
+        });
+    }
+
+    private sealed class Access(ILiveAccess real, DroppingHubApiFactory factory) : ILiveAccess
+    {
+        public async Task<LiveIdentity?> IdentifyAsync(CancellationToken cancellationToken = default)
+        {
+            if (factory.dropped is not { } tell)
+            {
+                return await real.IdentifyAsync(cancellationToken);
+            }
+
+            tell();
+            return null;
+        }
+
+        public Task<LiveAccess> ReadAsync(LiveIdentity identity, CancellationToken cancellationToken = default) => real.ReadAsync(identity, cancellationToken);
+    }
+
+    private sealed class Dropping(DroppingHubApiFactory factory) : IDisposable
+    {
+        public void Dispose() => factory.dropped = null;
+    }
 }
 
 /// <summary>

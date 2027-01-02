@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Net;
 using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.Extensions.DependencyInjection;
+using Otomasyon.Api.Live;
 using Otomasyon.SharedKernel.Live;
 using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui.Live;
@@ -12,7 +14,7 @@ namespace Otomasyon.IntegrationTests;
 /// long time hidden, and ends at a refusal. Here its events come on any thread, as in the desktop app, and it waits by the clock of the
 /// test: what comes while that stands still comes at once.
 /// </summary>
-public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClassFixture<LiveHubApiFactory>
+public sealed class SignalRLiveTransportTests(DroppingHubApiFactory factory) : IClassFixture<DroppingHubApiFactory>
 {
     private static readonly Uri Hub = new("https://localhost" + LiveWire.Path);
 
@@ -199,6 +201,124 @@ public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClas
         Assert.Equal([LiveConnectionState.Connecting, LiveConnectionState.Reconnecting], Seen());
     }
 
+    [Theory]
+    [InlineData(HttpTransportType.WebSockets)]
+    [InlineData(HttpTransportType.LongPolling)]
+    public async Task A_hub_that_drops_each_connection_at_once_is_tried_less_and_less_often(HttpTransportType transport)
+    {
+        var taken = new Tries(clock);
+        using var dropping = factory.DropEach(taken.Add);
+        await using var live = Watched(await ToTheHubAsync(transport));
+        var start = clock.GetUtcNow();
+
+        await live.StartAsync();
+        await UntilAsync(() => clock.Timers == 1 || taken.Count > 20);
+        Assert.Equal([0], taken.Since(start));
+        await PassAsync(50);
+
+        Assert.Equal([0, 2, 7, 17, 47], taken.Since(start));
+        Assert.Equal(LiveConnectionState.Reconnecting, live.State);
+    }
+
+    [Fact]
+    public async Task Back_in_the_foreground_the_waits_after_a_drop_begin_anew_too()
+    {
+        var taken = new Tries(clock);
+        using var dropping = factory.DropEach(taken.Add);
+        await using var live = Watched(await ToTheHubAsync());
+        var start = clock.GetUtcNow();
+        await live.StartAsync();
+        await PassAsync(20);
+
+        await live.BackInForegroundAsync(TimeSpan.FromSeconds(10));
+        await PassAsync(20);
+
+        Assert.Equal([0, 2, 7, 17, 20, 22, 27, 37], taken.Since(start));
+    }
+
+    [Fact]
+    public async Task A_connection_that_stood_for_five_seconds_is_tried_again_at_once_when_it_is_lost()
+    {
+        await using var live = Watched(await ToTheHubAsync());
+        await live.StartAsync();
+        await ShownAsync(LiveConnectionState.Connecting, LiveConnectionState.Connected);
+        clock.Advance(TimeSpan.FromSeconds(5));
+
+        await CutAsync();
+
+        await ShownAsync(LiveConnectionState.Connecting, LiveConnectionState.Connected, LiveConnectionState.Reconnecting, LiveConnectionState.Connected);
+    }
+
+    [Fact]
+    public async Task A_connection_lost_sooner_counts_as_a_failed_try()
+    {
+        await using var live = Watched(await ToTheHubAsync());
+        await live.StartAsync();
+        await ShownAsync(LiveConnectionState.Connecting, LiveConnectionState.Connected);
+        clock.Advance(TimeSpan.FromMilliseconds(4999));
+
+        await CutAsync();
+
+        await UntilAsync(() => clock.Timers == 1);
+        Assert.Equal([LiveConnectionState.Connecting, LiveConnectionState.Connected, LiveConnectionState.Reconnecting], Seen());
+        clock.Advance(TimeSpan.FromSeconds(2));
+        await ShownAsync(LiveConnectionState.Connecting, LiveConnectionState.Connected, LiveConnectionState.Reconnecting, LiveConnectionState.Connected);
+    }
+
+    /// <summary>It was away for too short a time to doubt the connection, which is then lost all the same.</summary>
+    [Fact]
+    public async Task Back_in_the_foreground_a_connection_lost_right_after_is_tried_again_at_once()
+    {
+        await using var live = Watched(await ToTheHubAsync());
+        await live.StartAsync();
+        await ShownAsync(LiveConnectionState.Connecting, LiveConnectionState.Connected);
+
+        await live.BackInForegroundAsync(TimeSpan.FromSeconds(10));
+        await CutAsync();
+
+        await ShownAsync(LiveConnectionState.Connecting, LiveConnectionState.Connected, LiveConnectionState.Reconnecting, LiveConnectionState.Connected);
+    }
+
+    [Fact]
+    public async Task A_connection_dropped_while_its_start_still_ends_counts_as_a_failed_try_too()
+    {
+        await using var live = Watched(await ToTheHubAsync());
+        var cut = false;
+        live.StateChanged += () =>
+        {
+            if (live.State == LiveConnectionState.Connected && !cut)
+            {
+                cut = true;
+                _ = Task.Run(CutAsync, Ct);
+                SpinWait.SpinUntil(() => live.State == LiveConnectionState.Reconnecting, LiveListener.Patience);
+            }
+        };
+
+        await live.StartAsync();
+
+        await UntilAsync(() => clock.Timers == 1);
+        Assert.Equal([LiveConnectionState.Connecting, LiveConnectionState.Connected, LiveConnectionState.Reconnecting], Seen());
+    }
+
+    /// <summary>In the desktop app the end of a start comes on the window's thread and a loss on any other, so while the window is busy the loss is there first.</summary>
+    [Fact]
+    public async Task A_drop_that_comes_before_the_end_of_its_start_counts_as_a_failed_try_too()
+    {
+        await using var live = Watched(await ToTheHubAsync(through: (server, _) => new OffTheWindow { InnerHandler = server }));
+        using var window = new BusyThread();
+        window.Run(() => _ = live.StartAsync());
+        await UntilAsync(() => window.Waiting > 0);
+        await CutAsync();
+        await ShownAsync(LiveConnectionState.Connecting, LiveConnectionState.Reconnecting);
+
+        window.LetGo();
+
+        // Connected is told for a connection that is gone already, and taken back before the next try is waited for.
+        await UntilAsync(() => clock.Timers == 1);
+        Assert.Equal(
+            [LiveConnectionState.Connecting, LiveConnectionState.Reconnecting, LiveConnectionState.Connected, LiveConnectionState.Reconnecting], Seen());
+    }
+
     [Fact]
     public void It_waits_longer_after_each_failed_try_up_to_half_a_minute() =>
         Assert.Equal([0, 2, 5, 10, 30, 30], Enumerable.Range(0, 6).Select(i => (int)SignalRLiveTransport.RetryDelay(i).TotalSeconds));
@@ -275,6 +395,16 @@ public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClas
         });
     }
 
+    /// <summary>The server cuts the connection, once the hub has it.</summary>
+    private async Task CutAsync()
+    {
+        await HeardAsync();
+        foreach (var connection in factory.Services.GetRequiredService<LiveConnections>().All)
+        {
+            connection.Abort();
+        }
+    }
+
     /// <summary>Lets time pass for a connection that is down, second by second: what one of them brought is over when the connection waits again.</summary>
     private async Task PassAsync(int seconds)
     {
@@ -305,6 +435,42 @@ public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClas
         public int Count { get; private set; }
 
         public void MarkSignedOut() => Count++;
+    }
+
+    /// <summary>The thread of a window that is busy: what continues on it waits until the test lets it.</summary>
+    private sealed class BusyThread : SynchronizationContext, IDisposable
+    {
+        private readonly ConcurrentQueue<Action> waiting = [];
+
+        public int Waiting => waiting.Count;
+
+        public void Run(Action action)
+        {
+            var before = Current;
+            SetSynchronizationContext(this);
+            action();
+            SetSynchronizationContext(before);
+        }
+
+        public void LetGo()
+        {
+            while (waiting.TryDequeue(out var one))
+            {
+                one();
+            }
+        }
+
+        public override void Post(SendOrPostCallback d, object? state) => waiting.Enqueue(() => d(state));
+
+        /// <summary>After a failure too: a connection does not end before its start has.</summary>
+        public void Dispose() => LetGo();
+    }
+
+    /// <summary>The test server's handler continues on the thread it was called on; that of a real network does not.</summary>
+    private sealed class OffTheWindow : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.Run(() => base.SendAsync(request, cancellationToken), cancellationToken);
     }
 
     /// <summary>When something was tried, by the clock of the test.</summary>
