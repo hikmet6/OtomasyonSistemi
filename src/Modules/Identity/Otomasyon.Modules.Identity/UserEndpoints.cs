@@ -321,7 +321,7 @@ internal static class UserEndpoints
                 return ApiProblems.From(result);
             }
 
-            strangers.Forget(user.NormalizedUserName!);
+            strangers.Forget(user.UserName!);
             return Results.NoContent();
         });
 

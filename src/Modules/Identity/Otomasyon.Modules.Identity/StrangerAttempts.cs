@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.Modules.Identity;
 
@@ -17,6 +18,12 @@ internal sealed class StrangerAttempts(TimeProvider clock, IOptions<IdentityOpti
     /// </summary>
     public const int PerName = 35;
 
+    /// <summary>
+    /// The one text under which all spellings of a name are counted that the application takes for the same: letter case, the four Turkish
+    /// i, blanks around it. Made of the typed name alone, so a count does not tell whether the name exists.
+    /// </summary>
+    public static string KeyOf(string name) => CodeNormalizer.UpperTrimmed(name.Normalize());
+
     private readonly Lock gate = new();
     private readonly Dictionary<(string Name, string? Network), (int Count, DateTimeOffset Ends)> counted = [];
     private DateTimeOffset nextClean = clock.GetUtcNow() + identity.Value.Lockout.DefaultLockoutTimeSpan;
@@ -27,6 +34,7 @@ internal sealed class StrangerAttempts(TimeProvider clock, IOptions<IdentityOpti
     /// </summary>
     public int? Start(string name, string network)
     {
+        name = KeyOf(name);
         lock (gate)
         {
             var now = clock.GetUtcNow();
@@ -46,6 +54,7 @@ internal sealed class StrangerAttempts(TimeProvider clock, IOptions<IdentityOpti
     /// <summary>The password was right: whoever knows it is no guesser, however often they come back to see whether the device is approved.</summary>
     public void Succeeded(string name, string network)
     {
+        name = KeyOf(name);
         lock (gate)
         {
             counted.Remove((name, network));
@@ -56,6 +65,7 @@ internal sealed class StrangerAttempts(TimeProvider clock, IOptions<IdentityOpti
     /// <summary>For a user who was given a new password.</summary>
     public void Forget(string name)
     {
+        name = KeyOf(name);
         lock (gate)
         {
             foreach (var key in counted.Keys.Where(k => k.Name == name).ToList())

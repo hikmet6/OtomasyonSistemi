@@ -44,6 +44,8 @@ internal sealed partial class SignInFlow(
     public async Task<IResult> RunAsync(
         HttpContext http, string? userName, string? password, Func<AppUser, Guid, Task<IResult?>> open, CancellationToken cancellationToken)
     {
+        // Phones put a blank at the end.
+        userName = userName?.Trim();
         if (userName is not { Length: > 0 and <= UserNameLength } || password is null)
         {
             return InvalidCredentials();
@@ -54,13 +56,16 @@ internal sealed partial class SignInFlow(
 
         // The approved device of the user this comes from. Asked for a passive user too: whoever has left may have kept its key, and the log names it.
         var deviceId = user is not null && await channel.ForUserAsync(user.Id, cancellationToken) != Channels.None ? requestDevice.Id : null;
-        if (user is { IsActive: false })
+
+        // The database also finds a user by a text that is not the name (full-width letters, signs nobody sees). Whoever types one is
+        // nobody, or every such text would bring new guesses: the strangers are counted by the name as it was typed.
+        if (user is { IsActive: false } || (user is not null && StrangerAttempts.KeyOf(userName) != StrangerAttempts.KeyOf(user.UserName!)))
         {
             user = null;
         }
 
         // A wrong password from an approved device of the user counts for the user on that device alone (DeviceAttempts). From anywhere else,
-        // and for a passive user, it is counted apart (StrangerAttempts), so nobody outside can have the user refused on those devices.
+        // and for nobody, it is counted apart (StrangerAttempts), so nobody outside can have the user refused on those devices.
         var result = user is not null && deviceId is { } approved
             ? await CheckOnDeviceAsync(user, approved, password, cancellationToken)
             : await CheckStrangerAsync(user, userName, password, ClientNetwork.Of(address));
@@ -165,8 +170,7 @@ internal sealed partial class SignInFlow(
     /// </summary>
     private async Task<SignInResult> CheckStrangerAsync(AppUser? user, string userName, string password, string network)
     {
-        var name = users.NormalizeName(userName);
-        if (strangers.Start(name, network) is not { } left)
+        if (strangers.Start(userName, network) is not { } left)
         {
             return SignInResult.LockedOut;
         }
@@ -177,7 +181,7 @@ internal sealed partial class SignInFlow(
         }
         else if (await users.CheckPasswordAsync(user, password))
         {
-            strangers.Succeeded(name, network);
+            strangers.Succeeded(userName, network);
             return SignInResult.Success;
         }
 
