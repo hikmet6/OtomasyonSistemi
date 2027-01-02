@@ -140,6 +140,52 @@ public sealed class CountTasksScreenTests
         Assert.DoesNotContain("Sayım bekleyen yer yok.", html, StringComparison.Ordinal);
     }
 
+    /// <summary>"Başla" first asks for the shelf's last count: until the question is answered the location stays, or the count would start at the one before.</summary>
+    [Fact]
+    public async Task The_location_stays_while_a_count_is_being_started()
+    {
+        await using var office = new Office { WorksAtBoth = true };
+        await office.OpenAsync();
+        await office.Screen.RunAsync(() => office.LocationBox.ValueChanged.InvokeAsync(Depo));
+        await office.Screen.RunAsync(() => office.Screen.Parts<BinPicker>().Single().ValueChanged.InvokeAsync(
+            new BinInfo(office.ShelfOf(Depo), Depo, "DEPO", BinKind.Shelf, "AA01", null, true, true)));
+        Assert.False(office.LocationBox.Disabled);
+
+        var history = office.Hold();
+        var starting = office.Screen.ClickAsync("Başla");
+        Assert.True(office.LocationBox.Disabled);
+        Assert.Empty(office.Started);
+
+        history.SetResult();
+        await starting;
+        Assert.Equal(office.ShelfOf(Depo), Assert.Single(office.Started).BinId);
+        Assert.False(office.LocationBox.Disabled);
+    }
+
+    /// <summary>"Sayılmamış raflar": a shelf of the location before is gone as soon as another one is chosen; a tap on it would start a count there.</summary>
+    [Fact]
+    public async Task An_uncounted_shelf_of_the_location_before_cannot_be_counted_any_more()
+    {
+        await using var office = new Office { WorksAtBoth = true };
+        await office.OpenAsync();
+        await office.Screen.RunAsync(() => office.LocationBox.ValueChanged.InvokeAsync(Depo));
+        await office.GoToAsync("/sayim?sekme=sayilmamis");
+        Assert.Contains("<b>AA01</b>", await office.HtmlAsync(), StringComparison.Ordinal);
+
+        var shelves = new TaskCompletionSource();
+        office.UncountedHeld = shelves.Task;
+        var choosing = office.Screen.RunAsync(() => office.LocationBox.ValueChanged.InvokeAsync(Magaza));
+        _ = office.TapShelvesAsync();
+        Assert.Empty(office.Started);
+        Assert.DoesNotContain("<b>AA01</b>", await office.HtmlAsync(), StringComparison.Ordinal);
+
+        shelves.SetResult();
+        await choosing;
+        Assert.Contains("<b>BB01</b>", await office.HtmlAsync(), StringComparison.Ordinal);
+        await office.TapShelvesAsync();
+        Assert.Equal(office.ShelfOf(Magaza), Assert.Single(office.Started).BinId);
+    }
+
     /// <summary>T2-10: the full counts have a tab and an address of their own.</summary>
     [Fact]
     public async Task The_full_counts_have_their_own_tab()
@@ -205,6 +251,7 @@ public sealed class CountTasksScreenTests
 
     private sealed class Office : IAsyncDisposable
     {
+        private readonly Dictionary<Guid, Guid> shelves = new() { [Depo] = Guid.NewGuid(), [Magaza] = Guid.NewGuid() };
         private Microsoft.AspNetCore.Components.Web.HtmlRendering.HtmlRootComponent root;
         private Task answers = Task.CompletedTask;
 
@@ -227,13 +274,14 @@ public sealed class CountTasksScreenTests
                         nameof(ICountsClient.GetTasksAsync) => Page((CountTaskQuery)args[0]!),
                         nameof(ICountsClient.ListAsync) => ListFails ? ApiResult<CountList>.Failed(["Sayımlar okunamadı."]) : ApiResult<CountList>.Success(new(0, [])),
                         nameof(ICountsClient.StartAsync) => Start((StartCountRequest)args[0]!),
+                        nameof(ICountsClient.GetUncountedAsync) => await ShelvesAsync(((UncountedQuery)args[0]!).BranchId),
                         _ => throw new NotSupportedException(name),
                     };
                 }));
                 services.AddSingleton(Fake.Of<ICountRoundsClient>((_, _) => Task.FromResult<object>(ApiResult<CountRoundPage>.Success(new(1,
                     [new CountRoundItem(Guid.NewGuid(), "TS-000004", Depo, "DEPO", default, "Ayşe", null, null, null, 210, 124)])))));
                 services.AddSingleton(Fake.Of<IInventoryClient>((_, _) => Task.FromResult<object>(
-                    ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new(Depo, "DEPO", "Depo", true, 9, 9), new(Magaza, "MGZ", "Mağaza", false, 9, 9)]))));
+                    ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new(Depo, "DEPO", "Depo", true, 9, 9), new(Magaza, "MGZ", "Mağaza", WorksAtBoth, 9, 9)]))));
                 services.AddSingleton(Fake.Of<ISearchClient>((_, _) => Task.FromResult<object>(ApiResult<CurrentDeviceResponse>.Failed(["Aygıt yok."]))));
                 services.AddSingleton(Fake.Of<IDialogService>((_, args) =>
                 {
@@ -244,6 +292,8 @@ public sealed class CountTasksScreenTests
         }
 
         public ComponentRenderer Screen { get; }
+
+        public MudSelect<Guid?> LocationBox => Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Lokasyon");
 
         public FakeLiveTransport Live { get; } = new();
 
@@ -256,6 +306,12 @@ public sealed class CountTasksScreenTests
         public int OpenRounds { get; set; } = 1;
 
         public bool ListFails { get; init; }
+
+        /// <summary>The user may count at the second location too.</summary>
+        public bool WorksAtBoth { get; init; }
+
+        /// <summary>The shelves nobody counted lately are answered after this; each location has one.</summary>
+        public Task UncountedHeld { get; set; } = Task.CompletedTask;
 
         public List<string> Questions { get; } = [];
 
@@ -272,6 +328,24 @@ public sealed class CountTasksScreenTests
         }
 
         private object Page(CountTaskQuery query) => TasksFail ? ApiResult<CountTaskList>.Failed(["Sunucuya ulaşılamadı."]) : ApiResult<CountTaskList>.Success(new(Tasks.Count, [.. Tasks.Skip(query.Skip).Take(query.Take)]));
+
+        public Guid ShelfOf(Guid branch) => shelves[branch];
+
+        private async Task<object> ShelvesAsync(Guid branch)
+        {
+            await UncountedHeld;
+            return ApiResult<UncountedBinList>.Success(new(1, 0, [new(ShelfOf(branch), branch == Depo ? "AA01" : "BB01", true, null, null, null)]));
+        }
+
+        /// <summary>A tap on every shelf that stands in "Sayılmamış raflar".</summary>
+        public Task TapShelvesAsync() => Screen.RunAsync(async () =>
+        {
+            var table = Screen.Parts<MudTable<UncountedBin>>().Single();
+            foreach (var shelf in table.Items!.ToList())
+            {
+                await table.OnRowClick.InvokeAsync(new TableRowClickEventArgs<UncountedBin>(new(), new MudTr(), shelf));
+            }
+        });
 
         private object Start(StartCountRequest request)
         {

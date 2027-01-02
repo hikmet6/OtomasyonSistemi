@@ -83,7 +83,8 @@ else
     {
         if (BranchId != shownFor)
         {
-            shownFor = BranchId;
+            // What is shown belongs to the location before; should the read fail, it must not stay under the new one (P-6).
+            (shownFor, list, error) = (BranchId, null, null);
             await LoadAsync();
         }
     }
