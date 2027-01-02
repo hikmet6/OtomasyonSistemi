@@ -11,8 +11,9 @@
 
 <PageTitle>Excel İçe Aktar</PageTitle>
 
-@* While a write runs the browser asks before the tab closes, and the desktop app does through UnsavedChanges; the write itself goes on on the server either way. *@
-<NavigationLock ConfirmExternalNavigation="writing" OnBeforeInternalNavigation="BeforeNavigation" />
+@* While a write runs the browser asks before the tab closes, and the desktop app does through UnsavedChanges. Once the server has begun to write it goes on without us;
+   while it still takes the file in and checks it, it drops a write nobody waits for any more. From here nobody can tell which it is. *@
+<NavigationLock ConfirmExternalNavigation="Writing" OnBeforeInternalNavigation="BeforeNavigation" />
 
 <MudText Typo="Typo.h4" Class="mb-3">Excel İçe Aktar</MudText>
 
@@ -181,13 +182,18 @@ else
     private string? error;
     private string? loadError;
     private bool busy;
-    private bool writing;
+
+    /// <summary>The last write, whatever came of it.</summary>
+    private Task<ApiResult<ImportReport>>? write;
+
     private string busyText = string.Empty;
     private string? refused;
     private int pickCount;
 
     private const string NotAllowed = "Bu şablonu kullanma izniniz yok.";
     private const string Unreadable = "Dosya okunamadı; yeniden seçin.";
+
+    private bool Writing => write is { IsCompleted: false };
 
     private ImportTemplateInfo? Selected => templates?.FirstOrDefault(t => t.Key == selectedKey);
 
@@ -387,17 +393,8 @@ else
 
         await RunAsync("Yazılıyor; sayfadan ayrılmayın…", async () =>
         {
-            writing = true;
-            ApiResult<ImportReport> answer;
-            try
-            {
-                answer = await Excel.ImportAsync(info.Key, file, fileName!, mode, report!.FileHash, Query);
-            }
-            finally
-            {
-                writing = false;
-            }
-
+            write = Excel.ImportAsync(info.Key, file, fileName!, mode, report!.FileHash, Query);
+            var answer = await write;
             if (answer.Succeeded)
             {
                 result = answer.Value;
@@ -440,9 +437,33 @@ else
     }
 
     /// <summary>For a step that is no navigation. It asks and does not refuse: a server that does not answer would hold the program open for a quarter of an hour.</summary>
-    private async Task<bool> MayLeaveAsync() => !writing || await Dialogs.ShowMessageBoxAsync(
-        "Liste yazılıyor", "Şimdi çıkarsanız yazma sunucuda sürer, ama neyin yazıldığını burada göremezsiniz. Yine de çıkılsın mı?",
-        yesText: "Çık", cancelText: "Bekle") == true;
+    private async Task<bool> MayLeaveAsync()
+    {
+        if (!Writing)
+        {
+            return true;
+        }
+
+        // The box of ShowMessageBoxAsync, which answers only when somebody presses a button and could not be closed from here.
+        const string title = "Liste yazılıyor";
+        var question = await Dialogs.ShowAsync<MudMessageBox>(title, new DialogParameters
+        {
+            [nameof(MudMessageBox.Title)] = title,
+            [nameof(MudMessageBox.Message)] = "Şimdi çıkarsanız liste yazılmış da olabilir, yazılmamış da; sonucu burada göremezsiniz. "
+                + "Öğrenmek için sonra aynı dosyayı seçip “Dene”ye basın. Yine de çıkılsın mı?",
+            [nameof(MudMessageBox.YesText)] = "Çık",
+            [nameof(MudMessageBox.CancelText)] = "Bekle",
+        });
+        await Task.WhenAny(question.Result, write!);
+        if (question.Result.IsCompleted)
+        {
+            return await question.Result is { Canceled: false, Data: true };
+        }
+
+        // Written meanwhile: nothing is left to ask, and the result stands below the question.
+        question.Close();
+        return false;
+    }
 
     public void Dispose()
     {
@@ -455,7 +476,7 @@ else
 
     private void BeforeNavigation(LocationChangingContext context)
     {
-        if (writing)
+        if (Writing)
         {
             context.PreventNavigation();
             Snackbar.Add("Yazma sürüyor; bitince sayfadan ayrılabilirsiniz.", Severity.Warning);

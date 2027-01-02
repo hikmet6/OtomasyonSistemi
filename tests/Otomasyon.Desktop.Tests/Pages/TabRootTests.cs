@@ -195,37 +195,74 @@ public sealed class TabRootTests
     public async Task A_list_that_is_being_written_is_not_left_without_a_question(string reply, bool leaves)
     {
         var written = new TaskCompletionSource<object>();
-        await using var screen = PageStage.At("/excel", add: services => services
-            .AddSingleton(Fake.Of<IFileDownloader>((_, _) => null!))
-            .AddSingleton(Fake.Of<IExcelClient>((name, args) =>
-                name == nameof(IExcelClient.TemplatesAsync)
-                    ? Task.FromResult<object>(ApiResult<IReadOnlyList<ImportTemplateInfo>>.Success([new("urunler", "Ürünler", [], CanImport: true, CanExport: true, SupportsUpdate: true)]))
-                    : args[4] is null ? Task.FromResult<object>(ApiResult<ImportReport>.Success(Report(isWritten: false)))
-                    : written.Task)));
+        await using var screen = AtExcel(written);
         var frame = new StageFrame("/excel");
-        await ShowAsync(screen, frame);
-        await screen.RunAsync(() => screen.Parts<InputFile>().Single().OnChange.InvokeAsync(new InputFileChangeEventArgs([new PickedList()])));
-        await screen.ClickAsync("Dene");
+        var root = await screen.ShowAsync<TabRoot>(Parameters(frame));
+        await TryListAsync(screen);
         Assert.True(await frame.Page!.MayLeaveAsync());
 
         var writing = screen.ClickAsync("Onayla ve yaz");
         var mayLeave = false;
         var asking = screen.RunAsync(async () => mayLeave = await frame.Page.MayLeaveAsync());
         Assert.False(asking.IsCompleted);
+        // The server drops what it has not begun to write when nobody waits for it any more, so nothing is promised.
+        Assert.Contains(
+            "Şimdi çıkarsanız liste yazılmış da olabilir, yazılmamış da; sonucu burada göremezsiniz. Öğrenmek için sonra aynı dosyayı seçip “Dene”ye basın. Yine de çıkılsın mı?",
+            await screen.HtmlAsync(root), StringComparison.Ordinal);
         await screen.ClickAsync(reply);
         await asking;
         Assert.Equal(leaves, mayLeave);
 
-        written.SetResult(ApiResult<ImportReport>.Success(Report(isWritten: true)));
+        written.SetResult(Listed(isWritten: true));
         await writing;
         Assert.True(await frame.Page.MayLeaveAsync());
 
         // The next page has nothing of it.
         await screen.RunAsync(() => { screen.Navigation().NavigateTo("/gorevler"); return Task.CompletedTask; });
         Assert.Null(screen.Service<UnsavedChanges>().Question);
-
-        static ImportReport Report(bool isWritten) => new("urunler", ImportMode.AddOnly, isWritten, "ozet", Guid.Empty, 1, 1, 0, 0, 0, [], 0, [], []);
     }
+
+    /// <summary>It asks about a write that is over by then, and would hide what came of it.</summary>
+    [Fact]
+    public async Task The_question_about_a_write_goes_with_the_write_and_the_person_sees_the_result()
+    {
+        var written = new TaskCompletionSource<object>();
+        await using var screen = AtExcel(written);
+        var frame = new StageFrame("/excel");
+        var root = await screen.ShowAsync<TabRoot>(Parameters(frame));
+        await TryListAsync(screen);
+        var writing = screen.ClickAsync("Onayla ve yaz");
+        bool? mayLeave = null;
+        var asking = screen.RunAsync(async () => mayLeave = await frame.Page!.MayLeaveAsync());
+        Assert.Single(screen.Buttons("Çık"));
+
+        written.SetResult(Listed(isWritten: true));
+        await writing;
+        await Task.WhenAny(asking, Task.Delay(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+
+        Assert.False(mayLeave);
+        Assert.Empty(screen.Buttons("Çık"));
+        Assert.Contains(ImportTexts.Result(Listed(isWritten: true).Value!), await screen.HtmlAsync(root), StringComparison.Ordinal);
+    }
+
+    /// <summary>The Excel page, where a list can be tried at once and is written when the test says so.</summary>
+    private static ComponentRenderer AtExcel(TaskCompletionSource<object> written) =>
+        PageStage.At("/excel", add: services => services
+            .AddSingleton(Fake.Of<IFileDownloader>((_, _) => null!))
+            .AddSingleton(Fake.Of<IExcelClient>((name, args) =>
+                name == nameof(IExcelClient.TemplatesAsync)
+                    ? Task.FromResult<object>(ApiResult<IReadOnlyList<ImportTemplateInfo>>.Success([new("urunler", "Ürünler", [], CanImport: true, CanExport: true, SupportsUpdate: true)]))
+                    : args[4] is null ? Task.FromResult<object>(Listed(isWritten: false))
+                    : written.Task)));
+
+    private static async Task TryListAsync(ComponentRenderer screen)
+    {
+        await screen.RunAsync(() => screen.Parts<InputFile>().Single().OnChange.InvokeAsync(new InputFileChangeEventArgs([new PickedList()])));
+        await screen.ClickAsync("Dene");
+    }
+
+    private static ApiResult<ImportReport> Listed(bool isWritten) =>
+        ApiResult<ImportReport>.Success(new("urunler", ImportMode.AddOnly, isWritten, "ozet", Guid.Empty, 1, 1, 0, 0, 0, [], 0, [], []));
 
     /// <summary>What was wrong is heard, and not a second fault of our own that covers it.</summary>
     [Fact]
