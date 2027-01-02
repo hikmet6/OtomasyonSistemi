@@ -16,6 +16,9 @@ public sealed class UnhandledErrorsTests : IDisposable
     private readonly UnhandledErrors errors;
     private int raised;
 
+    /// <summary>The errors of this test. Without an exception stand the lost tasks of the whole process, those of tests that run beside this one too.</summary>
+    private List<(LogLevel Level, string Message, Exception? Exception)> Own => [.. logger.Entries.Where(entry => entry.Exception is not null)];
+
     public UnhandledErrorsTests()
     {
         errors = new UnhandledErrors(ui.Dispatcher, logger, () => { }, clock);
@@ -41,7 +44,7 @@ public sealed class UnhandledErrorsTests : IDisposable
         ui.Settle();
 
         Assert.Equal(1, raised);
-        var (level, _, exception) = Assert.Single(logger.Entries);
+        var (level, _, exception) = Assert.Single(Own);
         Assert.Equal((LogLevel.Error, "deneme"), (level, exception!.Message));
         Assert.Equal(5, ui.Run(() => 2 + 3));
 
@@ -77,7 +80,7 @@ public sealed class UnhandledErrorsTests : IDisposable
         ui.Settle();
 
         Assert.Equal(1, raised);
-        Assert.Equal(["ilk", "gösterilemedi"], logger.Entries.Select(entry => entry.Exception!.Message));
+        Assert.Equal(["ilk", "gösterilemedi"], Own.Select(entry => entry.Exception!.Message));
     }
 
     [Fact]
@@ -91,7 +94,7 @@ public sealed class UnhandledErrorsTests : IDisposable
         }
 
         // At 0, 2000 and 5999 milliseconds.
-        Assert.Equal((3, 5), (raised, logger.Entries.Count));
+        Assert.Equal((3, 5), (raised, Own.Count));
     }
 
     /// <summary>
@@ -114,8 +117,8 @@ public sealed class UnhandledErrorsTests : IDisposable
         }
 
         Assert.Equal(1, raised);
-        Assert.InRange(logger.Entries.Count, 5, int.MaxValue);
-        Assert.All(logger.Entries, entry => Assert.Equal("çizilemez", entry.Exception!.Message));
+        Assert.InRange(Own.Count, 5, int.MaxValue);
+        Assert.All(Own, entry => Assert.Equal("çizilemez", entry.Exception!.Message));
     }
 
     [Fact]
@@ -188,7 +191,7 @@ public sealed class UnhandledErrorsTests : IDisposable
         ui.Dispatcher.BeginInvoke(() => throw new InvalidOperationException("deneme"));
         ui.Settle();
 
-        Assert.Equal((false, 0), (handled, logger.Entries.Count));
+        Assert.Equal((false, 0), (handled, Own.Count));
     }
 
     /// <summary>Of its own, so no variable of the test keeps the task alive.</summary>
