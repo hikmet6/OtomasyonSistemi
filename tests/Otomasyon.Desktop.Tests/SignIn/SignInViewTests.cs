@@ -1,7 +1,9 @@
+using System.Collections.Specialized;
 using System.Net;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Otomasyon.Desktop.Core;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.SignIn;
@@ -548,6 +550,87 @@ public sealed class SignInViewTests
         Assert.IsType<NotReachedCard>(view.Place.Child);
     });
 
+    /// <summary>A fault of ours in the middle of a further try. The card stays, and with it what it keeps, but not for longer than before.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task A_further_try_that_breaks_off_leaves_the_password_only_the_time_it_had(bool isWaiting) => ProgramStage.RunAsync(async stage =>
+    {
+        var (view, seen, again) = await KeptAsync(stage, isWaiting);
+        stage.Clock.Advance(TimeSpan.FromMinutes(4));
+        // Nobody can show the workspace that opens; the window says in general words that something went wrong.
+        ((INotifyCollectionChanged)stage.Workspaces.All).CollectionChanged += (_, e) =>
+        {
+            if (e.Action == NotifyCollectionChangedAction.Add)
+            {
+                throw new InvalidOperationException("deneme");
+            }
+        };
+        stage.Server.Answer = null;
+        var fault = await FaultOfAsync(() => seen.Press(again));
+        Assert.Equal("deneme", fault.Message);
+        Assert.Contains(again, seen.Buttons);
+
+        stage.Clock.Advance(TimeSpan.FromSeconds(59));
+        Assert.Contains(again, seen.Buttons);
+        stage.Clock.Advance(TimeSpan.FromSeconds(1));
+
+        Assert.Contains(ProgramTexts.PasswordForgotten, seen.Texts);
+        Assert.False(Holdings.Of(view).Contains(ProgramStage.Password));
+    });
+
+    [Theory]
+    [InlineData(DeviceStatus.Pending)]
+    [InlineData(null)]
+    public Task An_answer_for_a_sign_in_that_is_left_makes_no_card_that_keeps_it_again(DeviceStatus? status) => ProgramStage.RunAsync(async stage =>
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage?>();
+        stage.Server.Answer = (_, _) => answer.Task;
+        var (view, seen) = OpenView(stage);
+        Type(seen, "ayse");
+        seen.Press("Giriş yap");
+        await ProgramStage.UntilAsync(() => stage.Server.To(FakeServer.LoginPath).Count == 1, "the question to the server");
+
+        view.Leave();
+        if (status is { } known)
+        {
+            answer.SetResult(await Device(known));
+        }
+        else
+        {
+            answer.SetException(new HttpRequestException("bağlantı yok"));
+        }
+
+        await ProgramStage.UntilAsync(() => view.IsEnabled, "the answer");
+        Assert.IsType<PasswordCard>(view.Place.Child);
+        Assert.False(Holdings.Of(view).Contains(ProgramStage.Password));
+    });
+
+    /// <summary>The timers stand still while the computer sleeps, and whoever opens the lid may be somebody else.</summary>
+    [Fact]
+    public Task A_computer_that_wakes_up_forgets_what_it_kept_too_long_and_keeps_the_rest_no_longer() => ProgramStage.RunAsync(async stage =>
+    {
+        var (view, seen, again) = await KeptAsync(stage, isWaiting: true);
+
+        stage.Clock.Sleep(TimeSpan.FromMinutes(3));
+        view.BackAgain();
+        Assert.Contains(again, seen.Buttons);
+        stage.Clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.Contains(ProgramTexts.PasswordForgotten, seen.Texts);
+
+        seen.The<PasswordBox>().Password = ProgramStage.Password;
+        seen.Press("Giriş yap");
+        await ProgramStage.UntilAsync(() => seen.Buttons.Contains(again), "the card that tries again");
+        stage.Clock.Sleep(TimeSpan.FromMinutes(5));
+        Assert.Contains(again, seen.Buttons);
+        view.BackAgain();
+
+        Assert.Contains(ProgramTexts.PasswordForgotten, seen.Texts);
+        Assert.False(Holdings.Of(view).Contains(ProgramStage.Password));
+        view.BackAgain();
+        Assert.Contains(ProgramTexts.PasswordForgotten, seen.Texts);
+    });
+
     /// <summary>The window makes the sign-in anew then. This holds also where that is forgotten one day.</summary>
     [Fact]
     public Task What_was_typed_for_another_server_is_asked_for_again() => ProgramStage.RunAsync(async stage =>
@@ -585,6 +668,28 @@ public sealed class SignInViewTests
         seen.Press("Giriş yap");
         await ProgramStage.UntilAsync(() => seen.Buttons.Contains(again), "the card that tries again");
         return (view, seen, again);
+    }
+
+    /// <summary>What nobody caught in the work that begins with this, as the program hears of it.</summary>
+    private static async Task<Exception> FaultOfAsync(Action act)
+    {
+        var fault = new TaskCompletionSource<Exception>();
+        Dispatcher.CurrentDispatcher.UnhandledException += Hear;
+        try
+        {
+            act();
+            return await fault.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            Dispatcher.CurrentDispatcher.UnhandledException -= Hear;
+        }
+
+        void Hear(object sender, DispatcherUnhandledExceptionEventArgs e)
+        {
+            e.Handled = true;
+            fault.TrySetResult(e.Exception);
+        }
     }
 
     private static void Type(Seen seen, string name, string password = ProgramStage.Password)
