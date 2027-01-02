@@ -116,10 +116,7 @@
 
     private bool Unsaved => !saved && (customer is not null || lines.Any(l => l.Entered) || Unread.Any(null));
 
-    private async Task<bool> MayLeaveAsync() => !Unsaved || await Dialogs.MayLeaveFormAsync(unknown: busy || Held);
-
-    /// <summary>The form as it stands was sent and its answer is not known.</summary>
-    private bool Held => keys.Holds(Request());
+    private async Task<bool> MayLeaveAsync() => !Unsaved || await Dialogs.MayLeaveFormAsync(unknown: busy || keys.Unanswered);
 
     private static DateOnly Today => ReservationDates.Today(DateTimeOffset.UtcNow);
 

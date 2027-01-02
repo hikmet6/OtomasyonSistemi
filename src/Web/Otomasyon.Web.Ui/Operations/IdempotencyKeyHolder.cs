@@ -17,6 +17,9 @@ public sealed class IdempotencyKeyHolder
     // The body of the key is on its way, or its answer was lost.
     private bool waiting;
 
+    // The keys whose answer was lost: the body of each may be written.
+    private readonly HashSet<string> lost = [];
+
     /// <summary>The key for this body: the one before when the body did not change since, a new one when it did.</summary>
     public string KeyFor(string bodyFingerprint)
     {
@@ -42,13 +45,31 @@ public sealed class IdempotencyKeyHolder
     /// </summary>
     public bool Holds<T>(T requestWithoutKey) => waiting && Fingerprint(requestWithoutKey) == fingerprint;
 
+    /// <summary>
+    /// The answer of a body sent was lost, whatever the form says now: it may be written, so nobody may say that it was not. Only an answer
+    /// under that same key settles it, or a success, which ends the form.
+    /// </summary>
+    public bool Unanswered => lost.Count > 0;
+
     /// <summary>What came back for the body sent: a refusal wrote nothing, so the form is free again; its key stays.</summary>
-    public void Answered(ApiResult result) => waiting = result.NoAnswer;
+    public void Answered(ApiResult result)
+    {
+        waiting = result.NoAnswer;
+        if (result.NoAnswer)
+        {
+            lost.Add(key);
+        }
+        else
+        {
+            lost.Remove(key);
+        }
+    }
 
     /// <summary>The form was written: whatever is sent next is another operation, even if it looks the same.</summary>
     public void Succeeded()
     {
         waiting = false;
+        lost.Clear();
         fingerprint = null;
         key = NewKey();
     }

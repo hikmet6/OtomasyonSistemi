@@ -226,7 +226,7 @@ else
     private bool Held => KindOf(tab) is { } kind ? keys.Holds(Marked(OperationOf(kind))) : keys.Holds(Marked(Reservation()));
 
     /// <summary>A save is on its way, or its answer was lost: nobody may say that the form was not saved.</summary>
-    private bool Unknown => busy || Held;
+    private bool Unknown => busy || keys.Unanswered;
 
     private bool ReserveOpen => session.Branch is null || session.ReservedAreaOpen;
 

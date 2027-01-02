@@ -133,7 +133,7 @@ else
 
     private bool Unsaved => saved is null && (line.Entered || Unread.Any(null));
 
-    private async Task<bool> MayLeaveAsync() => !Unsaved || await Dialogs.MayLeaveFormAsync(unknown: busy || Held);
+    private async Task<bool> MayLeaveAsync() => !Unsaved || await Dialogs.MayLeaveFormAsync(unknown: busy || keys.Unanswered);
 
     /// <summary>
     /// The form as it stands was sent and its answer is not known. The card of a tapped row alone does not ask: a form sent before it came

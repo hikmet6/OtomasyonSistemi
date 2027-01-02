@@ -75,6 +75,76 @@ public sealed class IdempotencyKeyHolderTests
         Assert.False(holder.Holds(Form(3)));
     }
 
+    private static ApiResult Lost => new() { Errors = ["bağlantı"], NoAnswer = true };
+
+    private static ApiResult Refused => new() { Errors = ["Yeterli stok yok."] };
+
+    /// <summary>Sent without an answer it may be written, whatever the form says now; only an answer to the same body settles it.</summary>
+    [Fact]
+    public void A_lost_answer_counts_until_the_same_body_is_answered()
+    {
+        var holder = new IdempotencyKeyHolder();
+        holder.KeyFor(Form(3));
+        Assert.False(holder.Unanswered);
+        holder.Answered(Lost);
+        Assert.True(holder.Unanswered);
+        Assert.False(holder.Holds(Form(4)));
+
+        holder.KeyFor(Form(4));
+        holder.Answered(Refused);
+        Assert.True(holder.Unanswered);
+
+        // The form as it was has another key by now: what is said to that one settles nothing of the first.
+        holder.KeyFor(Form(3));
+        holder.Answered(Refused);
+        Assert.True(holder.Unanswered);
+    }
+
+    [Fact]
+    public void A_refusal_under_the_key_whose_answer_was_lost_settles_it()
+    {
+        var holder = new IdempotencyKeyHolder();
+        var key = holder.KeyFor(Form(3));
+        holder.Answered(Lost);
+
+        Assert.Equal(key, holder.KeyFor(Form(3)));
+        Assert.True(holder.Unanswered);
+        holder.Answered(Refused);
+        Assert.False(holder.Unanswered);
+    }
+
+    [Fact]
+    public void Each_lost_body_counts_by_itself()
+    {
+        var holder = new IdempotencyKeyHolder();
+        foreach (var quantity in new[] { 3, 4 })
+        {
+            holder.KeyFor(Form(quantity));
+            holder.Answered(Lost);
+        }
+
+        holder.KeyFor(Form(4));
+        holder.Answered(Refused);
+        Assert.True(holder.Unanswered);
+    }
+
+    [Fact]
+    public void A_success_settles_every_lost_body()
+    {
+        var holder = new IdempotencyKeyHolder();
+        foreach (var quantity in new[] { 3, 4 })
+        {
+            holder.KeyFor(Form(quantity));
+            holder.Answered(Lost);
+        }
+
+        Assert.True(holder.Unanswered);
+        holder.KeyFor(Form(5));
+        holder.Answered(ApiResult.Ok);
+        holder.Succeeded();
+        Assert.False(holder.Unanswered);
+    }
+
     /// <summary>Asking whether a form carries the user's confirmation neither gives nor takes it.</summary>
     [Fact]
     public void Asking_for_the_confirmation_changes_nothing()

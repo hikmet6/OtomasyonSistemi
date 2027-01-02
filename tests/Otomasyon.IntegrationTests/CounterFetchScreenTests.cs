@@ -626,11 +626,69 @@ public sealed class CounterFetchScreenTests
         Assert.Contains(StockFormShop.Question, await place.WindowsAsync(), StringComparison.Ordinal);
     }
 
+    /// <summary>The address has the missing part, not what was typed.</summary>
+    [Fact]
+    public async Task Stock_exit_asks_when_only_the_missing_part_goes_along()
+    {
+        await using var place = new Place();
+        place.Free[(Shop, Bearing)] = 4;
+        await place.FillExitAsync("10", customer: false);
+        var address = place.Screen.Button("Depodan getir").Href!;
+        Assert.EndsWith("&miktar=6", address, StringComparison.Ordinal);
+
+        await place.GoAsync(address);
+
+        Assert.Equal((1, "https://localhost/stok-cikis"), (place.Asked, place.Address));
+    }
+
+    /// <summary>An address has three decimals at most.</summary>
+    [Fact]
+    public async Task Stock_exit_asks_when_the_address_rounds_the_quantity()
+    {
+        await using var place = new Place();
+        await place.FillExitAsync("1,2345", customer: false);
+        Assert.Equal(1.2345m, place.Screen.Parts<QuantityField>().Single().Quantity);
+
+        await place.GoAsync(place.Screen.Button("Depodan getir").Href!);
+
+        Assert.Equal((1, "https://localhost/stok-cikis"), (place.Asked, place.Address));
+    }
+
+    /// <summary>The address counts in the base unit: three boxes of ten go along as 30.</summary>
+    [Fact]
+    public async Task Stock_exit_takes_boxes_along_without_a_question()
+    {
+        await using var place = new Place();
+        await place.FillExitAsync("3", customer: false);
+        await place.Screen.RunAsync(() => place.Screen.Parts<QuantityField>().Single().UnitIdChanged.InvokeAsync(Box));
+        var address = place.Screen.Button("Depodan getir").Href!;
+        Assert.EndsWith("&miktar=30", address, StringComparison.Ordinal);
+
+        await place.GoAsync(address);
+
+        Assert.Equal((0, "https://localhost" + address), (place.Asked, place.Address));
+    }
+
+    [Fact]
+    public async Task Stock_exit_asks_before_a_typed_price_is_lost()
+    {
+        await using var place = new Place([.. Seller, InventoryPermissions.PriceView]);
+        await place.FillExitAsync("3", customer: true);
+        await place.Screen.TypeAsync("Fiyat (1 Adet)", "12,5");
+        Assert.Equal(12.5m, place.Screen.Parts<LinePriceFields>().Single().Line.UnitPrice);
+
+        await place.GoAsync(place.Screen.Button("Depodan getir").Href!);
+
+        Assert.Equal((1, "https://localhost/stok-cikis"), (place.Asked, place.Address));
+    }
+
     /// <summary>The address takes the row along, but not what became of it: the goods may be sold already.</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Stock_exit_sent_without_an_answer_asks_before_it_goes_there(bool otherRow)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Stock_exit_sent_without_an_answer_asks_before_it_goes_there(bool otherRow, bool changed)
     {
         await using var place = new Place { SaleAnswer = Unanswered };
         await place.FillExitAsync("3", customer: true);
@@ -641,6 +699,11 @@ public sealed class CounterFetchScreenTests
         }
 
         await place.Screen.RunAsync(() => place.Screen.Parts<MudButton>().Single(b => b.Class?.Contains("op-save", StringComparison.Ordinal) == true).OnClick.InvokeAsync(new()));
+        if (changed)
+        {
+            await place.Screen.TypeAsync("Not", "sabah");
+        }
+
         if (otherRow)
         {
             _ = place.Screen.ClickAsync("Depodan getir");

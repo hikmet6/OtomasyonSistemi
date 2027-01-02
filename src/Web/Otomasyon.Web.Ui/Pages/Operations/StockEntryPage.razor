@@ -193,7 +193,7 @@ else
 
     private bool Unsaved => saved is null && (supplier is not null || lines.Any(l => l.Entered) || Unread.Any(null));
 
-    private async Task<bool> MayLeaveAsync() => !Unsaved || await Dialogs.MayLeaveFormAsync(unknown: busy || Held);
+    private async Task<bool> MayLeaveAsync() => !Unsaved || await Dialogs.MayLeaveFormAsync(unknown: busy || keys.Unanswered);
 
     /// <summary>The form as it stands was sent and its answer is not known: only the user changes it now.</summary>
     private bool Held => keys.Holds(Request());

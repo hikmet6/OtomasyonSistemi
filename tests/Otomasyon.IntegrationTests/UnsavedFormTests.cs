@@ -142,6 +142,34 @@ public sealed class UnsavedFormTests
         Assert.Equal("/" + Elsewhere, desk.Address);
     }
 
+    /// <summary>The note makes it another form, but the one that was sent may be written all the same.</summary>
+    [Theory]
+    [MemberData(nameof(Forms))]
+    public async Task A_form_changed_after_a_lost_answer_is_not_called_unsaved(StockForm form)
+    {
+        await using var desk = await Desk.OpenAsync(form);
+        desk.Shop.Silent = true;
+        await desk.Shop.FillAndSaveAsync(desk.Screen);
+        await desk.Screen.TypeAsync(form == StockForm.Entry ? "Fatura" : "Not", "sabah");
+
+        await desk.AskedAsync(() => desk.GoAsync(Elsewhere), StockFormShop.Stay, unknown: true);
+        Assert.Equal(desk.Shop.Address, desk.Address);
+    }
+
+    /// <summary>Another location empties Raf Taşı: there is nothing left to ask about.</summary>
+    [Fact]
+    public async Task An_empty_form_after_a_lost_answer_is_left_without_a_question()
+    {
+        await using var desk = await Desk.OpenAsync(StockForm.Move);
+        desk.Shop.Silent = true;
+        await desk.Shop.FillAndSaveAsync(desk.Screen);
+        await desk.Screen.TypeAsync("Not", "sabah");
+        await desk.Screen.RunAsync(() => desk.Screen.Parts<OperationLocationSelect>().Single().OnChanged.InvokeAsync());
+
+        Assert.Equal((null, null, null), StockFormShop.On(desk.Screen));
+        await desk.LeavesAsync();
+    }
+
     /// <summary>The order came while the question stood there: the page goes to it, and nobody is asked again.</summary>
     [Fact]
     public async Task An_order_saved_under_the_question_opens()
