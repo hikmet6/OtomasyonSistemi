@@ -6,14 +6,20 @@
              xmlns:update="clr-namespace:Otomasyon.Desktop.Update">
 
     <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition />
+        </Grid.ColumnDefinitions>
+
         <!-- Beside the cards, where the status line stands at work: nothing moves under the mouse when a new version comes, and on a small screen the cards need the height. -->
-        <WrapPanel x:Name="Update" Margin="16" MaxWidth="250" HorizontalAlignment="Left" VerticalAlignment="Bottom" Visibility="Collapsed">
+        <WrapPanel x:Name="Update" Grid.ColumnSpan="3" Margin="16" MaxWidth="250" HorizontalAlignment="Left" VerticalAlignment="Bottom" Visibility="Collapsed">
             <TextBlock x:Name="UpdateWords" Margin="0,8,12,0" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
             <Button x:Name="RestartButton" Margin="0,8,0,0" Visibility="Collapsed" Content="{x:Static update:UpdateTexts.Restart}" />
         </WrapPanel>
 
         <!-- On a small screen the card gives way, and what is below it stays. -->
-        <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Grid Grid.Column="1" VerticalAlignment="Center">
             <Grid.RowDefinitions>
                 <RowDefinition />
                 <RowDefinition Height="Auto" />
@@ -25,8 +31,8 @@
             </StackPanel>
         </Grid>
 
-        <!-- Beside the card too, for its height. -->
-        <look:Note x:Name="OtherServer" Margin="16" MaxWidth="220" HorizontalAlignment="Right" VerticalAlignment="Center" />
+        <!-- Beside the card too, as on a small screen it needs the height, and close to it, as on a large one nobody looks at the edge. -->
+        <look:Note x:Name="OtherServer" Grid.Column="2" Margin="16" MaxWidth="220" HorizontalAlignment="Left" VerticalAlignment="Center" />
     </Grid>
 
 </UserControl>
