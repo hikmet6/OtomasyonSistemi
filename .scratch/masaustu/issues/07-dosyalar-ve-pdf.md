@@ -45,3 +45,4 @@ Blocked by: 05
 ## Comments
 
 - 2027-01-02: Yapıldı, incelendi ve onarıldı. Windows'un gerçek "Farklı kaydet" penceresi ("İndir" ölçütü), "Klasörü aç"ın gerçek Dosya Gezgini'yle çalışması ve kâğıda basmak bu onarımın raporunda denenmiş değildir.
+- 2027-01-02 (sonra): Olağan yazdırma penceresinden sanal yazıcıya (dosyaya, kâğıtsız) teslim fişi, raflama listesi, raf etiketleri ve bir teklifin PDF'i basıldı; kâğıtlar doğru göründü, fiş web'dekiyle aynıydı. Gerçek kâğıt ve Epson L3250, Windows'un "Farklı kaydet" penceresi (elle) ve "Klasörü aç" hâlâ denenmedi.

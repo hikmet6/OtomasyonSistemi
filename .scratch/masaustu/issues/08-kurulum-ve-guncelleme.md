@@ -32,3 +32,4 @@ Blocked by: 05
 ## Comments
 
 - 2027-01-02: Kod yapıldı, incelendi ve onarıldı. Gerçek kurulum denemesi (kurulum dosyası, `Update.exe`, kaldırma; bitmiş programın paketiyle) sahibin izniyle yapılacak ve henüz yapılmadı. Bu yüzden yukarıdaki kutular işaretli değildir.
+- 2027-01-02 (sonra): Yapıldı ve bu Windows 11 bilgisayarda bitmiş programın paketiyle denendi (uydurma veri, `OtomasyonDeneme` kimliği; neyin görüldüğü ADR 0035'te). Kalan: sahibin ilk gerçek kurulumu. Denenmeyenler: kurulum dosyasına çift tıklayıp pencereleriyle kurmak; masaüstü ve Başlat menüsü simgeleri (deneme paketi simgesiz hazırlandı); SmartScreen ve Akıllı Uygulama Denetimi; Windows 10; yönetici olmayan bir hesap; gerçek sunucu ve `https`; uykudan uyanma. Yukarıdaki kutular tek tek işaretlenmedi.
