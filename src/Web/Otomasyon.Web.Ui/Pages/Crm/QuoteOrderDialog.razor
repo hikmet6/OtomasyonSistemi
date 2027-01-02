@@ -21,7 +21,7 @@
         }
         <MudGrid Spacing="2" Class="mb-2">
             <MudItem xs="12" sm="6">
-                <OperationLocationSelect Session="session" OnChosen="BranchChanged" OnChanged="StateHasChanged" OnReadAgain="BranchChanged" Disabled="busy" />
+                <OperationLocationSelect Session="session" OnChosen="BranchChanged" OnChanged="StateHasChanged" OnReadAgain="StateHasChanged" Disabled="busy" />
                 @if (ErrorOf(BranchBox) is { } wrongBranch)
                 {
                     <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block">@wrongBranch</MudText>

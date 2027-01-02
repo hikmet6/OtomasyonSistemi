@@ -83,15 +83,21 @@ public sealed class QuoteOrderScreenTests
         Assert.Equal(shop, Assert.Single(desk.Sent).BranchId);
     }
 
-    /// <summary>Refused for the location just chosen: the message at its box stays when the shelves, which the window does not need, come after it.</summary>
-    [Fact]
-    public async Task A_refused_location_stays_said_when_its_shelves_come()
+    /// <summary>Refused for the location just chosen, the first one or another: the message at its box stays when the shelves, which the window does not need, come after it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_refused_location_stays_said_when_its_shelves_come(bool first)
     {
         var (shop, shelves) = (Guid.NewGuid(), new TaskCompletionSource());
         await using var desk = new Desk(Rights) { Second = shop };
-        desk.Store.Kept.Add(Branch.ToString());
+        if (!first)
+        {
+            desk.Store.Kept.Add(Branch.ToString());
+        }
+
         desk.Answers.Enqueue(() => desk.Refuse("branchId", "Bu lokasyonda sipariş açamazsınız."));
-        await desk.OpenAsync();
+        await desk.OpenAsync(located: !first);
         desk.Shelves = shelves.Task;
         var choosing = desk.Screen.RunAsync(() => desk.Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Lokasyon").ValueChanged.InvokeAsync(shop));
         await desk.Screen.ClickAsync(Send);
@@ -1122,16 +1128,17 @@ public sealed class QuoteOrderScreenTests
         }
 
         /// <summary>Opens the window and waits until it can be sent.</summary>
-        public async Task OpenAsync()
+        /// <param name="located">Without a location to start at the window waits for one.</param>
+        public async Task OpenAsync(bool located = true)
         {
             await ShowAsync();
-            await ReopenAsync();
+            await ReopenAsync(located);
         }
 
-        public async Task ReopenAsync()
+        public async Task ReopenAsync(bool located = true)
         {
             _ = Screen.RunAsync(() => Screen.Button(Open).OnClick.InvokeAsync(new()));
-            await UntilAsync(() => Task.FromResult(Screen.Buttons(Send) is [{ Disabled: false }]));
+            await UntilAsync(async () => Screen.Buttons(Send) is [{ } send] && (located ? !send.Disabled : (await WindowAsync()).Contains("İşlem yapılacak lokasyonu seçin", StringComparison.Ordinal)));
         }
 
         /// <summary>"Vazgeç", and the page has read what it could.</summary>

@@ -705,6 +705,99 @@ public sealed class LateAnswerTests
         Assert.DoesNotContain("okunamadı", html, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Hızlı İşlem without a location: a label is still looked up when the first one is chosen in the box. The choice stands; a shelf of that location
+    /// is opened, one of another is refused in words.
+    /// </summary>
+    [Theory]
+    [InlineData("B:DEPO:AA01", false)]
+    [InlineData("B:DEPO:AA01", true)]
+    [InlineData("B:MGZ:AA01", false)]
+    [InlineData("B:MGZ:AA01", true)]
+    public async Task The_first_location_chosen_stands_against_a_shelf_still_looked_up(string label, bool shelvesFirst)
+    {
+        await using var desk = new Desk { DeviceIsAt = null };
+        await desk.OpenAsync(typeof(QuickOperationPage));
+        var (lookup, shelves) = (new TaskCompletionSource(), new TaskCompletionSource());
+        (desk.Lookup, desk.Shelves) = (lookup.Task, shelves.Task);
+        var scan = ScanAsync(desk, label);
+        var choosing = desk.ChooseLocationAsync(Shop);
+        foreach (var comes in shelvesFirst ? new[] { shelves, lookup } : [lookup, shelves])
+        {
+            comes.SetResult();
+        }
+
+        await Task.WhenAll(scan, choosing);
+        await ScannedForTheShopAsync(desk, label);
+    }
+
+    /// <summary>The same for a scan that still waits for the locations: the box can be used before the device's own location is known.</summary>
+    [Theory]
+    [InlineData("B:DEPO:AA01")]
+    [InlineData("B:MGZ:AA01")]
+    [InlineData("AA01")]
+    public async Task The_first_location_chosen_stands_against_a_scan_that_waits_for_the_locations(string scanned)
+    {
+        await using var desk = new Desk();
+        var device = new TaskCompletionSource();
+        desk.Device = device.Task;
+        var root = await desk.BeginAsync<QuickOperationPage>();
+        var scan = ScanAsync(desk, scanned);
+        var choosing = desk.ChooseLocationAsync(Shop);
+        device.SetResult();
+        await Task.WhenAll(scan, choosing);
+        await root.QuiescenceTask;
+        await ScannedForTheShopAsync(desk, scanned);
+    }
+
+    /// <summary>What was refused for want of a location is read again for the first one chosen, at once; a label of another location does not move the form.</summary>
+    [Theory]
+    [InlineData("AA01")]
+    [InlineData("B:DEPO:YOK")]
+    public async Task A_shelf_refused_without_a_location_is_read_for_the_first_one_chosen(string scanned)
+    {
+        await using var desk = new Desk { DeviceIsAt = null };
+        await desk.OpenAsync(typeof(QuickOperationPage));
+        await ScanAsync(desk, scanned);
+        Assert.NotNull(desk.ScanError);
+        var shelves = new TaskCompletionSource();
+        desk.Shelves = shelves.Task;
+        var choosing = desk.ChooseLocationAsync(Shop);
+        await ScannedForTheShopAsync(desk, scanned);
+
+        // What is said and typed from then on stays when the shelves come, and when they are read again.
+        await ScanAsync(desk, "ZZ99");
+        await desk.Screen.TypeAsync(ShelfBox, "AA0");
+        (desk.Lookup, desk.ShelvesFail) = (new TaskCompletionSource().Task, true);
+        shelves.SetResult();
+        await choosing.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Equal((Shop, "AA0", "Raf bulunamadı."), (desk.Location, desk.Scanned, desk.ScanError));
+    }
+
+    /// <summary>A label refused because another location had been chosen does not take the form there either when the shelves are read once more.</summary>
+    [Fact]
+    public async Task A_label_refused_for_the_location_chosen_does_not_move_the_form_later()
+    {
+        await using var desk = new Desk { DeviceIsAt = null, ShelvesFail = true };
+        await desk.OpenAsync(typeof(QuickOperationPage));
+        var lookup = new TaskCompletionSource();
+        desk.Lookup = lookup.Task;
+        var scan = ScanAsync(desk, "B:DEPO:AA01");
+        await desk.ChooseLocationAsync(Shop);
+        lookup.SetResult();
+        await scan;
+        desk.ShelvesFail = false;
+        await desk.Screen.ClickAsync(Again);
+        await ScannedForTheShopAsync(desk, "B:DEPO:AA01");
+    }
+
+    private static async Task ScannedForTheShopAsync(Desk desk, string scanned)
+    {
+        var depots = scanned.StartsWith("B:DEPO", StringComparison.Ordinal);
+        Assert.Equal((Shop, depots ? scanned : "AA01", depots ? BinInput.OtherLocation : null), (desk.Location, desk.Scanned, desk.ScanError));
+        Assert.Equal((!depots, false), ((await desk.HtmlAsync()).Contains("MGZ · AA01", StringComparison.Ordinal), desk.Screen.Parts<MudProgressLinear>().Any()));
+    }
+
     /// <summary>Whether the user may work at the location of a shelf is not known before the locations came: the shelf waits for them.</summary>
     [Theory]
     [InlineData("B:MGZ:AA01", false)]

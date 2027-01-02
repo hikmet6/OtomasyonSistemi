@@ -229,12 +229,15 @@ public sealed class CounterFetchScreenTests
 
     /// <summary>
     /// The location chosen is no sender any more at once, before its shelves are there: a request sent just then names nobody rather than the
-    /// location itself, and why it was refused stays on the screen, whether the shelves or the refusal comes first.
+    /// location itself, and why it was refused stays on the screen, whether the shelves or the refusal comes first. The first location chosen is no
+    /// exception.
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task The_location_just_chosen_is_not_asked_for_its_own_goods(bool shelvesFirst)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task The_location_just_chosen_is_not_asked_for_its_own_goods(bool shelvesFirst, bool first)
     {
         var (shelves, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
         await using var place = new Place
@@ -244,8 +247,12 @@ public sealed class CounterFetchScreenTests
         };
         place.Free[(Shop, Bearing)] = 0;
         await place.ShowAsync<CounterFetchPage>(Filled);
-        await place.Screen.RunAsync(() => place.Location.ValueChanged.InvokeAsync(Shop));
-        Assert.Equal(Depot, place.Sender.GetState(p => p.Value));
+        if (!first)
+        {
+            await place.Screen.RunAsync(() => place.Location.ValueChanged.InvokeAsync(Shop));
+        }
+
+        Assert.Equal((first ? null : Shop, Depot), (place.Location.GetState(p => p.Value), place.Sender.GetState(p => p.Value)!.Value));
 
         (place.Shelves, place.SendGate) = (shelves.Task, answer.Task);
         var choosing = place.Screen.RunAsync(() => place.Location.ValueChanged.InvokeAsync(Depot));

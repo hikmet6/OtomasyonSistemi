@@ -18,7 +18,7 @@ else
 {
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4">
-            <OperationLocationSelect Session="session" OnChosen="LocationChosenAsync" OnChanged="LoadAreaAsync" OnReadAgain="LocationFoundAsync" Disabled="busy" />
+            <OperationLocationSelect Session="session" OnLeft="LocationLeftAsync" OnChanged="LocationFoundAsync" OnReadAgain="LocationFoundAsync" Disabled="busy" />
         </MudItem>
     </MudGrid>
 
@@ -258,7 +258,7 @@ else
     private bool IsHeld(RowAction action) => action.Keys.Holds(RowRequest(action));
 
     /// <summary>The mark and the rows are of the location before: a button under a row would write its goods. What is marked from now on is for the new one.</summary>
-    private Task LocationChosenAsync()
+    private Task LocationLeftAsync()
     {
         NewMark();
         return LoadAreaAsync();

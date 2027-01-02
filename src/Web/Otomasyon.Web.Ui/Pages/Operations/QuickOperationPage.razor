@@ -24,7 +24,7 @@
 else
 {
     <MudStack Spacing="2" Class="op-quick">
-        <OperationLocationSelect Session="session" OnChosen="LocationChosen" OnChanged="StateHasChanged" OnReadAgain="LocationFoundAsync" Disabled="busy" />
+        <OperationLocationSelect Session="session" OnLeft="LocationLeft" OnChosen="LocationChosenAsync" OnChanged="StateHasChanged" OnReadAgain="LocationFoundAsync" Disabled="busy" />
         <ListNotRead Error="@session.ConditionsNotRead" />
 
         <MudText Typo="Typo.h6">1) Raf</MudText>
@@ -296,7 +296,10 @@ else
     /// moves the form there. Another shelf starts the form over, and so does one that is not read: a line never leaves with
     /// the batch chosen on the shelf before (T2-04, P-3). The same shelf read again leaves the line as it is.
     /// </summary>
-    private async Task LoadBinAsync()
+    private Task LoadBinAsync() => ReadShelfAsync(mayMove: true);
+
+    /// <param name="mayMove">A shelf of another location takes the form there; else it is refused.</param>
+    private async Task ReadShelfAsync(bool mayMove)
     {
         if (busy)
         {
@@ -317,7 +320,7 @@ else
         }
 
         var (label, error) = BinInput.Read(text, session.Branch?.Code);
-        if (error == BinInput.OtherLocation && BinLabel.TryParse(text, out var branchCode, out _)
+        if (mayMove && error == BinInput.OtherLocation && BinLabel.TryParse(text, out var branchCode, out _)
             && session.Branches.FirstOrDefault(b => b.Code == branchCode) is { } other)
         {
             await MoveToAsync(other.BranchId);
@@ -355,11 +358,13 @@ else
 
         if (session.Branch?.BranchId != found.Value!.BranchId)
         {
-            if (session.Branches.FirstOrDefault(b => b.BranchId == found.Value.BranchId) is null)
+            // Without the locations nobody knows yet where the user may work.
+            var refused = session.Branches.All(b => b.BranchId != found.Value.BranchId) ? session.LocationsNotRead ?? "Bu lokasyonda işlem yetkiniz yok."
+                : mayMove ? null : BinInput.OtherLocation;
+            if (refused is not null)
             {
                 loadingBin = false;
-                // Without the locations nobody knows it yet.
-                binError = session.LocationsNotRead ?? "Bu lokasyonda işlem yetkiniz yok.";
+                binError = refused;
                 ResetBin();
                 return;
             }
@@ -455,7 +460,7 @@ else
     /// shelves, or it could be saved at the location before until they are there. What is done from now on is for the new location, so nothing
     /// is left to clear when they come.
     /// </summary>
-    private void LocationChosen()
+    private void LocationLeft()
     {
         binRead.Start();
         loadingBin = false;
@@ -463,8 +468,14 @@ else
         ResetBin();
     }
 
-    /// <summary>A shelf that was refused for want of the locations is looked up now.</summary>
-    private Task LocationFoundAsync() => bin is null && binError is not null ? LoadBinAsync() : Task.CompletedTask;
+    /// <summary>
+    /// The first location was chosen in the box: a shelf refused without one, still looked up or waiting for the locations is read for it, and does
+    /// not take the form elsewhere. In the place of another location there is none left: <see cref="LocationLeft"/> came first.
+    /// </summary>
+    private Task LocationChosenAsync() => bin is null && (loadingBin || binError is not null) ? ReadShelfAsync(mayMove: false) : Task.CompletedTask;
+
+    /// <summary>A shelf that was refused for want of the locations is looked up now; one refused because it is elsewhere stays refused.</summary>
+    private Task LocationFoundAsync() => bin is null && binError is not null and not BinInput.OtherLocation ? LoadBinAsync() : Task.CompletedTask;
 
     private void ResetBin()
     {

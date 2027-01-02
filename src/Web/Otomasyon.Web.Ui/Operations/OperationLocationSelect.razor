@@ -31,20 +31,30 @@ else
     public OperationSession Session { get; set; } = null!;
 
     /// <summary>
-    /// Raised as soon as another location is chosen in the place of one, before its bins are read: for a page that must let go at once of what belongs
-    /// to the location before. Not raised for the first location, which leaves the form as it is.
+    /// Raised as soon as another location takes the place of one, before its bins are read: the page lets go of what belongs to the location
+    /// before. The first location takes the place of none and leaves the form as it is.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnLeft { get; set; }
+
+    /// <summary>
+    /// Raised as soon as a location is chosen, the first one too, before its bins are read and after <see cref="OnLeft"/>: for what follows from the
+    /// new location itself.
     /// </summary>
     [Parameter]
     public EventCallback OnChosen { get; set; }
 
-    /// <summary>Raised after the location changed from one to another and its bins were read, for the latest choice only. Required: the choice is written into <see cref="Session"/>, which draws nothing.</summary>
+    /// <summary>
+    /// Raised once the bins of a chosen location were read, for the latest choice only. What was entered or refused since the choice stays; only a
+    /// shelf of another location goes (<see cref="OperationSession.Here"/>). Required: the choice is written into <see cref="Session"/>, which draws nothing.
+    /// </summary>
     [Parameter, EditorRequired]
     public EventCallback OnChanged { get; set; }
 
     /// <summary>
-    /// Raised after the locations or shelves were read again, and after the first location was chosen where there was none: the form keeps
-    /// what it has, except a shelf of another location (<see cref="OperationSession.Here"/>), and the page draws, or reads, what was missing.
-    /// A read again never moves a form from one location to another; what does meanwhile, a scanned shelf, sees to the form itself.
+    /// Raised after the locations or shelves were read again: the form keeps what it has, except a shelf of another location, and the page draws,
+    /// or reads, what was missing. A read again never moves a form from one location to another; what does meanwhile, a scanned shelf, sees to the
+    /// form itself.
     /// </summary>
     [Parameter, EditorRequired]
     public EventCallback OnReadAgain { get; set; }
@@ -72,16 +82,16 @@ else
     {
         var first = Session.Branch is null;
         var bins = Session.ChooseAsync(branchId);
-        if (!first)
-        {
-            await OnChosen.InvokeAsync();
-        }
-
+        // What the page still reads for these two does not hold up the bins, nor what waits for them.
+        var left = first ? Task.CompletedTask : OnLeft.InvokeAsync();
+        var chosen = OnChosen.InvokeAsync();
         await bins;
         if (Session.Branch?.BranchId == branchId)
         {
             // Otherwise another location was chosen while the bins of this one were read: that choice raises it.
-            await (first ? OnReadAgain : OnChanged).InvokeAsync();
+            await OnChanged.InvokeAsync();
         }
+
+        await Task.WhenAll(left, chosen);
     }
 }

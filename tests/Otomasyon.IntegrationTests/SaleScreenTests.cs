@@ -180,7 +180,7 @@ public sealed class SaleScreenTests
         await desk.Screen.ClickAsync("Sat · kaydet");
         await desk.ChooseAsync(Second);
 
-        await desk.Screen.RunAsync(() => desk.Screen.Parts<OperationLocationSelect>().Single().OnChosen.InvokeAsync());
+        await desk.Screen.RunAsync(() => desk.Screen.Parts<OperationLocationSelect>().Single().OnLeft.InvokeAsync());
 
         Assert.Empty(desk.Screen.Parts<QuantityField>());
         var html = await desk.HtmlAsync();
