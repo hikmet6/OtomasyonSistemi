@@ -141,6 +141,36 @@ public sealed class SignInLimitTests(SignInLimitTests.Factory factory) : IClassF
         Assert.DoesNotContain(factory.Lines, l => l.Contains(Wrong, StringComparison.Ordinal) || l.Contains("Dogru-sifre-1", StringComparison.Ordinal));
     }
 
+    /// <summary>The key of a device can be copied, and then the log is where the administrator sees which one to revoke.</summary>
+    [Fact]
+    public async Task On_an_approved_device_of_the_user_the_line_names_the_device_and_otherwise_it_stays_as_it_was()
+    {
+        const string address = "198.51.100.75";
+        var admin = await factory.AdministratorAsync();
+        var user = await UserAsync("cihazi.gunlukte");
+        var other = await UserAsync("cihazi.baskasinin");
+        using var shop = Browser(address);
+        await TryAsync(shop, user.UserName, TestUsers.Password, 1); // nobody has approved it yet
+        var device = (await admin.GetFromJsonAsync<List<RegisteredDeviceSummary>>("/api/devices")).Single(d => d.RequestedBy?.Id == user.Id);
+        using (var approve = await admin.PostAsJsonAsync(
+            $"/api/devices/{device.Id}/approve", new ApproveDeviceRequest("Depo\r\nbilgisayarı", Channels.Computer, null, AllowAllUsers: false, [user.Id])))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, approve.StatusCode);
+        }
+
+        await TryAsync(shop, user.UserName, Wrong, 5);
+        await TryAsync(shop, other.UserName, Wrong, 1);
+
+        Assert.Equal(
+            [
+                $"Başarısız giriş (şifre doğru, cihaz onaysız): kullanıcı {user.UserName}, adres {address}",
+                .. Enumerable.Repeat($"Başarısız giriş (kullanıcı adı veya şifre hatalı): kullanıcı {user.UserName}, adres {address}, cihaz Depo??bilgisayarı", 4),
+                $"Başarısız giriş (çok deneme, bir süre kapalı): kullanıcı {user.UserName}, adres {address}, cihaz Depo??bilgisayarı",
+                $"Başarısız giriş (kullanıcı adı veya şifre hatalı): kullanıcı {other.UserName}, adres {address}",
+            ],
+            factory.Lines.Where(l => l.Contains(address, StringComparison.Ordinal)));
+    }
+
     [Fact]
     public async Task What_no_sign_in_page_sends_is_refused_without_an_error()
     {

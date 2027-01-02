@@ -359,6 +359,39 @@ public sealed class DesktopSignInTests(DesktopApiFactory factory) : IClassFixtur
         Assert.DoesNotContain(lines, l => l.Contains("Otomasyon.DesktopSession", StringComparison.Ordinal));
     }
 
+    /// <summary>Also when the password was right, but came from outside the work network.</summary>
+    [Fact]
+    public async Task On_an_approved_app_the_line_names_the_device()
+    {
+        const string outside = "85.99.1.3";
+        var admin = await factory.AdministratorAsync();
+        using (var branch = await admin.PostAsJsonAsync("/api/branches", new CreateBranchRequest("AGUYG2", "Ağ Uygulama 2", BranchType.Store, ["192.168.62.0/24"])))
+        {
+            Assert.Equal(HttpStatusCode.Created, branch.StatusCode);
+        }
+
+        var user = await TestUsers.CreateAsync(admin.Http, "uygulama.cihazli", [], workNetworkOnly: true);
+        using var app = new DesktopClient(factory) { RemoteIp = "192.168.62.7" };
+        using (var waiting = await app.LoginAsync(user.UserName, TestUsers.Password))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, waiting.StatusCode);
+        }
+
+        await LiveDevices.ApproveAsync(admin, (await DesktopDevices.OfAsync(admin, user.UserName)).Id, Channels.DesktopApp);
+        var device = (await DesktopDevices.OfAsync(admin, user.UserName)).Name;
+        app.RemoteIp = outside;
+
+        Assert.Equal([401], await TryAsync(app, user.UserName, Wrong, 1));
+        Assert.Equal([403], await TryAsync(app, user.UserName, TestUsers.Password, 1));
+
+        Assert.Equal(
+            [
+                $"Başarısız giriş (kullanıcı adı veya şifre hatalı): kullanıcı {user.UserName}, adres {outside}, cihaz {device}",
+                $"Başarısız giriş (şifre doğru, işyeri ağı dışından): kullanıcı {user.UserName}, adres {outside}, cihaz {device}",
+            ],
+            factory.Lines.Where(l => l.Contains(outside, StringComparison.Ordinal)));
+    }
+
     private sealed class Limited : DeviceFlowApiFactory
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)

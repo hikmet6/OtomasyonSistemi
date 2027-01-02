@@ -58,12 +58,14 @@ internal sealed partial class SignInFlow(
 
         // Wrong passwords lock the account only when they come from an approved device of the user; from anywhere else they are
         // counted apart (StrangerAttempts), so nobody outside can lock the user out of those devices.
-        var result = user is not null && await channel.ForUserAsync(user.Id, cancellationToken) != Channels.None
-            ? await signIn.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true)
+        var approved = user is not null && await channel.ForUserAsync(user.Id, cancellationToken) != Channels.None;
+        var deviceId = approved ? requestDevice.Id : null;
+        var result = approved
+            ? await signIn.CheckPasswordSignInAsync(user!, password, lockoutOnFailure: true)
             : await CheckStrangerAsync(user, userName, password, ClientNetwork.Of(address));
         if (result.IsLockedOut)
         {
-            SignInRefused(log, "çok deneme, bir süre kapalı", Plain(userName), address);
+            await LogRefusedAsync("çok deneme, bir süre kapalı");
             return Results.Problem(
                 statusCode: StatusCodes.Status423Locked,
                 title: "Çok fazla hatalı deneme yapıldı. Bir süre sonra tekrar deneyin ya da yöneticinize başvurun.");
@@ -71,7 +73,7 @@ internal sealed partial class SignInFlow(
 
         if (!result.Succeeded || user is null)
         {
-            SignInRefused(log, "kullanıcı adı veya şifre hatalı", Plain(userName), address);
+            await LogRefusedAsync("kullanıcı adı veya şifre hatalı");
             return InvalidCredentials();
         }
 
@@ -82,7 +84,7 @@ internal sealed partial class SignInFlow(
         if (user.WorkNetworkOnly
             && !await branches.IsInAnyAllowedNetworkAsync(http.Connection.RemoteIpAddress, cancellationToken))
         {
-            SignInRefused(log, "şifre doğru, işyeri ağı dışından", Plain(userName), address);
+            await LogRefusedAsync("şifre doğru, işyeri ağı dışından");
             return Results.Problem(
                 statusCode: StatusCodes.Status403Forbidden,
                 title: "Bu kullanıcı yalnızca işyeri ağından giriş yapabilir.");
@@ -93,7 +95,7 @@ internal sealed partial class SignInFlow(
         var current = await channel.ForUserAsync(user.Id, cancellationToken);
         if (current == Channels.None && device.Status != DeviceStatus.Approved)
         {
-            return NotApproved(device.Id, device.Status);
+            return await NotApprovedAsync(device.Id, device.Status);
         }
 
         // The login permission decides whether this channel may open a session.
@@ -104,16 +106,16 @@ internal sealed partial class SignInFlow(
                 title: "Bu cihazdan giriş yetkiniz yok. Yöneticinize başvurun.");
         }
 
-        return await open(user, device.Id) ?? NotApproved(device.Id, DeviceStatus.Revoked);
+        return await open(user, device.Id) ?? await NotApprovedAsync(device.Id, DeviceStatus.Revoked);
 
-        IResult NotApproved(Guid deviceId, DeviceStatus status)
+        async Task<IResult> NotApprovedAsync(Guid registered, DeviceStatus status)
         {
-            SignInRefused(log, "şifre doğru, cihaz onaysız", Plain(userName), address);
+            await LogRefusedAsync("şifre doğru, cihaz onaysız");
             var extensions = new Dictionary<string, object?> { [LoginProblem.DeviceStatus] = status.ToString() };
             if (requestDevice.IsDesktopApp)
             {
                 // A browser has its cookie by now; the app is known again only by what stands in the answer.
-                extensions[LoginProblem.DeviceToken] = deviceTokens.For(deviceId);
+                extensions[LoginProblem.DeviceToken] = deviceTokens.For(registered);
             }
 
             return Results.Problem(
@@ -122,6 +124,19 @@ internal sealed partial class SignInFlow(
                     ? "Bu cihazın kaydı iptal edildi. Yöneticinize başvurun."
                     : "Bu cihaz yönetici onayı bekliyor. Onaylandıktan sonra tekrar giriş yapın.",
                 extensions: extensions);
+        }
+
+        // The key of an approved device can be copied, so the line says which device the administrator has to revoke.
+        async Task LogRefusedAsync(string reason)
+        {
+            if (deviceId is { } id && await devices.NameOfAsync(id) is { } device)
+            {
+                SignInRefusedOnDevice(log, reason, Plain(userName), address, Plain(device));
+            }
+            else
+            {
+                SignInRefused(log, reason, Plain(userName), address);
+            }
         }
     }
 
@@ -150,7 +165,7 @@ internal sealed partial class SignInFlow(
         return left == 0 ? SignInResult.LockedOut : SignInResult.Failed;
     }
 
-    /// <summary>A name as somebody typed it, for one line of the log: without what would start another line or hide a part of this one.</summary>
+    /// <summary>A user's or a device's name as somebody typed it, for one line of the log: without what would start another line or hide a part of this one.</summary>
     private static string Plain(string text)
     {
         const int length = 64;
@@ -162,6 +177,9 @@ internal sealed partial class SignInFlow(
     // Turkish, as the owner looks for it in the service's log.
     [LoggerMessage(Level = LogLevel.Warning, Message = "Başarısız giriş ({Reason}): kullanıcı {UserName}, adres {Address}")]
     private static partial void SignInRefused(ILogger logger, string reason, string userName, IPAddress? address);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Başarısız giriş ({Reason}): kullanıcı {UserName}, adres {Address}, cihaz {Device}")]
+    private static partial void SignInRefusedOnDevice(ILogger logger, string reason, string userName, IPAddress? address, string device);
 
     private static IResult InvalidCredentials() =>
         Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Kullanıcı adı veya şifre hatalı.");

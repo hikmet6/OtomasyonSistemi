@@ -73,4 +73,8 @@ internal sealed class DeviceRegistry(
         }
         return device;
     }
+
+    /// <summary>What the administrator called the device, for the log: read also when the caller has hung up, or nobody would see what they did.</summary>
+    public Task<string?> NameOfAsync(Guid deviceId) =>
+        db.RegisteredDevices.Where(d => d.Id == deviceId).Select(d => d.Name).SingleOrDefaultAsync(CancellationToken.None);
 }
