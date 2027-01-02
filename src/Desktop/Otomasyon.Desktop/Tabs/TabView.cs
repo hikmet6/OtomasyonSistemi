@@ -37,7 +37,7 @@ public sealed class TabView : Decorator, ITabView, IPageOwner
         IsVisibleChanged += (_, _) =>
         {
             ShowPage();
-            UIElementAutomationPeer.FromElement(this)?.ResetChildrenCache();
+            PagePeer.Follow(this);
         };
         _ = StartAsync();
     }
@@ -87,7 +87,7 @@ public sealed class TabView : Decorator, ITabView, IPageOwner
         return EndPageAsync();
     }
 
-    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+    protected override AutomationPeer OnCreateAutomationPeer() => new PagePeer(this);
 
     private Task StartAsync()
     {
@@ -97,8 +97,7 @@ public sealed class TabView : Decorator, ITabView, IPageOwner
         return page.StartAsync();
     }
 
-    /// <summary>While it starts, the control looks at its own visibility and at nobody's above it: the page of a hidden tab would believe that it is seen.</summary>
-    private void ShowPage() => page?.Show(IsVisible);
+    private void ShowPage() => page?.View.Show(IsVisible);
 
     private async Task StartAnewAsync()
     {
@@ -164,18 +163,5 @@ public sealed class TabView : Decorator, ITabView, IPageOwner
             IsStarting = starting;
             StartingChanged?.Invoke();
         }
-    }
-
-    /// <summary>
-    /// Nothing by itself: a screen reader comes to what is in it. Hidden it has nothing in it, or the window of the page, which is there all the time, would be
-    /// an empty text without a name for each tab.
-    /// </summary>
-    private sealed class Peer(TabView view) : FrameworkElementAutomationPeer(view)
-    {
-        protected override List<AutomationPeer>? GetChildrenCore() => view.IsVisible ? base.GetChildrenCore() : null;
-
-        protected override bool IsControlElementCore() => false;
-
-        protected override bool IsContentElementCore() => false;
     }
 }

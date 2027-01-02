@@ -40,6 +40,9 @@ internal sealed class TabStage
     private readonly Window window;
     private readonly HashSet<int> browsers = [];
 
+    /// <summary>Answers that never come: let go, they would.</summary>
+    private readonly List<CoreWebView2Deferral> held = [];
+
     private TabStage()
     {
         window = new Window
@@ -156,12 +159,27 @@ internal sealed class TabStage
         var view = new DocumentView(Browser, Services, tab) { Visibility = visibility };
         view.StartingChanged += () =>
         {
-            if (view.Page.Child is WebView2 { CoreWebView2: { } web })
+            // Given up, it has none any more that could be asked.
+            if (view is { IsStarting: false, Problem: null, Page.Child: WebView2 { CoreWebView2: { } web } })
             {
                 browsers.Add((int)web.BrowserProcessId);
             }
         };
         room.Children.Add(view);
+        return view;
+    }
+
+    /// <summary>Opens a tab with a file that the browser asks for and never gets.</summary>
+    /// <param name="limit">So long the tab waits for it.</param>
+    public async Task<DocumentView> OpenLostAsync(WorkspaceTab tab, TimeSpan limit)
+    {
+        Browser = new WebEnvironment(Folder, Services.GetRequiredService<ILogger<WebEnvironment>>()) { PageLimit = limit };
+        var view = Open(tab);
+        var lost = new TaskCompletionSource<CoreWebView2Deferral>();
+        var control = (WebView2)view.Page.Child;
+        control.CoreWebView2InitializationCompleted += (_, _) => control.CoreWebView2.WebResourceRequested += (_, request) => lost.TrySetResult(request.GetDeferral());
+        held.Add(await lost.Task.WaitAsync(Patience));
+        browsers.Add((int)control.CoreWebView2.BrowserProcessId);
         return view;
     }
 

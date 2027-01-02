@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -9,7 +10,7 @@ using Otomasyon.Web.Ui.Excel;
 namespace Otomasyon.Desktop.Tabs;
 
 /// <summary>The inside of a tab that shows a file: a thin bar of ours, and below it the browser's own viewer.</summary>
-internal sealed partial class DocumentView : UserControl, ITabView
+internal sealed partial class DocumentView : Decorator, ITabView
 {
     private readonly WebEnvironment environment;
     private readonly WorkspaceTab tab;
@@ -17,6 +18,7 @@ internal sealed partial class DocumentView : UserControl, ITabView
     private readonly IOutsidePrograms outside;
     private readonly ILogger log;
     private DocumentHost? host;
+    private bool begun;
     private bool saving;
     private bool closed;
 
@@ -29,8 +31,7 @@ internal sealed partial class DocumentView : UserControl, ITabView
         outside = services.GetRequiredService<IOutsidePrograms>();
         log = services.GetRequiredService<ILogger<DocumentView>>();
         InitializeComponent();
-        IsVisibleChanged += (_, _) => ShowPage();
-        _ = StartAsync();
+        IsVisibleChanged += (_, _) => Follow();
     }
 
     public event Action? ProblemChanged;
@@ -55,7 +56,8 @@ internal sealed partial class DocumentView : UserControl, ITabView
 
     public TabProblem? Problem { get; private set; }
 
-    public bool IsStarting { get; private set; } = true;
+    /// <summary>Not before it is seen for the first time.</summary>
+    public bool IsStarting { get; private set; }
 
     public void TakeFocus() => host?.View.Focus();
 
@@ -63,9 +65,12 @@ internal sealed partial class DocumentView : UserControl, ITabView
 
     public Task SeenAsync() => host?.View.SeenAsync() ?? Task.CompletedTask;
 
+    protected override AutomationPeer OnCreateAutomationPeer() => new PagePeer(this);
+
     public async Task ReloadAsync()
     {
-        if (closed)
+        // Never seen yet, it is loaded when it is.
+        if (closed || !begun)
         {
             return;
         }
@@ -88,8 +93,8 @@ internal sealed partial class DocumentView : UserControl, ITabView
 
     private Task StartAsync()
     {
-        host = new DocumentHost(environment, tab.Document!, outside, Stand, log);
-        ShowPage();
+        host = new DocumentHost(environment, tab.Document!, outside, Stand, () => _ = ReloadAsync(), log);
+        host.View.Show(IsVisible);
         Page.Child = host.View;
         return host.StartAsync();
     }
@@ -102,13 +107,18 @@ internal sealed partial class DocumentView : UserControl, ITabView
         host = null;
     }
 
-    /// <summary>See <see cref="TabView"/>: while it starts, the control looks at its own visibility alone.</summary>
-    private void ShowPage()
+    /// <summary>What was opened behind is loaded when it is seen: nobody may ever look at it.</summary>
+    private void Follow()
     {
-        if (host is not null)
+        if (IsVisible && !begun && !closed)
         {
-            host.View.Visibility = IsVisible ? Visibility.Visible : Visibility.Collapsed;
+            begun = true;
+            Starts(true);
+            _ = StartAsync();
         }
+
+        host?.View.Show(IsVisible);
+        PagePeer.Follow(this);
     }
 
     private void Stand(TabProblem? problem)

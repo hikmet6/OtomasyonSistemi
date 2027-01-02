@@ -1,12 +1,15 @@
+using System.Diagnostics;
 using System.Text;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using Otomasyon.Desktop.Core;
 using Otomasyon.Desktop.Core.Tabs;
+using Otomasyon.Desktop.Shell;
 using Otomasyon.Desktop.Tabs;
 using Otomasyon.Web.Ui.Excel;
 
@@ -117,6 +120,103 @@ public sealed class DocumentViewTests
 
         await ShownAsync(stage.Open(tab));
         Assert.Empty(stage.Log);
+    });
+
+    [Fact(Explicit = true)]
+    public Task A_file_that_never_comes_is_given_up_and_can_be_opened_anew() => TabStage.RunAsync(async stage =>
+    {
+        var view = await stage.OpenLostAsync(Tab(SamplePdf.Make()), TimeSpan.FromSeconds(3));
+        Assert.True(view.IsStarting);
+        await TabStage.UntilAsync(() => !view.IsStarting, "the end of the wait");
+
+        Assert.Equal((TabProblem.NotStartedInTime, false), (view.Problem, view.Print.IsEnabled));
+        await view.ReloadAsync();
+        await ShownAsync(view);
+        // Not given up a second time.
+        await Task.Delay(3500);
+        Assert.Null(view.Problem);
+    });
+
+    /// <summary>See <see cref="TabViewTests.A_page_lost_with_the_process_that_fetches_it_is_asked_for_again"/>.</summary>
+    [Fact(Explicit = true)]
+    public Task A_file_lost_with_the_process_that_fetches_it_is_asked_for_again() => TabStage.RunAsync(async stage =>
+    {
+        var view = await stage.OpenLostAsync(Tab(SamplePdf.Make()), TimeSpan.FromMinutes(1));
+
+        foreach (var process in Web(view).Environment.GetProcessInfos().Where(process => process.Kind == CoreWebView2ProcessKind.Utility))
+        {
+            TabStage.Kill(process.ProcessId);
+        }
+
+        await ShownAsync(view);
+    });
+
+    /// <summary>
+    /// As <see cref="TabViewTests.A_tab_shown_or_hidden_while_it_starts_knows_which"/>: the same control starts here. Of a file that is hidden by then the viewer says
+    /// that it is seen, until it is shown and hidden once more. Nobody sees anything of that.
+    /// </summary>
+    [Theory(Explicit = true)]
+    [InlineData(Visibility.Visible)]
+    [InlineData(Visibility.Collapsed)]
+    public Task A_file_shown_or_hidden_while_it_starts_is_there_when_it_is_seen(Visibility last) => TabStage.RunAsync(async stage =>
+    {
+        await ShownAsync(stage.Open(Tab(SamplePdf.Make())));
+        var seen = new List<string>();
+        for (var turn = 0; turn < 5; turn++)
+        {
+            // Hidden again at once it still starts, and comes to its end.
+            var view = stage.Open(Tab(SamplePdf.Make()));
+            while (((WebView2)view.Page.Child).CoreWebView2 is null)
+            {
+                await Dispatcher.Yield(DispatcherPriority.Normal);
+                view.Visibility = last == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+            }
+
+            view.Visibility = last;
+            await TabStage.UntilAsync(() => !view.IsStarting, "the file");
+            Assert.Equal((last, last == Visibility.Visible), (view.Page.Child.Visibility, view.Page.Child.IsVisible));
+            view.Visibility = Visibility.Visible;
+            await ShownAsync(view);
+            seen.Add(await Web(view).ExecuteScriptAsync("document.visibilityState"));
+            await stage.CloseAsync(view);
+        }
+
+        Assert.Equal(Enumerable.Repeat("\"visible\"", 5), seen);
+    });
+
+    /// <summary>The tab before it stays over it so long.</summary>
+    [Fact(Explicit = true)]
+    public Task Shown_again_it_says_soon_that_it_is_drawn() => TabStage.RunAsync(async stage =>
+    {
+        var view = stage.Open(Tab(SamplePdf.Make()));
+        await ShownAsync(view);
+        var first = Stopwatch.StartNew();
+        await view.SeenAsync().WaitAsync(TimeSpan.FromSeconds(2));
+        view.Visibility = Visibility.Collapsed;
+        await Task.Delay(300);
+
+        view.Visibility = Visibility.Visible;
+        var again = Stopwatch.StartNew();
+        await view.SeenAsync().WaitAsync(TimeSpan.FromSeconds(2));
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"{first.ElapsedMilliseconds} {again.ElapsedMilliseconds}");
+        Assert.True(again.Elapsed < PageStack.DrawLimit, $"{again.ElapsedMilliseconds} ms");
+    });
+
+    [Fact(Explicit = true)]
+    public Task A_screen_reader_comes_to_nothing_of_a_file_that_is_hidden() => TabStage.RunAsync(async stage =>
+    {
+        var file = stage.Open(Tab(SamplePdf.Make()));
+        await ShownAsync(file);
+        var seen = await stage.SpokenAsync();
+        await stage.OpenDrawnAsync(new StageFrame());
+        file.Visibility = Visibility.Collapsed;
+        var hidden = await stage.SpokenAsync();
+
+        TestContext.Current.TestOutputHelper?.WriteLine(string.Join(Environment.NewLine, [.. seen, "--", .. hidden]));
+        Assert.Contains(seen, part => part.Contains("'Yazdır'", StringComparison.Ordinal));
+        // The page that is in front.
+        Assert.Single(hidden);
     });
 
     /// <summary>Neither a file nor a page is to write one past the program.</summary>

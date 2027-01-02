@@ -58,6 +58,34 @@ public sealed class DocumentTabTests
         Assert.Null(tab.Document);
     });
 
+    /// <summary>So it is not on its way in the strip either, for nobody knows how long.</summary>
+    [Fact]
+    public Task Opened_behind_it_starts_only_when_it_is_seen() => ShellStage.RunAsync(async stage =>
+    {
+        var workspace = await stage.SignInAsync("ayse");
+        var view = stage.Show(new WorkspaceView(stage.Core, workspace, stage.MakeNoBrowser(), ShellStage.Version));
+        var home = Themed.Parts<TabHeader>(view.Strip).First();
+        var tab = workspace.Tabs.OpenDocument(Quote, behind: true)!;
+        stage.Settle();
+        await Task.Delay(200);
+
+        var place = Themed.Parts<TabPlace>(view.Pages).Last();
+        var file = (DocumentView)place.Page.Child;
+        Assert.Equal((false, null, TabMark.None, false), (file.IsStarting, file.Problem, place.Mark, tab.IsBroken));
+        await file.ReloadAsync();
+        Assert.False(file.IsStarting);
+
+        workspace.Tabs.Activate(tab);
+        Assert.Equal((true, TabMark.Starting), (file.IsStarting, place.Mark));
+        await ProgramStage.UntilAsync(() => tab.IsBroken, "the browser that cannot start");
+        Assert.Equal(TabProblem.FolderNotWritable, file.Problem);
+
+        // And only once.
+        workspace.Tabs.Activate(workspace.Tabs.Home);
+        workspace.Tabs.Activate(tab);
+        Assert.False(file.IsStarting);
+    });
+
     [Fact]
     public Task Kaydet_saves_the_file_of_the_tab_as_every_other_file() => ShellStage.RunAsync(async stage =>
     {

@@ -85,6 +85,27 @@ public sealed class WebEnvironment
         }
     }
 
+    /// <summary>Nothing says that a page does not come: without this the tab would stand there for ever, on its way.</summary>
+    /// <param name="arrived">Ends when the page is there, or when it is known why it is not.</param>
+    /// <returns>Whether the time for it is over; not when it was closed meanwhile.</returns>
+    internal async Task<bool> IsLateAsync(Task arrived, ILogger owner, CancellationToken closing)
+    {
+        try
+        {
+            await arrived.WaitAsync(PageLimit, closing);
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+        catch (TimeoutException)
+        {
+            owner.LogError("A page was not there within {Limit}.", PageLimit);
+            return true;
+        }
+    }
+
     /// <summary>The start from this environment did not end in time. The next one uses the other folder, which nobody holds.</summary>
     internal void NotInTime(Task<CoreWebView2Environment> environment)
     {

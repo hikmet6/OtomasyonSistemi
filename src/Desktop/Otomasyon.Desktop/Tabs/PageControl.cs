@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
+using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using Otomasyon.Desktop.Pages;
 
@@ -29,10 +30,50 @@ internal sealed partial class PageControl : WebView2
         awaitPromise = true,
     });
 
+    private bool shown;
+    private bool starting;
+
     public PageControl()
     {
         // What stands there until the page is drawn.
         DefaultBackgroundColor = System.Drawing.ColorTranslator.FromHtml(DesktopTheme.Page);
+    }
+
+    /// <summary>Starts the browser's part of it. Ends also when it is disposed meanwhile.</summary>
+    public async Task StartAsync(CoreWebView2Environment made, CancellationToken closing)
+    {
+        var options = made.CreateCoreWebView2ControllerOptions();
+        // Nothing of a page or a file is written to the disk, and nothing of it is left when the program ends.
+        options.IsInPrivateModeEnabled = true;
+        starting = true;
+        try
+        {
+            await EnsureCoreWebView2Async(made, options);
+        }
+        catch (Exception) when (closing.IsCancellationRequested)
+        {
+            // Disposed while it started, it gives up its start with one exception or another.
+        }
+
+        starting = false;
+        if (!closing.IsCancellationRequested)
+        {
+            Show(shown);
+        }
+    }
+
+    /// <summary>
+    /// Shows or hides it; nothing else may set its visibility. While it starts it looks at its own and at nobody's above it, or the page of a hidden tab would
+    /// believe that it is seen. And it reads that once and follows it only a step later: what came between would be lost, and a page that is seen would stand there
+    /// empty. So it waits for the end of the start.
+    /// </summary>
+    public void Show(bool visible)
+    {
+        shown = visible;
+        if (!starting)
+        {
+            Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        }
     }
 
     /// <summary>

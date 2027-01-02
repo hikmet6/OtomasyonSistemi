@@ -1,9 +1,10 @@
-<UserControl x:Class="Otomasyon.Desktop.Tabs.DocumentView"
-             x:ClassModifier="internal"
-             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:files="clr-namespace:Otomasyon.Desktop.Files"
-             xmlns:look="clr-namespace:Otomasyon.Desktop.Look">
+<!-- No UserControl: what is in one stands in the window only when it was laid out, and the browser would wait for that as long as the tab is hidden. -->
+<Decorator x:Class="Otomasyon.Desktop.Tabs.DocumentView"
+           x:ClassModifier="internal"
+           xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+           xmlns:files="clr-namespace:Otomasyon.Desktop.Files"
+           xmlns:look="clr-namespace:Otomasyon.Desktop.Look">
 
     <DockPanel>
         <look:SharpBorder DockPanel.Dock="Top" Background="{DynamicResource WhiteBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1">
@@ -15,4 +16,4 @@
         <Border x:Name="Page" />
     </DockPanel>
 
-</UserControl>
+</Decorator>

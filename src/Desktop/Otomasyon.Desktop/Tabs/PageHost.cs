@@ -54,8 +54,6 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
     private Task<CoreWebView2Environment>? browser;
     private TabProblem? problem;
     private bool loaded;
-    private bool shown;
-    private bool settling;
     private Task? ending;
 
     public PageControl View { get; } = new();
@@ -68,19 +66,6 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
         if (await environment.StartViewAsync(OpenAsync, log, closing.Token) is { } reason)
         {
             await GiveUpAsync(reason);
-        }
-    }
-
-    /// <summary>
-    /// The control is shown or hidden. While it starts it reads that once and follows it only a step later: what came between would be lost, and a page that is
-    /// seen would stand there empty. So it waits for the end of the start.
-    /// </summary>
-    public void Show(bool visible)
-    {
-        shown = visible;
-        if (!settling)
-        {
-            View.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 
@@ -133,26 +118,12 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
             return;
         }
 
-        var options = made.CreateCoreWebView2ControllerOptions();
-        // Nothing of a page is written to the disk, and nothing of it is left when the program ends.
-        options.IsInPrivateModeEnabled = true;
-        settling = true;
-        try
-        {
-            await View.EnsureCoreWebView2Async(made, options);
-        }
-        catch (Exception) when (Closed)
-        {
-            // The control was disposed while it started, and gives up its start with one exception or another.
-        }
-
-        settling = false;
+        await View.StartAsync(made, closing.Token);
         if (Closed)
         {
             return;
         }
 
-        Show(shown);
         if (!View.IsVisible)
         {
             View.SizeHidden(owner.Room);
@@ -181,19 +152,10 @@ internal sealed class PageHost(WebEnvironment environment, IServiceProvider serv
         _ = WaitForPageAsync();
     }
 
-    /// <summary>Nothing says that a page does not come: without this the tab would stand there for ever, on its way.</summary>
     private async Task WaitForPageAsync()
     {
-        try
+        if (await environment.IsLateAsync(arrived.Task, log, closing.Token))
         {
-            await arrived.Task.WaitAsync(environment.PageLimit, closing.Token);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (TimeoutException)
-        {
-            log.LogError("A page was not there within {Limit}.", environment.PageLimit);
             await GiveUpAsync(TabProblem.NotStartedInTime);
         }
     }
