@@ -169,13 +169,18 @@ Program ikinci kez başlatılırsa ikinci bir kopya açılmaz, açık pencere ö
 - Sekme ve yazdırma ölçümü: issue 03.
 - Bu Windows 11 bilgisayarda verinin bir kopyasıyla uçtan uca deneme: issue 09.
 
-## Burada denenemeyenler
+## Henüz denenmeyenler
 
-- Bitmiş programın kurulum dosyasıyla kurulması ve güncellenmesi; SmartScreen ve Akıllı Uygulama Denetimi.
-- Kâğıda basmak.
+2027-01-02'de bu Windows 11 bilgisayarda kurulum, güncelleme, kaldırma (ADR 0035) ve sanal yazıcıya basma (`issues/07-dosyalar-ve-pdf.md`) denendi. Kalanlar:
+
+- Kurulum dosyasının çift tıklanınca kendi pencereleriyle kurması; masaüstü ve Başlat menüsü simgeleri.
+- SmartScreen ve Akıllı Uygulama Denetimi.
 - İki Windows 10 bilgisayar.
-- Epson L3250.
-- Gerçek sunucu.
+- Yönetici olmayan bir Windows hesabı.
+- Epson L3250 ve gerçek kâğıt.
+- Gerçek sunucu ve `https`.
+- Windows'un "Farklı kaydet" penceresi (elle).
+- Gerçek bir bilgisayarın uykudan uyanması; birden çok ekran; gerçek barkod okuyucu.
 
 ## İş maddeleri
 
