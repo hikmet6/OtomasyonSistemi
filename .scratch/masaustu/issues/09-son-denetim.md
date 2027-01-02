@@ -1,6 +1,6 @@
 # 09 – Son denetim
 
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 01, 02, 03, 04, 05, 07, 08
 
 ## Kapsam
@@ -25,3 +25,8 @@ Blocked by: 01, 02, 03, 04, 05, 07, 08
 ## Comments
 
 - 2027-01-02: Yönetim rehberindeki masaüstü bölümü (15. bölüm) ve şartname ile ADR'lerin uyumu yazıldı. Maddenin kalanı bu adımda yapılmadı.
+- 2027-01-02 (sonra): Bu bilgisayarda uydurma verilerle kurulum, giriş, güncelleme, geri dönüş, kaldırma (ADR 0035) ve sanal yazıcıya basma (`07-dosyalar-ve-pdf.md`) denendi. Madde, sahibin katılımını isteyenler için açık: gerçek sunucu, gerçek bilgisayarlar (iki Windows 10, Smart App Control, ilk kurulum) ve Epson L3250. Denenmeyenlerin listesi `../spec.md` "Henüz denenmeyenler"dedir. Denemede kullanılan "Otomasyon Deneme Yazicisi" sanal yazıcısı bu bilgisayarda hâlâ duruyor (2027-01-02); kaldırılması kalan işlerdendir. Yukarıdaki kutular tek tek işaretlenmedi.
+
+## Sonraki işler
+
+- "Stok Giriş", "Stok Çıkış", "Raf Taşı / Düzelt" ve "Yeni sipariş" formları, sekmeleri kapatılınca sorulmadan gider; web'de de öyledir. Soru eklemek ortak ekranların ayrı bir işidir.
