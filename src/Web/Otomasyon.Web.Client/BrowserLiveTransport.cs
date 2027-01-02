@@ -7,14 +7,16 @@ using Otomasyon.Web.Ui.Live;
 namespace Otomasyon.Web.Client;
 
 /// <summary>
-/// The browser's live connection (issue 17, K10): <see cref="SignalRLiveTransport"/> to <c>/api/live</c> with the same cookies and
-/// the same session handling as every API call, told by the page (<c>wwwroot/js/live.js</c>) when it is back in the foreground.
+/// The browser's live connection (issue 17, K10): <see cref="SignalRLiveTransport"/> to <c>/api/live</c> with the same cookies and, as long
+/// as it is in use, the same session handling as every API call, told by the page (<c>wwwroot/js/live.js</c>) when it is back in the
+/// foreground.
 /// </summary>
 internal sealed class BrowserLiveTransport(IServiceProvider services, NavigationManager navigation, IJSRuntime js) : ILiveTransport, IAsyncDisposable
 {
     private readonly SignalRLiveTransport live = new(
         new Uri(new Uri(navigation.BaseUri), LiveWire.Path.TrimStart('/')),
-        options => options.HttpMessageHandlerFactory = inner => new SessionExpiryHandler(services.GetRequiredService<ISessionEndListener>) { InnerHandler = inner });
+        (options, inUse) => options.HttpMessageHandlerFactory =
+            inner => new SessionExpiryHandler(services.GetRequiredService<ISessionEndListener>, inUse) { InnerHandler = inner });
 
     private bool started;
     private IJSObjectReference? module;

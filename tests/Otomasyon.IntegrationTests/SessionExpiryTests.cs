@@ -56,6 +56,39 @@ public sealed class SessionExpiryTests
         }
     }
 
+    /// <summary>
+    /// A live connection is stopped at the sign-out. What its requests are answered from then on is said to whoever is signed in by now, and a
+    /// question about the session would be answered for them.
+    /// </summary>
+    /// <param name="stoppedDuring">The request that is on its way when the connection is stopped; null for one that stays in use.</param>
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, null, 0, 1)]
+    [InlineData(HttpStatusCode.Forbidden, null, 1, 1)]
+    [InlineData(HttpStatusCode.Unauthorized, "/api/live", 0, 0)]
+    [InlineData(HttpStatusCode.Forbidden, "/api/live", 0, 0)]
+    [InlineData(HttpStatusCode.Forbidden, "/api/auth/me", 1, 0)]
+    public async Task What_a_live_connection_is_answered_counts_only_while_it_is_in_use(HttpStatusCode answer, string? stoppedDuring, int questions, int signOuts)
+    {
+        var (inUse, asked, ended) = (true, 0, 0);
+        using var http = new HttpClient(new SessionExpiryHandler(() => new Ended(() => ended++), () => inUse) { InnerHandler = new Refusing(Answer) });
+
+        using var refused = await http.DeleteAsync("https://localhost/api/live", TestContext.Current.CancellationToken);
+
+        Assert.Equal((answer, questions, signOuts), (refused.StatusCode, asked, ended));
+
+        HttpStatusCode Answer(string path)
+        {
+            inUse &= path != stoppedDuring;
+            if (path != "/api/auth/me")
+            {
+                return answer;
+            }
+
+            asked++;
+            return HttpStatusCode.Unauthorized;
+        }
+    }
+
     private sealed class Ended(Action tell) : ISessionEndListener
     {
         public void MarkSignedOut() => tell();
@@ -68,5 +101,11 @@ public sealed class SessionExpiryTests
             request.RequestUri!.AbsolutePath != "/api/auth/me" ? Task.FromResult(new HttpResponseMessage(others))
             : profile is { } status ? Task.FromResult(new HttpResponseMessage(status))
             : throw new HttpRequestException("The network is gone.");
+    }
+
+    private sealed class Refusing(Func<string, HttpStatusCode> answer) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(answer(request.RequestUri!.AbsolutePath)));
     }
 }

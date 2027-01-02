@@ -68,13 +68,15 @@ public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClas
         await HeardAsync();
     }
 
-    [Fact]
-    public async Task A_refusal_signs_out_and_ends_the_tries_until_the_next_start()
+    [Theory]
+    [InlineData(HttpTransportType.WebSockets)]
+    [InlineData(HttpTransportType.LongPolling)]
+    public async Task A_refusal_signs_out_and_ends_the_tries_until_the_next_start(HttpTransportType transport)
     {
         var ended = new SessionEnd();
         var signedIn = false;
         var refusals = 0;
-        await using var live = Watched(await ToTheHubAsync(server => new SessionExpiryHandler(() => ended)
+        await using var live = Watched(await ToTheHubAsync(transport, (server, inUse) => new SessionExpiryHandler(() => ended, inUse)
         {
             InnerHandler = signedIn ? server : new Answering(() =>
             {
@@ -111,7 +113,7 @@ public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClas
     public async Task Back_in_the_foreground_a_connection_that_is_down_tries_at_once()
     {
         var tries = 0;
-        await using var live = Watched(new SignalRLiveTransport(Hub, options => options.HttpMessageHandlerFactory = _ => new Answering(() =>
+        await using var live = Watched(new SignalRLiveTransport(Hub, (options, _) => options.HttpMessageHandlerFactory = _ => new Answering(() =>
         {
             Interlocked.Increment(ref tries);
             throw new HttpRequestException("The network is gone.");
@@ -201,18 +203,28 @@ public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClas
     public void It_waits_longer_after_each_failed_try_up_to_half_a_minute() =>
         Assert.Equal([0, 2, 5, 10, 30, 30], Enumerable.Range(0, 6).Select(i => (int)SignalRLiveTransport.RetryDelay(i).TotalSeconds));
 
-    private SignalRLiveTransport Over(DeadNetwork network) => new(Hub, options => options.HttpMessageHandlerFactory = _ => network, clock);
+    private SignalRLiveTransport Over(DeadNetwork network) => new(Hub, (options, _) => options.HttpMessageHandlerFactory = _ => network, clock);
 
-    /// <summary>The real hub as the administrator; for each try <paramref name="through"/> may put a handler in front of the server's.</summary>
-    private async Task<SignalRLiveTransport> ToTheHubAsync(Func<HttpMessageHandler, HttpMessageHandler>? through = null)
+    /// <summary>
+    /// The real hub as the administrator; for each try <paramref name="through"/> may put a handler in front of the server's, and is given the
+    /// way to ask whether the connection is still in use.
+    /// </summary>
+    private async Task<SignalRLiveTransport> ToTheHubAsync(
+        HttpTransportType transport = HttpTransportType.LongPolling, Func<HttpMessageHandler, Func<bool>, HttpMessageHandler>? through = null)
     {
         var admin = await factory.AdministratorAsync();
         var server = factory.Server;
-        return new SignalRLiveTransport(Hub, options =>
+        return new SignalRLiveTransport(Hub, (options, inUse) =>
         {
-            options.Transports = HttpTransportType.LongPolling;
-            options.HttpMessageHandlerFactory = _ => through is null ? server.CreateHandler() : through(server.CreateHandler());
+            options.Transports = transport;
+            options.HttpMessageHandlerFactory = _ => through is null ? server.CreateHandler() : through(server.CreateHandler(), inUse);
             options.Headers["Cookie"] = admin.CookieHeader!;
+            options.WebSocketFactory = async (context, cancellationToken) =>
+            {
+                var client = server.CreateWebSocketClient();
+                client.ConfigureRequest = request => request.Headers.Cookie = admin.CookieHeader;
+                return await client.ConnectAsync(context.Uri, cancellationToken);
+            };
         }, clock);
     }
 

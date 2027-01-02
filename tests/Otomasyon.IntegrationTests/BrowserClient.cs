@@ -116,6 +116,8 @@ internal sealed class BrowserClient : IDisposable
             }
 
             var response = await base.SendAsync(request, cancellationToken);
+            // The test server answers a request that was given up too; a browser takes no cookie from that.
+            cancellationToken.ThrowIfCancellationRequested();
             if (response.Headers.TryGetValues("Set-Cookie", out var lines))
             {
                 foreach (var line in lines)

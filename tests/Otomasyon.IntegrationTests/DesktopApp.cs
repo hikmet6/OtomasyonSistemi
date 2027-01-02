@@ -140,7 +140,7 @@ internal sealed class DesktopApp : IDisposable
         factory.Services.GetRequiredService<LiveConnections>().All.Select(connection => connection.Identity).Where(identity => identity.UserId == userId);
 
     /// <summary>As the program connects; the test server alone has no sockets, so what the client would put on one is handed to it here.</summary>
-    private SignalRLiveTransport Connect(DesktopSession session) => new(new Uri(session.Server, LiveWire.Path), options =>
+    private SignalRLiveTransport Connect(DesktopSession session) => new(new Uri(session.Server, LiveWire.Path), (options, _) =>
     {
         session.Identify(options);
         options.WebSocketFactory = async (context, cancellationToken) =>

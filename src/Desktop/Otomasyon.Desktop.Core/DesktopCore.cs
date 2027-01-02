@@ -18,7 +18,8 @@ public sealed class DesktopCore : IDisposable
         : this(
             host,
             new ConnectionPool(UserAgent.OfThisComputer(host.Version)),
-            session => new SignalRLiveTransport(new Uri(session.Server, LiveWire.Path), session.Identify))
+            // A session here ends itself alone, so it may hear the answers of a connection that was stopped.
+            session => new SignalRLiveTransport(new Uri(session.Server, LiveWire.Path), (options, _) => session.Identify(options)))
     {
     }
 

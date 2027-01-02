@@ -93,7 +93,7 @@ public sealed class ConnectionPoolTests
         using var logs = new TestLogs();
         var session = new DesktopSession(
             server.Address, "GIZLI-TOKEN", FakeServer.Person("ayse"), pool, ui, TimeProvider.System, logs.CreateLogger<DesktopSession>());
-        await using var live = new SignalRLiveTransport(new Uri(server.Address, LiveWire.Path), session.Identify);
+        await using var live = new SignalRLiveTransport(new Uri(server.Address, LiveWire.Path), (options, _) => session.Identify(options));
 
         await live.StartAsync();
         // The first asks over the program's pool; the second is the WebSocket, which SignalR opens by itself.

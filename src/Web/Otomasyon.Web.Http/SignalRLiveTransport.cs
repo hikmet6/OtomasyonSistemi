@@ -17,11 +17,16 @@ namespace Otomasyon.Web.Http;
 /// (<see cref="BackInForegroundAsync"/>) these waits begin anew, so it reconnects at once if it is down; the screens read again when it is
 /// connected again, not before (a read made while the hub was still down could miss what came in meanwhile; review 17 platform I-4).
 /// <para>
+/// A connection that was stopped has no say any more, and the host can ask for each whether it is still in use (the second argument of
+/// <paramref name="configureHttp"/>): its closing may be answered when the next person is signed in.
+/// </para>
+/// <para>
 /// It can be called from any thread and raises its events on whatever thread it is on: the browser has only one, and a host with a
 /// UI thread takes them there itself (<see cref="ILiveTransport"/>).
 /// </para>
 /// </summary>
-public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOptions> configureHttp, TimeProvider? clock = null) : ILiveConnection, IAsyncDisposable
+public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOptions, Func<bool>> configureHttp, TimeProvider? clock = null)
+    : ILiveConnection, IAsyncDisposable
 {
     /// <summary>Hidden longer than this, the app reads again when it comes back even if the connection looks up.</summary>
     private static readonly TimeSpan HiddenLong = TimeSpan.FromSeconds(30);
@@ -168,11 +173,12 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
 
     private HubConnection Build()
     {
-        var built = new HubConnectionBuilder()
+        HubConnection? built = null;
+        built = new HubConnectionBuilder()
             .WithUrl(hubAddress, options =>
             {
                 options.Transports = HttpTransportType.WebSockets | HttpTransportType.LongPolling;
-                configureHttp(options);
+                configureHttp(options, () => IsInUse(built));
             })
             .AddJsonProtocol(options => options.PayloadSerializerOptions.TypeInfoResolverChain.Insert(0, LiveJsonContext.Default))
             .Build();
@@ -341,6 +347,14 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
             wake = null;
             tries++;
             return true;
+        }
+    }
+
+    private bool IsInUse(HubConnection? hub)
+    {
+        lock (gate)
+        {
+            return hub is not null && ReferenceEquals(hub, connection);
         }
     }
 
