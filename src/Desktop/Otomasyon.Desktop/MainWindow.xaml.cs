@@ -103,6 +103,9 @@ internal sealed partial class MainWindow : Window
     /// <summary>An error that nobody caught: the program goes on, and the person is told where they look just now.</summary>
     public void SayError() => SayInFront(ProgramTexts.SomethingWentWrong);
 
+    /// <summary>The computer woke up, or its network is there again.</summary>
+    public void BackAgain() => (Place.Child as SignInView)?.BackAgain();
+
     /// <summary>The program was started a second time.</summary>
     /// <returns>False when this one is on its way out.</returns>
     public bool ComeToFront()

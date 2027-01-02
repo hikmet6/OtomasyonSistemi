@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using Otomasyon.Desktop.Core;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Shell;
+using Otomasyon.Desktop.SignIn;
 using Otomasyon.Desktop.Start;
 using Otomasyon.Desktop.Tabs;
 using Otomasyon.Desktop.Tests.Core;
@@ -248,6 +249,50 @@ public sealed class MainWindowTests
         Assert.Equal("", seen.The<PasswordBox>().Password);
         Assert.False(Holdings.Of(window).Contains(ProgramStage.Password));
         Assert.Equal(FakeServer.Address.Host, Assert.Single(stage.Server.To(FakeServer.LoginPath)).Host);
+    });
+
+    /// <summary>"Ayarlar" was pressed, and Enter before the settings came.</summary>
+    [Fact]
+    public Task An_answer_of_the_server_before_says_and_keeps_nothing_at_the_new_one() => ProgramStage.RunAsync(async stage =>
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage?>();
+        stage.Server.Answer = (asked, _) => asked.Path == FakeServer.LoginPath ? answer.Task : Task.FromResult<HttpResponseMessage?>(FakeServer.Json(new { status = "ok" }));
+        var window = stage.MakeWindow();
+        var seen = Seen.In(window);
+        var before = seen.The<SignInView>();
+        seen.The<TextBox>().Text = "ayse";
+        seen.The<PasswordBox>().Password = ProgramStage.Password;
+        MainWindowLeavingTests.InSettings(stage, "baska-sunucu.ornek", "Değiştir");
+        seen.Press("Ayarlar");
+        seen.Press("Giriş yap");
+        await ProgramStage.UntilAsync(() => stage.Core.Settings.Server == OtherServer, "the other server");
+        var texts = seen.Texts;
+
+        answer.SetResult(await SignInViewTests.Device(DeviceStatus.Pending));
+        await ProgramStage.UntilAsync(() => before.IsEnabled, "the answer");
+
+        Assert.NotSame(before, seen.The<SignInView>());
+        Assert.Equal(texts, seen.Texts);
+        Assert.Equal(("", ""), (seen.The<TextBox>().Text, seen.The<PasswordBox>().Password));
+        Assert.All(new object[] { window, before }, part => Assert.False(Holdings.Of(part).Contains(ProgramStage.Password)));
+        Assert.Equal(FakeServer.Address.Host, Assert.Single(stage.Server.To(FakeServer.LoginPath)).Host);
+    });
+
+    [Fact]
+    public Task A_computer_that_wakes_up_at_the_sign_in_forgets_the_password_it_kept_too_long() => ProgramStage.RunAsync(async stage =>
+    {
+        stage.Server.Answer = (_, _) => throw new HttpRequestException("bağlantı yok");
+        var window = stage.MakeWindow();
+        var seen = Seen.In(window);
+        seen.The<TextBox>().Text = "ayse";
+        seen.The<PasswordBox>().Password = ProgramStage.Password;
+        seen.Press("Giriş yap");
+        await ProgramStage.UntilAsync(() => seen.Buttons.Contains(ProgramTexts.TryAgain), "the further try");
+
+        stage.Clock.Sleep(TimeSpan.FromHours(1));
+        window.BackAgain();
+
+        Assert.Contains(ProgramTexts.PasswordForgotten, seen.Texts);
     });
 
     /// <summary>Anybody who is alone at the computer can change it, and without a word the next person would give their password to whoever did.</summary>

@@ -70,6 +70,19 @@ internal sealed class ManualTimeProvider : TimeProvider
         }
     }
 
+    /// <summary>The computer sleeps: the time goes on and the timers do not, as on Windows. What is left of each is left afterwards.</summary>
+    public void Sleep(TimeSpan by)
+    {
+        lock (gate)
+        {
+            now += by;
+            foreach (var timer in timers)
+            {
+                timer.Due += by;
+            }
+        }
+    }
+
     private sealed class ManualTimer(ManualTimeProvider owner, TimerCallback callback, object? state) : ITimer
     {
         public DateTimeOffset? Due { get; set; }

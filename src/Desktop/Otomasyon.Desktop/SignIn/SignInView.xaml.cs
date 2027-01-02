@@ -29,8 +29,10 @@ internal sealed partial class SignInView : UserControl
     private readonly Func<bool> isCapsLockOn;
     private SignInStep step = null!;
 
-    /// <summary>Runs while a card keeps a password.</summary>
+    /// <summary>What a card keeps for the next try, and the timer that runs meanwhile.</summary>
+    private Attempt? kept;
     private ITimer? keeping;
+    private bool hasLeft;
 
     /// <param name="packaged">The server this copy of the program was made for; null when it was made for any.</param>
     public SignInView(DesktopCore core, Questions questions, TimeProvider clock, Uri? packaged, Func<bool>? isCapsLockOn = null)
@@ -72,7 +74,20 @@ internal sealed partial class SignInView : UserControl
     public void TakeFocus() => step.TakeFocus();
 
     /// <summary>It is not shown any more, and nothing may hold on to what was typed in it.</summary>
-    public void Leave() => StopKeeping();
+    public void Leave()
+    {
+        hasLeft = true;
+        StopKeeping();
+    }
+
+    /// <summary>The computer woke up. Its timers stood still meanwhile and would leave a password there for longer than it was promised.</summary>
+    public void BackAgain()
+    {
+        if (kept is { } attempt)
+        {
+            Keep(attempt);
+        }
+    }
 
     /// <summary>Something went wrong that nobody thought of.</summary>
     public void Say(string text) => step.Say(text);
@@ -101,7 +116,6 @@ internal sealed partial class SignInView : UserControl
     {
         var server = core.Settings.Server;
         Server.Text = ProgramTexts.ServerOf(server?.Authority);
-        Server.ToolTip = Server.Text;
         OtherServer.Say(packaged is null || packaged == server ? null : ProgramTexts.NotPackagedServer(packaged.Authority, server?.Authority), NoteKind.Warning);
     }
 
@@ -161,7 +175,7 @@ internal sealed partial class SignInView : UserControl
 
         StopKeeping();
         step.Say(ProgramTexts.Asking, NoteKind.Quiet);
-        SignInResult result;
+        SignInResult? result = null;
         // Until the answer is there nothing here can be pressed, so nothing is asked twice.
         IsEnabled = false;
         try
@@ -172,6 +186,11 @@ internal sealed partial class SignInView : UserControl
         {
             IsEnabled = true;
             step.Say(null);
+            // Broken off by a fault: the card stands there as before, and what it keeps has the time it had.
+            if (result is null && !hasLeft && step is WaitingCard or NotReachedCard)
+            {
+                Keep(attempt);
+            }
         }
 
         Follow(attempt, result);
@@ -187,6 +206,9 @@ internal sealed partial class SignInView : UserControl
                 SaidAfterwards?.Invoke(notKept);
                 break;
             case SignInStatus.SignedIn:
+                break;
+            // Another server or the end of the program came first. A card for this answer would be seen by nobody, and keep the password.
+            case var _ when hasLeft:
                 break;
             case SignInStatus.Refused when result.Refusal == LoginOutcome.DevicePending:
                 WaitForApproval(attempt, notKept);
@@ -252,9 +274,11 @@ internal sealed partial class SignInView : UserControl
     /// <summary>Counted from when it was typed: a try in vain does not say that the same person made it.</summary>
     private void Keep(Attempt attempt)
     {
+        StopKeeping();
         var left = LeftOf(attempt);
         if (left > TimeSpan.Zero)
         {
+            kept = attempt;
             keeping = clock.CreateTimer(_ => Forget(attempt), null, left, Timeout.InfiniteTimeSpan);
         }
         else
@@ -270,7 +294,7 @@ internal sealed partial class SignInView : UserControl
     private void StopKeeping()
     {
         keeping?.Dispose();
-        keeping = null;
+        (kept, keeping) = (null, null);
     }
 
     private void Refuse(Attempt attempt, string? text)

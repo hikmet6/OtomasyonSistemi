@@ -131,6 +131,7 @@ internal sealed class DesktopProgram(Surroundings surroundings) : IDisposable
         var back = new BackAgain(clock);
         made.Push(back);
         back.Happened += core.Workspaces.BackAgain;
+        back.Happened += window.BackAgain;
         // While nobody is at work no live connection tells of it, and the clock of the checks stood still as long as the computer slept.
         back.Happened += updates.Check;
 
