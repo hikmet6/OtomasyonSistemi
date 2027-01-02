@@ -67,7 +67,7 @@ public sealed class TabView : Decorator, ITabView, IPageOwner
     public void StandOver() => page?.View.StandOver();
 
     /// <summary>Ends when a page that is shown again is drawn, and at once where there is none. One that hangs draws nothing: for it this may never end.</summary>
-    public Task SeenAsync() => page?.SeenAsync() ?? Task.CompletedTask;
+    public Task SeenAsync() => page?.View.SeenAsync() ?? Task.CompletedTask;
 
     /// <summary>
     /// Loads the page anew at the address the tab has now, in every state: with a new scope, a new web view and, where it ended, a new browser. What was

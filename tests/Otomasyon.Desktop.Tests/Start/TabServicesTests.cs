@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Desktop.Tests.Core;
-using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Scanning;
 
 namespace Otomasyon.Desktop.Tests.Start;
@@ -29,22 +28,5 @@ public sealed class TabServicesTests
         Assert.Equal(ScanTexts.NoCamera, ScanTexts.ForCameraError(error, isSecureContext: true, hasMediaDevices: true));
         Assert.Null(await scanner.DecodeImageAsync(default));
         await scanner.StopAsync();
-    });
-
-    /// <summary>Until slice 07 writes the files. The server is not asked for one that nobody gets.</summary>
-    [Fact]
-    public Task That_there_are_no_files_yet_is_said_in_the_status_line_of_whoever_wanted_one() => ProgramStage.RunAsync(async stage =>
-    {
-        var (ayse, mehmet) = (await stage.SignInAsync("ayse"), await stage.SignInAsync("mehmet"));
-        var (hers, his) = (new Seen(stage.MakeView(ayse)), new Seen(stage.MakeView(mehmet)));
-        await using var tab = mehmet.TabServices.CreateAsyncScope();
-        var files = tab.ServiceProvider.GetRequiredService<IFileDownloader>();
-
-        await files.OpenAsync("application/pdf", () => throw new InvalidOperationException("Nobody asks for the file."));
-        Assert.Contains(ProgramTexts.NoDownloads, his.Texts);
-        await files.DownloadAsync("liste.xlsx", [1], ExcelFile.ContentType);
-
-        Assert.Contains(ProgramTexts.NoDownloads, his.Texts);
-        Assert.DoesNotContain(ProgramTexts.NoDownloads, hers.Texts);
     });
 }

@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using Microsoft.Extensions.Logging;
+using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Navigation;
 
 namespace Otomasyon.Desktop.Core.Tabs;
@@ -81,25 +82,16 @@ public sealed class WorkspaceTabs : Observable
     public WorkspaceTab? OpenNew(string address, bool behind = false)
     {
         ui.Verify();
-        if (!TabAddress.IsInApp(address))
-        {
-            return null;
-        }
+        return TabAddress.IsInApp(address) ? Add(new WorkspaceTab(this, address, isPinned: false), behind) : null;
+    }
 
-        if (all.Count == Most)
-        {
-            Refused?.Invoke(DesktopTexts.TooManyTabs);
-            return null;
-        }
-
-        var tab = new WorkspaceTab(this, address, isPinned: false);
-        all.Add(tab);
-        if (!behind)
-        {
-            Activate(tab);
-        }
-
-        return tab;
+    /// <summary>A tab that shows this file (<see cref="WorkspaceTab.IsDocument"/>). It counts as every other one.</summary>
+    /// <param name="behind">The tab in front stays in front.</param>
+    /// <returns>Null without room for it, and when the workspace was closed while the file was on its way.</returns>
+    public WorkspaceTab? OpenDocument(ExcelFile file, bool behind = false)
+    {
+        ui.Verify();
+        return all.Count == 0 ? null : Add(new WorkspaceTab(this, file), behind);
     }
 
     /// <summary>The "+": the home view in a tab like any other, where what is chosen opens in its place.</summary>
@@ -225,11 +217,28 @@ public sealed class WorkspaceTabs : Observable
 
     internal void CannotAsk(Exception exception) => logger.LogError(exception, "A page that was to be closed failed to ask about its unsaved changes.");
 
+    private WorkspaceTab? Add(WorkspaceTab tab, bool behind)
+    {
+        if (all.Count == Most)
+        {
+            Refused?.Invoke(DesktopTexts.TooManyTabs);
+            return null;
+        }
+
+        all.Add(tab);
+        if (!behind)
+        {
+            Activate(tab);
+        }
+
+        return tab;
+    }
+
     /// <summary>By the path alone, and the one in front before the others.</summary>
     private WorkspaceTab? TabAt(string address)
     {
         var path = TabAddress.PathOf(address);
-        return all.OrderByDescending(tab => tab == Active).FirstOrDefault(tab => TabAddress.PathOf(tab.Address) == path);
+        return all.OrderByDescending(tab => tab == Active).FirstOrDefault(tab => !tab.IsDocument && TabAddress.PathOf(tab.Address) == path);
     }
 
     private void Remove(WorkspaceTab tab)

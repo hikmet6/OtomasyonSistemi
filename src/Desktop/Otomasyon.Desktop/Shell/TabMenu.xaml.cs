@@ -20,6 +20,7 @@ internal sealed partial class TabMenu : ContextMenu
     public void For(WorkspaceTab pressed, IEnumerable<WorkspaceTab> all)
     {
         tab = pressed;
+        OpenAgain.IsEnabled = !tab.IsDocument;
         Close.IsEnabled = !tab.IsPinned;
         CloseOthers.IsEnabled = all.Any(other => other != tab && !other.IsPinned);
     }

@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using MudBlazor;
+using MudBlazor.Utilities;
 using Otomasyon.Desktop.Pages;
 using Otomasyon.Web.Ui.Navigation;
 
@@ -26,6 +28,28 @@ public sealed class DesktopThemeTests
         Assert.Equal(DesktopTheme.QuietText, Sheet["text-quiet"]);
         Assert.Equal(DesktopTheme.Error, Sheet["error"]);
     }
+
+    /// <summary>A paper takes from the page around it what its own style does not say. In the web that is MudBlazor's theme, which the web does not change.</summary>
+    [Fact]
+    public void A_paper_has_the_letters_of_the_web()
+    {
+        var web = new MudTheme();
+        var letters = web.Typography.Default;
+        var paper = Regex.Match(Css, @"\.a4-sheet,\s+\.label-page,\s+\.putaway-print \{([^}]*)\}").Groups[1].Value;
+        paper = Regex.Replace(paper, @"/\*.*?\*/", "");
+
+        Assert.Equal(
+            [
+                $"color: {web.PaletteLight.TextPrimary.ToString(MudColorOutputFormats.Hex)}", $"font-family: {string.Join(", ", letters.FontFamily!)}", $"font-size: {letters.FontSize}",
+                $"font-weight: {letters.FontWeight}", $"line-height: {letters.LineHeight}", $"letter-spacing: calc({letters.FontSize} * {letters.LetterSpacing![..^2]})",
+            ],
+            paper.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+    }
+
+    /// <summary>A shelving list is no sheet of its own: it is printed in its page, and the web's has an edge of 16 pixels. Without it every line would stand 4 mm further left.</summary>
+    [Fact]
+    public void A_list_printed_in_its_page_has_the_edge_of_the_web() =>
+        Assert.Matches(@"@media print \{\s+\.app-content \{\s+padding: 16px;\s+\}", Css);
 
     /// <summary>On a white field or table and on the ground of the page; 4.5:1 is what the web's accessibility rules (WCAG 2, AA) ask of text.</summary>
     [Theory]

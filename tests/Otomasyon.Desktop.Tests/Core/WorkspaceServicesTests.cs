@@ -65,7 +65,7 @@ public sealed class WorkspaceServicesTests : IDisposable
         await using var second = ayse.TabServices.CreateAsyncScope();
         await using var others = mehmet.TabServices.CreateAsyncScope();
 
-        Assert.Equal(7, WorkspaceServices.OnePerWorkspace.Count);
+        Assert.Equal(8, WorkspaceServices.OnePerWorkspace.Count);
         Assert.All([.. WorkspaceServices.OnePerWorkspace, typeof(AuthenticationStateProvider), typeof(IPreferenceStore), typeof(IAuthClient)], type =>
         {
             Assert.Same(first.ServiceProvider.GetRequiredService(type), second.ServiceProvider.GetRequiredService(type));

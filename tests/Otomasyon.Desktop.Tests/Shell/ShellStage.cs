@@ -8,12 +8,15 @@ using Otomasyon.Desktop.Core;
 using Otomasyon.Desktop.Core.People;
 using Otomasyon.Desktop.Core.Sessions;
 using Otomasyon.Desktop.Core.Tabs;
+using Otomasyon.Desktop.Files;
 using Otomasyon.Desktop.Shell;
 using Otomasyon.Desktop.Tabs;
 using Otomasyon.Desktop.Tests.Core;
 using Otomasyon.Desktop.Tests.Look;
+using Otomasyon.Desktop.Windows;
 using Otomasyon.IntegrationTests;
 using Otomasyon.Web.Http;
+using Otomasyon.Web.Ui.Excel;
 using Otomasyon.Web.Ui.Live;
 
 namespace Otomasyon.Desktop.Tests.Shell;
@@ -49,6 +52,11 @@ internal sealed class ShellStage : IDisposable
                 {
                     FakeWindow.AddTabServices(services);
                     services.AddTabViews().AddSingleton<StatusLine>();
+                    services.AddSingleton(new Questions(_ => { })).AddSingleton<Func<SaveRequest, string?>>(request =>
+                    {
+                        PlacesAsked.Add(request);
+                        return null;
+                    }).AddSingleton<IFileDownloader, FileHandover>();
                 },
             },
             new ConnectionPool("Otomasyon-Masaustu/1.2.3 (Windows 10.0.19045; MAGAZA-PC)", Server),
@@ -64,6 +72,9 @@ internal sealed class ShellStage : IDisposable
 
     /// <summary>The live connection that was made last.</summary>
     public FakeLine Line { get; private set; } = null!;
+
+    /// <summary>The files somebody was asked a place for. They gave none.</summary>
+    public List<SaveRequest> PlacesAsked { get; } = [];
 
     /// <summary>What happens to a page as it is made, before anybody listens to it.</summary>
     public Action<StandInPage>? Made { get; set; }

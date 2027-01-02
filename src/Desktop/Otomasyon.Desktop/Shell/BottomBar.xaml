@@ -19,8 +19,11 @@
             <TextBlock x:Name="MessageTime" DockPanel.Dock="Left" Margin="0,0,8,0" VerticalAlignment="Center" Style="{DynamicResource QuietText}" />
             <look:MaterialIcon x:Name="Warning" DockPanel.Dock="Left" Width="16" Margin="0,0,6,0" VerticalAlignment="Center" Foreground="{DynamicResource WarningBrush}"
                                Icon="{x:Static icons:Icons+Material+Filled.Warning}" Visibility="Collapsed" />
-            <!-- A screen reader says a new message by itself. -->
-            <TextBlock x:Name="Message" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" FontSize="12" TextTrimming="CharacterEllipsis" />
+            <DockPanel HorizontalAlignment="Left">
+                <Button x:Name="Way" DockPanel.Dock="Right" Height="22" Margin="6,0,0,0" FontSize="12" Style="{DynamicResource QuietButton}" Visibility="Collapsed" />
+                <!-- A screen reader says a new message by itself. -->
+                <TextBlock x:Name="Message" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" FontSize="12" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
         </DockPanel>
     </look:SharpBorder>
 

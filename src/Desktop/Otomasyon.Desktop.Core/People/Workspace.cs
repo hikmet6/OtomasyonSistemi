@@ -45,19 +45,21 @@ public sealed class Workspace : Observable
         clock = host.Clock;
         person = new WorkspacePerson(session.User);
         line = new WorkspaceLive(() => connect(this.session), host.Ui);
+        Tabs = new WorkspaceTabs(host.Ui, host.Logs.CreateLogger<WorkspaceTabs>());
         services = new WorkspaceServices(
             host,
             person,
             new WorkspaceAuthClient(signOut),
             new PersonPreferences(settings, session.User.UserName),
             line,
+            Tabs,
             () => new HttpClient(new CurrentSessionHandler(() => this.session)) { BaseAddress = session.Server });
         Live = services.Get<LiveUpdates>();
         Pending = services.Get<PendingWork>();
         Notifications = services.Get<NotificationFeed>();
         Shell = services.Get<ShellLocation>();
         Brand = services.Get<CompanyBrand>();
-        Tabs = new WorkspaceTabs(host.Ui, host.Logs.CreateLogger<WorkspaceTabs>());
+        Logo = services.Get<CompanyLogo>();
         Tabs.Moved += ReadWhatIsOld;
         Open();
     }
@@ -83,6 +85,8 @@ public sealed class Workspace : Observable
     public ShellLocation Shell { get; }
 
     public CompanyBrand Brand { get; }
+
+    public CompanyLogo Logo { get; }
 
     /// <summary>Whether it works with this very session.</summary>
     internal bool Has(DesktopSession other) => session == other;

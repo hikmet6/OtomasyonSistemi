@@ -96,7 +96,8 @@ internal sealed class DesktopProgram(Surroundings surroundings) : IDisposable
             Ui = thread,
             Clock = clock,
             Logs = logs,
-            AddTabServices = TabServices.Add,
+            AddTabServices = services => TabServices.Add(
+                services, new Questions(window => surroundings.ShowOver(window, Window!)), request => surroundings.AskPlace(request, Window!)),
         });
         made.Push(core);
         if (core.Settings.Server is null && surroundings.PackagedServer is { } packaged)

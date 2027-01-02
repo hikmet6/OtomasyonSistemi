@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Otomasyon.Desktop.Core.Live;
+using Otomasyon.Desktop.Core.Tabs;
 using Otomasyon.Web.Http;
 using Otomasyon.Web.Ui;
 using Otomasyon.Web.Ui.Auth;
@@ -29,7 +30,9 @@ internal sealed class WorkspaceServices : IAsyncDisposable
     private readonly AsyncServiceScope scope;
     private readonly ServiceProvider tabs;
 
-    public WorkspaceServices(DesktopHost host, WorkspacePerson person, IAuthClient auth, IPreferenceStore preferences, WorkspaceLive line, Func<HttpClient> createHttpClient)
+    /// <param name="openTabs">In the services of the tabs, so that a page can open a file beside itself.</param>
+    public WorkspaceServices(
+        DesktopHost host, WorkspacePerson person, IAuthClient auth, IPreferenceStore preferences, WorkspaceLive line, WorkspaceTabs openTabs, Func<HttpClient> createHttpClient)
     {
         var services = new ServiceCollection();
         AddShared(services);
@@ -44,7 +47,7 @@ internal sealed class WorkspaceServices : IAsyncDisposable
 
         services = [];
         AddShared(services);
-        services.AddSingleton(host.Logs).AddLogging();
+        services.AddSingleton(host.Logs).AddLogging().AddSingleton(openTabs);
         services.AddSingleton<AuthenticationStateProvider>(person).AddSingleton(auth).AddAuthorizationCore().AddCascadingAuthenticationState();
         services.AddScoped(_ => new TabLiveTransport(line, host.Clock)).AddScoped<ILiveTransport>(tab => tab.GetRequiredService<TabLiveTransport>());
         services.AddOtomasyonUi();
@@ -67,7 +70,7 @@ internal sealed class WorkspaceServices : IAsyncDisposable
     public static IReadOnlyList<Type> OnePerWorkspace { get; } =
     [
         typeof(PendingWork), typeof(PendingLive), typeof(NotificationFeed), typeof(ShellLocation), typeof(LocationPreference), typeof(FavoritesState),
-        typeof(CompanyBrand),
+        typeof(CompanyBrand), typeof(CompanyLogo),
     ];
 
     /// <summary>What the web views make a scope of for every page.</summary>
