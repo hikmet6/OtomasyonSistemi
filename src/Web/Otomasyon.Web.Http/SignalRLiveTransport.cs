@@ -21,10 +21,12 @@ namespace Otomasyon.Web.Http;
 /// UI thread takes them there itself (<see cref="ILiveTransport"/>).
 /// </para>
 /// </summary>
-public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOptions> configureHttp) : ILiveConnection, IAsyncDisposable
+public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOptions> configureHttp, TimeProvider? clock = null) : ILiveConnection, IAsyncDisposable
 {
     /// <summary>Hidden longer than this, the app reads again when it comes back even if the connection looks up.</summary>
     private static readonly TimeSpan HiddenLong = TimeSpan.FromSeconds(30);
+
+    private readonly TimeProvider clock = clock ?? TimeProvider.System;
 
     /// <summary>Guards the fields below and <see cref="State"/>; never held while an event is raised or a wait is cancelled.</summary>
     private readonly Lock gate = new();
@@ -305,7 +307,7 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
 
         try
         {
-            await Task.Delay(delay, woken.Token);
+            await Task.Delay(delay, clock, woken.Token);
         }
         catch (OperationCanceledException)
         {

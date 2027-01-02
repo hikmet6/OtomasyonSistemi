@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using Microsoft.AspNetCore.Http.Connections;
 using Otomasyon.SharedKernel.Live;
@@ -8,12 +9,14 @@ namespace Otomasyon.IntegrationTests;
 
 /// <summary>
 /// The live connection every host uses (issue 17, K10), against the real hub: it starts once, comes back after a cut and after a
-/// long time hidden, and ends at a refusal. Here its events come on any thread, as in the desktop app.
+/// long time hidden, and ends at a refusal. Here its events come on any thread, as in the desktop app, and it waits by the clock of the
+/// test: what comes while that stands still comes at once.
 /// </summary>
 public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClassFixture<LiveHubApiFactory>
 {
     private static readonly Uri Hub = new("https://localhost" + LiveWire.Path);
 
+    private readonly ManualTimeProvider clock = new();
     private readonly List<LiveConnectionState> states = [];
     private readonly List<LiveSignal> signals = [];
 
@@ -112,7 +115,7 @@ public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClas
         {
             Interlocked.Increment(ref tries);
             throw new HttpRequestException("The network is gone.");
-        })));
+        }), clock));
 
         await live.StartAsync();
         await UntilAsync(
@@ -122,6 +125,20 @@ public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClas
                 return Volatile.Read(ref tries) >= 4;
             });
 
+        Assert.Equal([LiveConnectionState.Connecting, LiveConnectionState.Reconnecting], Seen());
+    }
+
+    [Fact]
+    public async Task A_server_that_stays_away_is_tried_less_and_less_often_and_never_given_up()
+    {
+        var network = new DeadNetwork(clock);
+        await using var live = Watched(new SignalRLiveTransport(Hub, options => options.HttpMessageHandlerFactory = _ => network, clock));
+        var start = clock.GetUtcNow();
+
+        await live.StartAsync();
+        await PassAsync(110);
+
+        Assert.Equal([0, 2, 7, 17, 47, 77, 107], network.Tries.Since(start));
         Assert.Equal([LiveConnectionState.Connecting, LiveConnectionState.Reconnecting], Seen());
     }
 
@@ -139,7 +156,7 @@ public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClas
             options.Transports = HttpTransportType.LongPolling;
             options.HttpMessageHandlerFactory = _ => through is null ? server.CreateHandler() : through(server.CreateHandler());
             options.Headers["Cookie"] = admin.CookieHeader!;
-        });
+        }, clock);
     }
 
     private SignalRLiveTransport Watched(SignalRLiveTransport live)
@@ -189,6 +206,21 @@ public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClas
         });
     }
 
+    /// <summary>Lets time pass for a connection that is down, second by second: what one of them brought is over when the connection waits again.</summary>
+    private async Task PassAsync(int seconds)
+    {
+        for (var passed = 0; ; passed++)
+        {
+            await UntilAsync(() => clock.Timers == 1);
+            if (passed == seconds)
+            {
+                return;
+            }
+
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+    }
+
     private static async Task UntilAsync(Func<bool> done)
     {
         var deadline = DateTime.UtcNow + LiveListener.Patience;
@@ -204,6 +236,29 @@ public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClas
         public int Count { get; private set; }
 
         public void MarkSignedOut() => Count++;
+    }
+
+    /// <summary>When something was tried, by the clock of the test.</summary>
+    private sealed class Tries(ManualTimeProvider clock)
+    {
+        private readonly ConcurrentQueue<DateTimeOffset> times = [];
+
+        public void Add() => times.Enqueue(clock.GetUtcNow());
+
+        /// <summary>How many seconds after that moment each one came.</summary>
+        public int[] Since(DateTimeOffset moment) => [.. times.Where(time => time >= moment).Select(time => (int)(time - moment).TotalSeconds)];
+    }
+
+    /// <summary>A network that leads nowhere.</summary>
+    private sealed class DeadNetwork(ManualTimeProvider clock) : HttpMessageHandler
+    {
+        public Tries Tries { get; } = new(clock);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Tries.Add();
+            throw new HttpRequestException("The network is gone.");
+        }
     }
 
     private sealed class Answering(Func<HttpResponseMessage> answer) : HttpMessageHandler
