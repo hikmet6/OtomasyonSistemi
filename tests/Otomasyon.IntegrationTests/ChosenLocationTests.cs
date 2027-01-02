@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using MudBlazor;
@@ -27,6 +28,8 @@ namespace Otomasyon.IntegrationTests;
 /// </summary>
 public sealed class ChosenLocationTests
 {
+    private const string ShelfBox = "Raf kodu ya da etiket";
+
     private static readonly Guid Depot = Guid.NewGuid();
     private static readonly Guid Shop = Guid.NewGuid();
     private static readonly Guid Condition = Guid.NewGuid();
@@ -39,6 +42,16 @@ public sealed class ChosenLocationTests
         ShopShelf, Bin(Shop, BinKind.Reserved, BinAreas.ReservedCode), Bin(Shop, BinKind.Damaged, BinAreas.DamagedCode),
     ];
     private static readonly ProductStockForm Product = new(Guid.NewGuid(), "RLM-1", "6205", true, Guid.NewGuid(), "Adet", false, [], true, false);
+
+    /// <summary>How another location is chosen on Hızlı İşlem.</summary>
+    public enum Way
+    {
+        Box,
+        Label,
+
+        /// <summary>A shelf that turns out to be elsewhere only once it was looked up: the codes of the locations are not what they were when the page read them.</summary>
+        Found,
+    }
 
     private static BinInfo Bin(Guid branch, BinKind kind, string code) => new(Guid.NewGuid(), branch, branch == Depot ? "DEPO" : "MGZ", kind, code, null, true, true);
 
@@ -118,9 +131,96 @@ public sealed class ChosenLocationTests
         Assert.Single(desk.Booked);
     }
 
+    /// <summary>
+    /// The form of a shelf is gone the moment another location is chosen, and what was pressed on it just then writes nothing. With the shelves of the
+    /// new location there, the form works for that one.
+    /// </summary>
+    [Theory]
+    [InlineData(Way.Box, false, "İç kullanım")]
+    [InlineData(Way.Box, false, "Ayır")]
+    [InlineData(Way.Label, false, "İç kullanım")]
+    [InlineData(Way.Found, false, "İç kullanım")]
+    [InlineData(Way.Box, true, "İç kullanım")]
+    [InlineData(Way.Label, true, "İç kullanım")]
+    [InlineData(Way.Found, true, "İç kullanım")]
+    public async Task The_form_of_a_shelf_goes_as_soon_as_another_location_is_chosen(Way way, bool keptLate, string action)
+    {
+        await using var desk = new Desk(InventoryPermissions.StockExitInternalUse, InventoryPermissions.ReservationsCreate);
+        await desk.OpenAsync(typeof(QuickOperationPage));
+        await desk.ScanAsync("AA01");
+        await desk.FillAsync(action);
+        var save = desk.Screen.Button($"{action} · kaydet");
+
+        var (storing, shelves) = (new TaskCompletionSource(), new TaskCompletionSource());
+        (desk.Store.Writing, desk.ShopShelves) = (keptLate ? storing.Task : Task.CompletedTask, shelves.Task);
+        var choosing = await desk.ChooseShopAsync(way);
+        var stillDrawn = desk.Screen.Buttons($"{action} · kaydet").Any();
+        await desk.Screen.RunAsync(() => save.OnClick.InvokeAsync(new())); // pressed while the screen was being drawn anew
+        Assert.Empty(desk.Booked);
+        Assert.Equal(Shop, desk.Location);
+        Assert.False(stillDrawn);
+        Assert.DoesNotContain("DEPO · AA01", await desk.HtmlAsync(), StringComparison.Ordinal);
+
+        storing.SetResult();
+        shelves.SetResult();
+        await choosing;
+        Assert.Equal((Shop, way == Way.Box ? string.Empty : "AA01"), (desk.Location, desk.Scanned));
+        if (way == Way.Box)
+        {
+            await desk.ScanAsync("AA01");
+        }
+
+        Assert.Empty(desk.Screen.Parts<MudProgressLinear>());
+        await desk.FillAsync(action);
+        await desk.Screen.ClickAsync($"{action} · kaydet");
+        Assert.Equal([("MGZ", "MGZ:AA01")], desk.Booked);
+    }
+
+    /// <summary>A shelf of the location before is still looked up when another location is chosen: its answer does not take the form back there.</summary>
+    [Fact]
+    public async Task A_shelf_still_looked_up_does_not_take_the_form_back()
+    {
+        await using var desk = new Desk(InventoryPermissions.StockExitInternalUse);
+        await desk.OpenAsync(typeof(QuickOperationPage));
+        var (lookup, shelves) = (new TaskCompletionSource(), new TaskCompletionSource());
+        (desk.Lookup, desk.ShopShelves) = (lookup.Task, shelves.Task);
+        var scan = desk.ScanAsync("AA02");
+        var choosing = desk.ChooseLocationAsync(Shop);
+        lookup.SetResult();
+        await scan;
+        Assert.Equal(Shop, desk.Location);
+
+        shelves.SetResult();
+        await choosing;
+        Assert.Equal((Shop, string.Empty), (desk.Location, desk.Scanned));
+        Assert.Empty(desk.Screen.Parts<MudProgressLinear>());
+    }
+
+    /// <summary>A scan moves the form to another location, and before its shelves are there the box takes it back: the shelf of the scan does not come after it.</summary>
+    [Theory]
+    [InlineData(Way.Label)]
+    [InlineData(Way.Found)]
+    public async Task A_scanned_shelf_gives_way_to_a_location_chosen_after_it(Way way)
+    {
+        await using var desk = new Desk(InventoryPermissions.StockExitInternalUse);
+        await desk.OpenAsync(typeof(QuickOperationPage));
+        var shelves = new TaskCompletionSource();
+        desk.ShopShelves = shelves.Task;
+        var scan = await desk.ChooseShopAsync(way);
+        await desk.ChooseLocationAsync(Depot);
+        shelves.SetResult();
+        await scan;
+
+        Assert.Equal((Depot, string.Empty), (desk.Location, desk.Scanned));
+        Assert.Empty(desk.Screen.Parts<MudProgressLinear>());
+        Assert.DoesNotContain("MGZ · AA01", await desk.HtmlAsync(), StringComparison.Ordinal);
+    }
+
     /// <summary>Two locations, the depot being the device's. What is booked is kept and refused; whatever is given a task answers once it is done.</summary>
     private sealed class Desk : IAsyncDisposable
     {
+        private HtmlRootComponent root;
+
         public Desk(params string[] permissions) => Screen = ComponentRenderer.CreateFor([InventoryPermissions.StockView, InventoryPermissions.BinsView, .. permissions], services =>
         {
             services.AddSingleton<NavigationManager>(new TransferScreenTests.Navigation());
@@ -159,23 +259,73 @@ public sealed class ChosenLocationTests
         /// <summary>The shelves of the shop.</summary>
         public Task ShopShelves { get; set; } = Task.CompletedTask;
 
+        /// <summary>The lookup of one shelf.</summary>
+        public Task Lookup { get; set; } = Task.CompletedTask;
+
+        /// <summary>The server has the shop under the depot's code by now.</summary>
+        public bool CodesChanged { get; set; }
+
         /// <summary>Every request in its turn: the location it is for, and the shelf its first line names.</summary>
         public List<(string At, string? Shelf)> Booked { get; } = [];
 
         public Guid? Location => LocationBox.GetState(s => s.Value);
 
+        /// <summary>The text of the shelf box of Hızlı İşlem.</summary>
+        public string? Scanned => Box.GetState(b => b.Value);
+
         private MudSelect<Guid?> LocationBox => Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Lokasyon");
+
+        private MudTextField<string> Box => Screen.Parts<MudTextField<string>>().Single(b => b.Label == ShelfBox);
 
         public OperationSession Session() => new(Screen.Service<IInventoryClient>(), Screen.Service<IStockOperationsClient>(), Screen.Service<LocationPreference>());
 
         public async Task OpenAsync(Type page)
         {
-            await (Task)typeof(ComponentRenderer).GetMethod(nameof(ComponentRenderer.ShowAsync))!.MakeGenericMethod(page)
+            root = await (Task<HtmlRootComponent>)typeof(ComponentRenderer).GetMethod(nameof(ComponentRenderer.ShowAsync))!.MakeGenericMethod(page)
                 .Invoke(Screen, [new Dictionary<string, object?>()])!;
             Assert.Equal(Depot, Location);
         }
 
+        public Task<string> HtmlAsync() => Screen.HtmlAsync(root);
+
         public Task ChooseLocationAsync(Guid location) => Screen.RunAsync(() => LocationBox.ValueChanged.InvokeAsync(location));
+
+        public async Task ScanAsync(string text)
+        {
+            await Screen.TypeAsync(ShelfBox, text);
+            await Screen.RunAsync(() => Box.OnAdornmentClick.InvokeAsync(new()));
+        }
+
+        /// <summary>The form goes to the shop in one of the three ways; done once the page knows it, with what is still on its way.</summary>
+        public async Task<Task> ChooseShopAsync(Way way)
+        {
+            var asked = Store.Asked;
+            var lookup = new TaskCompletionSource();
+            (Lookup, CodesChanged) = (way == Way.Found ? lookup.Task : Task.CompletedTask, way == Way.Found);
+            var choosing = way switch
+            {
+                Way.Box => ChooseLocationAsync(Shop),
+                Way.Label => ScanAsync("B:MGZ:AA01"),
+                _ => ScanAsync("AA01"),
+            };
+            lookup.SetResult();
+            for (var i = 0; i < 500 && Store.Asked == asked; i++)
+            {
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+            }
+
+            Assert.Equal(asked + 1, Store.Asked);
+            CodesChanged = false;
+            return choosing;
+        }
+
+        /// <summary>The only row of the shelf, three pieces and what to do with them.</summary>
+        public async Task FillAsync(string action)
+        {
+            await Screen.TapAsync("6205");
+            await Screen.TypeAsync("Miktar", "3");
+            await Screen.ClickAsync(action);
+        }
 
         private async Task<object> InventoryAsync(string name, object?[] args)
         {
@@ -189,7 +339,9 @@ public sealed class ChosenLocationTests
                     await ((Guid)args[0]! == Shop ? ShopShelves : Task.CompletedTask);
                     return Of<IReadOnlyList<BinInfo>>([.. Bins.Where(b => b.BranchId == (Guid)args[0]!)]);
                 case nameof(IInventoryClient.ResolveBinAsync):
-                    return Of(Bins.Single(b => BinLabel.Format(b.BranchCode, b.Code) == (string)args[0]!));
+                    var changed = CodesChanged;
+                    await Lookup;
+                    return changed ? Of(ShopShelf) : Of(Bins.Single(b => BinLabel.Format(b.BranchCode, b.Code) == (string)args[0]!));
                 default:
                     throw new NotSupportedException(name);
             }

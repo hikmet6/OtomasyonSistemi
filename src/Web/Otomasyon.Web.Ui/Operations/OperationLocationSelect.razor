@@ -30,6 +30,13 @@ else
     [Parameter, EditorRequired]
     public OperationSession Session { get; set; } = null!;
 
+    /// <summary>
+    /// Raised as soon as another location is chosen in the place of one, before its bins are read: for a page that must let go at once of what belongs
+    /// to the location before. Not raised for the first location, which leaves the form as it is.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnChosen { get; set; }
+
     /// <summary>Raised after the location changed from one to another and its bins were read, for the latest choice only. Required: the choice is written into <see cref="Session"/>, which draws nothing.</summary>
     [Parameter, EditorRequired]
     public EventCallback OnChanged { get; set; }
@@ -64,7 +71,13 @@ else
     private async Task ChooseAsync(Guid? branchId)
     {
         var first = Session.Branch is null;
-        await Session.ChooseAsync(branchId);
+        var bins = Session.ChooseAsync(branchId);
+        if (!first)
+        {
+            await OnChosen.InvokeAsync();
+        }
+
+        await bins;
         if (Session.Branch?.BranchId == branchId)
         {
             // Otherwise another location was chosen while the bins of this one were read: that choice raises it.

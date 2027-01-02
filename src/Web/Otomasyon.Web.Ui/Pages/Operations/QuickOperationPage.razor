@@ -24,7 +24,7 @@
 else
 {
     <MudStack Spacing="2" Class="op-quick">
-        <OperationLocationSelect Session="session" OnChanged="LocationChanged" OnReadAgain="LocationFoundAsync" Disabled="busy" />
+        <OperationLocationSelect Session="session" OnChosen="LocationChosen" OnChanged="LocationChanged" OnReadAgain="LocationFoundAsync" Disabled="busy" />
         <ListNotRead Error="@session.ConditionsNotRead" />
 
         <MudText Typo="Typo.h6">1) Raf</MudText>
@@ -323,7 +323,12 @@ else
         if (error == BinInput.OtherLocation && BinLabel.TryParse(text, out var branchCode, out _)
             && session.Branches.FirstOrDefault(b => b.Code == branchCode) is { } other)
         {
-            await session.ChooseAsync(other.BranchId);
+            await MoveToAsync(other.BranchId);
+            if (!binRead.IsLatest(asked))
+            {
+                return;
+            }
+
             (label, error) = BinInput.Read(text, other.Code);
         }
 
@@ -362,7 +367,11 @@ else
                 return;
             }
 
-            await session.ChooseAsync(found.Value.BranchId);
+            await MoveToAsync(found.Value.BranchId);
+            if (!binRead.IsLatest(asked))
+            {
+                return;
+            }
         }
 
         if (bin?.Id != found.Value.Id)
@@ -374,6 +383,16 @@ else
         binText = OperationTexts.BinName(bin);
         await LoadRowsAsync();
         loadingBin = !binRead.IsLatest(asked);
+    }
+
+    /// <summary>A scanned shelf takes the form to its location: what is shown belongs to the one before and goes at once, before the shelves are read.</summary>
+    private Task MoveToAsync(Guid branchId)
+    {
+        var shelves = session.ChooseAsync(branchId);
+        ResetBin();
+        loadingBin = true;
+        StateHasChanged();
+        return shelves;
     }
 
     private async Task LoadRowsAsync()
@@ -431,21 +450,28 @@ else
     public void Dispose() => live?.Dispose();
 
     /// <summary>
+    /// Another location was chosen in the box: the shelf shown, or still looked up, is of the one before. Its form does not wait for the new
+    /// shelves, or it could be saved at the location before until they are there.
+    /// </summary>
+    private void LocationChosen()
+    {
+        binRead.Start();
+        loadingBin = false;
+        (binText, binError, saved, written) = (string.Empty, null, null, null);
+        ResetBin();
+    }
+
+    /// <summary>
     /// Raised once the shelves of the location are there: a shelf of it scanned meanwhile stays, with what was chosen, sent or written on it.
     /// </summary>
     private void LocationChanged()
     {
         var ahead = binAhead && bin is not null && bin.BranchId == session.Branch?.BranchId;
         binAhead = false;
-        if (ahead)
+        if (!ahead)
         {
-            return;
+            LocationChosen();
         }
-
-        binRead.Start();
-        loadingBin = false;
-        (binText, binError, saved, written) = (string.Empty, null, null, null);
-        ResetBin();
     }
 
     /// <summary>A shelf that was refused for want of the locations is looked up now.</summary>
@@ -552,7 +578,8 @@ else
             return;
         }
 
-        if (busy || chosenAction is not { } action || bin is null || line.Product is not { } product)
+        // Nothing is booked at any other location than the chosen one, whatever shelf the page still holds.
+        if (busy || chosenAction is not { } action || bin is null || bin.BranchId != session.Branch?.BranchId || line.Product is not { } product)
         {
             return;
         }
