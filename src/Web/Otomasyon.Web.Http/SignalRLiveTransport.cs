@@ -14,8 +14,8 @@ namespace Otomasyon.Web.Http;
 /// <see cref="SessionExpiryHandler"/>: a 401 signs out, a 403 asks the profile endpoint). <paramref name="hubAddress"/> is the
 /// API's address with <see cref="LiveWire.Path"/>. It retries for ever (0, 2, 5, 10, 30 s, then every 30 s; a server restart can take
 /// minutes) until the server refuses the session: then it stops until the next sign-in. Back in the foreground
-/// (<see cref="BackInForegroundAsync"/>) it reconnects at once if it is down; the screens read again when it is connected again, not
-/// before (a read made while the hub was still down could miss what came in meanwhile; review 17 platform I-4).
+/// (<see cref="BackInForegroundAsync"/>) these waits begin anew, so it reconnects at once if it is down; the screens read again when it is
+/// connected again, not before (a read made while the hub was still down could miss what came in meanwhile; review 17 platform I-4).
 /// <para>
 /// It can be called from any thread and raises its events on whatever thread it is on: the browser has only one, and a host with a
 /// UI thread takes them there itself (<see cref="ILiveTransport"/>).
@@ -34,6 +34,10 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
     private HubConnection? connection;
     private CancellationTokenSource? running;
     private CancellationTokenSource? wake;
+
+    /// <summary>The tries since the waits last began anew; they say how long the next one waits (<see cref="RetryDelay"/>).</summary>
+    private int tries;
+
     private bool refused;
     private HubConnection? starting;
     private bool lostWhileStarting;
@@ -63,6 +67,7 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
             }
 
             refused = false;
+            tries = 0;
             connection = hub = Build();
             running = new CancellationTokenSource();
             stop = running.Token;
@@ -83,6 +88,7 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
             connection = null;
             ended = running;
             running = null;
+            wake = null;
             changed = State != LiveConnectionState.Disconnected;
             State = LiveConnectionState.Disconnected;
         }
@@ -110,8 +116,9 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
     public async ValueTask DisposeAsync() => await StopAsync();
 
     /// <summary>
-    /// Back in the foreground after this long hidden: a connection that is down tries at once; one that looks up after a long
-    /// time hidden may be dead without knowing it (a phone drops it in the background), so it is closed and started again.
+    /// Back in the foreground after this long hidden: a connection that is down tries as after a fresh loss, at once and then again and
+    /// again (the network of a phone may come back after the phone); a try under way is left to finish first. One that looks up after a
+    /// long time hidden may be dead without knowing it (a phone drops it in the background), so it is closed and started again.
     /// Either way the screens read again once it is connected (<see cref="LiveUpdates"/> refreshes on every reconnect).
     /// </summary>
     public async Task BackInForegroundAsync(TimeSpan hidden)
@@ -125,6 +132,7 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
                 return;
             }
 
+            tries = 0;
             if (State != LiveConnectionState.Connected)
             {
                 waiting = wake;
@@ -178,6 +186,7 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
                 if (ReferenceEquals(built, connection) && running is { } run && !refused)
                 {
                     again = run.Token;
+                    tries = 0;
                 }
             }
 
@@ -264,9 +273,9 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
 
     private async Task StartUntilUpAsync(HubConnection hub, CancellationToken stop)
     {
-        for (var attempt = 0; !stop.IsCancellationRequested && ReferenceEquals(hub, connection); attempt++)
+        while (await NextTryAsync(hub, stop))
         {
-            Changed(hub, attempt == 0 && State == LiveConnectionState.Disconnected ? LiveConnectionState.Connecting : LiveConnectionState.Reconnecting);
+            Changed(hub, State == LiveConnectionState.Disconnected ? LiveConnectionState.Connecting : LiveConnectionState.Reconnecting);
             try
             {
                 await hub.StartAsync(stop);
@@ -291,17 +300,25 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
             {
                 // The server is down or restarting: wait and try again.
             }
-
-            await WaitAsync(RetryDelay(attempt + 1), stop);
         }
     }
 
-    /// <summary>Waits out the delay, or less when the app comes back to the foreground.</summary>
-    private async Task WaitAsync(TimeSpan delay, CancellationToken stop)
+    /// <summary>
+    /// Waits until the next try is due, or less when the app comes back to the foreground, and counts that try. False once the connection
+    /// was stopped: what the fields hold then is that of the next start.
+    /// </summary>
+    private async Task<bool> NextTryAsync(HubConnection hub, CancellationToken stop)
     {
         using var woken = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        TimeSpan delay;
         lock (gate)
         {
+            if (!ReferenceEquals(hub, connection))
+            {
+                return false;
+            }
+
+            delay = RetryDelay(tries);
             wake = woken;
         }
 
@@ -313,16 +330,17 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
         {
             // Stopped, or woken to try at once.
         }
-        finally
+
+        lock (gate)
         {
-            lock (gate)
+            if (!ReferenceEquals(hub, connection))
             {
-                // A start right after a stop may be waiting already.
-                if (ReferenceEquals(wake, woken))
-                {
-                    wake = null;
-                }
+                return false;
             }
+
+            wake = null;
+            tries++;
+            return true;
         }
     }
 

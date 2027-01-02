@@ -128,11 +128,66 @@ public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClas
         Assert.Equal([LiveConnectionState.Connecting, LiveConnectionState.Reconnecting], Seen());
     }
 
+    /// <summary>The network of a phone may be there only a moment after the phone: the one try at once is not enough.</summary>
+    [Fact]
+    public async Task Back_in_the_foreground_during_a_wait_the_tries_run_as_after_a_fresh_loss()
+    {
+        var network = new DeadNetwork(clock);
+        await using var live = Watched(Over(network));
+        var start = clock.GetUtcNow();
+        await live.StartAsync();
+        await PassAsync(20);
+
+        await live.BackInForegroundAsync(TimeSpan.FromSeconds(10));
+        await PassAsync(50);
+
+        Assert.Equal([0, 2, 7, 17, 20, 22, 27, 37, 67], network.Tries.Since(start));
+        Assert.Equal([LiveConnectionState.Connecting, LiveConnectionState.Reconnecting], Seen());
+    }
+
+    /// <summary>The try under way is left to finish: it may be the one that succeeds.</summary>
+    [Fact]
+    public async Task Back_in_the_foreground_during_a_try_the_others_run_as_after_a_fresh_loss_once_it_has_failed()
+    {
+        var network = new DeadNetwork(clock);
+        await using var live = Watched(Over(network));
+        var start = clock.GetUtcNow();
+        await live.StartAsync();
+        await PassAsync(16);
+        var hanging = network.Hold();
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await UntilAsync(() => network.Tries.Count == 4);
+
+        await live.BackInForegroundAsync(TimeSpan.FromSeconds(10));
+        clock.Advance(TimeSpan.FromSeconds(3));
+        hanging.SetResult();
+        await PassAsync(50);
+
+        Assert.Equal([0, 2, 7, 17, 20, 22, 27, 37, 67], network.Tries.Since(start));
+    }
+
+    [Fact]
+    public async Task Back_in_the_foreground_a_connection_that_was_stopped_stays_so()
+    {
+        var network = new DeadNetwork(clock);
+        await using var live = Watched(Over(network));
+        var start = clock.GetUtcNow();
+        await live.StartAsync();
+        await PassAsync(3);
+        await live.StopAsync();
+
+        await live.BackInForegroundAsync(TimeSpan.FromMinutes(1));
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.Equal([0, 2], network.Tries.Since(start));
+        Assert.Equal((LiveConnectionState.Disconnected, 0), (live.State, clock.Timers));
+    }
+
     [Fact]
     public async Task A_server_that_stays_away_is_tried_less_and_less_often_and_never_given_up()
     {
         var network = new DeadNetwork(clock);
-        await using var live = Watched(new SignalRLiveTransport(Hub, options => options.HttpMessageHandlerFactory = _ => network, clock));
+        await using var live = Watched(Over(network));
         var start = clock.GetUtcNow();
 
         await live.StartAsync();
@@ -145,6 +200,8 @@ public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClas
     [Fact]
     public void It_waits_longer_after_each_failed_try_up_to_half_a_minute() =>
         Assert.Equal([0, 2, 5, 10, 30, 30], Enumerable.Range(0, 6).Select(i => (int)SignalRLiveTransport.RetryDelay(i).TotalSeconds));
+
+    private SignalRLiveTransport Over(DeadNetwork network) => new(Hub, options => options.HttpMessageHandlerFactory = _ => network, clock);
 
     /// <summary>The real hub as the administrator; for each try <paramref name="through"/> may put a handler in front of the server's.</summary>
     private async Task<SignalRLiveTransport> ToTheHubAsync(Func<HttpMessageHandler, HttpMessageHandler>? through = null)
@@ -243,20 +300,33 @@ public sealed class SignalRLiveTransportTests(LiveHubApiFactory factory) : IClas
     {
         private readonly ConcurrentQueue<DateTimeOffset> times = [];
 
+        public int Count => times.Count;
+
         public void Add() => times.Enqueue(clock.GetUtcNow());
 
         /// <summary>How many seconds after that moment each one came.</summary>
         public int[] Since(DateTimeOffset moment) => [.. times.Where(time => time >= moment).Select(time => (int)(time - moment).TotalSeconds)];
     }
 
-    /// <summary>A network that leads nowhere.</summary>
+    /// <summary>A network that leads nowhere: every try on it fails, at once or when the test lets it.</summary>
     private sealed class DeadNetwork(ManualTimeProvider clock) : HttpMessageHandler
     {
+        private volatile Task held = Task.CompletedTask;
+
         public Tries Tries { get; } = new(clock);
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        /// <summary>From now on a try hangs until the returned source is completed.</summary>
+        public TaskCompletionSource Hold()
+        {
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            held = release.Task;
+            return release;
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Tries.Add();
+            await held.WaitAsync(cancellationToken);
             throw new HttpRequestException("The network is gone.");
         }
     }
