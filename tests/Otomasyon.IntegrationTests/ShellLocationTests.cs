@@ -11,7 +11,6 @@ using Otomasyon.Web.Ui.Layout;
 using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Notifications;
 using Otomasyon.Web.Ui.Pending;
-using Otomasyon.Web.Ui.Preferences;
 using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.IntegrationTests;
@@ -197,10 +196,34 @@ public sealed class ShellLocationTests
         var shell = world.Shell();
         await shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.BinsView, InventoryPermissions.CountsView));
 
-        await world.Location.RememberAsync(Magaza.BranchId);
+        world.Location.Remember(Magaza.BranchId);
         await world.Pending.Idle();
 
         Assert.Equal(Magaza.BranchId, shell.Current);
+        Assert.Equal("Mağaza (MAGAZA)", shell.Title);
+        Assert.Equal(Magaza.BranchId, world.Pending.BranchId);
+    }
+
+    /// <summary>The browser never says whether it kept the choice: the caption and the counts go to the new location at once all the same.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_choice_moves_the_top_bar_before_the_browser_kept_it(bool inTheBar)
+    {
+        var world = new World();
+        var shell = world.Shell();
+        await shell.StartAsync(User("yonetici", InventoryPermissions.StockView, InventoryPermissions.BinsView, InventoryPermissions.CountsView));
+        world.Store.Writing = new TaskCompletionSource().Task;
+
+        if (inTheBar)
+        {
+            shell.Choose(Magaza.BranchId);
+        }
+        else
+        {
+            world.Location.Remember(Magaza.BranchId);
+        }
+
         Assert.Equal("Mağaza (MAGAZA)", shell.Title);
         Assert.Equal(Magaza.BranchId, world.Pending.BranchId);
     }
@@ -213,7 +236,7 @@ public sealed class ShellLocationTests
         await shell.StartAsync(User("telefon", InventoryPermissions.ReservationsView));
         Assert.Equal([null], world.OrderBranches);
 
-        await world.Location.RememberAsync(Depo.BranchId);
+        world.Location.Remember(Depo.BranchId);
         await world.Pending.Idle();
 
         Assert.Null(shell.Current);
@@ -246,9 +269,12 @@ public sealed class ShellLocationTests
                 Fake.Of<ITransfersClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")),
                 Fake.Of<IPutBackClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")),
                 Fake.Of<IJobsClient>((_, _) => throw new InvalidOperationException("Not asked in these tests.")));
-            Location = new LocationPreference(new NoStorage(), new DeviceOnly(this));
+            Location = new LocationPreference(Store, new DeviceOnly(this));
             Feed = new NotificationFeed(Notifications);
         }
+
+        /// <summary>What the browser keeps of the choices.</summary>
+        public SlowStore Store { get; } = new();
 
         public NotificationDesk Notifications { get; } = new();
 
@@ -331,12 +357,5 @@ public sealed class ShellLocationTests
 
             public Task<ApiResult<Otomasyon.Modules.Catalog.Contracts.ProductSummary>> GetProductAsync(Guid id) => throw new NotSupportedException();
         }
-    }
-
-    private sealed class NoStorage : IPreferenceStore
-    {
-        public Task<string?> ReadAsync(string key) => Task.FromResult<string?>(null);
-
-        public Task WriteAsync(string key, string text) => Task.CompletedTask;
     }
 }

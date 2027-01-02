@@ -12,6 +12,7 @@ using Otomasyon.Web.Ui.Inventory;
 using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Pages.Putaway;
+using Otomasyon.Web.Ui.Preferences;
 using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.IntegrationTests;
@@ -88,6 +89,21 @@ public sealed class PutawayLateAnswerTests
         Assert.Equal((first.IdempotencyKey, 2m), (second.IdempotencyKey, second.Lines!.Single().Quantity));
     }
 
+    /// <summary>The browser never says whether it kept the choice: the goods of the chosen location are read all the same, and a list is opened with them.</summary>
+    [Fact]
+    public async Task The_goods_of_a_chosen_location_are_read_before_the_browser_kept_the_choice()
+    {
+        await using var room = new Room();
+        await room.ShowAsync<NewPutawayPage>([]);
+        room.Store.Writing = new TaskCompletionSource().Task;
+        _ = room.Screen.RunAsync(() => room.Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Lokasyon").ValueChanged.InvokeAsync(Shop));
+        await room.UntilAsync(() => room.GoodsAsked.Count == 2);
+        await room.Screen.ClickAsync("Listeyi aç");
+
+        var opened = Assert.IsType<OpenPutawayRequest>(Assert.Single(room.Sent));
+        Assert.Equal((Shop, 2m), (opened.BranchId, opened.Lines!.Single().Quantity));
+    }
+
     /// <summary>Two locations; the depot's goods may come late. Whatever is sent is kept, and its answer lost.</summary>
     private sealed class Room : IAsyncDisposable
     {
@@ -96,6 +112,7 @@ public sealed class PutawayLateAnswerTests
             services.AddSingleton<NavigationManager>(new TransferScreenTests.Navigation());
             services.AddSupplyValueFromQueryProvider();
             services.AddSingleton<ILiveTransport>(new FakeLiveTransport());
+            services.AddSingleton<IPreferenceStore>(Store);
             services.AddSingleton(Fake.Of<IPutawayClient>(PutawayAsync));
             services.AddSingleton(Fake.Of<IStockOperationsClient>((name, _) => throw new NotSupportedException(name)));
             services.AddSingleton(Fake.Of<IInventoryClient>(async (name, args) =>
@@ -116,6 +133,9 @@ public sealed class PutawayLateAnswerTests
         });
 
         public ComponentRenderer Screen { get; }
+
+        /// <summary>What the browser keeps of the choices.</summary>
+        public SlowStore Store { get; } = new();
 
         public bool SuggestedIsThere { get; init; } = true;
 

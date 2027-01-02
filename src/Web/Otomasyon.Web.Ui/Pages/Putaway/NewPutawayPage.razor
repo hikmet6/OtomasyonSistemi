@@ -187,10 +187,8 @@ else if (rows.Count > 0)
 
     private async Task BranchChangedAsync(Guid? value)
     {
-        // The goods of the location before must not be sent as this one's while it is remembered and read.
-        (branchId, loading) = (value, true);
-        goodsRead.Start();
-        await Location.RememberAsync(value);
+        branchId = value;
+        Location.Remember(value);
         await LoadAsync();
     }
 

@@ -17,6 +17,7 @@ using Otomasyon.Web.Ui.Pages.Orders;
 using Otomasyon.Web.Ui.Pages.PutBacks;
 using Otomasyon.Web.Ui.Pages.Transfers;
 using Otomasyon.Web.Ui.Parties;
+using Otomasyon.Web.Ui.Preferences;
 using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.IntegrationTests;
@@ -629,6 +630,20 @@ public sealed class PutBackScreenTests
         Assert.Equal([null], elsewhere.Reads);
     }
 
+    /// <summary>The browser never says whether it kept the choice: the goods of the chosen location are read and can be put back all the same.</summary>
+    [Fact]
+    public async Task A_chosen_location_is_read_before_the_browser_kept_the_choice()
+    {
+        await using var place = new Place(OfOrder(true, Row(3, Shelf)));
+        await place.OpenAsync();
+        place.Store.Writing = new TaskCompletionSource().Task;
+        _ = place.Screen.RunAsync(() => place.Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Lokasyon").ValueChanged.InvokeAsync(Depot));
+
+        Assert.Equal([null, Depot], place.Reads);
+        Assert.Single(place.Screen.Buttons(Put));
+        Assert.Empty(place.Screen.Parts<MudProgressLinear>());
+    }
+
     /// <summary>A card whose answer was lost stays when the user looks at another location: only "Yeniden gönder" can settle it.</summary>
     [Fact]
     public async Task A_lost_card_stays_at_another_location()
@@ -1018,6 +1033,7 @@ public sealed class PutBackScreenTests
             {
                 services.AddSingleton<NavigationManager>(navigation);
                 services.AddSingleton<ILiveTransport>(Live);
+                services.AddSingleton<IPreferenceStore>(Store);
                 services.AddSupplyValueFromQueryProvider();
                 services.AddSingleton(Fake.Of<IJobsClient>((name, _) => throw new NotSupportedException(name)));
                 services.AddSingleton(Fake.Of<IPutBackClient>(async (name, args) =>
@@ -1086,8 +1102,11 @@ public sealed class PutBackScreenTests
 
         public bool ConditionsFail { get; init; }
 
-        /// <summary>The locations the user chose and the browser keeps.</summary>
+        /// <summary>The locations the user chose.</summary>
         public List<Guid?> Remembered { get; } = [];
+
+        /// <summary>What the browser keeps of them.</summary>
+        public SlowStore Store { get; } = new();
 
         public OutgoingOrder? Waiting { get; init; }
 

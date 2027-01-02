@@ -252,7 +252,7 @@
         branchId = value;
         bin = null;
         binId = null;
-        await Location.RememberAsync(value);
+        Location.Remember(value);
         await ApplyAsync();
     }
 

@@ -14,6 +14,7 @@ using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Pages.Movements;
 using Otomasyon.Web.Ui.Pages.Stock;
 using Otomasyon.Web.Ui.Parties;
+using Otomasyon.Web.Ui.Preferences;
 using Otomasyon.Web.Ui.Reports;
 using Otomasyon.Web.Ui.Search;
 
@@ -93,6 +94,21 @@ public sealed class FilterAddressScreenTests
         Assert.All(place.Screen.Parts<BinPicker>(), box => Assert.Equal(Shelf, box.Value?.Id));
     }
 
+    /// <summary>The browser never says whether it kept the choice: the address and the list are those of the chosen location all the same.</summary>
+    [Theory]
+    [MemberData(nameof(Pages))]
+    public async Task A_chosen_location_is_read_before_the_browser_kept_the_choice(string page)
+    {
+        await using var place = new Place(page);
+        await place.OpenAsync();
+        place.Store.Writing = new TaskCompletionSource().Task;
+        _ = place.Screen.RunAsync(() => place.Location.ValueChanged.InvokeAsync(Shop));
+        await place.SettledAsync();
+
+        Assert.Equal((Shop, 2), (place.Asked[^1].Branch, place.Asked.Count));
+        Assert.Contains($"lokasyon={Shop}", place.Navigation.Uri, StringComparison.Ordinal);
+    }
+
     /// <summary>One of the pages, with two locations, a card and a shelf; the names of the last two come when the test says.</summary>
     private sealed class Place : IAsyncDisposable
     {
@@ -107,6 +123,7 @@ public sealed class FilterAddressScreenTests
                 [InventoryPermissions.StockView, InventoryPermissions.MovementsView, InventoryPermissions.BinsView, CatalogPermissions.ProductsView], services =>
                 {
                     services.AddSingleton<NavigationManager>(Navigation);
+                    services.AddSingleton<IPreferenceStore>(Store);
                     services.AddSingleton(Fake.Of<IReportsClient>((name, args) => Task.FromResult(Report(name, args))));
                     services.AddSingleton(Fake.Of<IInventoryClient>(async (name, _) =>
                     {
@@ -135,6 +152,9 @@ public sealed class FilterAddressScreenTests
         public ComponentRenderer Screen { get; }
 
         public TransferScreenTests.Navigation Navigation { get; } = new();
+
+        /// <summary>What the browser keeps of the choices.</summary>
+        public SlowStore Store { get; } = new();
 
         /// <summary>What the list was asked with, in turn.</summary>
         public List<(Guid? Branch, Guid? Card, Guid? Shelf)> Asked { get; } = [];

@@ -294,7 +294,7 @@
     private async Task BranchChangedAsync(Guid? value)
     {
         branchId = value;
-        await Location.RememberAsync(value);
+        Location.Remember(value);
         await paged.LoadAsync();
     }
 

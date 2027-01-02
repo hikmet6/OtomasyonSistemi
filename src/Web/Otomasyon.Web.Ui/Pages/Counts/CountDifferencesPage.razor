@@ -139,7 +139,7 @@
     {
         branchId = value;
         bin = null;
-        await Location.RememberAsync(value);
+        Location.Remember(value);
         await paged.LoadAsync();
     }
 

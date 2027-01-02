@@ -17,6 +17,7 @@ using Otomasyon.Web.Ui.Live;
 using Otomasyon.Web.Ui.Operations;
 using Otomasyon.Web.Ui.Pages.Crm;
 using Otomasyon.Web.Ui.Parties;
+using Otomasyon.Web.Ui.Preferences;
 using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.IntegrationTests;
@@ -65,6 +66,21 @@ public sealed class QuoteOrderScreenTests
         var html = await desk.HtmlAsync();
         Assert.All([$"/siparisler/{desk.Stored.Orders[0].OrderId}", "MS-000001", "Açık · R1", "10 Adet · RLM-1 6204 2RS · 5,00 TL"], text => Assert.Contains(text, html, StringComparison.Ordinal));
         Assert.Empty(desk.Screen.Buttons(Open)); // nothing is open any more
+    }
+
+    /// <summary>Sent while the browser still keeps the choice of another location: the order is for that one (SOLID-10).</summary>
+    [Fact]
+    public async Task An_order_sent_while_the_choice_is_still_kept_is_for_the_location_chosen()
+    {
+        var shop = Guid.NewGuid();
+        await using var desk = new Desk(Rights) { Second = shop };
+        desk.Store.Kept.Add(Branch.ToString());
+        await desk.OpenAsync();
+        desk.Store.Writing = new TaskCompletionSource().Task;
+        _ = desk.Screen.RunAsync(() => desk.Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Lokasyon").ValueChanged.InvokeAsync(shop));
+        await desk.Screen.ClickAsync(Send);
+
+        Assert.Equal(shop, Assert.Single(desk.Sent).BranchId);
     }
 
     [Fact]
@@ -915,6 +931,7 @@ public sealed class QuoteOrderScreenTests
             services.AddCascadingValue(_ => Breakpoint.Lg);
             services.AddSingleton<TimeProvider>(new Standing());
             services.AddSingleton<ILiveTransport>(Live);
+            services.AddSingleton<IPreferenceStore>(Store);
             services.AddSingleton(Fake.Of<IPartiesClient>(async (_, _) =>
             {
                 await (Customer?.Task ?? Task.CompletedTask);
@@ -923,7 +940,8 @@ public sealed class QuoteOrderScreenTests
             }));
             services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name switch
             {
-                nameof(IInventoryClient.GetBinBranchesAsync) => ApiResult<IReadOnlyList<BinBranchSummary>>.Success([new(Branch, "DEPO", "Ana Depo", true, 1, 1)]),
+                nameof(IInventoryClient.GetBinBranchesAsync) => ApiResult<IReadOnlyList<BinBranchSummary>>.Success(
+                    [new(Branch, "DEPO", "Ana Depo", true, 1, 1), .. Second is { } second ? [new BinBranchSummary(second, "MGZ", "Mağaza", true, 1, 1)] : Array.Empty<BinBranchSummary>()]),
                 nameof(IInventoryClient.GetStorageConditionsAsync) => ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([]),
                 nameof(IInventoryClient.GetBinsAsync) => ApiResult<IReadOnlyList<BinInfo>>.Success([]),
                 _ => throw new NotSupportedException(name),
@@ -938,6 +956,12 @@ public sealed class QuoteOrderScreenTests
         public ComponentRenderer Screen { get; }
 
         public FakeLiveTransport Live { get; } = new();
+
+        /// <summary>What the browser keeps of the chosen locations.</summary>
+        public SlowStore Store { get; } = new();
+
+        /// <summary>A location besides <see cref="Branch"/>.</summary>
+        public Guid? Second { get; init; }
 
         public QuoteDetail Stored { get; set; } = Quote(Bearing);
 

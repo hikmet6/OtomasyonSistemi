@@ -26,7 +26,7 @@
 
 <MudGrid Spacing="2" Class="mb-2">
     <MudItem xs="12" sm="6">
-        <MudSelect T="Guid?" ShrinkLabel="true" Value="sourceId" ValueChanged="SourceChangedAsync" Label="Gönderen lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
+        <MudSelect T="Guid?" ShrinkLabel="true" Value="sourceId" ValueChanged="SourceChanged" Label="Gönderen lokasyon" Variant="Variant.Outlined" Margin="Margin.Dense"
                    AnchorOrigin="Origin.BottomCenter" TransformOrigin="Origin.TopCenter" Disabled="Held" Error="@(FieldError("sourceBranchId") is not null)" ErrorText="@FieldError("sourceBranchId")">
             @foreach (var branch in sources)
             {
@@ -161,11 +161,11 @@
         targetId = others.Count == 1 ? others[0].Id : targetId == sourceId ? null : targetId;
     }
 
-    private async Task SourceChangedAsync(Guid? value)
+    private void SourceChanged(Guid? value)
     {
         sourceId = value;
         OnlyTarget();
-        await Location.RememberAsync(value);
+        Location.Remember(value);
     }
 
     /// <summary>A chosen product becomes a row, and the box is ready for the next.</summary>

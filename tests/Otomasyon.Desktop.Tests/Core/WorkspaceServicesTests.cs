@@ -104,7 +104,7 @@ public sealed class WorkspaceServicesTests : IDisposable
         // The location of the computer's own record, until somebody chooses.
         Assert.Equal(FakeServer.Branch, workspace.Shell.Current);
 
-        await first.ServiceProvider.GetRequiredService<LocationPreference>().RememberAsync(null);
+        first.ServiceProvider.GetRequiredService<LocationPreference>().Remember(null);
 
         Assert.Null(second.ServiceProvider.GetRequiredService<ShellLocation>().Current);
         Assert.Equal("none", desk.Core.Settings.Recall("ayse", LocationPreference.StorageKey));

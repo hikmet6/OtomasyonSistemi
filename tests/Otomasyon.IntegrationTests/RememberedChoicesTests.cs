@@ -24,24 +24,25 @@ public sealed class RememberedChoicesTests
         await using var screen = Open(browser);
         var location = screen.Service<LocationPreference>();
 
-        await location.RememberAsync(Depo);
+        location.Remember(Depo);
         Assert.Equal(("otomasyon.lokasyon", Depo.ToString()), Assert.Single(browser.Kept));
         Assert.Equal(Depo, await location.InitialAsync([Depo, Magaza]));
 
-        await location.RememberAsync(null);
+        location.Remember(null);
         Assert.Equal(("otomasyon.lokasyon", "none"), Assert.Single(browser.Kept));
         Assert.Null(await location.InitialAsync([Depo, Magaza]));
     }
 
     [Fact]
-    public async Task A_browser_that_refuses_to_keep_anything_starts_at_the_devices_location()
+    public async Task A_browser_that_refuses_to_keep_anything_starts_at_the_devices_location_until_another_one_is_chosen()
     {
         await using var screen = Open(new Browser { Refuses = true });
         var location = screen.Service<LocationPreference>();
-
-        await location.RememberAsync(Depo);
-
         Assert.Equal(Magaza, await location.InitialAsync([Depo, Magaza]));
+
+        location.Remember(Depo);
+
+        Assert.Equal(Depo, await location.InitialAsync([Depo, Magaza]));
     }
 
     /// <summary>The store takes no refusal upon itself: what one means is the screen's to say.</summary>
@@ -69,7 +70,7 @@ public sealed class RememberedChoicesTests
         });
         var location = screen.Service<LocationPreference>();
 
-        await location.RememberAsync(Depo);
+        location.Remember(Depo);
 
         Assert.Equal(("otomasyon.lokasyon", Depo.ToString()), Assert.Single(own.Kept.Select(entry => (entry.Key, entry.Value))));
         Assert.Equal(Depo, await location.InitialAsync([Depo, Magaza]));

@@ -214,7 +214,7 @@ public abstract class ReportListPage<TRow, TList> : ComponentBase, IDisposable
     protected async Task BranchChangedAsync(Guid? value)
     {
         BranchId = value;
-        await Location.RememberAsync(value);
+        Location.Remember(value);
         await ApplyAsync();
     }
 
@@ -254,7 +254,7 @@ public abstract class ReportListPage<TRow, TList> : ComponentBase, IDisposable
             return;
         }
 
-        // After an await (the location is remembered first) nothing else draws the emptied list before the answer.
+        // After an await (the names an address stands for are looked up first) nothing else draws the page before the answer.
         Loading = true;
         StateHasChanged();
         await FetchAsync(mine);

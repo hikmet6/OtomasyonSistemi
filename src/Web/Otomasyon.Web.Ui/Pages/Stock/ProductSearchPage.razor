@@ -337,7 +337,7 @@ else
     private async Task ChooseBranchAsync(Guid? value)
     {
         branchId = value;
-        await Location.RememberAsync(value);
+        Location.Remember(value);
         await RunAsync();
     }
 

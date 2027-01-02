@@ -22,7 +22,7 @@
     {
         <MudGrid Spacing="2" Class="mb-2">
             <MudItem xs="12" sm="4">
-                <MudSelect T="Guid?" Value="branchId" ValueChanged="ChooseBranchAsync" Label="Lokasyon" Variant="Variant.Outlined"
+                <MudSelect T="Guid?" Value="branchId" ValueChanged="ChooseBranch" Label="Lokasyon" Variant="Variant.Outlined"
                            Class="binquery-input">
                     @foreach (var branch in branches)
                     {
@@ -211,10 +211,10 @@
         }
     }
 
-    private async Task ChooseBranchAsync(Guid? value)
+    private void ChooseBranch(Guid? value)
     {
         branchId = value;
-        await Location.RememberAsync(value);
+        Location.Remember(value);
     }
 
     private async Task KeyDownAsync(KeyboardEventArgs args)

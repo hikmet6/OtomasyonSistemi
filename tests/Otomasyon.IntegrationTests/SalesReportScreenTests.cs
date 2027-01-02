@@ -474,12 +474,10 @@ public sealed class SalesReportScreenTests
 
         (desk.Answers, desk.Browser) = ((_, _, _) => late.Task, remembers.Task);
         var going = menu ? desk.GoAsync("/musteri-urun-satislari") : desk.PickBranchAsync(ReportDesk.Depot);
-        if (menu)
-        {
-            // Not even while the browser is asked for its location.
-            await LoadsAsync();
-        }
 
+        // Also while the browser is still asked for its location; the one that was chosen it may keep when it likes.
+        await LoadsAsync();
+        Assert.Equal(menu ? 1 : 2, desk.Asked.Count);
         remembers.SetResult();
         await desk.UntilAsync(() => desk.Asked.Count == 2);
         await LoadsAsync();

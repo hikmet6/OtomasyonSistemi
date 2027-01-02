@@ -234,7 +234,7 @@
     {
         branchId = value;
         startBin = null;
-        await Location.RememberAsync(value);
+        Location.Remember(value);
         await LoadAsync();
     }
 

@@ -95,12 +95,12 @@ public sealed class OperationSession(IInventoryClient inventory, IStockOperation
         Loading = false;
     }
 
-    /// <summary>A location chosen on a screen: remembered for the next screen, its bins read.</summary>
-    public async Task ChooseAsync(Guid? branchId)
+    /// <summary>A location chosen on a screen: it is <see cref="Branch"/> at once, remembered for the next screen, and its bins are read.</summary>
+    public Task ChooseAsync(Guid? branchId)
     {
         choices++;
-        await location.RememberAsync(branchId);
-        await SetBranchAsync(branchId);
+        location.Remember(branchId);
+        return SetBranchAsync(branchId);
     }
 
     /// <summary>The active reasons of a scope, read once per screen.</summary>

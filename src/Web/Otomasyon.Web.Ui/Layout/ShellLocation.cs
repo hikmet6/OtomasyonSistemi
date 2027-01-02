@@ -109,7 +109,7 @@ public sealed class ShellLocation
     }
 
     /// <summary>A choice in the top bar: remembered for the screens, and followed by Bekleyen İşler.</summary>
-    public Task ChooseAsync(Guid? branchId) => location.RememberAsync(branchId);
+    public void Choose(Guid? branchId) => location.Remember(branchId);
 
     private async Task BeginAsync(ClaimsPrincipal user, int turn)
     {

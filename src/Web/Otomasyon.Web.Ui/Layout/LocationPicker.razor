@@ -24,12 +24,12 @@
         </ActivatorContent>
         <ChildContent>
             <MudText Typo="Typo.caption" Class="px-4 pt-2 d-block mud-text-secondary">Açılan ekranlar bu lokasyonla başlar</MudText>
-            <MudMenuItem OnClick="() => Shell.ChooseAsync(null)" Icon="@(Shell.Current is null ? Icons.Material.Filled.Check : null)">
+            <MudMenuItem OnClick="() => Shell.Choose(null)" Icon="@(Shell.Current is null ? Icons.Material.Filled.Check : null)">
                 @ShellLocation.AllLocations
             </MudMenuItem>
             @foreach (var branch in Shell.Branches)
             {
-                <MudMenuItem OnClick="() => Shell.ChooseAsync(branch.BranchId)" Icon="@(Shell.Current == branch.BranchId ? Icons.Material.Filled.Check : null)">
+                <MudMenuItem OnClick="() => Shell.Choose(branch.BranchId)" Icon="@(Shell.Current == branch.BranchId ? Icons.Material.Filled.Check : null)">
                     @branch.Name (@branch.Code)
                 </MudMenuItem>
             }
