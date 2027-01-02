@@ -1,12 +1,14 @@
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using Otomasyon.Desktop.Pages;
 using Otomasyon.Desktop.Tests.Tabs;
 using Otomasyon.IntegrationTests;
 using Otomasyon.Modules.Catalog.Contracts;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.SharedKernel.Excel;
 using Otomasyon.Web.Ui;
 using Otomasyon.Web.Ui.Catalog;
 using Otomasyon.Web.Ui.Excel;
@@ -186,6 +188,45 @@ public sealed class TabRootTests
         Assert.False(await frame.Page.MayLeaveAsync());
     }
 
+    /// <summary>In the web the browser asks. Here nobody would, and the person would never see whether the list was written.</summary>
+    [Theory]
+    [InlineData("Bekle", false)]
+    [InlineData("Çık", true)]
+    public async Task A_list_that_is_being_written_is_not_left_without_a_question(string reply, bool leaves)
+    {
+        var written = new TaskCompletionSource<object>();
+        await using var screen = PageStage.At("/excel", add: services => services
+            .AddSingleton(Fake.Of<IFileDownloader>((_, _) => null!))
+            .AddSingleton(Fake.Of<IExcelClient>((name, args) =>
+                name == nameof(IExcelClient.TemplatesAsync)
+                    ? Task.FromResult<object>(ApiResult<IReadOnlyList<ImportTemplateInfo>>.Success([new("urunler", "Ürünler", [], CanImport: true, CanExport: true, SupportsUpdate: true)]))
+                    : args[4] is null ? Task.FromResult<object>(ApiResult<ImportReport>.Success(Report(isWritten: false)))
+                    : written.Task)));
+        var frame = new StageFrame("/excel");
+        await ShowAsync(screen, frame);
+        await screen.RunAsync(() => screen.Parts<InputFile>().Single().OnChange.InvokeAsync(new InputFileChangeEventArgs([new PickedList()])));
+        await screen.ClickAsync("Dene");
+        Assert.True(await frame.Page!.MayLeaveAsync());
+
+        var writing = screen.ClickAsync("Onayla ve yaz");
+        var mayLeave = false;
+        var asking = screen.RunAsync(async () => mayLeave = await frame.Page.MayLeaveAsync());
+        Assert.False(asking.IsCompleted);
+        await screen.ClickAsync(reply);
+        await asking;
+        Assert.Equal(leaves, mayLeave);
+
+        written.SetResult(ApiResult<ImportReport>.Success(Report(isWritten: true)));
+        await writing;
+        Assert.True(await frame.Page.MayLeaveAsync());
+
+        // The next page has nothing of it.
+        await screen.RunAsync(() => { screen.Navigation().NavigateTo("/gorevler"); return Task.CompletedTask; });
+        Assert.Null(screen.Service<UnsavedChanges>().Question);
+
+        static ImportReport Report(bool isWritten) => new("urunler", ImportMode.AddOnly, isWritten, "ozet", Guid.Empty, 1, 1, 0, 0, 0, [], 0, [], []);
+    }
+
     /// <summary>What was wrong is heard, and not a second fault of our own that covers it.</summary>
     [Fact]
     public async Task A_page_its_tab_does_not_take_ends_without_a_fault_of_its_own()
@@ -226,4 +267,17 @@ public sealed class TabRootTests
         [nameof(TabRoot.Failed)] = failed ?? (exception => Assert.Fail(exception.ToString())),
         [nameof(TabRoot.Drawn)] = () => { },
     };
+
+    private sealed class PickedList : IBrowserFile
+    {
+        public string Name => "urunler.xlsx";
+
+        public DateTimeOffset LastModified => DateTimeOffset.UnixEpoch;
+
+        public long Size => 1;
+
+        public string ContentType => ExcelFile.ContentType;
+
+        public Stream OpenReadStream(long maxAllowedSize = 512000, CancellationToken cancellationToken = default) => new MemoryStream([1]);
+    }
 }

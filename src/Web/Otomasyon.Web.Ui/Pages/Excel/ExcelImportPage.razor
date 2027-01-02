@@ -5,10 +5,13 @@
 @inject IFileDownloader Downloader
 @inject ICatalogClient Catalog
 @inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+@inject UnsavedChanges Changes
+@implements IDisposable
 
 <PageTitle>Excel İçe Aktar</PageTitle>
 
-@* While a write runs the browser asks before the tab closes; the write itself goes on on the server either way. *@
+@* While a write runs the browser asks before the tab closes, and the desktop app does through UnsavedChanges; the write itself goes on on the server either way. *@
 <NavigationLock ConfirmExternalNavigation="writing" OnBeforeInternalNavigation="BeforeNavigation" />
 
 <MudText Typo="Typo.h4" Class="mb-3">Excel İçe Aktar</MudText>
@@ -223,6 +226,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        Changes.Question = MayLeaveAsync;
         var list = await Excel.TemplatesAsync();
         if (!list.Succeeded)
         {
@@ -433,6 +437,20 @@ else
                 Snackbar.Add(answer.ErrorText, Severity.Error);
             }
         });
+    }
+
+    /// <summary>For a step that is no navigation. It asks and does not refuse: a server that does not answer would hold the program open for a quarter of an hour.</summary>
+    private async Task<bool> MayLeaveAsync() => !writing || await Dialogs.ShowMessageBoxAsync(
+        "Liste yazılıyor", "Şimdi çıkarsanız yazma sunucuda sürer, ama neyin yazıldığını burada göremezsiniz. Yine de çıkılsın mı?",
+        yesText: "Çık", cancelText: "Bekle") == true;
+
+    public void Dispose()
+    {
+        // The next page may have put its own question here already.
+        if (Changes.Question == MayLeaveAsync)
+        {
+            Changes.Question = null;
+        }
     }
 
     private void BeforeNavigation(LocationChangingContext context)
