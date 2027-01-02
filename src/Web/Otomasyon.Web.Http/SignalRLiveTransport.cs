@@ -43,6 +43,8 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
 
     private HubConnection? connection;
     private CancellationTokenSource? running;
+
+    /// <summary>Ends the wait there is. It is set together with a <see cref="State"/> that is not Connected (<see cref="NextTryAsync"/>).</summary>
     private CancellationTokenSource? wake;
 
     /// <summary>The tries since the waits last began anew; they say how long the next one waits (<see cref="RetryDelay"/>).</summary>
@@ -246,8 +248,6 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
             await StartUntilUpAsync(hub, stop);
             while (MustStartAgain(hub))
             {
-                // The start may have called it connected after Closed had called it lost, and the next try may be a while away.
-                Changed(hub, LiveConnectionState.Reconnecting);
                 await StartUntilUpAsync(hub, stop);
             }
         }
@@ -325,11 +325,16 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
     /// <summary>
     /// Waits until the next try is due, or less when the app comes back to the foreground, and counts that try. False once the connection
     /// was stopped: what the fields hold then is that of the next start.
+    /// <para>
+    /// On another thread the end of a start can call the connection connected after Closed has called it lost. That is taken back here, in one
+    /// go with the beginning of the wait, so that no wait runs under Connected, where a return would not look for one.
+    /// </para>
     /// </summary>
     private async Task<bool> NextTryAsync(HubConnection hub, CancellationToken stop)
     {
         using var woken = CancellationTokenSource.CreateLinkedTokenSource(stop);
         TimeSpan delay;
+        bool takenBack;
         lock (gate)
         {
             if (!ReferenceEquals(hub, connection))
@@ -339,6 +344,16 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
 
             delay = RetryDelay(tries);
             wake = woken;
+            takenBack = State == LiveConnectionState.Connected;
+            if (takenBack)
+            {
+                State = LiveConnectionState.Reconnecting;
+            }
+        }
+
+        if (takenBack)
+        {
+            StateChanged?.Invoke();
         }
 
         try

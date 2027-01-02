@@ -319,6 +319,61 @@ public sealed class SignalRLiveTransportTests(DroppingHubApiFactory factory) : I
             [LiveConnectionState.Connecting, LiveConnectionState.Reconnecting, LiveConnectionState.Connected, LiveConnectionState.Reconnecting], Seen());
     }
 
+    /// <summary>The loss is still being told when the window calls the connection connected and ends the start: that word is taken back before the wait.</summary>
+    [Fact]
+    public async Task A_loss_told_over_the_end_of_its_start_is_waited_out_as_lost_and_a_return_ends_that_wait()
+    {
+        await using var live = Watched(await ToTheHubAsync(through: (server, _) => new OffTheWindow { InnerHandler = server }));
+        using var window = new BusyThread();
+        using var telling = new HeldWord(live, LiveConnectionState.Reconnecting);
+        await LostWhileItsStartEndsAsync(live, window, telling);
+
+        telling.LetGo();
+
+        await UntilAsync(() => clock.Timers == 1);
+        Assert.Equal(LiveConnectionState.Reconnecting, live.State);
+        await live.BackInForegroundAsync(TimeSpan.MaxValue);
+        await ShownAsync(
+            LiveConnectionState.Connecting, LiveConnectionState.Reconnecting, LiveConnectionState.Connected, LiveConnectionState.Reconnecting,
+            LiveConnectionState.Connected);
+    }
+
+    [Fact]
+    public async Task Back_in_the_foreground_before_the_wait_after_such_a_loss_has_begun_it_is_tried_at_once()
+    {
+        await using var live = Watched(await ToTheHubAsync(through: (server, _) => new OffTheWindow { InnerHandler = server }));
+        using var window = new BusyThread();
+        using var telling = new HeldWord(live, LiveConnectionState.Reconnecting);
+        await LostWhileItsStartEndsAsync(live, window, telling);
+
+        await live.BackInForegroundAsync(TimeSpan.MaxValue);
+        telling.LetGo();
+
+        await ShownAsync(
+            LiveConnectionState.Connecting, LiveConnectionState.Reconnecting, LiveConnectionState.Connected, LiveConnectionState.Reconnecting,
+            LiveConnectionState.Connected);
+    }
+
+    /// <summary>The same a moment later: the connection is just being called lost for the second time, and its wait comes next.</summary>
+    [Fact]
+    public async Task Back_in_the_foreground_while_the_wait_after_such_a_loss_begins_it_is_tried_at_once()
+    {
+        await using var live = Watched(await ToTheHubAsync(through: (server, _) => new OffTheWindow { InnerHandler = server }));
+        using var window = new BusyThread();
+        using var telling = new HeldWord(live, LiveConnectionState.Reconnecting);
+        await LostWhileItsStartEndsAsync(live, window, telling);
+        using var tellingAgain = new HeldWord(live, LiveConnectionState.Reconnecting);
+        telling.LetGo();
+        await UntilAsync(() => tellingAgain.IsHeld);
+
+        await live.BackInForegroundAsync(TimeSpan.MaxValue);
+        tellingAgain.LetGo();
+
+        await ShownAsync(
+            LiveConnectionState.Connecting, LiveConnectionState.Reconnecting, LiveConnectionState.Connected, LiveConnectionState.Reconnecting,
+            LiveConnectionState.Connected);
+    }
+
     [Fact]
     public void It_waits_longer_after_each_failed_try_up_to_half_a_minute() =>
         Assert.Equal([0, 2, 5, 10, 30, 30], Enumerable.Range(0, 6).Select(i => (int)SignalRLiveTransport.RetryDelay(i).TotalSeconds));
@@ -405,6 +460,20 @@ public sealed class SignalRLiveTransportTests(DroppingHubApiFactory factory) : I
         }
     }
 
+    /// <summary>
+    /// A connection is lost before the busy window has heard that it stands, and while the loss is still being told the window calls it
+    /// connected and ends the start. What follows the loss waits for <paramref name="telling"/>.
+    /// </summary>
+    private async Task LostWhileItsStartEndsAsync(SignalRLiveTransport live, BusyThread window, HeldWord telling)
+    {
+        window.Run(() => _ = live.StartAsync());
+        await UntilAsync(() => window.Waiting > 0);
+        await CutAsync();
+        await UntilAsync(() => telling.IsHeld);
+        window.LetGo();
+        Assert.Equal([LiveConnectionState.Connecting, LiveConnectionState.Reconnecting, LiveConnectionState.Connected], Seen());
+    }
+
     /// <summary>Lets time pass for a connection that is down, second by second: what one of them brought is over when the connection waits again.</summary>
     private async Task PassAsync(int seconds)
     {
@@ -463,6 +532,28 @@ public sealed class SignalRLiveTransportTests(DroppingHubApiFactory factory) : I
         public override void Post(SendOrPostCallback d, object? state) => waiting.Enqueue(() => d(state));
 
         /// <summary>After a failure too: a connection does not end before its start has.</summary>
+        public void Dispose() => LetGo();
+    }
+
+    /// <summary>Holds the thread that tells of a state, the next time it is told, until the test lets it go on.</summary>
+    private sealed class HeldWord : IDisposable
+    {
+        private readonly ManualResetEventSlim released = new();
+        private int held;
+
+        public HeldWord(SignalRLiveTransport live, LiveConnectionState state) => live.StateChanged += () =>
+        {
+            if (live.State == state && Interlocked.Exchange(ref held, 1) == 0)
+            {
+                released.Wait(LiveListener.Patience);
+            }
+        };
+
+        public bool IsHeld => Volatile.Read(ref held) == 1;
+
+        public void LetGo() => released.Set();
+
+        /// <summary>After a failure too; the event itself stays, for the thread may still be on its way out of it.</summary>
         public void Dispose() => LetGo();
     }
 
