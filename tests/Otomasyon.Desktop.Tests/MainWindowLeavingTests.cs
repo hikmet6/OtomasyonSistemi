@@ -373,7 +373,7 @@ public sealed class MainWindowLeavingTests
     }
 
     /// <summary>The person connects to an address in the settings, which wait for that, and answers what is asked afterwards.</summary>
-    private static void InSettings(ProgramStage stage, string address, string reply) => stage.InOver = window =>
+    internal static void InSettings(ProgramStage stage, string address, string reply) => stage.InOver = window =>
     {
         var seen = Seen.In(window);
         if (window is not SettingsWindow)

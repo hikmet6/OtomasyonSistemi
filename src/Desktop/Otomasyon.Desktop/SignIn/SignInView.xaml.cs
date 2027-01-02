@@ -12,7 +12,8 @@ using Otomasyon.Web.Ui.Auth;
 namespace Otomasyon.Desktop.SignIn;
 
 /// <summary>
-/// The way into a workspace, step by step: who, the password, and what came of it. Made anew each time nobody is at work, so what was typed in it goes with it.
+/// The way into a workspace, step by step: who, the password, and what came of it. Made anew each time nobody is at work, and for another server, so what was
+/// typed in it goes with it.
 /// </summary>
 internal sealed partial class SignInView : UserControl
 {
@@ -112,7 +113,7 @@ internal sealed partial class SignInView : UserControl
     {
         var card = new PasswordCard(chosen, canGoBack: Person.Known(core).Count > 0, isCapsLockOn);
         card.Back += () => ShowPeople();
-        card.Submitted += SignIn;
+        card.Submitted += (name, password) => SignIn(new Attempt(name, password, core.Settings.Server));
         card.UseChanged += () => UseChanged?.Invoke();
         Show(card);
         return card;
@@ -120,6 +121,12 @@ internal sealed partial class SignInView : UserControl
 
     private async void SignIn(Attempt attempt)
     {
+        if (attempt.Server != core.Settings.Server)
+        {
+            Refuse(attempt, ProgramTexts.ServerChanged);
+            return;
+        }
+
         step.Say(ProgramTexts.Asking, NoteKind.Quiet);
         SignInResult result;
         // Until the answer is there nothing here can be pressed, so nothing is asked twice.

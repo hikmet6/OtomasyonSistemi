@@ -44,6 +44,8 @@ internal static class ProgramTexts
 
     public const string SessionEndedText = "Şifrenizi girin; sekmeleriniz bıraktığınız gibi duruyor.";
 
+    public const string ServerChanged = "Sunucu değişti. Şifrenizi yeniden girin.";
+
     public const string NotSignedIn = "Giriş yapılamadı";
 
     public const string CloseWorkspaceQuestion = "Çalışma alanı kapatılsın mı?";

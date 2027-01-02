@@ -497,6 +497,25 @@ public sealed class SignInViewTests
         Assert.DoesNotContain(stage.Logs.Lines, line => line.Contains(ProgramStage.Password));
     });
 
+    /// <summary>The window makes the sign-in anew then. This holds also where that is forgotten one day.</summary>
+    [Fact]
+    public Task What_was_typed_for_another_server_is_asked_for_again() => ProgramStage.RunAsync(async stage =>
+    {
+        stage.Server.Answer = (_, _) => Device(DeviceStatus.Pending);
+        var seen = Open(stage);
+        Type(seen, "ayse");
+        seen.Press("Giriş yap");
+        await ProgramStage.UntilAsync(() => seen.Texts.Contains("Cihaz onay bekliyor"), "the waiting computer");
+
+        await stage.Core.UseServerAsync(new Uri("https://baska-sunucu.ornek/"));
+        seen.Press("Onaylandı, yeniden dene");
+
+        Assert.Contains("Sunucu değişti. Şifrenizi yeniden girin.", seen.Texts);
+        Assert.Contains("ayse", seen.Texts);
+        Assert.Equal("", seen.The<PasswordBox>().Password);
+        Assert.Single(stage.Server.Requests);
+    });
+
     private static Seen Open(ProgramStage stage) => OpenView(stage).Seen;
 
     private static (SignInView View, Seen Seen) OpenView(ProgramStage stage)

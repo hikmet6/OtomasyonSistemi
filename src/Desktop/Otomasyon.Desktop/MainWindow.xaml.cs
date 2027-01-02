@@ -33,6 +33,9 @@ internal sealed partial class MainWindow : Window
     private readonly List<Window> over = [];
 
     private Screen screen;
+
+    /// <summary>The server that screen was made for: what somebody typed there for one is not for another.</summary>
+    private Uri? screenServer;
     private Workspace? shown;
     private Problem? browserProblem;
     private bool isAddressWanted;
@@ -164,7 +167,8 @@ internal sealed partial class MainWindow : Window
             : open is null ? Screen.SignIn
             : Screen.None;
         open = next == Screen.None ? open : null;
-        if (next == screen && open == shown)
+        var server = parts.Core.Settings.Server;
+        if (next == screen && open == shown && server == screenServer)
         {
             return;
         }
@@ -180,9 +184,9 @@ internal sealed partial class MainWindow : Window
             view.Visibility = workspace == open ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        if (next != screen)
+        if (next != screen || server != screenServer)
         {
-            screen = next;
+            (screen, screenServer) = (next, server);
             AddressForm?.Leave();
             Place.Child = Make(next);
             Place.Visibility = Place.Child is null ? Visibility.Collapsed : Visibility.Visible;

@@ -32,7 +32,8 @@ internal sealed partial class PasswordCard : SignInStep
         SayCapsLock();
     }
 
-    public event Action<Attempt>? Submitted;
+    /// <summary>The name and the password.</summary>
+    public event Action<string, string>? Submitted;
 
     public event Action? Back;
 
@@ -74,10 +75,10 @@ internal sealed partial class PasswordCard : SignInStep
         }
         else
         {
-            var attempt = new Attempt(name, PasswordBox.Password);
+            var password = PasswordBox.Password;
             // At once, whatever will come of it: nobody finds it there who comes to the computer later.
             PasswordBox.Clear();
-            Submitted?.Invoke(attempt);
+            Submitted?.Invoke(name, password);
         }
     }
 

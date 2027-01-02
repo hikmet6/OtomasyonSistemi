@@ -7,6 +7,8 @@ using Otomasyon.Desktop.Start;
 using Otomasyon.Desktop.Tabs;
 using Otomasyon.Desktop.Tests.Core;
 using Otomasyon.Desktop.Tests.Shell;
+using Otomasyon.Desktop.Tests.SignIn;
+using Otomasyon.Modules.Identity.Contracts;
 
 namespace Otomasyon.Desktop.Tests;
 
@@ -218,6 +220,34 @@ public sealed class MainWindowTests
 
         await ProgramStage.UntilAsync(() => !seen.Texts.Contains("can"), "the shorter list");
         Assert.Contains("zeynep", seen.Texts);
+    });
+
+    public static TheoryData<bool, string> KeptCards => new() { { true, "baska-sunucu.ornek" }, { false, "baska-sunucu.ornek" }, { false, "http://localhost:6666" } };
+
+    /// <summary>The cards that try again keep what was typed, and the settings can be opened below them by anybody who comes to the computer.</summary>
+    [Theory]
+    [MemberData(nameof(KeptCards))]
+    public Task A_password_that_was_typed_for_one_server_never_goes_to_another(bool isWaiting, string other) => ProgramStage.RunAsync(async stage =>
+    {
+        stage.Server.Answer = (asked, _) => asked.Path == "/api/health" ? Task.FromResult<HttpResponseMessage?>(FakeServer.Json(new { status = "ok" }))
+            : isWaiting ? SignInViewTests.Device(DeviceStatus.Pending)
+            : throw new HttpRequestException("bağlantı yok");
+        var window = stage.MakeWindow();
+        var seen = Seen.In(window);
+        var again = isWaiting ? ProgramTexts.ApprovedTryAgain : ProgramTexts.TryAgain;
+        seen.The<TextBox>().Text = "ayse";
+        seen.The<PasswordBox>().Password = ProgramStage.Password;
+        seen.Press("Giriş yap");
+        await ProgramStage.UntilAsync(() => seen.Buttons.Contains(again), "the further try");
+
+        MainWindowLeavingTests.InSettings(stage, other, "Değiştir");
+        seen.Press("Ayarlar");
+        await ProgramStage.UntilAsync(() => stage.Core.Settings.Server != FakeServer.Address, "the other server");
+
+        Assert.DoesNotContain(again, seen.Buttons);
+        Assert.Equal("", seen.The<PasswordBox>().Password);
+        Assert.False(Holdings.Of(window).Contains(ProgramStage.Password));
+        Assert.Equal(FakeServer.Address.Host, Assert.Single(stage.Server.To(FakeServer.LoginPath)).Host);
     });
 
     [Fact]
