@@ -21,3 +21,7 @@ Blocked by: 01, 02, 03, 04, 05, 07, 08
 - [ ] İki Windows 10 bilgisayar, Epson L3250, gerçek sunucu ve Smart App Control denetimi kapanış listesindedir.
 - [ ] `../spec.md`, ADR 0034, 0035, 0036, 0037 ve `GLOSSARY.md` uygulamayla uyuşur.
 - [ ] Denemede kullanılan sanal yazıcı, bağlantı noktası ve klasörü bu bilgisayardan kaldırılmıştır; varsayılan yazıcı denemeden önceki gibidir.
+
+## Comments
+
+- 2027-01-02: Yönetim rehberindeki masaüstü bölümü (15. bölüm) ve şartname ile ADR'lerin uyumu yazıldı. Maddenin kalanı bu adımda yapılmadı.

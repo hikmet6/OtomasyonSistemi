@@ -1,6 +1,6 @@
 # 08 – Kurulum ve güncelleme
 
-Status: ready-for-agent
+Status: ready-for-human
 Blocked by: 05
 
 ## Kapsam
@@ -28,3 +28,7 @@ Blocked by: 05
 ## Notlar
 
 - Paket hazırlanırken ReadyToRun denenir. Deneme programında ölçülen: zip 75 yerine 86 MB, hızlı bir bilgisayarda açılış 0,1 sn erken.
+
+## Comments
+
+- 2027-01-02: Kod yapıldı, incelendi ve onarıldı. Gerçek kurulum denemesi (kurulum dosyası, `Update.exe`, kaldırma; bitmiş programın paketiyle) sahibin izniyle yapılacak ve henüz yapılmadı. Bu yüzden yukarıdaki kutular işaretli değildir.

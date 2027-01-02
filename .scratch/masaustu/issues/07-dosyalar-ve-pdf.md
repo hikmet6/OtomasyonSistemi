@@ -1,6 +1,6 @@
 # 07 – Dosyalar ve PDF
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 05
 
 ## Kapsam
@@ -41,3 +41,7 @@ Blocked by: 05
   - Yazdırma penceresi açıkken sekme ve kullanıcı değiştirildi, oturum sunucuda bitirildi, sekme ve program kapatıldı: kilit ekranında tarayıcıdan hiçbir şey görünmez, geri dönen kişi PDF'ini ve penceresini bıraktığı gibi bulur.
   - Logo iki kişinin üst çubuğunda ve logolu beş kâğıtta. Sekiz kâğıtta yazı ve çizgiler web'dekiyle aynı; yalnız raflama listesi ile etiketlerin beyaz zemini farklı çizilir.
   - PDF'in yazdırma penceresinde üst ve alt bilgi seçeneği yoktur; ölçek "Yazdırılabilir alana sığdır" ile başlar. Kâğıtların "Gerçek boyut"u bundan etkilenmez: PDF'ten sonra açılan fiş yine gerçek boyuttadır.
+
+## Comments
+
+- 2027-01-02: Yapıldı, incelendi ve onarıldı. Windows'un gerçek "Farklı kaydet" penceresi ("İndir" ölçütü), "Klasörü aç"ın gerçek Dosya Gezgini'yle çalışması ve kâğıda basmak bu onarımın raporunda denenmiş değildir.
