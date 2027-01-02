@@ -154,7 +154,7 @@ Repo boş (yalnızca `CLAUDE.md` ve `docs/agents/*` var), henüz git deposu değ
   - Ardından raflar döngüsel sayımla doğrulanır (tam açılış sayımı yerine).
 
 ### 9. Sonraki fazlar (MVP sonrası)
-**2027-01-01 sahip kararı:** yalnız **CRM** ve ardından **masaüstü uygulaması** yapılır. Satın Alma, Satış, Cari hesap ve Faturalama şimdilik iptaldir (fiyat kaynağı sırası ve kur maddeleri de onlarla birlikte); aşağıdaki maddeleri, ileride yeniden açılırsa diye durur. CRM kararları `.scratch/crm/`, masaüstü kararları `.scratch/masaustu/sorular.md` altındadır.
+**2027-01-01 sahip kararı:** yalnız **CRM** ve ardından **masaüstü uygulaması** yapılır. Satın Alma, Satış, Cari hesap ve Faturalama şimdilik iptaldir (fiyat kaynağı sırası ve kur maddeleri de onlarla birlikte); aşağıdaki maddeleri, ileride yeniden açılırsa diye durur. CRM kararları `.scratch/crm/`, masaüstü kararları `.scratch/masaustu/sorular.md` altındadır. **2027-01-02:** ikisi de yapıldı; sıradaki iş canlıya geçiştir (`.scratch/t1-excelin-yerine/issues/18-canliya-gecis.md`).
 
 **Aynı gün eklenenler:** yöneticinin girdiği genel kur (sipariş ve teslimde önerilir, elle değişir) ve müşteriye özel iskontonun teklifte kendiliğinden gelmesi CRM'e. Cari hesap (bakiye, tahsilat) ile ayrı bir müşteri iadesi belgesi önce istendi, aynı gün yeniden iptal edildi: iade malı bugünkü ekranlarla stoğa döner. Satın Alma, Satış'ın kalanı ve Faturalama iptal kalır.
 
@@ -165,7 +165,7 @@ Repo boş (yalnızca `CLAUDE.md` ve `docs/agents/*` var), henüz git deposu değ
 - **Cari hesap:** Tek cari kartı müşteri ve tedarikçi rolünü birlikte taşır. Tahsilat ve ödeme takibi (nakit, kart, havale, mahsup). Kredi limiti uyarısı. Çek/senet sonraki faza kaldı.
 - **Satın alma:** Öneri → satın alma siparişi → mal kabul siparişten doldurulur. "Tedarikte (beklenen)" kolonu açık siparişlerden hesaplanır. Kartta tercih edilen tedarikçi ve tedarikçinin ürün kodu tutulur.
 - **Faturalama:** GİB UBL-TR belgesi sistem içinde üretilip saklanır. eLogo entegrasyonu canlıya geçmeden önce eklenir (adaptör arkasında). Mali müşavire dönemlik Excel verilir.
-- **Masaüstü uygulaması:** WPF + BlazorWebView, aynı bileşenler, uygulama içi sekmeler, "Masaüstü uygulaması" kanalı ve cihaz kaydı.
+- **Masaüstü uygulaması:** WPF + BlazorWebView, aynı bileşenler, uygulama içi sekmeler, "Masaüstü uygulaması" kanalı ve cihaz kaydı. Yapıldı (2027-01-02, ADR 0034-0037); pencere sormadan yazdırma sonraya bırakıldı (`.scratch/masaustu/issues/06-yazdirma.md`).
 
 ---
 

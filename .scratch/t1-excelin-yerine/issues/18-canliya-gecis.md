@@ -128,3 +128,23 @@ Kararlar ve bilgiler:
 - [x] logo: geçici simgeyle başlanır, sahibi sonra ayarlardan değiştirir (CRM işinin firma ayarları ekranı)
 
 **2027-01-01 — giriş izni (CRM son denetimi).** İlk kullanıcılar açılmadan önce **Roller & İzinler** ekranında Satış Personeli, Depo Personeli ve Şube Sorumlusu görevlerinde **Giriş** izninin işaretli olduğuna bakılır. Program bu izni görevi ilk oluştururken verir; geliştirme verisinde üçünde de yoktu, kimin kaldırdığı kayıtlarda görünmüyor. İzin yoksa kullanıcı onaylı cihazdan bile "Bu cihazdan giriş yetkiniz yok" uyarısını alır.
+
+**2027-01-02 — masaüstü uygulaması (`.scratch/masaustu/`, ADR 0034-0037).** Program bitti; sahibin izleyeceği yol rehberin 15. bölümündedir. Yeni göç: `DesktopSessions` (Identity).
+
+İlk yayından önce:
+- [ ] imza anahtarı bir kez oluşturuldu (`deploy/masaustu-paket.sh --anahtar-olustur`): açık yarısı GitHub'da, özel yarısının kopyası USB bellekte
+- [ ] `deploy/publish.env` dosyasına `OTOMASYON_ADRES` yazıldı
+- [ ] dört bilgisayarın `winver` sonucu alındı; Windows 11 olanlarda Akıllı Uygulama Denetimi'nin durumuna bakıldı
+
+Sunucu açıldıktan sonra:
+- [ ] ilk bilgisayar: kurulum dosyasının SHA-256 özeti denetlendi, program çift tıklayarak kuruldu, simgeleri geldi, cihaz onaylandı
+- [ ] iki Windows 10 bilgisayarda kurulum ve giriş; çalışmazsa orada tarayıcı kullanılır (S91)
+- [ ] Epson L3250'den her kâğıttan birer tane basıldı; kenarlar ve ölçek doğru
+
+Denenmeyenlerin tam listesi `.scratch/masaustu/spec.md` içinde "Henüz denenmeyenler" başlığındadır.
+
+Ne zaman düzeltileceğine karar verilmemiş kusurlar:
+- dolu Stok Giriş, Stok Çıkış, Raf Taşı / Düzelt ve Yeni sipariş formları sekme ya da sayfa kapanınca sormadan gider (`.scratch/masaustu/issues/09-son-denetim.md`)
+- onaylı bir cihazın kopyalanmış anahtarıyla başkasının hesabı 15 dakika kilitlenebilir (`.scratch/masaustu/issues/11-kopya-cihaz-anahtariyla-kilitleme.md`)
+- canlı bağlantıda eskiden kalan üç kusur (`.scratch/masaustu/issues/10-canli-baglantida-eski-kusurlar.md`)
+- lokasyon değiştirilip hemen Kaydet'e basılırsa kayıt eski lokasyona gidebilir; aynı yerde öteki küçük kusurlar (`.scratch/solid-duzenleme/issues/10-possible-bugs.md`, "Left, all low")
