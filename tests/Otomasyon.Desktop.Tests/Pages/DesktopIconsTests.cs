@@ -28,6 +28,14 @@ public sealed class DesktopIconsTests
     public void Every_icon_has_its_second_tone() =>
         Assert.Equal([], DesktopIcons.ByScreen.Where(icon => !icon.Value.Contains("opacity=\".3\"", StringComparison.Ordinal)).Select(icon => icon.Key));
 
+    /// <summary>A tab with a file stands in the same row.</summary>
+    [Fact]
+    public void A_file_has_two_tones_too_and_is_taken_for_no_screen()
+    {
+        Assert.Contains("opacity=\".3\"", TabLabel.DocumentIcon, StringComparison.Ordinal);
+        Assert.DoesNotContain(TabLabel.DocumentIcon, DesktopIcons.ByScreen.Values);
+    }
+
     [Fact]
     public void A_screen_without_one_still_has_the_webs()
     {

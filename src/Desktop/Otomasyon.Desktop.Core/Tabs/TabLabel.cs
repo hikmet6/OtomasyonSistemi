@@ -13,8 +13,8 @@ internal static class TabLabel
     /// <summary>The host the pages have in the web view, which gives the address as the title of a page without one.</summary>
     private const string PageHost = "0.0.0.1";
 
-    /// <summary>Of a tab that shows a file.</summary>
-    public const string DocumentIcon = Icons.Material.Filled.Description;
+    /// <summary>Of a tab that shows a file. In two tones, as those of the screens beside it (<see cref="DesktopIcons"/>).</summary>
+    public const string DocumentIcon = Icons.Material.TwoTone.Description;
 
     public static string Title(string? pageTitle, string address)
     {
