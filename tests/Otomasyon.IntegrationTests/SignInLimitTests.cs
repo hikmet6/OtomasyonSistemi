@@ -173,6 +173,33 @@ public sealed class SignInLimitTests(SignInLimitTests.Factory factory) : IClassF
             factory.Lines.Where(l => l.Contains(address, StringComparison.Ordinal)));
     }
 
+    /// <summary>Somebody who has left cannot come in any more, but the key they kept still lets them try other names, so it is the one to revoke.</summary>
+    [Fact]
+    public async Task A_passive_user_is_answered_like_nobody_and_the_line_names_the_approved_device()
+    {
+        const string address = "198.51.100.76";
+        var admin = await factory.AdministratorAsync();
+        var user = await UserAsync("ayrilan.gunlukte");
+        using var shop = await Seat.SignedInAsync(factory, admin, Door.Web, user);
+        using (var leaves = await admin.PutAsJsonAsync($"/api/users/{user.Id}/status", new SetUserStatusRequest(false)))
+        {
+            Assert.Equal(HttpStatusCode.OK, leaves.StatusCode);
+        }
+
+        using var copy = new Seat(factory, Door.Web, shop.Key, address);
+        var right = await copy.SignInAsync(user.UserName);
+        var guesses = await copy.GuessAsync(user.UserName, 4);
+
+        var device = $"Cihaz {shop.DeviceId.ToString("N")[..6]}";
+        Assert.Equal([401, 401, 401, 401, 423], [right, .. guesses]);
+        Assert.Equal(
+            [
+                .. Enumerable.Repeat($"Başarısız giriş (kullanıcı adı veya şifre hatalı): kullanıcı {user.UserName}, adres {address}, cihaz {device}", 4),
+                $"Başarısız giriş (çok deneme, bir süre kapalı): kullanıcı {user.UserName}, adres {address}, cihaz {device}",
+            ],
+            factory.Lines.Where(l => l.Contains(address, StringComparison.Ordinal)));
+    }
+
     [Fact]
     public async Task What_no_sign_in_page_sends_is_refused_without_an_error()
     {

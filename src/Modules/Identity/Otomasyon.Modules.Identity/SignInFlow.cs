@@ -51,14 +51,16 @@ internal sealed partial class SignInFlow(
 
         var address = http.Connection.RemoteIpAddress;
         var user = await users.FindByNameAsync(userName);
+
+        // The approved device of the user this comes from. Asked for a passive user too: whoever has left may have kept its key, and the log names it.
+        var deviceId = user is not null && await channel.ForUserAsync(user.Id, cancellationToken) != Channels.None ? requestDevice.Id : null;
         if (user is { IsActive: false })
         {
             user = null;
         }
 
-        // A wrong password from an approved device of the user counts for the user on that device alone (DeviceAttempts). From anywhere
-        // else it is counted apart (StrangerAttempts), so nobody outside can have the user refused on those devices.
-        var deviceId = user is not null && await channel.ForUserAsync(user.Id, cancellationToken) != Channels.None ? requestDevice.Id : null;
+        // A wrong password from an approved device of the user counts for the user on that device alone (DeviceAttempts). From anywhere else,
+        // and for a passive user, it is counted apart (StrangerAttempts), so nobody outside can have the user refused on those devices.
         var result = user is not null && deviceId is { } approved
             ? await CheckOnDeviceAsync(user, approved, password, cancellationToken)
             : await CheckStrangerAsync(user, userName, password, ClientNetwork.Of(address));
