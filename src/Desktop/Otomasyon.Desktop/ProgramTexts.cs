@@ -171,6 +171,11 @@ internal static class ProgramTexts
 
     public const string ClosingText = "Oturumlar kapatılıyor; birkaç saniye sürer.";
 
+    public static string ServerOf(string? address) => $"{Server}: {address}";
+
+    public static string NotPackagedServer(string packaged, string? address) =>
+        $"Bu program {packaged} için hazırlandı, ama şimdi {address} adresine bağlı. Sunucunun değiştiğini size kimse söylemediyse giriş yapmayın, yöneticinize sorun.";
+
     public static string Version(string version) => $"Sürüm {version}";
 
     public static string Folder(string text, string folder) => $"{text}{Environment.NewLine}{Environment.NewLine}{folder}";

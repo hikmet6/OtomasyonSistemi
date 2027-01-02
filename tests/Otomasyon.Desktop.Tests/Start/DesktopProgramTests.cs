@@ -40,6 +40,7 @@ public sealed class DesktopProgramTests
         Assert.Contains("paket.ornek", File.ReadAllText(settings));
         File.WriteAllText(settings, File.ReadAllText(settings).Replace("paket.ornek", "baska.ornek"));
         run.Program.Start();
+        Assert.Contains(ProgramTexts.NotPackagedServer("paket.ornek", "baska.ornek"), Seen.In(run.Shown[1]).Texts);
         run.Program.Dispose();
         Assert.Contains("baska.ornek", File.ReadAllText(settings));
     }, Packaged);

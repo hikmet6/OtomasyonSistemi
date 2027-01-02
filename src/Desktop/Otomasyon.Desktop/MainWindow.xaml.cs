@@ -221,7 +221,7 @@ internal sealed partial class MainWindow : Window
 
     private SignInView MakeSignIn()
     {
-        var view = new SignInView(parts.Core, questions, parts.Clock);
+        var view = new SignInView(parts.Core, questions, parts.Clock, parts.PackagedServer);
         view.SettingsWanted += OpenSettings;
         view.AddressWanted += () =>
         {

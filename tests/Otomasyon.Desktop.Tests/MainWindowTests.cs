@@ -150,7 +150,7 @@ public sealed class MainWindowTests
 
         await stage.EndSessionAsync(workspace);
 
-        Assert.Equal(["Oturumunuz sona erdi", ProgramTexts.SessionEndedText, "ayse", "Şifre", "Geri", "Giriş yap", "Ayarlar"], seen.Texts);
+        Assert.Equal(["Oturumunuz sona erdi", ProgramTexts.SessionEndedText, "ayse", "Şifre", "Geri", "Giriş yap", "Sunucu: sunucu.ornek", "Ayarlar"], seen.Texts);
     });
 
     [Fact]
@@ -248,6 +248,35 @@ public sealed class MainWindowTests
         Assert.Equal("", seen.The<PasswordBox>().Password);
         Assert.False(Holdings.Of(window).Contains(ProgramStage.Password));
         Assert.Equal(FakeServer.Address.Host, Assert.Single(stage.Server.To(FakeServer.LoginPath)).Host);
+    });
+
+    /// <summary>Anybody who is alone at the computer can change it, and without a word the next person would give their password to whoever did.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task After_the_server_was_changed_at_the_sign_in_every_step_says_where_the_password_goes(bool isPackaged) => ProgramStage.RunAsync(async stage =>
+    {
+        Healthy(stage);
+        stage.PackagedServer = isPackaged ? FakeServer.Address : null;
+        stage.Core.Settings.Remember("ayse");
+        var seen = Seen.In(stage.MakeWindow());
+        Assert.Contains("Sunucu: sunucu.ornek", seen.Texts);
+        Assert.DoesNotContain(seen.Texts, text => text.StartsWith("Bu program ", StringComparison.Ordinal));
+
+        MainWindowLeavingTests.InSettings(stage, "baska-sunucu.ornek", "Değiştir");
+        seen.Press("Ayarlar");
+        await ProgramStage.UntilAsync(() => stage.Core.Settings.Server == OtherServer, "the other server");
+
+        AssertSaid();
+        seen.Press("ayse");
+        AssertSaid();
+
+        void AssertSaid()
+        {
+            Assert.Contains("Sunucu: baska-sunucu.ornek", seen.Texts);
+            Assert.Equal(isPackaged, seen.Texts.Contains(
+                "Bu program sunucu.ornek için hazırlandı, ama şimdi baska-sunucu.ornek adresine bağlı. Sunucunun değiştiğini size kimse söylemediyse giriş yapmayın, yöneticinize sorun."));
+        }
     });
 
     [Fact]

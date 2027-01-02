@@ -102,6 +102,9 @@ internal sealed class ProgramStage : IDisposable
     /// <summary>The installed copy this program is, and the server it has its versions from. Without one it is a copy that does not update itself.</summary>
     public UpdateTrial? Trial { get; set; }
 
+    /// <summary>The server the package was made for; none unless the test says so.</summary>
+    public Uri? PackagedServer { get; set; }
+
     public UpdateWatch Updates => field ??= new UpdateWatch(
         Core.Settings,
         server => Trial?.Start() ?? new ProgramUpdates(server, key: null, locator: null!, Logs.CreateLogger<ProgramUpdates>()),
@@ -172,6 +175,7 @@ internal sealed class ProgramStage : IDisposable
         Outside = new OutsideList(OpenedOutside),
         Folder = new DataFolder(Folder.Path),
         Version = "1.2.3",
+        PackagedServer = PackagedServer,
         Updates = Updates,
         Clock = Clock,
         Log = Logs.CreateLogger<MainWindow>(),

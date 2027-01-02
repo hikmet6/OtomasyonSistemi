@@ -120,6 +120,7 @@ internal sealed class DesktopProgram(Surroundings surroundings) : IDisposable
             Outside = new OutsidePrograms(logs.CreateLogger<OutsidePrograms>()),
             Folder = folder,
             Version = version,
+            PackagedServer = surroundings.PackagedServer,
             Updates = updates,
             Clock = clock,
             Log = logs.CreateLogger<MainWindow>(),

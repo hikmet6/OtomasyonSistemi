@@ -20,7 +20,7 @@ public sealed class SignInViewTests
     {
         var seen = Open(stage);
 
-        Assert.Equal(["Giriş", "Kullanıcı adı", "Şifre", "Giriş yap", "Ayarlar"], seen.Texts);
+        Assert.Equal(["Giriş", "Kullanıcı adı", "Şifre", "Giriş yap", "Sunucu: sunucu.ornek", "Ayarlar"], seen.Texts);
         Assert.Equal(["Giriş yap", "Ayarlar"], seen.Buttons);
         return Task.CompletedTask;
     });
@@ -36,7 +36,7 @@ public sealed class SignInViewTests
 
         var (view, seen) = OpenView(stage);
 
-        Assert.Equal(["Giriş", "Adınızı seçin.", "3 sekmesi açık", "ayse", "Çalışma alanı açık", "mehmet", "can", "zeynep", "Başka kullanıcı", "Ayarlar"], seen.Texts);
+        Assert.Equal(["Giriş", "Adınızı seçin.", "3 sekmesi açık", "ayse", "Çalışma alanı açık", "mehmet", "can", "zeynep", "Başka kullanıcı", "Sunucu: sunucu.ornek", "Ayarlar"], seen.Texts);
         Assert.Equal(
             [
                 "ayse: 3 sekmesi açık", "ayse: Çalışma alanını kapat",
@@ -57,7 +57,7 @@ public sealed class SignInViewTests
         var seen = Open(stage);
 
         seen.Press("ayse");
-        Assert.Equal(["Giriş", "ayse", "Şifre", "Geri", "Giriş yap", "Ayarlar"], seen.Texts);
+        Assert.Equal(["Giriş", "ayse", "Şifre", "Geri", "Giriş yap", "Sunucu: sunucu.ornek", "Ayarlar"], seen.Texts);
         seen.The<PasswordBox>().Password = ProgramStage.Password;
         seen.Enter();
 
@@ -178,7 +178,7 @@ public sealed class SignInViewTests
                 "Bu bilgisayar ilk kez kullanılıyor ve yönetici onayı bekliyor. Yöneticiniz onayladıktan sonra aşağıdaki düğmeye basın; 5 dakika içinde şifreniz yeniden sorulmaz.",
                 "Yöneticinizin göreceği ad", "Masaüstü uygulaması · MAGAZA-PC",
                 "Onaylanacağı yer", "Web uygulaması, Cihazlar ekranı, “Onay bekleyenler”",
-                "Başka kullanıcıyla giriş", "Onaylandı, yeniden dene", "Ayarlar",
+                "Başka kullanıcıyla giriş", "Onaylandı, yeniden dene", "Sunucu: sunucu.ornek", "Ayarlar",
             ],
             seen.Texts);
 
@@ -359,7 +359,7 @@ public sealed class SignInViewTests
         await stage.EndSessionAsync(workspace);
 
         var seen = Open(stage);
-        Assert.Equal(["Oturumunuz sona erdi", "Şifrenizi girin; sekmeleriniz bıraktığınız gibi duruyor.", "ayse", "Şifre", "Geri", "Giriş yap", "Ayarlar"], seen.Texts);
+        Assert.Equal(["Oturumunuz sona erdi", "Şifrenizi girin; sekmeleriniz bıraktığınız gibi duruyor.", "ayse", "Şifre", "Geri", "Giriş yap", "Sunucu: sunucu.ornek", "Ayarlar"], seen.Texts);
 
         seen.The<PasswordBox>().Password = ProgramStage.Password;
         seen.Enter();
@@ -426,7 +426,7 @@ public sealed class SignInViewTests
     [InlineData(false)]
     public Task Caps_lock_is_said_where_the_password_is_typed(bool isOn) => ProgramStage.RunAsync(stage =>
     {
-        var seen = new Seen(new SignInView(stage.Core, stage.Questions, stage.Clock, () => isOn));
+        var seen = new Seen(new SignInView(stage.Core, stage.Questions, stage.Clock, stage.PackagedServer, () => isOn));
 
         Assert.Equal(isOn, seen.Texts.Contains("Caps Lock açık."));
         return Task.CompletedTask;
@@ -571,7 +571,7 @@ public sealed class SignInViewTests
 
     private static (SignInView View, Seen Seen) OpenView(ProgramStage stage)
     {
-        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, () => false);
+        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, stage.PackagedServer, () => false);
         return (view, new Seen(view));
     }
 

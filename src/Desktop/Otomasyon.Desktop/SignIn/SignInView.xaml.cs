@@ -32,13 +32,15 @@ internal sealed partial class SignInView : UserControl
     /// <summary>Runs while a card keeps a password.</summary>
     private ITimer? keeping;
 
-    public SignInView(DesktopCore core, Questions questions, TimeProvider clock, Func<bool>? isCapsLockOn = null)
+    /// <param name="packaged">The server this copy of the program was made for; null when it was made for any.</param>
+    public SignInView(DesktopCore core, Questions questions, TimeProvider clock, Uri? packaged, Func<bool>? isCapsLockOn = null)
     {
         this.core = core;
         this.questions = questions;
         this.clock = clock;
         this.isCapsLockOn = isCapsLockOn ?? (() => Keyboard.IsKeyToggled(Key.CapsLock));
         InitializeComponent();
+        ShowServer(packaged);
         SettingsButton.Click += (_, _) => SettingsWanted?.Invoke();
         RestartButton.Click += (_, _) => RestartWanted?.Invoke();
         RestartButton.IsVisibleChanged += (_, _) =>
@@ -92,6 +94,15 @@ internal sealed partial class SignInView : UserControl
         Update.Visibility = words.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateWords.Text = words;
         RestartButton.Visibility = ready is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>Anybody at the computer can change the server without signing in, and the next password goes there: so whoever types one sees where to.</summary>
+    private void ShowServer(Uri? packaged)
+    {
+        var server = core.Settings.Server;
+        Server.Text = ProgramTexts.ServerOf(server?.Authority);
+        Server.ToolTip = Server.Text;
+        OtherServer.Say(packaged is null || packaged == server ? null : ProgramTexts.NotPackagedServer(packaged.Authority, server?.Authority), NoteKind.Warning);
     }
 
     private void Begin()

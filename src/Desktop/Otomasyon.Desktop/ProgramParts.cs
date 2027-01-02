@@ -26,6 +26,9 @@ internal sealed class ProgramParts
 
     public required string Version { get; init; }
 
+    /// <summary>See <see cref="Update.PackagedServer"/>.</summary>
+    public required Uri? PackagedServer { get; init; }
+
     public required UpdateWatch Updates { get; init; }
 
     /// <summary>The clock the end of the program is measured with.</summary>

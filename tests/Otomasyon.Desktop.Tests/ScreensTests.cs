@@ -174,7 +174,7 @@ public sealed class ScreensTests
     [Fact]
     public Task A_screen_reader_says_that_a_new_version_is_there_and_not_each_percent_before() => ProgramStage.RunAsync(stage =>
     {
-        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, () => true);
+        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, stage.PackagedServer, () => true);
         var line = new UpdateLine { Visibility = Visibility.Collapsed };
         _ = new Seen(new StackPanel { Children = { view, line } });
         ScreenReader.Listens(() =>
@@ -212,12 +212,13 @@ public sealed class ScreensTests
         }
 
         stage.Workspaces.SwitchUser();
+        stage.PackagedServer = new Uri("https://stok.eski-adresi-uzun-olan-bir-sirket.com.tr");
         foreach (var number in Enumerable.Range(1, DesktopSettings.MostNames))
         {
             stage.Core.Settings.Remember($"kullanici.{number}");
         }
 
-        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, () => false);
+        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, stage.PackagedServer, () => false);
         if (hasNote)
         {
             view.Say(DesktopTexts.NoRoom + Environment.NewLine + DesktopTexts.ComputerNotKept);
@@ -235,6 +236,9 @@ public sealed class ScreensTests
         Assert.Equal(DesktopSettings.MostNames + Workspaces.Most, seen.All<PersonRow>().Count);
         Assert.Empty(Themed.CutOff(view));
         Assert.All([Place(seen.All<TextBlock>()[0]), Place(seen.Button("Başka kullanıcı")), Place(seen.Button("Ayarlar"))], place => Assert.True(new Rect(room).Contains(place), $"{place}"));
+
+        var warning = Place(view.OtherServer);
+        Assert.True(new Rect(room).Contains(warning) && warning.Left > Place(seen.The<Card>()).Right, $"{warning}");
 
         // Two rows at least, or nobody would see that there are more.
         var scroll = seen.The<ScrollViewer>();
@@ -260,7 +264,7 @@ public sealed class ScreensTests
             return screen;
         }
 
-        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, () => false);
+        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, stage.PackagedServer, () => false);
         view.Place.Child = step;
         return view;
     }
@@ -275,7 +279,7 @@ public sealed class ScreensTests
     /// <summary>The largest card of them all stands over the line.</summary>
     private static SignInView SigningIn(ProgramStage stage, UpdateStatus status, string? ready)
     {
-        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, () => true);
+        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, stage.PackagedServer, () => true);
         var card = new WaitingCard(stage.Core.SignIn.ComputerName);
         card.Say(LoginTexts.StillWaiting + Environment.NewLine + DesktopTexts.ComputerNotKept, NoteKind.Warning);
         ((Border)view.FindName("Place")).Child = card;
