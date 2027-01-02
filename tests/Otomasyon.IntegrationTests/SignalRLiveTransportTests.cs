@@ -374,6 +374,25 @@ public sealed class SignalRLiveTransportTests(DroppingHubApiFactory factory) : I
             LiveConnectionState.Connected);
     }
 
+    /// <summary>It stood from the moment the server had answered, not from when the busy window got round to it.</summary>
+    [Fact]
+    public async Task A_connection_that_stood_for_five_seconds_before_the_busy_window_heard_of_it_is_tried_again_at_once_too()
+    {
+        await using var live = Watched(await ToTheHubAsync(through: (server, _) => new OffTheWindow { InnerHandler = server }));
+        using var window = new BusyThread();
+        window.Run(() => _ = live.StartAsync());
+        await UntilAsync(() => window.Waiting > 0);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        await CutAsync();
+        await ShownAsync(LiveConnectionState.Connecting, LiveConnectionState.Reconnecting);
+
+        window.LetGo();
+
+        await ShownAsync(
+            LiveConnectionState.Connecting, LiveConnectionState.Reconnecting, LiveConnectionState.Connected, LiveConnectionState.Reconnecting,
+            LiveConnectionState.Connected);
+    }
+
     [Fact]
     public void It_waits_longer_after_each_failed_try_up_to_half_a_minute() =>
         Assert.Equal([0, 2, 5, 10, 30, 30], Enumerable.Range(0, 6).Select(i => (int)SignalRLiveTransport.RetryDelay(i).TotalSeconds));

@@ -50,8 +50,8 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
     /// <summary>The tries since the waits last began anew; they say how long the next one waits (<see cref="RetryDelay"/>).</summary>
     private int tries;
 
-    /// <summary>When <see cref="State"/> became Connected; it says something only as long as that is so.</summary>
-    private long connectedAt;
+    /// <summary>Since when the connection stands, as the wire has it (<see cref="State"/> may hear of it later); null until the try under way has succeeded.</summary>
+    private long? stoodSince;
 
     private bool refused;
     private HubConnection? starting;
@@ -202,7 +202,7 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
                 if (ReferenceEquals(built, connection) && running is { } run && !refused)
                 {
                     again = run.Token;
-                    if (State == LiveConnectionState.Connected && clock.GetElapsedTime(connectedAt) >= Stood)
+                    if (stoodSince is { } since && clock.GetElapsedTime(since) >= Stood)
                     {
                         tries = 0;
                     }
@@ -297,7 +297,7 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
             Changed(hub, State == LiveConnectionState.Disconnected ? LiveConnectionState.Connecting : LiveConnectionState.Reconnecting);
             try
             {
-                await hub.StartAsync(stop);
+                await ConnectAsync(hub, stop);
                 Changed(hub, LiveConnectionState.Connected);
                 return;
             }
@@ -318,6 +318,19 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
             catch (Exception)
             {
                 // The server is down or restarting: wait and try again.
+            }
+        }
+    }
+
+    /// <summary>One try. When it succeeded is noted on the thread that brings the answer: the one that started it may be a window that is busy for seconds.</summary>
+    private async Task ConnectAsync(HubConnection hub, CancellationToken stop)
+    {
+        await hub.StartAsync(stop).ConfigureAwait(false);
+        lock (gate)
+        {
+            if (ReferenceEquals(hub, connection))
+            {
+                stoodSince = clock.GetTimestamp();
             }
         }
     }
@@ -374,6 +387,7 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
 
             wake = null;
             tries++;
+            stoodSince = null;
             return true;
         }
     }
@@ -397,10 +411,6 @@ public sealed class SignalRLiveTransport(Uri hubAddress, Action<HttpConnectionOp
             }
 
             State = state;
-            if (state == LiveConnectionState.Connected)
-            {
-                connectedAt = clock.GetTimestamp();
-            }
         }
 
         StateChanged?.Invoke();
