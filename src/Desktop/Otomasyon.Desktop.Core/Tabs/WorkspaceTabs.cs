@@ -182,11 +182,13 @@ public sealed class WorkspaceTabs : Observable
                     answered.Add(tab);
                     asked = tab;
                     await Task.WhenAny(answer, end);
-                    asked = null;
                     if (end.IsCompleted)
                     {
+                        // Another round may go on by now, and what is noted is of that one.
                         return false;
                     }
+
+                    asked = null;
                 }
 
                 if (!await answer)
@@ -207,6 +209,9 @@ public sealed class WorkspaceTabs : Observable
         if (!show)
         {
             hidden?.TrySetResult();
+            // Who waits for it hears of that later. Whoever asks from now on, the same person after coming back too, begins a round of their own.
+            asking = Task.FromResult(false);
+            asked = null;
         }
 
         Active.Show(show);

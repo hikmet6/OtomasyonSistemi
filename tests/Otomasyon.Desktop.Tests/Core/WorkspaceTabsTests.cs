@@ -514,6 +514,28 @@ public sealed class WorkspaceTabsTests : IDisposable
         Assert.Equal((1, 1), (first.Questions, second.Questions));
     });
 
+    /// <summary>Without a pause after the lock: the round before it has not heard of it yet, and its "stay" is no answer to who asks now.</summary>
+    [Fact]
+    public Task Wanted_again_after_a_lock_it_is_another_round_at_once() => ui.RunAsync(async () =>
+    {
+        tabs.Show(true);
+        var page = Load(tabs.OpenNew("/a")!);
+        page.Unsaved = new();
+        var before = tabs.MayLeaveAsync();
+        tabs.Show(false);
+        tabs.Show(true);
+
+        var after = tabs.MayLeaveAsync();
+        Assert.False(await before);
+        tabs.Activate(tabs.Home);
+        _ = tabs.MayLeaveAsync();
+
+        Assert.Equal("/a", tabs.Active.Address);
+        page.Unsaved.SetResult(true);
+        Assert.True(await after);
+        Assert.Equal(1, page.Questions);
+    });
+
     [Fact]
     public Task A_page_that_fails_to_ask_does_not_keep_its_tab_open_for_ever() => ui.RunAsync(async () =>
     {
