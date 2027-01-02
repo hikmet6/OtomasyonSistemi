@@ -14,7 +14,7 @@ Durum: kabul edildi (2026-12-31).
 
 - **SQL `rowversion`:** cari, lokasyon, kategori, marka, birim, ana kod, ana kod eşi, ana kod kuralı, kart istisnası, eşdeğer grubu, muhafaza durumu, stok gerekçesi ve zaten sürümü olan öbür tanımlar (ek, kayış profili).
 - **Rafın kendi 8 baytlık sürümü:** yalnız raf düzenlenince değişir. `rowversion` olamaz: sayım aynı satıra `CountLockId` yazar ve açık pencereyi eskitmemelidir. Raf silinirken araya düzenleme girerse silme de 409 alır.
-- **Açılan değerleri satır kilidi altında karşılaştırmak:** kullanıcı, rol, izin ve cihaz (`AccessEdits`). Satır sürümü olmaz, çünkü giriş (başarısız olanı da) ve cihazın her isteği bu satırlara yazar. Eşdeğer grubunun üyeleri de açılan küme ile karşılaştırılır; grubun satırı üyeler hakkında bir şey söylemez.
+- **Açılan değerleri satır kilidi altında karşılaştırmak:** kullanıcı, rol, izin ve cihaz (`AccessEdits`). Satır sürümü olmaz, çünkü giriş ve cihazın her isteği bu satırlara yazar. **Not (2027-01-02, ADR 0004):** başarısız bir giriş artık ne kullanıcının ne cihazın satırına yazar; doğru giriş cihazın satırına yazar. Kural değişmedi. Eşdeğer grubunun üyeleri de açılan küme ile karşılaştırılır; grubun satırı üyeler hakkında bir şey söylemez.
 
 ## Ekranda sürüm
 

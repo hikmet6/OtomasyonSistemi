@@ -383,7 +383,8 @@ SSH de yanıt vermiyorsa sağlayıcının panelinden konsolu açın.
 ```bash
 sudo otomasyon-admin status
 ```
-Görmeniz gereken: `Yöneticiler:` (aktif, PASİF, kilitli, yalnız işyeri ağından) ve cihaz listeleri, her cihazın uzun numarasıyla.
+Görmeniz gereken: `Yöneticiler:` (aktif, PASİF, yalnız işyeri ağından) ve cihaz listeleri, her cihazın uzun numarasıyla.
+Bir yönetici reddediliyorsa adının altında her cihaz için bir satır çıkar: `kilitli (... saatine kadar):`, sonra cihazın numarası ve adı. Bütün onaylı cihazlar reddediyorsa `bütün onaylı cihazlarda` yazar.
 
 **Cihaz onay bekliyor** (oturum anahtarları kaybolduysa herkeste olur): yönetici adıyla bir kez girmeyi deneyin, `status` ile numarayı bulun.
 Telefon için `--kind phone`, bilgisayar için `--kind desktop`, `status` cihazın yanında "masaüstü uygulaması" diyorsa `--kind app`:
@@ -399,7 +400,12 @@ sudo otomasyon-admin clear-work-network KULLANICI
 ```
 Görmeniz gereken: `KULLANICI artık her ağdan giriş yapabilir.`
 
-**Kilitli** (5 hatalı deneme; 15 dakikada kendi açılır) **ya da pasif:**
+**Kilitli ya da pasif:**
+Yanlış şifreler kişi ve cihaz başına sayılır:
+- Onaylı bir cihazda 5 yanlış şifre o kişiyi **yalnız o cihazda** kapatır. 5. denemeden 15 dakika sonra kendi açılır.
+- Kişinin öbür onaylı cihazları çalışır.
+- Onaylı cihazlarında toplam 20 yanlış olursa hepsi birden kapanır.
+- Yeni şifre hemen açar (**Kullanıcılar** › **Şifre sıfırla**). Yöneticiyi aşağıdaki `activate` komutu da açar.
 ```bash
 sudo otomasyon-admin activate KULLANICI
 ```
@@ -415,6 +421,17 @@ Görmeniz gereken: yeni şifre iki kez sorulur, sonra `şifresi değişti; açı
 sudo journalctl -u otomasyon --since today | grep "Başarısız giriş"
 ```
 Görmeniz gereken: hiç satır yoksa deneme yoktur. Tanımadığınız adresler çoksa geliştiriciye gösterin.
+
+Deneme onaylı bir cihazın anahtarıyla yapıldıysa satırın sonunda `cihaz <ad> (<numara>)` yazar. Yalnız satırın **sonundaki** sayılır: satırdaki kullanıcı adı, birinin yazdığı yazıdır.
+`çok deneme` yazan bir satır tek başına yalnız nereden denendiğini gösterir; kendi denemeniz de olabilir.
+
+**Adres tanıdık değilse ve sonunda cihaz yazan `şifre hatalı` satırları varsa** o cihazın anahtarı kopyalanmış olabilir:
+1. Yalnız bir onaylı cihazınız varsa önce ikinci bir cihaz onaylatın (yukarıda **Cihaz onay bekliyor**). Kullandığınız cihazı program iptal ettirmez.
+2. `status` çıktısında **Onaylı cihazlar** altında numarayı bulun; adına ve son girişine bakın. **Cihazlar** ekranında numara görünmez: cihazı **Ad** sütunundan, aynı adlar varsa **Son giriş** sütunundan bulun.
+3. Bulunduğunuz cihaz sizi reddediyorsa başka bir onaylı cihazınızdan girin.
+4. **Cihazlar** › o cihazda **İptal et**. O kaydı bir daha **Yeniden onayla** yapmayın: kopyalanan anahtar yeniden geçerli olur.
+5. O bilgisayarı kullanmaya devam edecekseniz kaydını unutturup **yeni** kaydı onaylayın (15. bölüm, **İşten ayrılan kişi**, 3. adım).
+
 Yabancı denemeler onaylı cihazlarınızı kilitlemez; yalnız yeni bir tarayıcıdan ilk giriş 15 dakikaya kadar bekleyebilir.
 ## 11. Yayın başarısız oldu
 Ekrandaki son satırları okuyun; ne yapılacağını söyler.
