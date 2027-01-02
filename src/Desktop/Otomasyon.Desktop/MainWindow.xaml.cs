@@ -188,6 +188,7 @@ internal sealed partial class MainWindow : Window
         {
             (screen, screenServer) = (next, server);
             AddressForm?.Leave();
+            (Place.Child as SignInView)?.Leave();
             Place.Child = Make(next);
             Place.Visibility = Place.Child is null ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -220,7 +221,7 @@ internal sealed partial class MainWindow : Window
 
     private SignInView MakeSignIn()
     {
-        var view = new SignInView(parts.Core, questions);
+        var view = new SignInView(parts.Core, questions, parts.Clock);
         view.SettingsWanted += OpenSettings;
         view.AddressWanted += () =>
         {

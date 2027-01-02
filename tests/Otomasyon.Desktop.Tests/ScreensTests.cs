@@ -174,7 +174,7 @@ public sealed class ScreensTests
     [Fact]
     public Task A_screen_reader_says_that_a_new_version_is_there_and_not_each_percent_before() => ProgramStage.RunAsync(stage =>
     {
-        var view = new SignInView(stage.Core, stage.Questions, () => true);
+        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, () => true);
         var line = new UpdateLine { Visibility = Visibility.Collapsed };
         _ = new Seen(new StackPanel { Children = { view, line } });
         ScreenReader.Listens(() =>
@@ -217,7 +217,7 @@ public sealed class ScreensTests
             stage.Core.Settings.Remember($"kullanici.{number}");
         }
 
-        var view = new SignInView(stage.Core, stage.Questions, () => false);
+        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, () => false);
         if (hasNote)
         {
             view.Say(DesktopTexts.NoRoom + Environment.NewLine + DesktopTexts.ComputerNotKept);
@@ -260,7 +260,7 @@ public sealed class ScreensTests
             return screen;
         }
 
-        var view = new SignInView(stage.Core, stage.Questions, () => false);
+        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, () => false);
         view.Place.Child = step;
         return view;
     }
@@ -275,7 +275,7 @@ public sealed class ScreensTests
     /// <summary>The largest card of them all stands over the line.</summary>
     private static SignInView SigningIn(ProgramStage stage, UpdateStatus status, string? ready)
     {
-        var view = new SignInView(stage.Core, stage.Questions, () => true);
+        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, () => true);
         var card = new WaitingCard(stage.Core.SignIn.ComputerName);
         card.Say(LoginTexts.StillWaiting + Environment.NewLine + DesktopTexts.ComputerNotKept, NoteKind.Warning);
         ((Border)view.FindName("Place")).Child = card;

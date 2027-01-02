@@ -175,7 +175,7 @@ public sealed class SignInViewTests
         Assert.Equal(
             [
                 LoginTexts.WaitingTitle,
-                "Bu bilgisayar ilk kez kullanılıyor ve yönetici onayı bekliyor. Yöneticiniz onayladıktan sonra aşağıdaki düğmeye basın; şifreniz yeniden sorulmaz.",
+                "Bu bilgisayar ilk kez kullanılıyor ve yönetici onayı bekliyor. Yöneticiniz onayladıktan sonra aşağıdaki düğmeye basın; 5 dakika içinde şifreniz yeniden sorulmaz.",
                 "Yöneticinizin göreceği ad", "Masaüstü uygulaması · MAGAZA-PC",
                 "Onaylanacağı yer", "Web uygulaması, Cihazlar ekranı, “Onay bekleyenler”",
                 "Başka kullanıcıyla giriş", "Onaylandı, yeniden dene", "Ayarlar",
@@ -426,7 +426,7 @@ public sealed class SignInViewTests
     [InlineData(false)]
     public Task Caps_lock_is_said_where_the_password_is_typed(bool isOn) => ProgramStage.RunAsync(stage =>
     {
-        var seen = new Seen(new SignInView(stage.Core, stage.Questions, () => isOn));
+        var seen = new Seen(new SignInView(stage.Core, stage.Questions, stage.Clock, () => isOn));
 
         Assert.Equal(isOn, seen.Texts.Contains("Caps Lock açık."));
         return Task.CompletedTask;
@@ -497,6 +497,57 @@ public sealed class SignInViewTests
         Assert.DoesNotContain(stage.Logs.Lines, line => line.Contains(ProgramStage.Password));
     });
 
+    /// <summary>Whoever typed it may have gone home, and the button would let anybody work as them.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task A_password_is_kept_for_five_minutes_and_a_further_try_does_not_prolong_that(bool isWaiting) => ProgramStage.RunAsync(async stage =>
+    {
+        var (view, seen, again) = await KeptAsync(stage, isWaiting);
+        stage.Clock.Advance(TimeSpan.FromMinutes(4));
+        seen.Press(again);
+        await ProgramStage.UntilAsync(() => view.IsEnabled, "the second answer");
+        Assert.Contains(again, seen.Buttons);
+
+        stage.Clock.Advance(TimeSpan.FromMinutes(1));
+
+        Assert.Contains("Girdiğiniz şifre, güvenliğiniz için 5 dakika sonra unutuldu. Yeniden girin.", seen.Texts);
+        Assert.Contains("ayse", seen.Texts);
+        Assert.Equal("", seen.The<PasswordBox>().Password);
+        Assert.False(Holdings.Of(view).Contains(ProgramStage.Password));
+        Assert.Equal(2, stage.Server.To(FakeServer.LoginPath).Count);
+    });
+
+    [Fact]
+    public Task An_answer_that_comes_after_the_five_minutes_finds_no_card_that_keeps_it() => ProgramStage.RunAsync(async stage =>
+    {
+        var (view, seen, again) = await KeptAsync(stage, isWaiting: true);
+        var answer = new TaskCompletionSource<HttpResponseMessage?>();
+        stage.Server.Answer = (_, _) => answer.Task;
+        stage.Clock.Advance(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
+        seen.Press(again);
+        await ProgramStage.UntilAsync(() => stage.Server.To(FakeServer.LoginPath).Count == 2, "the question to the server");
+
+        stage.Clock.Advance(TimeSpan.FromSeconds(2));
+        answer.SetResult(await Device(DeviceStatus.Pending));
+        await ProgramStage.UntilAsync(() => view.IsEnabled, "the answer");
+
+        Assert.Contains(ProgramTexts.PasswordForgotten, seen.Texts);
+        Assert.False(Holdings.Of(view).Contains(ProgramStage.Password));
+    });
+
+    [Fact]
+    public Task A_sign_in_that_is_left_holds_no_password_either() => ProgramStage.RunAsync(async stage =>
+    {
+        var (view, _, _) = await KeptAsync(stage, isWaiting: false);
+
+        view.Leave();
+        stage.Clock.Advance(TimeSpan.FromMinutes(5));
+
+        // Nothing came of the time any more.
+        Assert.IsType<NotReachedCard>(view.Place.Child);
+    });
+
     /// <summary>The window makes the sign-in anew then. This holds also where that is forgotten one day.</summary>
     [Fact]
     public Task What_was_typed_for_another_server_is_asked_for_again() => ProgramStage.RunAsync(async stage =>
@@ -520,8 +571,20 @@ public sealed class SignInViewTests
 
     private static (SignInView View, Seen Seen) OpenView(ProgramStage stage)
     {
-        var view = new SignInView(stage.Core, stage.Questions, () => false);
+        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, () => false);
         return (view, new Seen(view));
+    }
+
+    /// <summary>Somebody signed in, and the card that came of it keeps the password.</summary>
+    private static async Task<(SignInView View, Seen Seen, string Again)> KeptAsync(ProgramStage stage, bool isWaiting)
+    {
+        stage.Server.Answer = (_, _) => isWaiting ? Device(DeviceStatus.Pending) : throw new HttpRequestException("bağlantı yok");
+        var again = isWaiting ? "Onaylandı, yeniden dene" : "Yeniden dene";
+        var (view, seen) = OpenView(stage);
+        Type(seen, "ayse");
+        seen.Press("Giriş yap");
+        await ProgramStage.UntilAsync(() => seen.Buttons.Contains(again), "the card that tries again");
+        return (view, seen, again);
     }
 
     private static void Type(Seen seen, string name, string password = ProgramStage.Password)

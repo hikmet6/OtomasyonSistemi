@@ -46,6 +46,8 @@ internal static class ProgramTexts
 
     public const string ServerChanged = "Sunucu değişti. Şifrenizi yeniden girin.";
 
+    public const string PasswordForgotten = "Girdiğiniz şifre, güvenliğiniz için 5 dakika sonra unutuldu. Yeniden girin.";
+
     public const string NotSignedIn = "Giriş yapılamadı";
 
     public const string CloseWorkspaceQuestion = "Çalışma alanı kapatılsın mı?";
@@ -61,7 +63,7 @@ internal static class ProgramTexts
     // The computer that waits for its approval.
     /// <summary>Not the web's sentence: that one says to sign in again, and here nobody types the password a second time.</summary>
     public const string WaitingForApproval =
-        "Bu bilgisayar ilk kez kullanılıyor ve yönetici onayı bekliyor. Yöneticiniz onayladıktan sonra aşağıdaki düğmeye basın; şifreniz yeniden sorulmaz.";
+        "Bu bilgisayar ilk kez kullanılıyor ve yönetici onayı bekliyor. Yöneticiniz onayladıktan sonra aşağıdaki düğmeye basın; 5 dakika içinde şifreniz yeniden sorulmaz.";
 
     public const string NameForAdministrator = "Yöneticinizin göreceği ad";
 

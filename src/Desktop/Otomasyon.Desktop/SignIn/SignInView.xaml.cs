@@ -17,15 +17,26 @@ namespace Otomasyon.Desktop.SignIn;
 /// </summary>
 internal sealed partial class SignInView : UserControl
 {
+    /// <summary>
+    /// How long a password is kept for the next try. Whoever typed it may have left since, and the button that tries again leads into their workspace. In
+    /// <see cref="ProgramTexts.WaitingForApproval"/> and <see cref="ProgramTexts.PasswordForgotten"/> too.
+    /// </summary>
+    public static readonly TimeSpan KeptFor = TimeSpan.FromMinutes(5);
+
     private readonly DesktopCore core;
     private readonly Questions questions;
+    private readonly TimeProvider clock;
     private readonly Func<bool> isCapsLockOn;
     private SignInStep step = null!;
 
-    public SignInView(DesktopCore core, Questions questions, Func<bool>? isCapsLockOn = null)
+    /// <summary>Runs while a card keeps a password.</summary>
+    private ITimer? keeping;
+
+    public SignInView(DesktopCore core, Questions questions, TimeProvider clock, Func<bool>? isCapsLockOn = null)
     {
         this.core = core;
         this.questions = questions;
+        this.clock = clock;
         this.isCapsLockOn = isCapsLockOn ?? (() => Keyboard.IsKeyToggled(Key.CapsLock));
         InitializeComponent();
         SettingsButton.Click += (_, _) => SettingsWanted?.Invoke();
@@ -57,6 +68,9 @@ internal sealed partial class SignInView : UserControl
     public bool IsInUse => step.IsInUse;
 
     public void TakeFocus() => step.TakeFocus();
+
+    /// <summary>It is not shown any more, and nothing may hold on to what was typed in it.</summary>
+    public void Leave() => StopKeeping();
 
     /// <summary>Something went wrong that nobody thought of.</summary>
     public void Say(string text) => step.Say(text);
@@ -104,7 +118,7 @@ internal sealed partial class SignInView : UserControl
         var card = new PeopleCard(people);
         card.Chosen += person => AskPassword(person.Name);
         card.OtherChosen += () => AskPassword(chosen: null);
-        card.Left += Leave;
+        card.Left += TakeOff;
         card.Say(problem);
         Show(card);
     }
@@ -113,7 +127,7 @@ internal sealed partial class SignInView : UserControl
     {
         var card = new PasswordCard(chosen, canGoBack: Person.Known(core).Count > 0, isCapsLockOn);
         card.Back += () => ShowPeople();
-        card.Submitted += (name, password) => SignIn(new Attempt(name, password, core.Settings.Server));
+        card.Submitted += (name, password) => SignIn(new Attempt(name, password, core.Settings.Server, clock.GetTimestamp()));
         card.UseChanged += () => UseChanged?.Invoke();
         Show(card);
         return card;
@@ -127,6 +141,14 @@ internal sealed partial class SignInView : UserControl
             return;
         }
 
+        // A tick may be late; the button is not pressed in the meantime.
+        if (LeftOf(attempt) <= TimeSpan.Zero)
+        {
+            Forget(attempt);
+            return;
+        }
+
+        StopKeeping();
         step.Say(ProgramTexts.Asking, NoteKind.Quiet);
         SignInResult result;
         // Until the answer is there nothing here can be pressed, so nothing is asked twice.
@@ -172,20 +194,23 @@ internal sealed partial class SignInView : UserControl
         }
     }
 
-    /// <summary>The password is kept as long as this card stands there, and only by it: the next try needs it again.</summary>
+    /// <summary>The password is kept as long as this card stands there, but not for ever, and only by it: the next try needs it again.</summary>
     private void WaitForApproval(Attempt attempt, string? notKept)
     {
         if (step is WaitingCard)
         {
             step.Say(Together(LoginTexts.StillWaiting, notKept), NoteKind.Warning);
-            return;
+        }
+        else
+        {
+            var card = new WaitingCard(core.SignIn.ComputerName);
+            card.Again += () => SignIn(attempt);
+            card.Back += () => ShowPeople();
+            card.Say(notKept, NoteKind.Warning);
+            Show(card);
         }
 
-        var card = new WaitingCard(core.SignIn.ComputerName);
-        card.Again += () => SignIn(attempt);
-        card.Back += () => ShowPeople();
-        card.Say(notKept, NoteKind.Warning);
-        Show(card);
+        Keep(attempt);
     }
 
     /// <summary>As with the approval, the password is kept as long as the card stands there.</summary>
@@ -195,19 +220,46 @@ internal sealed partial class SignInView : UserControl
         {
             // It can be tried again from there.
             step.Say(text, NoteKind.Warning);
-            return;
         }
-
-        if (step is not NotReachedCard card)
+        else
         {
-            card = new NotReachedCard();
-            card.Again += () => SignIn(attempt);
-            card.AddressWanted += () => AddressWanted?.Invoke();
-            card.Back += () => ShowPeople();
-            Show(card);
+            if (step is not NotReachedCard card)
+            {
+                card = new NotReachedCard();
+                card.Again += () => SignIn(attempt);
+                card.AddressWanted += () => AddressWanted?.Invoke();
+                card.Back += () => ShowPeople();
+                Show(card);
+            }
+
+            card.SayReason(text);
         }
 
-        card.SayReason(text);
+        Keep(attempt);
+    }
+
+    /// <summary>Counted from when it was typed: a try in vain does not say that the same person made it.</summary>
+    private void Keep(Attempt attempt)
+    {
+        var left = LeftOf(attempt);
+        if (left > TimeSpan.Zero)
+        {
+            keeping = clock.CreateTimer(_ => Forget(attempt), null, left, Timeout.InfiniteTimeSpan);
+        }
+        else
+        {
+            Forget(attempt);
+        }
+    }
+
+    private TimeSpan LeftOf(Attempt attempt) => KeptFor - clock.GetElapsedTime(attempt.Typed);
+
+    private void Forget(Attempt attempt) => AskPassword(attempt.UserName).Say(ProgramTexts.PasswordForgotten, NoteKind.Warning);
+
+    private void StopKeeping()
+    {
+        keeping?.Dispose();
+        keeping = null;
     }
 
     private void Refuse(Attempt attempt, string? text)
@@ -222,7 +274,7 @@ internal sealed partial class SignInView : UserControl
     }
 
     /// <summary>Somebody is to go from the list: a name that is only remembered at once, a workspace with more in it than "Ana Sayfa" after a question.</summary>
-    private async void Leave(Person person)
+    private async void TakeOff(Person person)
     {
         if (person.Open is not { } workspace)
         {
@@ -255,6 +307,7 @@ internal sealed partial class SignInView : UserControl
 
     private void Show(SignInStep next)
     {
+        StopKeeping();
         step = next;
         Place.Child = next;
         PassKeyboard();
