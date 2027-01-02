@@ -378,7 +378,8 @@ public sealed class DesktopSignInTests(DesktopApiFactory factory) : IClassFixtur
         }
 
         await LiveDevices.ApproveAsync(admin, (await DesktopDevices.OfAsync(admin, user.UserName)).Id, Channels.DesktopApp);
-        var device = (await DesktopDevices.OfAsync(admin, user.UserName)).Name;
+        var approved = await DesktopDevices.OfAsync(admin, user.UserName);
+        var device = $"{approved.Name} ({approved.Id})";
         app.RemoteIp = outside;
 
         Assert.Equal([401], await TryAsync(app, user.UserName, Wrong, 1));

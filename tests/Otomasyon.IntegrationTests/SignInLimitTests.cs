@@ -166,8 +166,8 @@ public sealed class SignInLimitTests(SignInLimitTests.Factory factory) : IClassF
         Assert.Equal(
             [
                 $"Başarısız giriş (şifre doğru, cihaz onaysız): kullanıcı {user.UserName}, adres {address}",
-                .. Enumerable.Repeat($"Başarısız giriş (kullanıcı adı veya şifre hatalı): kullanıcı {user.UserName}, adres {address}, cihaz Depo??bilgisayarı", 4),
-                $"Başarısız giriş (çok deneme, bir süre kapalı): kullanıcı {user.UserName}, adres {address}, cihaz Depo??bilgisayarı",
+                .. Enumerable.Repeat($"Başarısız giriş (kullanıcı adı veya şifre hatalı): kullanıcı {user.UserName}, adres {address}, cihaz Depo??bilgisayarı ({device.Id})", 4),
+                $"Başarısız giriş (çok deneme, bir süre kapalı): kullanıcı {user.UserName}, adres {address}, cihaz Depo??bilgisayarı ({device.Id})",
                 $"Başarısız giriş (kullanıcı adı veya şifre hatalı): kullanıcı {other.UserName}, adres {address}",
             ],
             factory.Lines.Where(l => l.Contains(address, StringComparison.Ordinal)));
@@ -190,7 +190,7 @@ public sealed class SignInLimitTests(SignInLimitTests.Factory factory) : IClassF
         var right = await copy.SignInAsync(user.UserName);
         var guesses = await copy.GuessAsync(user.UserName, 4);
 
-        var device = $"Cihaz {shop.DeviceId.ToString("N")[..6]}";
+        var device = $"Cihaz {shop.DeviceId.ToString("N")[..6]} ({shop.DeviceId})";
         Assert.Equal([401, 401, 401, 401, 423], [right, .. guesses]);
         Assert.Equal(
             [

@@ -133,12 +133,13 @@ internal sealed partial class SignInFlow(
                 extensions: extensions);
         }
 
-        // The key of an approved device can be copied, so the line says which device the administrator has to revoke.
+        // The key of an approved device can be copied, so the line says which device the administrator has to revoke. Names repeat; the
+        // number is the one that "otomasyon-admin status" prints.
         async Task LogRefusedAsync(string reason)
         {
             if (deviceId is { } id && await devices.NameOfAsync(id) is { } device)
             {
-                SignInRefusedOnDevice(log, reason, Plain(userName), address, Plain(device));
+                SignInRefusedOnDevice(log, reason, Plain(userName), address, Plain(device), id);
             }
             else
             {
@@ -201,8 +202,8 @@ internal sealed partial class SignInFlow(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Başarısız giriş ({Reason}): kullanıcı {UserName}, adres {Address}")]
     private static partial void SignInRefused(ILogger logger, string reason, string userName, IPAddress? address);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Başarısız giriş ({Reason}): kullanıcı {UserName}, adres {Address}, cihaz {Device}")]
-    private static partial void SignInRefusedOnDevice(ILogger logger, string reason, string userName, IPAddress? address, string device);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Başarısız giriş ({Reason}): kullanıcı {UserName}, adres {Address}, cihaz {Device} ({DeviceId})")]
+    private static partial void SignInRefusedOnDevice(ILogger logger, string reason, string userName, IPAddress? address, string device, Guid deviceId);
 
     private static IResult InvalidCredentials() =>
         Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Kullanıcı adı veya şifre hatalı.");

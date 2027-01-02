@@ -336,8 +336,9 @@ public sealed class DesktopSessionTests(DesktopApiFactory factory) : IClassFixtu
         Assert.Equal(HttpStatusCode.Forbidden, login.StatusCode);
         Assert.Equal(nameof(DeviceStatus.Revoked), await DesktopClient.MemberAsync(login, LoginProblem.DeviceStatus));
         Assert.Equal(0, await DesktopDevices.SessionsOfAsync(factory, user.Id));
+        var device = await DesktopDevices.OfAsync(await factory.AdministratorAsync(), user.UserName);
         Assert.EndsWith(
-            $", cihaz {(await DesktopDevices.OfAsync(await factory.AdministratorAsync(), user.UserName)).Name}",
+            $", cihaz {device.Name} ({device.Id})",
             factory.Lines.Last(l => l.StartsWith("Başarısız giriş (şifre doğru, cihaz onaysız)", StringComparison.Ordinal) && l.Contains(user.UserName, StringComparison.Ordinal)),
             StringComparison.Ordinal);
         app.Dispose();
