@@ -147,5 +147,6 @@ Denenmeyenlerin tam listesi `.scratch/masaustu/spec.md` içinde "Henüz denenmey
 
 Ne zaman düzeltileceğine karar verilmemiş kusurlar:
 - **canlıya geçişten ÖNCE karar verilecek:** tarayıcıda geç gelen bir cevap çıkışı geri alabilir ya da sıradaki kişiyi öncekinin oturumuna sokabilir (`.scratch/masaustu/issues/12-gec-gelen-cevap-cikisi-geri-aliyor.md`)
+- **canlıya geçişten ÖNCE karar verilecek:** Stok Giriş ve Stok Çıkış'ta cevabı gelmeyen bir kayıt, lokasyon değiştirip dönünce iki kez işlenebilir (`.scratch/masaustu/issues/14-cevapsiz-kayit-lokasyon-degisince-iki-kez.md`)
 - yanlış şifre, canlı bağlantı ve lokasyon düzeltmelerinde görülen küçük eski kusurlar ve test boşlukları (`.scratch/masaustu/issues/13-uc-kusur-sonrasi-kucuk-kusurlar.md`)
 - daha önce görülen öteki küçük kusurlar (`.scratch/solid-duzenleme/issues/10-possible-bugs.md`, "Left, all low")

@@ -15,8 +15,13 @@ Status: needs-triage
 
 - Başlangıç lokasyonu okunurken seçilen lokasyonu o okuma ezebilir (listeler, üst çubuk). yalnız okundu
 - `LocationPreference.ReadAsync` yalnız `JSException` yakalar. yalnız okundu
-- Hızlı İşlem: lokasyon değiştikten sonra eski rafın satırları okunamazsa hata yazısı boş kutunun altında çıkabilir (`QuickOperationPage.razor`, `LoadRowsAsync`). yalnız okundu
 - Hızlı İşlem: kayıt sürerken sonuçlanan bir raf araması (kayıttan önce başlamış) ayrıca ele alınmadı (`QuickOperationPage.razor`, `LoadBinAsync`). yalnız okundu
+- Yeni sipariş: eski lokasyon için gelen ret, sonraki kayda kadar ekranda kalır. yalnız okundu
+- Stok Giriş ve Stok Çıkış: cevabı gelmeyen bir kayıttan sonra başka lokasyon seçilir ve onun rafları gelirse satırdaki raf düşer; ilk lokasyona dönünce "kaydedilmiş olabilir" uyarısı geri gelmez. yalnız okundu
+- Stok Çıkış: yeni lokasyonun rafları gelene kadar eski lokasyonun raf önerisi ekranda kalır. O anda kaydedilirse stok doğru lokasyonun rafından düşer, ama onay yazısı rafı adıyla söylemez ("Belirtilmemiş"). ölçüldü
+- Cevabı gelmeyen bir kayıttan sonra sayfa "Sunucuya ulaşılamadı… tekrar deneyin" der; kaydedilmiş olabileceğini yalnız sayfadan çıkarken sorar. ölçüldü
+- Raf Taşı, Muhafaza Değiştir: cevabı gelmeyen form bir lokasyonda beklerken öbüründe ürün seçilir ve kartı okunurken geri dönülürse kart, geri gelen forma yazılır; seçilen birim ana birime döner, kayıt yeni anahtarla gider (`ProductPicker.razor`). Lokasyon düzeltmesiyle geldi. ölçüldü
+- Raf Taşı: cevabı gelmeyen "Taşı" formunda "Düzelt" sekmesine geçip lokasyon değiştirilir ve dönülürse form "Düzelt" altında, uyarısız gelir. Lokasyon düzeltmesiyle geldi. ölçüldü
 
 ## Canlı bağlantı (`SignalRLiveTransport.cs`)
 
@@ -34,3 +39,5 @@ Status: needs-triage
 - Reddedilen bir yönetici komutunun geri alındığını tutan test yok.
 - `SignalRLiveTransport`: `stoodSince`'in boş olma kuralını tutan test yok.
 - `SignalRLiveTransport`: `NextTryAsync`'te olayların kilit dışında bildirildiğini tutan test yok.
+- Geri gelen formun notunu, nedenini ve seçili satırını tutan test yok (Raf Taşı, Muhafaza Değiştir, "Hasarlıya al").
+- `OperationLocationSelect`: `OnChosen` olayının rafları bekletmediğini tutan test yok. `QuickOperationPage.razor` içindeki `mayMove` reddi ve `QuoteOrderDialog` içindeki `OnReadAgain` için de yok.

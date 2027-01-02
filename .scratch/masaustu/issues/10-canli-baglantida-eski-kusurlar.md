@@ -42,4 +42,4 @@ Ne zaman yapılacağına karar verilmedi.
 3. 5 saniye dolmadan düşen bağlantı başarısız deneme sayılır; beklemeler uzar.
 
 - **Commit'ler:** ff79b651, 38d5d7c2, 26d8247e, 37a89976, d2f44981, 47eb3a51.
-- **Açık kalanlar:** takılan bir deneme dönüşle kesilmez; dönüş yeni başlayan bir denemeyi bozabilir; `StateChanged` dinleyicisi hata fırlatırsa denemeler biter (13 numaralı kayıt). Tarayıcıda geç gelen cevabın çıkışı geri alması ayrı kayıttır (12). Gerçek telefonda denenmedi; yeni kodun penceresiz tarayıcı denetimi henüz yapılmadı.
+- **Açık kalanlar:** takılan bir deneme dönüşle kesilmez; dönüş yeni başlayan bir denemeyi bozabilir; `StateChanged` dinleyicisi hata fırlatırsa denemeler biter (13 numaralı kayıt). Tarayıcıda geç gelen cevabın çıkışı geri alması ayrı kayıttır (12). Penceresiz tarayıcıda denendi: dönüşten sonra 1-2 saniyede bağlandı (önce 30-31), geç 401 sıradaki kişiyi çıkarmadı, hemen kesen hub 0, 2, 7, 17 ve 47. saniyelerde denendi (önce 10 saniyede 199 kez). Gerçek telefonda ve https ile denenmedi.

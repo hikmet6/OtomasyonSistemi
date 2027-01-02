@@ -198,12 +198,12 @@ Fix: show the message although a product is chosen. No refactoring waits for it.
   - A refusal in the product card dialog was hidden below the visible part; the message now stands beside the buttons in 25 dialogs: e1eb849 (review: 0 critical, 0 important, 5 minor; only the product dialog was looked at in the browser).
 - 2027-01-01: Browser check on a copy of the data, all right: order, change of quantity, allocation, picking, delivery, transfer with 3 received and 2 written off by "Kayıp yaz", receipt with a damaged piece, full count with approval and next shelf, product card, product and opening stock import, a stock entry whose answer was lost (booked once), unread locations. Ledger equal to balances.
 - Left, all low:
-  - Saving pressed while a chosen location is still being stored goes out for the old location, and the form may then be cleared. Fixed on 2027-01-02: COMMITS-1.
+  - Saving pressed while a chosen location is still being stored goes out for the old location, and the form may then be cleared. Fixed on 2027-01-02: 023002ae, b3abc24f, 64d7ac43 (and the rest of 023002ae..ee8ee79d).
   - Picking: another line's chip tapped while "Topla" is being sent may leave the new row without a suggestion.
   - Going back to the first location leaves the dropped shelf's label and its message in the box until the shelf is read again; saving stays stopped.
   - Stok Çıkış: clearing and choosing the product again removes the box with its message, and the new empty box lets the suggested shelf through.
-  - Hızlı İşlem: a shelf scanned for a new location and still being looked up when the shelves arrive is dropped without a word. Fixed on 2027-01-02: COMMITS-1.
-  - A form refused before its location's shelves came (Raf Taşı, Muhafaza Değiştir, Hasarlı) is cleared when they come, with the reason. Fixed on 2027-01-02: COMMITS-1.
+  - Hızlı İşlem: a shelf scanned for a new location and still being looked up when the shelves arrive is dropped without a word. Fixed on 2027-01-02: ad43a08e, d8041559.
+  - A form refused before its location's shelves came (Raf Taşı, Muhafaza Değiştir, Hasarlı) is cleared when they come, with the reason. Fixed on 2027-01-02: af5b47c3, ee8ee79d.
   - A shelf delete does not notice an edit made before it was sent (the request carries no version).
   - A controlled receipt cancelled twice at once answers 200, a later cancel 409.
   - A taken barcode is spelled differently by the screen and by a file.
