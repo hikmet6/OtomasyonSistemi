@@ -90,6 +90,12 @@ internal sealed partial class MainWindow
             {
                 return;
             }
+
+            // Their yes takes its way here over this thread, and a lock may have come in between.
+            if (asking != own)
+            {
+                return;
+            }
         }
         finally
         {
@@ -140,6 +146,12 @@ internal sealed partial class MainWindow
         {
             if (address != parts.Core.Settings.Server
                 && !(await PagesMayLeaveAsync(own) && await OthersMayLeaveAsync(own, ProgramTexts.ChangeServerQuestion, ProgramTexts.ChangeServer)))
+            {
+                return;
+            }
+
+            // As in Leave.
+            if (asking != own)
             {
                 return;
             }

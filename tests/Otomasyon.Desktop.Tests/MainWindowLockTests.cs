@@ -151,6 +151,108 @@ public sealed class MainWindowLockTests
             Assert.Single(stage.Asked));
     });
 
+    /// <summary>The last yes goes through several steps of this thread before anything is done. The lock falls behind each of them in turn.</summary>
+    [Theory]
+    [InlineData("restart")]
+    [InlineData("server")]
+    public async Task A_lock_between_the_last_yes_and_the_act_stops_the_act(string wish)
+    {
+        var step = 0;
+        while (await IsLockInTimeAsync(wish, step))
+        {
+            step++;
+        }
+
+        Assert.True(step > 1, "No lock fell between the two.");
+    }
+
+    /// <returns>False when the act was done before the lock. Otherwise nothing of it may come any more.</returns>
+    private static async Task<bool> IsLockInTimeAsync(string wish, int step)
+    {
+        var isInTime = false;
+        await ProgramStage.RunAsync(async stage =>
+        {
+            using var trial = new UpdateTrial();
+            stage.Trial = trial;
+            MainWindowTests.Healthy(stage);
+            var seen = Seen.In(Open(stage, out var isClosed));
+            await stage.SignInAsync("mehmet", tabs: 2);
+            await stage.SignInAsync("ayse");
+            if (wish == "restart")
+            {
+                await ReadyAsync(stage, trial);
+            }
+
+            var isOver = false;
+            MainWindowLeavingTests.InSettings(stage, "baska-sunucu.ornek", wish == "restart" ? UpdateTexts.Restart : ProgramTexts.ChangeServer);
+            var press = stage.InOver!;
+            stage.InOver = window =>
+            {
+                press(window);
+                if (window is not SettingsWindow)
+                {
+                    AfterSteps(step, Lock);
+                }
+            };
+            if (wish == "restart")
+            {
+                seen.Press(UpdateTexts.Restart);
+            }
+            else
+            {
+                MainWindowTests.ChooseSettings(seen);
+            }
+
+            await ProgramStage.UntilAsync(() => isOver, "the lock");
+            await Task.Delay(50);
+            LookThread.DoEvents();
+
+            Assert.Single(Questions(stage));
+            if (isInTime)
+            {
+                Assert.Equal((false, 2), (isClosed(), stage.Workspaces.All.Count));
+            }
+
+            Assert.Equal(!isInTime, IsDone());
+
+            bool IsDone() => wish == "restart" ? trial.Started.Count > 0 : stage.Core.Settings.Server != FakeServer.Address;
+
+            void Lock()
+            {
+                isInTime = !IsDone();
+                if (isInTime)
+                {
+                    stage.Workspaces.SwitchUser();
+                }
+
+                isOver = true;
+            }
+        });
+        return isInTime;
+    }
+
+    /// <summary>Does it when this thread has ended that many steps, before whatever waits for it then.</summary>
+    private static void AfterSteps(int steps, Action act)
+    {
+        var ui = Dispatcher.CurrentDispatcher;
+        if (steps == 0)
+        {
+            ui.BeginInvoke(DispatcherPriority.Send, act);
+            return;
+        }
+
+        ui.Hooks.OperationCompleted += Count;
+
+        void Count(object sender, DispatcherHookEventArgs e)
+        {
+            if (--steps == 0)
+            {
+                ui.Hooks.OperationCompleted -= Count;
+                ui.BeginInvoke(DispatcherPriority.Send, act);
+            }
+        }
+    }
+
     private static MainWindow Open(ProgramStage stage, out Func<bool> isClosed)
     {
         var closed = false;
