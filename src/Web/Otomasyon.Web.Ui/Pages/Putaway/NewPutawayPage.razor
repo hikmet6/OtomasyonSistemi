@@ -204,6 +204,7 @@ else if (rows.Count > 0)
             return;
         }
 
+        // Before anything is awaited: it takes the goods of the location before, and "Listeyi aç" with them, off the screen.
         loading = true;
         var result = await Putaway.GetIncomingAsync(branch, source);
         if (!goodsRead.IsLatest(asked))

@@ -162,6 +162,24 @@ public sealed class CountTasksScreenTests
         Assert.False(office.LocationBox.Disabled);
     }
 
+    /// <summary>A shelf to be counted was chosen, and then another location: "Başla" has no shelf any more and starts no count at the one before.</summary>
+    [Fact]
+    public async Task A_shelf_chosen_at_the_location_before_is_not_counted_any_more()
+    {
+        await using var office = new Office { WorksAtBoth = true };
+        await office.OpenAsync();
+        await office.Screen.RunAsync(() => office.LocationBox.ValueChanged.InvokeAsync(Depo));
+        await office.Screen.RunAsync(() => office.Screen.Parts<BinPicker>().Single().ValueChanged.InvokeAsync(
+            new BinInfo(office.ShelfOf(Depo), Depo, "DEPO", BinKind.Shelf, "AA01", null, true, true)));
+        Assert.False(office.Screen.Button("Başla").Disabled);
+
+        await office.Screen.RunAsync(() => office.LocationBox.ValueChanged.InvokeAsync(Magaza));
+        var start = office.Screen.Button("Başla");
+        await office.Screen.RunAsync(() => start.OnClick.InvokeAsync(new()));
+        Assert.Empty(office.Started);
+        Assert.True(start.Disabled);
+    }
+
     /// <summary>"Sayılmamış raflar": a shelf of the location before is gone as soon as another one is chosen; a tap on it would start a count there.</summary>
     [Fact]
     public async Task An_uncounted_shelf_of_the_location_before_cannot_be_counted_any_more()

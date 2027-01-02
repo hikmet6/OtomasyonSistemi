@@ -89,6 +89,30 @@ public sealed class PutawayLateAnswerTests
         Assert.Equal((first.IdempotencyKey, 2m), (second.IdempotencyKey, second.Lines!.Single().Quantity));
     }
 
+    /// <summary>The goods of the location before are on the screen until another one is chosen, not until its goods are there: no list of this one is opened with them.</summary>
+    [Fact]
+    public async Task The_goods_of_the_location_before_cannot_be_sent_as_those_of_the_one_chosen()
+    {
+        await using var room = new Room();
+        await room.ShowAsync<NewPutawayPage>([]);
+        await room.ChooseLocationAsync(Shop);
+        Assert.Single(room.Screen.Buttons("Listeyi aç"));
+        var slow = new TaskCompletionSource();
+        room.SlowGoods = slow.Task;
+        var choosing = room.ChooseLocationAsync(Depot);
+        foreach (var left in room.Screen.Buttons("Listeyi aç"))
+        {
+            await room.Screen.RunAsync(() => left.OnClick.InvokeAsync(new()));
+        }
+
+        Assert.Empty(room.Sent);
+        slow.SetResult();
+        await choosing;
+        await room.Screen.ClickAsync("Listeyi aç");
+        var opened = Assert.IsType<OpenPutawayRequest>(Assert.Single(room.Sent));
+        Assert.Equal((Depot, 9m), (opened.BranchId, opened.Lines!.Single().Quantity));
+    }
+
     /// <summary>The browser never says whether it kept the choice: the goods of the chosen location are read all the same, and a list is opened with them.</summary>
     [Fact]
     public async Task The_goods_of_a_chosen_location_are_read_before_the_browser_kept_the_choice()
@@ -148,6 +172,9 @@ public sealed class PutawayLateAnswerTests
         public List<object> Sent { get; } = [];
 
         public Task ShowAsync<T>(Dictionary<string, object?> parameters) where T : IComponent => Screen.ShowAsync<T>(parameters);
+
+        public Task ChooseLocationAsync(Guid location) =>
+            Screen.RunAsync(() => Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Lokasyon").ValueChanged.InvokeAsync(location));
 
         public async Task UntilAsync(Func<bool> done)
         {

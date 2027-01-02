@@ -107,6 +107,24 @@ public sealed class QuoteOrderScreenTests
         Assert.Contains("Bu lokasyonda sipariş açamazsınız.", await desk.WindowAsync(), StringComparison.Ordinal);
     }
 
+    /// <summary>What the server said of the location before is not said of the one chosen instead, from the choice on.</summary>
+    [Fact]
+    public async Task A_refused_location_is_forgotten_as_soon_as_another_one_is_chosen()
+    {
+        const string said = "Bu lokasyonda sipariş açamazsınız.";
+        var shop = Guid.NewGuid();
+        await using var desk = new Desk(Rights) { Second = shop };
+        desk.Store.Kept.Add(Branch.ToString());
+        desk.Answers.Enqueue(() => desk.Refuse("branchId", said));
+        await desk.OpenAsync();
+        await desk.Screen.ClickAsync(Send);
+        Assert.Contains(said, await desk.WindowAsync(), StringComparison.Ordinal);
+
+        desk.Shelves = new TaskCompletionSource().Task;
+        _ = desk.Screen.RunAsync(() => desk.Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Lokasyon").ValueChanged.InvokeAsync(shop));
+        Assert.DoesNotContain(said, await desk.WindowAsync(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_part_of_an_alternative_goes_with_what_was_typed()
     {

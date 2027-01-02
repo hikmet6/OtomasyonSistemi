@@ -133,6 +133,25 @@ public sealed class ChosenLocationTests
         Assert.Contains("Kaydedilmedi.", await desk.HtmlAsync(), StringComparison.Ordinal); // why it was not booked
     }
 
+    /// <summary>A refusal is about the location it was sent for: it goes with that one, before the new shelves are there. "Siparişe çevir" is in <see cref="QuoteOrderScreenTests"/>.</summary>
+    [Theory]
+    [InlineData(typeof(StockEntryPage), InventoryPermissions.StockEntryCreate, "Kaydet")]
+    [InlineData(typeof(StockExitPage), InventoryPermissions.StockExitInternalUse, "Kaydet")]
+    [InlineData(typeof(CounterFetchPage), InventoryPermissions.ReservationsCreate, "Depodan iste")]
+    public async Task A_refusal_goes_as_soon_as_another_location_is_chosen(Type page, string permission, string save)
+    {
+        await using var desk = new Desk(permission);
+        await desk.OpenAsync(page);
+        await desk.Screen.RunAsync(() => desk.Screen.Parts<ProductPicker>()[0].ValueChanged.InvokeAsync(Product));
+        await desk.Screen.TypeAsync("Miktar", "3");
+        await desk.Screen.ClickAsync(save);
+        Assert.Contains("Kaydedilmedi.", await desk.HtmlAsync(), StringComparison.Ordinal);
+
+        desk.ShopShelves = new TaskCompletionSource().Task;
+        _ = desk.ChooseLocationAsync(Shop);
+        Assert.DoesNotContain("Kaydedilmedi.", await desk.HtmlAsync(), StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// The form of a shelf is gone the moment another location is chosen, and what was pressed on it just then writes nothing. With the shelves of the
     /// new location there, the form works for that one.
@@ -289,6 +308,43 @@ public sealed class ChosenLocationTests
         await choosing;
 
         Assert.DoesNotContain("Bağlantı yok.", await desk.HtmlAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The progress bar is that of the latest scan: an earlier one that ends meanwhile does not put it out.</summary>
+    [Fact]
+    public async Task The_bar_of_a_scan_stays_when_an_earlier_one_ends()
+    {
+        await using var desk = new Desk(InventoryPermissions.StockExitInternalUse);
+        await desk.OpenAsync(typeof(QuickOperationPage));
+        var (rows, lookup) = (new TaskCompletionSource(), new TaskCompletionSource());
+        desk.Rows = rows.Task;
+        var earlier = desk.ScanAsync("AA01"); // found; its rows are on their way
+        desk.Lookup = lookup.Task;
+        var later = desk.ScanAsync("AA02");
+        rows.SetResult();
+        await earlier;
+        Assert.Single(desk.Screen.Parts<MudProgressLinear>());
+
+        lookup.SetResult();
+        await later;
+        Assert.Empty(desk.Screen.Parts<MudProgressLinear>());
+        Assert.Equal("AA02", desk.Scanned);
+    }
+
+    /// <summary>A label of another location: the bar says that its shelf is on the way while the shelves of that location are read.</summary>
+    [Fact]
+    public async Task The_bar_shows_while_the_shelves_of_a_scanned_location_are_read()
+    {
+        await using var desk = new Desk(InventoryPermissions.StockExitInternalUse);
+        await desk.OpenAsync(typeof(QuickOperationPage));
+        var shelves = new TaskCompletionSource();
+        desk.ShopShelves = shelves.Task;
+        var scan = await desk.ChooseShopAsync(Way.Label);
+        Assert.Single(desk.Screen.Parts<MudProgressLinear>());
+
+        shelves.SetResult();
+        await scan;
+        Assert.Empty(desk.Screen.Parts<MudProgressLinear>());
     }
 
     /// <summary>A scan moves the form to another location, and before its shelves are there a third one, or the first again, is chosen in the box: that choice stands.</summary>
