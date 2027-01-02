@@ -54,7 +54,23 @@ public sealed class TabViewTests
         Assert.Equal((1, 1), (one.Count, other.Count));
     });
 
-    /// <summary>What was typed and seen is in no file, neither while the program runs nor afterwards.</summary>
+    /// <summary>The tab before it goes away then: said too early, the bare ground is seen. The browser notes itself when the first picture is on the screen.</summary>
+    [Fact(Explicit = true)]
+    public Task Shown_for_the_first_time_it_says_that_it_is_drawn_only_when_its_picture_is_there() => TabStage.RunAsync(async stage =>
+    {
+        var early = 0;
+        for (var turn = 0; turn < 12; turn++)
+        {
+            var view = await stage.OpenDrawnAsync(new StageFrame("/gorevler"), Visibility.Collapsed);
+            view.Visibility = Visibility.Visible;
+            await view.SeenAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            early += await TabStage.JsAsync(view, "performance.getEntriesByName('first-contentful-paint').length") == "0" ? 1 : 0;
+            await stage.CloseAsync(view);
+        }
+
+        Assert.Equal(0, early);
+    });
+
     /// <summary>The program itself may bring a tab to the front at any moment, when the one before it was closed.</summary>
     [Theory(Explicit = true)]
     [InlineData(Visibility.Visible)]
@@ -145,6 +161,7 @@ public sealed class TabViewTests
         Assert.Equal("404", await TabStage.JsAsync(view, "window.cevap"));
     });
 
+    /// <summary>What was typed and seen is in no file, neither while the program runs nor afterwards.</summary>
     [Fact(Explicit = true)]
     public Task Nothing_of_a_page_is_written_to_the_disk() => TabStage.RunAsync(async stage =>
     {
