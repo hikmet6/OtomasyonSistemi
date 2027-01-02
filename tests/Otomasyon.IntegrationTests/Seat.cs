@@ -60,10 +60,13 @@ internal sealed class Seat : IDisposable
     }
 
     /// <summary>The status of the answer; 403 is the right password on a device nobody approved.</summary>
-    public async Task<int> SignInAsync(string userName, string password = TestUsers.Password)
+    public async Task<int> SignInAsync(string userName, string password = TestUsers.Password) => (await AnswerAsync(userName, password)).Status;
+
+    /// <summary>The status with the words of a refusal.</summary>
+    public async Task<(int Status, string? Title)> AnswerAsync(string userName, string password)
     {
         using var answer = browser is null ? await app!.LoginAsync(userName, password) : await browser.LoginAsync(userName, password);
-        return (int)answer.StatusCode;
+        return ((int)answer.StatusCode, await DesktopClient.MemberAsync(answer, "title"));
     }
 
     public async Task<List<int>> GuessAsync(string userName, int times)

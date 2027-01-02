@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Otomasyon.Modules.Identity.Contracts;
@@ -375,6 +377,122 @@ public sealed class DeviceAttemptTests(DeviceAttemptTests.Factory factory) : ICl
         }
     }
 
+    /// <summary>The administrator sees an error and takes the old password for the one that holds.</summary>
+    [Fact]
+    public async Task A_new_password_whose_refusals_cannot_be_lifted_is_not_given()
+    {
+        const string password = "Yepyeni-sifre-3";
+        var admin = await factory.AdministratorAsync();
+        var user = await UserAsync("yarim.kalan");
+        using var refused = await SignedInAsync(Door.Web, user);
+        using var own = await SignedInAsync(Door.App, user);
+        await refused.GuessAsync(user.UserName, 5);
+
+        factory.Lifting.Fails = true;
+        try
+        {
+            using var reset = await admin.PostAsJsonAsync($"/api/users/{user.Id}/password", new ResetPasswordRequest(password));
+            Assert.Equal(HttpStatusCode.InternalServerError, reset.StatusCode);
+        }
+        finally
+        {
+            factory.Lifting.Fails = false;
+        }
+
+        Assert.Equal((401, 200), (await own.SignInAsync(user.UserName, password), await own.SignInAsync(user.UserName)));
+        Assert.Equal(423, await refused.SignInAsync(user.UserName));
+    }
+
+    /// <summary>Nobody learns from an answer whether the name exists, or whether a device or everything is refused.</summary>
+    [Theory]
+    [InlineData(Door.Web)]
+    [InlineData(Door.App)]
+    public async Task An_approved_device_is_answered_in_the_words_a_stranger_gets_and_a_name_nobody_has(Door door)
+    {
+        var user = await UserAsync("ayni.cevap");
+        using var own = await SignedInAsync(door, user);
+        using var stranger = new Seat(factory, door, address: "203.0.113.50");
+
+        var approved = await AnswersAsync(own, user.UserName);
+        var outside = await AnswersAsync(stranger, user.UserName);
+        var nobody = await AnswersAsync(stranger, $"hic.olmayan.{Guid.NewGuid().ToString("N")[..6]}");
+
+        List<(int, string?)> expected =
+        [
+            .. Enumerable.Repeat((401, (string?)"Kullanıcı adı veya şifre hatalı."), 4),
+            .. Enumerable.Repeat((423, (string?)"Çok fazla hatalı deneme yapıldı. Bir süre sonra tekrar deneyin ya da yöneticinize başvurun."), 3),
+        ];
+        Assert.Equal(expected, approved);
+        Assert.Equal(expected, outside);
+        Assert.Equal(expected, nobody);
+
+        // Six wrong ones and then the right one.
+        static async Task<List<(int Status, string? Title)>> AnswersAsync(Seat seat, string userName)
+        {
+            List<(int, string?)> answers = [];
+            for (var i = 0; i < 7; i++)
+            {
+                answers.Add(await seat.AnswerAsync(userName, i < 6 ? Seat.Wrong : TestUsers.Password));
+            }
+
+            return answers;
+        }
+    }
+
+    /// <summary>Identity's own lock of the whole account may still stand in a row from before.</summary>
+    [Fact]
+    public async Task An_old_lock_of_the_account_keeps_nobody_out()
+    {
+        var user = await UserAsync("eskiden.kilitli");
+        using var web = await SignedInAsync(Door.Web, user);
+        using var app = await SignedInAsync(Door.App, user);
+        using var fresh = new Seat(factory, Door.Web, address: "203.0.113.51");
+        await DesktopDevices.SqlAsync(
+            factory,
+            $"UPDATE [identity].[AspNetUsers] SET [LockoutEnabled] = 1, [AccessFailedCount] = 4, [LockoutEnd] = '{factory.Clock.GetUtcNow().AddYears(1):O}' WHERE [Id] = '{user.Id}'");
+
+        Assert.Equal((200, 200, 403), (await web.SignInAsync(user.UserName), await app.SignInAsync(user.UserName), await fresh.SignInAsync(user.UserName)));
+        Assert.Equal([401], await web.GuessAsync(user.UserName, 1));
+    }
+
+    /// <summary>Otherwise whoever has many keys would get new guesses for each one that is found out.</summary>
+    [Fact]
+    public async Task The_wrong_passwords_of_a_device_that_was_revoked_meanwhile_still_count_among_the_twenty()
+    {
+        var admin = await factory.AdministratorAsync();
+        var user = await UserAsync("iptalden.sonra");
+        var seats = await SignedInAsync(user, 5);
+        foreach (var seat in seats.Take(4))
+        {
+            await seat.GuessAsync(user.UserName, 5);
+        }
+
+        using (var revoke = await admin.PostAsJsonAsync($"/api/devices/{seats[0].DeviceId}/revoke", new { }))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+        }
+
+        Assert.Equal(423, await seats[4].SignInAsync(user.UserName));
+        seats.ForEach(s => s.Dispose());
+    }
+
+    [Fact]
+    public async Task The_time_in_the_settings_is_the_one_a_device_refuses_for()
+    {
+        await using var patient = new FortyMinutes();
+        var admin = await patient.AdministratorAsync();
+        var user = await TestUsers.CreateAsync(admin.Http, "kirk.dakika", []);
+        using var shop = await Seat.SignedInAsync(patient, admin, Door.Web, user);
+        await shop.GuessAsync(user.UserName, 5);
+
+        patient.Clock.Offset = TimeSpan.FromMinutes(39);
+        var before = await shop.SignInAsync(user.UserName);
+        patient.Clock.Offset = TimeSpan.FromMinutes(40.5);
+        var after = await shop.SignInAsync(user.UserName);
+
+        Assert.Equal((423, 200), (before, after));
+    }
+
     /// <summary>
     /// An approval holds the row of the device and then looks at the rows of its users; a wrong password holds the user's row and then looks at
     /// the device's. If one of the two looks waited for the other's hold, SQL Server would end one of them.
@@ -455,15 +573,38 @@ public sealed class DeviceAttemptTests(DeviceAttemptTests.Factory factory) : ICl
         }
     }
 
-    /// <summary>With the commits of its database seen as well.</summary>
+    private sealed class FortyMinutes : DesktopApiFactory
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            base.ConfigureWebHost(builder);
+            builder.UseSetting("Identity:LockoutMinutes", "40");
+        }
+    }
+
+    /// <summary>A database that will not delete wrong passwords when a test says so.</summary>
+    public sealed class LiftingFault : DbCommandInterceptor
+    {
+        public bool Fails { get; set; }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            Fails && command.CommandText.StartsWith("DELETE", StringComparison.Ordinal) && command.CommandText.Contains("[WrongPasswordCounts]", StringComparison.Ordinal)
+                ? throw new InvalidOperationException("The test lets no wrong password be deleted.")
+                : ValueTask.FromResult(result);
+    }
+
+    /// <summary>With the commits of its database seen as well, and the lifting of refusals made to fail.</summary>
     public sealed class Factory : WatchedFactory
     {
         public CallerGoneTests.CommitHook Commits { get; } = new();
 
+        public LiftingFault Lifting { get; } = new();
+
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             base.ConfigureWebHost(builder);
-            builder.ConfigureTestServices(services => services.ConfigureDbContext<IdentityModuleDbContext>((_, options) => options.AddInterceptors(Commits)));
+            builder.ConfigureTestServices(services => services.ConfigureDbContext<IdentityModuleDbContext>((_, options) => options.AddInterceptors(Commits, Lifting)));
         }
     }
 }

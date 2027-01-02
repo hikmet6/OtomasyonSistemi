@@ -87,7 +87,7 @@ public sealed class SignInNameTests(SignInNameTests.Factory factory) : IClassFix
         var user = await UserAsync("isiklar.kisi");
         using var own = await Seat.SignedInAsync(factory, await factory.AdministratorAsync(), Door.Web, user);
 
-        foreach (var spelling in (string[])[user.UserName.ToUpperInvariant(), "I" + user.UserName[1..], "I" + user.UserName[1..] + " ", user.UserName + "  "])
+        foreach (var spelling in (string[])[user.UserName.ToUpperInvariant(), "I" + user.UserName[1..], "I" + user.UserName[1..] + " ", user.UserName + "  ", " " + user.UserName])
         {
             Assert.Equal(200, await own.SignInAsync(spelling));
         }

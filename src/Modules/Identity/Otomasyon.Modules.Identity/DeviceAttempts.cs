@@ -17,7 +17,8 @@ internal sealed class DeviceAttempts(IdentityModuleDbContext db, TimeProvider cl
     /// <summary>
     /// Wrong ones for one user over all approved devices; from then on every one of them is refused, or each further key would bring new
     /// guesses. It is what four devices take, and one copied key never comes near it. Together with the strangers'
-    /// <see cref="StrangerAttempts.PerName"/> it makes 55 for one user within the time: whoever raises one of the two lowers the other.
+    /// <see cref="StrangerAttempts.PerName"/> it makes 55 for one user, and for a moment more when the strangers' time begins
+    /// anew: whoever raises one of the two lowers the other.
     /// </summary>
     public const int PerUser = 20;
 

@@ -14,7 +14,8 @@ internal sealed class StrangerAttempts(TimeProvider clock, IOptions<IdentityOpti
 {
     /// <summary>
     /// Wrong ones for one name over all places; keeps guessing with many addresses slow and only new browsers can feel it. Together with
-    /// <see cref="DeviceAttempts.PerUser"/> on the approved devices it makes the 55 that can be guessed for one user within the time.
+    /// <see cref="DeviceAttempts.PerUser"/> on the approved devices it makes the 55 that can be guessed for one user. The time runs from the
+    /// first one, so around the end of one time and the beginning of the next up to twice 35 can come close together.
     /// </summary>
     public const int PerName = 35;
 
