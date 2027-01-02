@@ -1,6 +1,6 @@
 # 11 – Kopya cihaz anahtarıyla başkasının hesabı kilitlenebilir
 
-Status: needs-triage
+Status: resolved
 
 02 numaralı iş incelenirken bulundu (DEV-2). Web'de önceden de vardı (kopyalanmış cihaz çereziyle); uygulamanın kapısı aynı şeye ikinci bir yol.
 
@@ -17,3 +17,12 @@ Status: needs-triage
 - Bir token'ın ya da çerezin bir bilgisayardan pratikte ne kadar kolay kopyalanacağı denenmedi.
 
 Ne zaman yapılacağına karar verilmedi.
+
+## Comments
+
+**2027-01-02 — düzeltildi (iki adım da).** Reddedilen giriş satırı onaylı cihazın adını ve numarasını yazar. Yanlış şifreler kullanıcı ve cihaz başına sayılır; Identity'nin hesap kilidi kullanılmaz (ADR 0004). Yeni tablo: `identity.WrongPasswordCounts`.
+
+- **Sınırlar (bir ad, 15 dakika):** bir onaylı cihaz 5; bütün onaylı cihazlar 20; yabancılar ad ve ağ başına 5, ad başına 35; hepsi birlikte 55.
+- **Yanında:** ad nasıl yazılırsa yazılsın yabancılar için tek sayım; yazılan ad günlük satırındaki adresi ya da cihazı taklit edemez (aşağıda kalan benzer işaretler dışında); `status` reddeden cihazları yazar; `activate` ve yeni şifre hemen açar.
+- **Commit'ler:** b4a1cfe8, 086088f0, 6f0c5ce8, 6b1ba590, a91bbf3c, e121b4fd, 657696e9, 7f254728, 4fba51e4, fb119bf5.
+- **Açık kalanlar:** deneme sürdükçe anahtarı kopyalanan cihaz, o cihaz iptal edilene kadar kendi kullanıcılarını reddeder; dört kopya anahtarla bütün onaylı cihazlar yine reddeder. Bulunan küçük kusurlar ve test boşlukları 13 numaralı kayıttadır. Gerçek telefonda denenmedi; yeni kodun penceresiz tarayıcı denetimi henüz yapılmadı. Yukarıdaki "Bilinmeyenler" duruyor.

@@ -1,6 +1,6 @@
 # 10 – Canlı bağlantıda eskiden kalan kusurlar
 
-Status: needs-triage
+Status: resolved
 
 01 numaralı iş incelenirken bulundu. Taşımadan önce web'de de vardı, şimdi de aynı davranıyor; bu yüzden 01'de dokunulmadı.
 
@@ -32,3 +32,14 @@ Status: needs-triage
 - 3: Gerçek sunucuda bu ana düşülüp düşülmediği ve düşülürse döngünün ne kadar sürdüğü.
 
 Ne zaman yapılacağına karar verilmedi.
+
+## Comments
+
+**2027-01-02 — üç kusur da düzeltildi.** Yukarıdaki "Yeri" satırlarındaki `WaitAsync` artık `NextTryAsync`'tir.
+
+1. Arka plandan dönüş, bir deneme sürerken de denemeleri baştan başlatır (o deneme başarısız olursa hemen, sonra 2, 5, 10, 30 sn).
+2. Durdurulan bağlantının geç gelen 401 ya da 403 cevabı artık kimsenin oturumunu kapatmaz.
+3. 5 saniye dolmadan düşen bağlantı başarısız deneme sayılır; beklemeler uzar.
+
+- **Commit'ler:** ff79b651, 38d5d7c2, 26d8247e, 37a89976, d2f44981, 47eb3a51.
+- **Açık kalanlar:** takılan bir deneme dönüşle kesilmez; dönüş yeni başlayan bir denemeyi bozabilir; `StateChanged` dinleyicisi hata fırlatırsa denemeler biter (13 numaralı kayıt). Tarayıcıda geç gelen cevabın çıkışı geri alması ayrı kayıttır (12). Gerçek telefonda denenmedi; yeni kodun penceresiz tarayıcı denetimi henüz yapılmadı.

@@ -95,7 +95,7 @@ ADR 0006
 **2026-12-31 — hazırlık yazıldı (uygulama, `deploy/`, `docs/yonetim-rehberi.md`).** Sahibin izleyeceği yol rehberdedir; aşağıdakiler geliştirici içindir.
 - **Bu notlardan yapılanlar:** yönlendirme başlıkları (yalnız loopback vekil), HSTS, kalıcı anahtar klasörü, hub için `Site:Origin`, `AllowedHosts`, açılışta `READ_COMMITTED_SNAPSHOT`/snapshot denetimi, tanımadığı göçü olan veritabanında durma, yayınlanan istemcinin önbellek başlıkları. Bir ayar eksik ya da yanlışsa uygulama açılmaz ve nedenini yazar.
 - **Kurtarma:** `otomasyon-admin status | approve-device | clear-work-network | activate | reset-password`. Yukarıdaki "bütün cihazları iptal etme" ve SQL ile bayrak kaldırma adımlarının yerini alır.
-- **Giriş koruması:** onaylı cihazı olmayan tarayıcının yanlış şifreleri hesabı kilitlemez, ayrı sayılır (ad ve ağ başına 5, ad başına 50, 15 dakika); adres başına dakikada 30 giriş (`Identity:SignInsPerMinute`). Başarısız girişler günlüğe yazılır.
+- **Giriş koruması:** onaylı cihazı olmayan tarayıcının yanlış şifreleri hesabı kilitlemez, ayrı sayılır (ad ve ağ başına 5, ad başına 35, 15 dakika; 2027-01-02'ye kadar 50); adres başına dakikada 30 giriş (`Identity:SignInsPerMinute`). Onaylı cihazdan gelen yanlış şifreler cihaz başına ayrı sayılır (ADR 0004). Başarısız girişler günlüğe yazılır.
 - **İşlem anahtarı (11 N6) kararı:** stok ve sipariş yazan bütün uçlar anahtarı ister. Maliyet ve satış fiyatı düzeltmesi ile mal kabul denetimi anahtarsız kaldı; durum denetimi korur.
 - **Ayrılıklar:** yedek cron ile değil systemd zamanlayıcısıyla çalışır; sunucuda 7, dışarıda 30 gün durur. SSH, işyerinin sabit IP'si verilmezse yalnız anahtarla ama her adresten açıktır.
 - **Hiç denenmeyenler:** betikler gerçek bir Ubuntu'da çalışmadı (yalnız taklit komutlarla, `deploy/tests/run.sh`); Caddy, sertifika, systemd, iPhone. Gerçek veriden önce rehberin 6. bölümündeki prova yapılır.
@@ -143,7 +143,9 @@ Sunucu açıldıktan sonra:
 
 Denenmeyenlerin tam listesi `.scratch/masaustu/spec.md` içinde "Henüz denenmeyenler" başlığındadır.
 
+**2027-01-02 — yanlış şifre sayımı.** Yeni göç: `WrongPasswordCounts` (Identity); yalnız yeni bir tablo ekler. Güncelleme anında kilitli olan herkes içeri alınır.
+
 Ne zaman düzeltileceğine karar verilmemiş kusurlar:
-- onaylı bir cihazın kopyalanmış anahtarıyla başkasının hesabı 15 dakika kilitlenebilir (`.scratch/masaustu/issues/11-kopya-cihaz-anahtariyla-kilitleme.md`)
-- canlı bağlantıda eskiden kalan üç kusur (`.scratch/masaustu/issues/10-canli-baglantida-eski-kusurlar.md`)
-- lokasyon değiştirilip hemen Kaydet'e basılırsa kayıt eski lokasyona gidebilir; aynı yerde öteki küçük kusurlar (`.scratch/solid-duzenleme/issues/10-possible-bugs.md`, "Left, all low")
+- **canlıya geçişten ÖNCE karar verilecek:** tarayıcıda geç gelen bir cevap çıkışı geri alabilir ya da sıradaki kişiyi öncekinin oturumuna sokabilir (`.scratch/masaustu/issues/12-gec-gelen-cevap-cikisi-geri-aliyor.md`)
+- yanlış şifre, canlı bağlantı ve lokasyon düzeltmelerinde görülen küçük eski kusurlar ve test boşlukları (`.scratch/masaustu/issues/13-uc-kusur-sonrasi-kucuk-kusurlar.md`)
+- daha önce görülen öteki küçük kusurlar (`.scratch/solid-duzenleme/issues/10-possible-bugs.md`, "Left, all low")

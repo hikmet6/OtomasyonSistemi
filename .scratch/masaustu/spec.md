@@ -196,7 +196,7 @@ Program ikinci kez başlatılırsa ikinci bir kopya açılmaz, açık pencere ö
 | 08 | Kurulum ve güncelleme | 05 |
 | 09 | Son denetim | 01-05, 07, 08 |
 
-Sırası belirsiz: 10 (canlı bağlantıda eskiden kalan kusurlar) ve 11 (kopyalanan cihaz anahtarıyla hesap kilitleme). İkisi de web'de de vardır; bu iş onları düzeltmez.
+Sırası belirsiz: 10 (canlı bağlantıda eskiden kalan kusurlar) ve 11 (kopyalanan cihaz anahtarıyla hesap kilitleme). İkisi de web'de de vardır; bu iş onları düzeltmez. **Not (2027-01-02):** ikisi de sonradan ayrıca düzeltildi. Aynı çalışmada bulunanlar 12 ve 13 numaralı kayıtlardadır; 12 için canlıya geçişten önce karar verilecek.
 
 ## Açık riskler
 
