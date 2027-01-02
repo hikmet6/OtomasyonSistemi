@@ -186,6 +186,9 @@ else
     private string? note;
     private List<OperationLineModel> lines = [];
     private ApiResult? failure;
+
+    /// <summary>What came back for the last save that was not written, also while another location is chosen and <see cref="failure"/> says nothing of it.</summary>
+    private ApiResult? answer;
     private StockOperationResult? saved;
     private string summary = string.Empty;
     private string? searchText;
@@ -225,8 +228,11 @@ else
         failure = null;
     }
 
-    /// <summary>What was said of the form is about the location before. A refusal that comes after the choice is not, and stays when the new shelves come.</summary>
-    private void LocationLeft() => failure = Held ? failure : null;
+    /// <summary>
+    /// What was said of the form is about the location before. A refusal that comes after the choice is not, and stays when the new shelves come.
+    /// Back at the location of a save without an answer the form is that save again, and it is said again that it may be written.
+    /// </summary>
+    private void LocationLeft() => failure = Held ? answer : null;
 
     private void LocationFound()
     {
@@ -307,7 +313,7 @@ else
         keys.Answered(result);
         if (!result.Succeeded)
         {
-            failure = result;
+            failure = answer = result;
             return;
         }
 

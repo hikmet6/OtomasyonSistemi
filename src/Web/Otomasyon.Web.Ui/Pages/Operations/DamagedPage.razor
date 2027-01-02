@@ -83,7 +83,7 @@ else
     }
     @foreach (var row in areaRows)
     {
-        var open = active is not null && Same(active.Row, row);
+        var open = Active is not null && Same(Active.Row, row);
         <MudPaper Outlined="true" Class="pa-2 mb-1">
             <div class="search-row">
                 <div class="search-row-main">
@@ -110,7 +110,7 @@ else
                     }
                 </div>
             </div>
-            @if (open && active is { } action)
+            @if (open && Active is { } action)
             {
                 <CascadingValue Name="@UnreadNumbers.Part" Value="action" IsFixed="true" @key="action">
                 <MudGrid Spacing="2" Class="mt-1">
@@ -159,7 +159,7 @@ else
                         <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap">
                             <MudButton Variant="Variant.Filled" Color="@(action.Kind == AreaAction.Waste ? Color.Error : Color.Primary)" Class="op-save"
                                        Disabled="busy" OnClick="RunAsync">@(action.Kind == AreaAction.Waste ? "Fire yaz" : "Rafa geri al")</MudButton>
-                            <MudButton Variant="Variant.Text" OnClick="() => active = null">Vazgeç</MudButton>
+                            <MudButton Variant="Variant.Text" OnClick="() => Active = null">Vazgeç</MudButton>
                         </MudStack>
                     </MudItem>
                 </MudGrid>
@@ -203,7 +203,16 @@ else
     /// <summary>Hasarlı was asked for by its id: a read begun before the shelves of the location were there asked nothing.</summary>
     private bool areaAsked;
     private readonly LatestRead cardRead = new();
-    private RowAction? active;
+
+    /// <summary>The form under a row, of each location its own: one that waits for its answer is there again when its location is, and only there.</summary>
+    private readonly Dictionary<Guid, RowAction?> forms = [];
+
+    private RowAction? Active
+    {
+        get => forms.GetValueOrDefault(session.Branch?.BranchId ?? Guid.Empty);
+        set => forms[session.Branch?.BranchId ?? Guid.Empty] = value;
+    }
+
     private StockOperationResult? done;
     private string summary = string.Empty;
     private string? searchText;
@@ -285,7 +294,6 @@ else
     {
         var turn = areaRead.Start();
         cardRead.Start();
-        active = active is { } sent && IsHeld(sent) ? sent : null;
         areaRows = [];
         areaError = null;
         loadingArea = false;
@@ -296,6 +304,8 @@ else
             return;
         }
 
+        // Asked only now: the form names the area, which may have been that of another location until here. Without rows it is not drawn.
+        Active = Active is { } sent && IsHeld(sent) ? sent : null;
         areaAsked = true;
         loadingArea = true;
         var page = await Stock.GetWholeBinAsync(area.Id);
@@ -313,14 +323,14 @@ else
     private async Task OpenAsync(BinContentRow row, AreaAction kind)
     {
         var asked = cardRead.Start();
-        var held = active is { } waiting && IsHeld(waiting) ? waiting : null;
+        var held = Active is { } waiting && IsHeld(waiting) ? waiting : null;
         if (held is not null && held.Kind == kind && Same(held.Row, row))
         {
             return;
         }
 
         var form = await Operations.GetFormAsync(row.ProductId);
-        if (!cardRead.IsLatest(asked) || (active is { } now && now != held && IsHeld(now)))
+        if (!cardRead.IsLatest(asked) || (Active is { } now && now != held && IsHeld(now)))
         {
             return;
         }
@@ -333,7 +343,7 @@ else
             FromConditionId = row.ConditionId,
             ToConditionId = form.Value is { TracksStorageCondition: true } ? row.ConditionId : null,
         };
-        active = new RowAction(row, kind, line) { Failure = form.Succeeded ? null : form };
+        Active = new RowAction(row, kind, line) { Failure = form.Succeeded ? null : form };
     }
 
     private void NewMark()
@@ -393,7 +403,7 @@ else
 
     private async Task RunAsync()
     {
-        if (active is not { } action || await Unread.StopAsync(null, action))
+        if (Active is not { } action || await Unread.StopAsync(null, action))
         {
             return;
         }

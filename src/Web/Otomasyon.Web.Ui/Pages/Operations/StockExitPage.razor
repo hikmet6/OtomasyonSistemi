@@ -181,6 +181,9 @@ else
     private string? receivedBy;
     private List<OperationLineModel> lines = [];
     private ApiResult? failure;
+
+    /// <summary>What came back for the last save that was not written, also while another location is chosen and <see cref="failure"/> says nothing of it.</summary>
+    private ApiResult? answer;
     private StockOperationResult? saved;
     private Guid? reservationId;
     private string summary = string.Empty;
@@ -290,8 +293,11 @@ else
         await LastPricesAsync();
     }
 
-    /// <summary>What was said of the form is about the location before. A refusal that comes after the choice is not, and stays when the new shelves come.</summary>
-    private void LocationLeft() => failure = Held ? failure : null;
+    /// <summary>
+    /// What was said of the form is about the location before. A refusal that comes after the choice is not, and stays when the new shelves come.
+    /// Back at the location of a save without an answer the form is that save again, and it is said again that it may be written.
+    /// </summary>
+    private void LocationLeft() => failure = Held ? answer : null;
 
     // What asks for each line in turn goes through a copy: a line may be added or deleted while an answer is awaited.
     private async Task LocationChangedAsync()
@@ -513,7 +519,7 @@ else
     /// <summary>A refusal for lack of stock brings the suggestions up to date (the band says how much there is).</summary>
     private async Task FailedAsync(ApiResult result)
     {
-        failure = result;
+        failure = answer = result;
         if (result.Available is not null)
         {
             foreach (var line in lines.ToList())

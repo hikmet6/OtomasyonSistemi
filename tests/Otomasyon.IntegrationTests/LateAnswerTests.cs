@@ -29,6 +29,9 @@ public sealed class LateAnswerTests
     private const string Again = "Yeniden dene";
     private const string ShelfBox = "Raf kodu ya da etiket";
 
+    /// <summary>What a form says of a post without an answer.</summary>
+    private const string Lost = "Sunucu yanıt vermedi.";
+
     private static readonly Guid Depot = Guid.NewGuid();
     private static readonly Guid Shop = Guid.NewGuid();
     private static readonly StorageConditionInfo Boxed = new(Guid.NewGuid(), "Kutulu", 1, true, false, true);
@@ -511,6 +514,105 @@ public sealed class LateAnswerTests
         shelves.SetResult();
         await root.QuiescenceTask;
         Assert.DoesNotContain("alanı boş", await desk.HtmlAsync(), StringComparison.Ordinal);
+        Assert.Single(desk.Screen.Buttons("Fire yaz"));
+    }
+
+    /// <summary>
+    /// A save without an answer, another location chosen and the first one again before the shelves of the other came: the form stands there as it was
+    /// sent, with the word that it may be written, and goes again under its key. At the other location nothing is said of it.
+    /// </summary>
+    [Theory]
+    [InlineData(typeof(StockEntryPage), "Raf")]
+    [InlineData(typeof(StockExitPage), "Kaynak raf")]
+    public async Task A_lost_save_is_still_said_back_at_its_location(Type page, string box)
+    {
+        await using var desk = new Desk();
+        await desk.OpenAsync(page);
+        await desk.ChooseProductAsync(Tracked);
+        await desk.Screen.TypeAsync("Miktar", "3");
+        if (page == typeof(StockExitPage))
+        {
+            await desk.Screen.ClickAsync("Raf seç");
+        }
+
+        await desk.Screen.RunAsync(() => desk.Picker(box).ResolveAsync("AA01"));
+        await desk.Screen.ClickAsync("Kaydet");
+        Assert.Contains(Lost, await desk.HtmlAsync(), StringComparison.Ordinal);
+
+        var shelves = new TaskCompletionSource();
+        (desk.Shelves, desk.SlowAt) = (shelves.Task, Shop);
+        var moving = desk.ChooseLocationAsync(Shop);
+        Assert.DoesNotContain(Lost, await desk.HtmlAsync(), StringComparison.Ordinal);
+        await desk.ChooseLocationAsync(Depot);
+        shelves.SetResult();
+        await moving;
+
+        Assert.Contains(Lost, await desk.HtmlAsync(), StringComparison.Ordinal);
+        await desk.Screen.ClickAsync("Kaydet");
+        SentTheSame(desk);
+    }
+
+    /// <summary>The same of a form under a row of Hasarlı, also when the other location was there in full: opened anew it would have another key.</summary>
+    [Theory]
+    [InlineData("Fire yaz", false)]
+    [InlineData("Fire yaz", true)]
+    [InlineData("Rafa geri al", false)]
+    [InlineData("Rafa geri al", true)]
+    public async Task A_lost_form_under_a_damaged_row_waits_at_its_location(string action, bool shelvesCame)
+    {
+        await using var desk = new Desk(InventoryPermissions.DamagedRestore);
+        await desk.OpenAsync(typeof(DamagedPage));
+        await desk.Screen.ClickAsync(action);
+        await desk.Screen.ClickAsync(action, first: false);
+        Assert.Contains(Lost, await desk.HtmlAsync(), StringComparison.Ordinal);
+
+        var shelves = new TaskCompletionSource();
+        (desk.Shelves, desk.SlowAt) = (shelves.Task, Shop);
+        var moving = desk.ChooseLocationAsync(Shop);
+        Assert.Empty(desk.Screen.Buttons(action));
+        if (shelvesCame)
+        {
+            shelves.SetResult();
+            await moving;
+            Assert.Single(desk.Screen.Buttons(action)); // of the row: no form is open under it
+            Assert.DoesNotContain(Lost, await desk.HtmlAsync(), StringComparison.Ordinal);
+
+            // One sent here, and lost too, does not take the place of the other.
+            await desk.Screen.ClickAsync(action);
+            await desk.Screen.ClickAsync(action, first: false);
+            Assert.Equal(Shop, desk.Sent[1].BranchId);
+            desk.Sent.RemoveAt(1);
+        }
+
+        await desk.ChooseLocationAsync(Depot);
+        if (!shelvesCame)
+        {
+            shelves.SetResult();
+            await moving;
+        }
+
+        Assert.Contains(Lost, await desk.HtmlAsync(), StringComparison.Ordinal);
+        await desk.Screen.ClickAsync(action, first: false);
+        SentTheSame(desk);
+    }
+
+    /// <summary>A form under a row that was never sent, or was refused, is not kept: it goes with its location.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_form_under_a_damaged_row_that_is_not_in_doubt_goes_with_its_location(bool refused)
+    {
+        await using var desk = new Desk { Available = 1 };
+        await desk.OpenAsync(typeof(DamagedPage));
+        await desk.Screen.ClickAsync("Fire yaz");
+        if (refused)
+        {
+            await desk.Screen.ClickAsync("Fire yaz", first: false);
+            Assert.Single(desk.Sent);
+        }
+
+        await desk.ChooseLocationAsync(Shop);
+        await desk.ChooseLocationAsync(Depot);
         Assert.Single(desk.Screen.Buttons("Fire yaz"));
     }
 
@@ -1051,7 +1153,7 @@ public sealed class LateAnswerTests
                     await Written;
                     return Succeeds ? Of(new StockOperationResult(Guid.NewGuid(), false, []))
                         : Available is { } left ? new ApiResult<StockOperationResult> { Errors = ["Yeterli stok yok."], Available = left }
-                        : new ApiResult<StockOperationResult> { Errors = ["Sunucu yanıt vermedi."], NoAnswer = true };
+                        : new ApiResult<StockOperationResult> { Errors = [Lost], NoAnswer = true };
                 default:
                     throw new NotSupportedException(name);
             }
