@@ -227,6 +227,39 @@ public sealed class CounterFetchScreenTests
         Assert.Equal(Shop, place.Sender.GetState(p => p.Value));
     }
 
+    /// <summary>
+    /// The location chosen is no sender any more at once, before its shelves are there: a request sent just then names nobody rather than the
+    /// location itself, and why it was refused stays on the screen, whether the shelves or the refusal comes first.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_location_just_chosen_is_not_asked_for_its_own_goods(bool shelvesFirst)
+    {
+        var (shelves, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        await using var place = new Place
+        {
+            Seen = [new(Shop, "MGZ", "Mağaza", true, 1, 1), new(Depot, "DEPO", "Depo", true, 1, 1)],
+            Answer = new() { Errors = ["Gönderen olmaz."], Fields = new Dictionary<string, IReadOnlyList<string>> { ["sourceBranchId"] = ["Gönderen olmaz."] } },
+        };
+        place.Free[(Shop, Bearing)] = 0;
+        await place.ShowAsync<CounterFetchPage>(Filled);
+        await place.Screen.RunAsync(() => place.Location.ValueChanged.InvokeAsync(Shop));
+        Assert.Equal(Depot, place.Sender.GetState(p => p.Value));
+
+        (place.Shelves, place.SendGate) = (shelves.Task, answer.Task);
+        var choosing = place.Screen.RunAsync(() => place.Location.ValueChanged.InvokeAsync(Depot));
+        var sending = place.Screen.ClickAsync("Depodan iste");
+        (shelvesFirst ? shelves : answer).SetResult();
+        await (shelvesFirst ? choosing : sending);
+        (shelvesFirst ? answer : shelves).SetResult();
+        await Task.WhenAll(choosing, sending);
+
+        var sent = Assert.Single(place.Sent);
+        Assert.Equal((Depot, (Guid?)Guid.Empty), (sent.BranchId, sent.SourceBranchId));
+        Assert.Contains("Gönderen olmaz.", await place.HtmlAsync(), StringComparison.Ordinal);
+    }
+
     /// <summary>More than the depot has is said before it is sent, the lines of one product together; the server decides.</summary>
     [Fact]
     public async Task More_than_the_depot_has_is_said_before_sending()
@@ -815,19 +848,24 @@ public sealed class CounterFetchScreenTests
             services.AddSingleton<NavigationManager>(navigation);
             services.AddSingleton<ILiveTransport>(Live);
             services.AddSupplyValueFromQueryProvider();
-            services.AddSingleton(Fake.Of<IOrdersClient>((name, args) =>
+            services.AddSingleton(Fake.Of<IOrdersClient>(async (name, args) =>
             {
                 Assert.Equal(nameof(IOrdersClient.CreateAsync), name);
                 Sent.Add((CreateOrderRequest)args[0]!);
-                return Task.FromResult<object>(Answer is { } refusal ? ApiResult<OrderOperationResult>.Failed(refusal) : Of(Written()));
+                await SendGate;
+                return Answer is { } refusal ? ApiResult<OrderOperationResult>.Failed(refusal) : Of(Written());
             }));
-            services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name switch
+            services.AddSingleton(Fake.Of<IInventoryClient>(async (name, _) =>
             {
-                nameof(IInventoryClient.GetBinBranchesAsync) => LocationsFail ? ApiResult<IReadOnlyList<BinBranchSummary>>.Failed(["Bağlantı yok."]) : Of(Seen),
-                nameof(IInventoryClient.GetStorageConditionsAsync) => Of<IReadOnlyList<StorageConditionInfo>>([]),
-                nameof(IInventoryClient.GetBinsAsync) => Of<IReadOnlyList<BinInfo>>([]),
-                _ => throw new NotSupportedException(name),
-            })));
+                await (name == nameof(IInventoryClient.GetBinsAsync) ? Shelves : Task.CompletedTask);
+                return name switch
+                {
+                    nameof(IInventoryClient.GetBinBranchesAsync) => LocationsFail ? ApiResult<IReadOnlyList<BinBranchSummary>>.Failed(["Bağlantı yok."]) : Of(Seen),
+                    nameof(IInventoryClient.GetStorageConditionsAsync) => Of<IReadOnlyList<StorageConditionInfo>>([]),
+                    nameof(IInventoryClient.GetBinsAsync) => Of<IReadOnlyList<BinInfo>>([]),
+                    _ => throw new NotSupportedException(name),
+                };
+            }));
             services.AddSingleton(Fake.Of<IStockClient>(async (_, args) =>
             {
                 StockReads++;
@@ -884,6 +922,12 @@ public sealed class CounterFetchScreenTests
 
         /// <summary>Stock is answered once this is done.</summary>
         public Task StockGate { get; set; } = Task.CompletedTask;
+
+        /// <summary>The shelves of a location.</summary>
+        public Task Shelves { get; set; } = Task.CompletedTask;
+
+        /// <summary>A request is answered once this is done.</summary>
+        public Task SendGate { get; set; } = Task.CompletedTask;
 
         /// <summary>What a request is answered with instead of being written.</summary>
         public ApiResult? Answer { get; set; }

@@ -35,7 +35,7 @@
         </div>
     </MudItem>
     <MudItem xs="12" sm="6">
-        <OperationLocationSelect Session="session" OnChanged="LocationChanged" OnReadAgain="Senders" Disabled="Held" />
+        <OperationLocationSelect Session="session" OnChosen="LocationChosen" OnChanged="StateHasChanged" OnReadAgain="Senders" Disabled="Held" />
     </MudItem>
     <MudItem xs="12" sm="6">
         <MudSelect T="Guid?" ShrinkLabel="true" Value="senderId" ValueChanged="ChooseSender" Label="Nereden" Variant="Variant.Outlined" Margin="Margin.Dense"
@@ -261,7 +261,7 @@
 
     private void ChooseSender(Guid? value) => (senderId, senderNamed, failure) = (value, value is not null, null);
 
-    private void LocationChanged()
+    private void LocationChosen()
     {
         failure = null;
         Senders();
