@@ -511,7 +511,17 @@ Teklifle ilgili işlerde ek yetkiler de gerekir (Satış Personeli ve Şube Soru
 ## 15. Masaüstü uygulaması
 Web'deki ekranları Windows'ta kendi penceresinde, sekmelerle gösteren programdır. Web yedek olarak açık kalır. İnternet gerekir.
 
-**Henüz denenmedi:** bitmiş programın bir bilgisayara kurulması, gerçek yazıcıda kâğıda basmak (Epson L3250), Windows 10 ve gerçek sunucu. İlk bilgisayarı sakin bir saatte kurun.
+**Denendi** (2 Ocak 2027, tek bir Windows 11 bilgisayarda, uydurma verilerle): deneme adlı bir paketle pencere göstermeyen kurulum, giriş ve bilgisayarın onayı, güncelleme, eski sürüme dönüş ve kaldırma; ayrıca sanal yazıcıya (kâğıda değil, dosyaya) teslim fişi, raflama listesi, raf etiketleri ve teklif PDF'i.
+
+**Henüz denenmedi:**
+- kurulum dosyasına çift tıklayınca çıkan pencereler, masaüstü ve Başlat menüsü simgeleri;
+- Windows'un uyarıları (SmartScreen, Akıllı Uygulama Denetimi);
+- Windows 10 ve yönetici olmayan bir Windows hesabı;
+- Epson L3250 ve gerçek kâğıt;
+- gerçek sunucu (`https`);
+- Windows'un kaydetme penceresi, bilgisayarın uykudan uyanması, birden çok ekran, gerçek barkod okuyucu.
+
+İlk bilgisayarı sakin bir saatte kurun.
 
 ### Bilgisayarda ne gerekir
 - **Windows 10 ya da 11**, 64 bit. Bakmak için: Windows tuşu + R, `winver` yazın, Enter. Açılan pencerede Windows'un adı ve sürümü yazar. Windows 10 ise sürümün `22H2` olduğuna bakın. Microsoft programın altyapısını Windows 10 22H2'de resmen desteklemiyor; çalışması beklenir.
@@ -630,7 +640,7 @@ Her bilgisayarda **Ayarlar** › **Sunucu**: yeni adresi yazıp **Bağlan**. Aç
 ### Bilinen sınırlar
 - İnternet yoksa program çalışmaz.
 - Yazdırırken her seferinde yazdırma penceresi açılır (penceresiz yazdırma sonraya bırakıldı).
-- Kamerayla barkod okunmaz; **Elle yaz** kullanılır. Klavye gibi yazan USB okuyucu aynı kutularda çalışır.
+- Kamerayla barkod okunmaz; **Elle yaz** kullanılır. Klavye gibi yazan USB okuyucunun aynı kutularda çalışması beklenir (denenmedi).
 - PDF sekmesi gri kalırsa ya da görüntüleyicinin kendi **Yenile** düğmesi bir şey yapmazsa sekmeyi kapatıp yeniden **PDF aç** deyin.
 - PDF'te arama kutusu açıkken pencereyi taşırsanız kutu eski yerinde kalır.
 - Program tek penceredir; ikinci kez başlatınca açık olan öne gelir.
