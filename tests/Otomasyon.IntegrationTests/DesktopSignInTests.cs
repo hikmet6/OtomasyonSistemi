@@ -108,7 +108,7 @@ public sealed class DesktopSignInTests(DesktopApiFactory factory) : IClassFixtur
     }
 
     [Fact]
-    public async Task On_an_approved_app_wrong_passwords_lock_the_account()
+    public async Task On_an_approved_app_wrong_passwords_refuse_the_user_there_and_on_no_other_device()
     {
         var admin = await factory.AdministratorAsync();
         var user = await UserAsync("uygulamada.yanlis");
@@ -121,7 +121,7 @@ public sealed class DesktopSignInTests(DesktopApiFactory factory) : IClassFixtur
 
         Assert.Equal([401, 401, 401, 401, 423], answers);
         Assert.Equal(HttpStatusCode.Locked, right.StatusCode);
-        Assert.Equal(HttpStatusCode.Locked, elsewhere.StatusCode); // the account itself, so its other devices feel it as ever
+        Assert.Equal(HttpStatusCode.OK, elsewhere.StatusCode);
         app.Dispose();
         browser.Dispose();
     }

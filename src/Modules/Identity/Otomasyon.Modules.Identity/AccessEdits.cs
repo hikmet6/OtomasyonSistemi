@@ -7,8 +7,8 @@ namespace Otomasyon.Modules.Identity;
 
 /// <summary>
 /// Edits of a user, a role or a device that must not overwrite a colleague's. The save says what its window read, and that is
-/// compared with what is stored now; a version of the row would not do, because a sign-in (also a failed one) and every request
-/// of a device write these rows too. Comparing and saving are one step: the row of the user, role or device is taken first and
+/// compared with what is stored now; a version of the row would not do, because a sign-in writes the row of its device and a
+/// role or a password that of its user. Comparing and saving are one step: the row of the user, role or device is taken first and
 /// held to the end of the transaction, so of two saves at once the second compares with what the first left.
 /// </summary>
 internal static class AccessEdits

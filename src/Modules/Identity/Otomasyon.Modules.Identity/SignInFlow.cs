@@ -19,13 +19,13 @@ namespace Otomasyon.Modules.Identity;
 /// </summary>
 internal sealed partial class SignInFlow(
     UserManager<AppUser> users,
-    SignInManager<AppUser> signIn,
     PermissionEvaluator permissions,
     IRequestChannel channel,
     RequestDevice requestDevice,
     DeviceRegistry devices,
     DesktopDeviceToken deviceTokens,
     IBranchDirectory branches,
+    DeviceAttempts attempts,
     StrangerAttempts strangers,
     ILoggerFactory logs)
 {
@@ -56,12 +56,11 @@ internal sealed partial class SignInFlow(
             user = null;
         }
 
-        // Wrong passwords lock the account only when they come from an approved device of the user; from anywhere else they are
-        // counted apart (StrangerAttempts), so nobody outside can lock the user out of those devices.
-        var approved = user is not null && await channel.ForUserAsync(user.Id, cancellationToken) != Channels.None;
-        var deviceId = approved ? requestDevice.Id : null;
-        var result = approved
-            ? await signIn.CheckPasswordSignInAsync(user!, password, lockoutOnFailure: true)
+        // A wrong password from an approved device of the user counts for the user on that device alone (DeviceAttempts). From anywhere
+        // else it is counted apart (StrangerAttempts), so nobody outside can have the user refused on those devices.
+        var deviceId = user is not null && await channel.ForUserAsync(user.Id, cancellationToken) != Channels.None ? requestDevice.Id : null;
+        var result = user is not null && deviceId is { } approved
+            ? await CheckOnDeviceAsync(user, approved, password, cancellationToken)
             : await CheckStrangerAsync(user, userName, password, ClientNetwork.Of(address));
         if (result.IsLockedOut)
         {
@@ -138,6 +137,23 @@ internal sealed partial class SignInFlow(
                 SignInRefused(log, reason, Plain(userName), address);
             }
         }
+    }
+
+    /// <summary>The password from an approved device of the user. The attempt is counted and written first, and nothing is held while the hash is made.</summary>
+    private async Task<SignInResult> CheckOnDeviceAsync(AppUser user, Guid deviceId, string password, CancellationToken cancellationToken)
+    {
+        if (await attempts.StartAsync(user.Id, deviceId, cancellationToken) is not { } left)
+        {
+            return SignInResult.LockedOut;
+        }
+
+        if (await users.CheckPasswordAsync(user, password))
+        {
+            await attempts.SucceededAsync(user.Id, deviceId);
+            return SignInResult.Success;
+        }
+
+        return left == 0 ? SignInResult.LockedOut : SignInResult.Failed;
     }
 
     /// <summary>

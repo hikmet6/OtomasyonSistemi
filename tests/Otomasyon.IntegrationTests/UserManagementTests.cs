@@ -65,7 +65,7 @@ public sealed class UserManagementTests(OtomasyonApiFactory factory) : IClassFix
     }
 
     [Fact]
-    public async Task Five_wrong_passwords_lock_the_account_even_for_the_right_password()
+    public async Task After_five_wrong_passwords_even_the_right_one_is_refused()
     {
         await CreateUserAsync("kilit.deneme");
         using var client = factory.CreateClient();
@@ -76,7 +76,7 @@ public sealed class UserManagementTests(OtomasyonApiFactory factory) : IClassFix
             Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
         }
 
-        // The fifth failure locks the account and says so straight away.
+        // The fifth failure is the last one allowed and says so straight away.
         using var fifth = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest("kilit.deneme", "Yanlis-sifre-9"), Ct);
         using var right = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest("kilit.deneme", Password), Ct);
 

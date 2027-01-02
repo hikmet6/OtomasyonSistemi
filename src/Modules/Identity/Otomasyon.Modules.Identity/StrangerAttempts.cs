@@ -5,14 +5,17 @@ namespace Otomasyon.Modules.Identity;
 
 /// <summary>
 /// Passwords tried from a browser that is no approved device of the user (T1-18). They are counted here and not on the user, so
-/// somebody on the internet who knows a name cannot lock its owner out of the approved devices; those keep the lock of the
-/// account. Counted per name and place, and per name over all places for whoever has many addresses, also for a name nobody has,
-/// so the answer does not tell which names exist. Kept in memory: a restart forgets it, and it needs no write a stranger can cause.
+/// somebody on the internet who knows a name cannot lock its owner out of the approved devices; those have counts of their own
+/// (<see cref="DeviceAttempts"/>). Counted per name and place, and per name over all places for whoever has many addresses, also for a name
+/// nobody has, so the answer does not tell which names exist. Kept in memory: a restart forgets it, and it needs no write a stranger can cause.
 /// </summary>
 internal sealed class StrangerAttempts(TimeProvider clock, IOptions<IdentityOptions> identity)
 {
-    /// <summary>Wrong ones for one name over all places; keeps guessing with many addresses slow and only new browsers can feel it.</summary>
-    public const int PerName = 50;
+    /// <summary>
+    /// Wrong ones for one name over all places; keeps guessing with many addresses slow and only new browsers can feel it. Together with
+    /// <see cref="DeviceAttempts.PerUser"/> on the approved devices it makes the 55 that can be guessed for one user within the time.
+    /// </summary>
+    public const int PerName = 35;
 
     private readonly Lock gate = new();
     private readonly Dictionary<(string Name, string? Network), (int Count, DateTimeOffset Ends)> counted = [];

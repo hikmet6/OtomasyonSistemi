@@ -5,7 +5,8 @@ using Otomasyon.Modules.Identity.Persistence;
 
 namespace Otomasyon.Modules.Identity;
 
-internal sealed class AdministratorRecovery(IdentityModuleDbContext db, UserManager<AppUser> users, TimeProvider clock) : IAdministratorRecovery
+internal sealed class AdministratorRecovery(IdentityModuleDbContext db, UserManager<AppUser> users, DeviceAttempts attempts, TimeProvider clock)
+    : IAdministratorRecovery
 {
     public const string DeviceName = "Yönetici cihazı (sunucudan onaylandı)";
 
@@ -24,11 +25,12 @@ internal sealed class AdministratorRecovery(IdentityModuleDbContext db, UserMana
 
     public async Task<RecoveryStatus> StatusAsync(CancellationToken cancellationToken = default)
     {
-        var now = clock.GetUtcNow();
-        var administrators = (await users.GetUsersInRoleAsync(IdentitySetup.AdministratorRole))
-            .OrderBy(u => u.UserName, StringComparer.Ordinal)
-            .Select(u => new RecoveryAdministrator(u.UserName!, u.FullName, u.IsActive, u.LockoutEnd > now ? u.LockoutEnd : null, u.WorkNetworkOnly))
-            .ToList();
+        List<RecoveryAdministrator> administrators = [];
+        foreach (var user in (await users.GetUsersInRoleAsync(IdentitySetup.AdministratorRole)).OrderBy(u => u.UserName, StringComparer.Ordinal))
+        {
+            var refusals = await attempts.RefusalsAsync(user.Id, cancellationToken);
+            administrators.Add(new RecoveryAdministrator(user.UserName!, user.FullName, user.IsActive, refusals, user.WorkNetworkOnly));
+        }
 
         var devices = await db.RegisteredDevices
             .AsNoTracking()
@@ -105,15 +107,13 @@ internal sealed class AdministratorRecovery(IdentityModuleDbContext db, UserMana
     public Task<RecoveryResult> ActivateAsync(string userName, CancellationToken cancellationToken = default) =>
         OfAdministratorAsync(userName, async user =>
         {
-            var locked = user.LockoutEnd > clock.GetUtcNow();
-            if (user.IsActive && !locked)
+            if (user.IsActive && (await attempts.RefusalsAsync(user.Id, cancellationToken)).Count == 0)
             {
                 return Unchanged($"{user.UserName} zaten aktif ve kilitli değil. {NewBrowserNote}");
             }
 
             user.IsActive = true;
-            user.LockoutEnd = null;
-            user.AccessFailedCount = 0;
+            await attempts.ForgetAsync(user.Id, cancellationToken);
             return Done(await users.UpdateSecurityStampAsync(user), $"{user.UserName} aktif ve kilidi açık. {NewBrowserNote}");
         }, cancellationToken);
 
@@ -121,7 +121,7 @@ internal sealed class AdministratorRecovery(IdentityModuleDbContext db, UserMana
         OfAdministratorAsync(
             userName,
             async user => Done(
-                await PasswordReset.RunAsync(users, user, newPassword),
+                await PasswordReset.RunAsync(users, attempts, user, newPassword, cancellationToken),
                 $"{user.UserName} kullanıcısının şifresi değişti; açık oturumları kapandı."
                 + (user.IsActive ? null : $" Kullanıcı pasif, henüz giriş yapamaz: otomasyon-admin activate {user.UserName}")
                 + (user.WorkNetworkOnly ? $" Yalnız işyeri ağından giriş yapabilir; kaldırmak için: otomasyon-admin clear-work-network {user.UserName}" : null)),

@@ -87,20 +87,22 @@ public sealed class SignInLimitTests(SignInLimitTests.Factory factory) : IClassF
     }
 
     [Fact]
-    public async Task On_an_approved_device_wrong_passwords_lock_the_account_as_ever()
+    public async Task On_an_approved_device_wrong_passwords_refuse_the_user_there_and_on_no_other_device()
     {
         var admin = await factory.AdministratorAsync();
         var user = await UserAsync("dukkanda.yanlis");
+        using var own = await Seat.SignedInAsync(factory, admin, Door.Web, user);
         using var shop = Browser("198.51.100.50");
         shop.SetCookie(BrowserClient.DeviceCookie, admin.Cookie(BrowserClient.DeviceCookie));
 
         var answers = await TryAsync(shop, user.UserName, Wrong, 5);
         var stored = (await admin.GetFromJsonAsync<List<UserSummary>>("/api/users")).Single(u => u.Id == user.Id);
-        shop.RemoteIp = "198.51.100.51"; // the account is locked there, not the address
+        shop.RemoteIp = "198.51.100.51"; // the device is refused, not the address
 
         Assert.Equal([401, 401, 401, 401, 423], answers.Select(a => a.Status));
         Assert.True(stored.IsActive);
         Assert.Equal(423, (await TryAsync(shop, user.UserName, TestUsers.Password, 1)).Single().Status);
+        Assert.Equal(200, await own.SignInAsync(user.UserName));
     }
 
     [Fact]

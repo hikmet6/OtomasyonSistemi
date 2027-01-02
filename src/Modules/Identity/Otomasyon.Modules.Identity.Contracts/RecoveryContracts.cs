@@ -21,10 +21,10 @@ public interface IAdministratorRecovery
     /// <summary>Lifts "Yalnızca işyeri ağından".</summary>
     Task<RecoveryResult> ClearWorkNetworkAsync(string userName, CancellationToken cancellationToken = default);
 
-    /// <summary>Makes the administrator active again and lifts a lockout.</summary>
+    /// <summary>Makes the administrator active again and lifts what wrong passwords did on every device.</summary>
     Task<RecoveryResult> ActivateAsync(string userName, CancellationToken cancellationToken = default);
 
-    /// <summary>Sets a new password by the usual rules, lifts a lockout and ends the open sessions.</summary>
+    /// <summary>Sets a new password by the usual rules, lifts what wrong passwords did on every device and ends the open sessions.</summary>
     Task<RecoveryResult> ResetPasswordAsync(string userName, string newPassword, CancellationToken cancellationToken = default);
 }
 
@@ -45,8 +45,13 @@ public sealed record RecoveryResult(RecoveryOutcome Outcome, string Message);
 /// <summary>Every member of the Yönetici role, and the devices that are approved or wait for it.</summary>
 public sealed record RecoveryStatus(IReadOnlyList<RecoveryAdministrator> Administrators, IReadOnlyList<RecoveryDevice> Devices);
 
-/// <param name="LockedUntil">Null when not locked out now.</param>
-public sealed record RecoveryAdministrator(string UserName, string FullName, bool IsActive, DateTimeOffset? LockedUntil, bool WorkNetworkOnly);
+/// <param name="Refusals">Where too many wrong passwords keep the administrator out now; empty when nowhere.</param>
+public sealed record RecoveryAdministrator(
+    string UserName, string FullName, bool IsActive, IReadOnlyList<RecoveryRefusal> Refusals, bool WorkNetworkOnly);
+
+/// <summary>A device on which too many wrong passwords came for a user, who is refused there until then, also with the right one.</summary>
+/// <param name="DeviceId">Null for every approved device: too many came over all of them together.</param>
+public sealed record RecoveryRefusal(Guid? DeviceId, string? DeviceName, DateTimeOffset Until);
 
 /// <param name="UserNames">Who may use it; empty when everybody may, or while it waits.</param>
 public sealed record RecoveryDevice(

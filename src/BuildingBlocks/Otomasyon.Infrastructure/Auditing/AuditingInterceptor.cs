@@ -41,7 +41,7 @@ public sealed class AuditingInterceptor(ICurrentUser currentUser, TimeProvider c
                     entry.Entity.CreatedBy = userId ?? entry.Entity.CreatedBy;
                     break;
 
-                // Anonymous writes (for example a failed sign-in counting attempts) are bookkeeping,
+                // Anonymous writes (for example a sign-in noting when its device was last seen) are bookkeeping,
                 // not a change someone made; they leave the last real change in place.
                 case EntityState.Modified when userId is not null:
                     entry.Entity.UpdatedAt = now;

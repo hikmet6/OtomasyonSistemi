@@ -4,6 +4,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using Otomasyon.Api.Admin;
 using Otomasyon.Modules.Identity.Contracts;
+using Otomasyon.SharedKernel;
 
 namespace Otomasyon.IntegrationTests;
 
@@ -194,7 +195,7 @@ public sealed class AdminCommandTests(DeviceFlowApiFactory factory) : IClassFixt
         var admin = await factory.AdministratorAsync();
         var user = await AdministratorNamedAsync("pasif.olan");
         using var browser = new BrowserClient(factory);
-        browser.SetCookie(BrowserClient.DeviceCookie, admin.Cookie(BrowserClient.DeviceCookie)); // wrong passwords lock the account on an approved device only
+        browser.SetCookie(BrowserClient.DeviceCookie, admin.Cookie(BrowserClient.DeviceCookie)); // the command sees and lifts the refusals of approved devices only
         for (var i = 0; i < 5; i++)
         {
             using var wrong = await browser.LoginAsync(user.UserName, "Yanlis-sifre-1");
@@ -217,6 +218,72 @@ public sealed class AdminCommandTests(DeviceFlowApiFactory factory) : IClassFixt
         Assert.Single(activated.Journal);
         using var login = await browser.LoginAsync(user.UserName, TestUsers.Password);
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+    }
+
+    /// <summary>A copied key has the administrator refused on its device alone; whoever stands at the server sees which one that is.</summary>
+    [Fact]
+    public async Task Status_names_the_device_an_administrator_is_refused_on_and_until_when()
+    {
+        var admin = await factory.AdministratorAsync();
+        var user = await AdministratorNamedAsync("bir.cihazda.kilitli");
+        using var copied = await Seat.SignedInAsync(factory, admin, Door.Web, user);
+        using var own = await Seat.SignedInAsync(factory, admin, Door.App, user);
+        await copied.GuessAsync(user.UserName, 4);
+        await own.GuessAsync(user.UserName, 4);
+        var before = await LinesOfAsync(user);
+        var earliest = DateTimeOffset.UtcNow.AddMinutes(15);
+        await copied.GuessAsync(user.UserName, 1);
+        var latest = DateTimeOffset.UtcNow.AddMinutes(15);
+
+        var refused = await LinesOfAsync(user);
+        using (var revoke = await admin.PostAsJsonAsync($"/api/devices/{copied.DeviceId}/revoke", new { }))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+        }
+
+        var revoked = await LinesOfAsync(user);
+
+        var person = $"  {user.UserName} ({user.FullName}): aktif";
+        Assert.Equal([person], before);
+        Assert.Equal(2, refused.Count);
+        Assert.Equal(person, refused[0]);
+        Assert.Contains(
+            refused[1],
+            new[] { earliest, latest }.Select(until =>
+                $"      kilitli ({IstanbulTime.Of(until):dd.MM.yyyy HH:mm} saatine kadar): {copied.DeviceId}  Cihaz {copied.DeviceId.ToString("N")[..6]}"));
+        Assert.Equal([person], revoked); // it is closed to everybody now, with the right password too
+    }
+
+    /// <summary>The worst case: so many copied keys that every approved device of the administrator refuses.</summary>
+    [Theory]
+    [InlineData("activate")]
+    [InlineData("reset-password")]
+    public async Task What_lifts_a_refusal_lifts_it_on_every_device(string command)
+    {
+        var password = command == "activate" ? TestUsers.Password : NewPassword;
+        var admin = await factory.AdministratorAsync();
+        var user = await AdministratorNamedAsync($"her.cihazda.{command}");
+        var seats = await Seat.SignedInAsync(factory, admin, user, 5);
+        foreach (var seat in seats.Take(4))
+        {
+            await seat.GuessAsync(user.UserName, 5);
+        }
+
+        var refused = await seats[4].SignInAsync(user.UserName);
+        var before = await LinesOfAsync(user);
+        var lifted = await RunAsync([NewPassword, NewPassword], command, user.UserName);
+        var after = await LinesOfAsync(user);
+
+        Assert.Equal(423, refused);
+        Assert.Equal(6, before.Count);
+        Assert.EndsWith("saatine kadar): bütün onaylı cihazlarda", before[1], StringComparison.Ordinal);
+        Assert.Equal((0, 1), (lifted.Code, lifted.Journal.Count));
+        Assert.Equal([$"  {user.UserName} ({user.FullName}): aktif"], after);
+        foreach (var seat in seats)
+        {
+            Assert.Equal(200, await seat.SignInAsync(user.UserName, password));
+            seat.Dispose();
+        }
     }
 
     /// <summary>The running service counts the attempts from unapproved browsers itself, where the command does not reach.</summary>
@@ -419,6 +486,13 @@ public sealed class AdminCommandTests(DeviceFlowApiFactory factory) : IClassFixt
         var io = new Recorded { Typed = new Queue<string>(typed) };
         var code = await RunAsync(io, command);
         return new Result(code, io.OutText, io.ErrorText, io.Journal);
+    }
+
+    /// <summary>What <c>status</c> says of the administrator, with the lines that belong to it.</summary>
+    private async Task<List<string>> LinesOfAsync(UserSummary user)
+    {
+        var lines = (await RunAsync("status")).Out.Split(Environment.NewLine).SkipWhile(l => !l.StartsWith($"  {user.UserName} (", StringComparison.Ordinal)).ToList();
+        return [lines[0], .. lines.Skip(1).TakeWhile(l => l.StartsWith("      ", StringComparison.Ordinal))];
     }
 
     private async Task<UserSummary> AdministratorNamedAsync(string userName, bool workNetworkOnly = false)

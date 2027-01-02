@@ -23,6 +23,8 @@ internal sealed class IdentityModuleDbContext(DbContextOptions<IdentityModuleDbC
 
     public DbSet<DesktopSession> DesktopSessions => Set<DesktopSession>();
 
+    public DbSet<WrongPasswordCount> WrongPasswordCounts => Set<WrongPasswordCount>();
+
     public DbSet<UserBranchAccess> BranchAccess => Set<UserBranchAccess>();
 
     public DbSet<UserFavorite> UserFavorites => Set<UserFavorite>();
@@ -85,6 +87,13 @@ internal sealed class IdentityModuleDbContext(DbContextOptions<IdentityModuleDbC
             session.Property(s => s.SecurityStamp).HasMaxLength(100).IsRequired();
             session.HasOne<AppUser>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
             session.HasOne<RegisteredDevice>().WithMany().HasForeignKey(s => s.DeviceId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<WrongPasswordCount>(wrong =>
+        {
+            wrong.HasKey(w => new { w.UserId, w.DeviceId });
+            wrong.HasOne<AppUser>().WithMany().HasForeignKey(w => w.UserId).OnDelete(DeleteBehavior.Cascade);
+            wrong.HasOne<RegisteredDevice>().WithMany().HasForeignKey(w => w.DeviceId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<UserBranchAccess>(access =>

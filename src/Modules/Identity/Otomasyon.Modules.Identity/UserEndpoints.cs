@@ -300,15 +300,22 @@ internal static class UserEndpoints
         });
 
     private static Task<IResult> ResetPasswordAsync(
-        Guid id, ResetPasswordRequest request, UserManager<AppUser> users, EscalationGuard guard, StrangerAttempts strangers) =>
-        WithUserAsync(id, users, async user =>
+        Guid id,
+        ResetPasswordRequest request,
+        UserManager<AppUser> users,
+        EscalationGuard guard,
+        DeviceAttempts attempts,
+        StrangerAttempts strangers,
+        IdentityModuleDbContext db,
+        CancellationToken cancellationToken) =>
+        EditUserAsync(id, users, db, cancellationToken, async user =>
         {
             if (await guard.ProtectAdministratorAsync(user) is { } refused)
             {
                 return refused;
             }
 
-            var result = await PasswordReset.RunAsync(users, user, request.NewPassword);
+            var result = await PasswordReset.RunAsync(users, attempts, user, request.NewPassword, cancellationToken);
             if (!result.Succeeded)
             {
                 return ApiProblems.From(result);

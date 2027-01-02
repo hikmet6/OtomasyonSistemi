@@ -44,6 +44,7 @@ public sealed class RetentionGuardTests(ClockApiFactory factory) : IClassFixture
         "identity.AspNetRoleClaims", "identity.AspNetRoles", "identity.AspNetUserClaims", "identity.AspNetUserLogins", "identity.AspNetUserRoles",
         "identity.AspNetUsers", "identity.AspNetUserTokens", "identity.BranchAccess", "identity.DesktopSessions", "identity.Permissions",
         "identity.RegisteredDevices", "identity.RegisteredDeviceUsers", "identity.RolePermissions", "identity.UserFavorites", "identity.UserPermissions",
+        "identity.WrongPasswordCounts",
         "inventory.Bins", "inventory.StockReasons", "inventory.StorageConditions", "org.Branches", "org.Companies", "org.CompanyLogos", "org.CompanyProfiles",
         "jobs.JobRuns", "jobs.JobSchedules",
         "crm.QuoteSettings",

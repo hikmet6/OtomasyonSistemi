@@ -193,17 +193,17 @@ internal static class AdminCommand
         foreach (var user in status.Administrators)
         {
             List<string> states = [user.IsActive ? "aktif" : "PASİF"];
-            if (user.LockedUntil is { } until)
-            {
-                states.Add($"kilitli ({Time(until)} saatine kadar)");
-            }
-
             if (user.WorkNetworkOnly)
             {
                 states.Add("yalnız işyeri ağından");
             }
 
             await output.WriteLineAsync($"  {user.UserName} ({user.FullName}): {string.Join(", ", states)}");
+            foreach (var refusal in user.Refusals)
+            {
+                var where = refusal.DeviceId is { } device ? $"{device}  {Plain(refusal.DeviceName)}" : "bütün onaylı cihazlarda";
+                await output.WriteLineAsync($"      kilitli ({Time(refusal.Until)} saatine kadar): {where}");
+            }
         }
 
         await DevicesAsync("Onay bekleyen cihazlar:", DeviceStatus.Pending, d =>

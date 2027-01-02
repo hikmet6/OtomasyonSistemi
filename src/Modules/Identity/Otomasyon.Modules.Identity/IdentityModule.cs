@@ -46,7 +46,8 @@ public static class IdentityModule
                 options.Password.RequireUppercase = false;
                 options.Password.RequireNonAlphanumeric = false;
 
-                options.Lockout.AllowedForNewUsers = true;
+                // Wrong passwords for one user from one device, or from one network of strangers: enough for typing errors and too few to
+                // guess by. Read by DeviceAttempts and StrangerAttempts; Identity's own lock, one for the whole account, is not used.
                 options.Lockout.MaxFailedAccessAttempts = 5;
                 options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(lockoutMinutes);
             })
@@ -121,6 +122,7 @@ public static class IdentityModule
         services.AddScoped<DeviceCookie>();
         services.AddScoped<RequestDevice>();
         services.AddScoped<DeviceRegistry>();
+        services.AddScoped<DeviceAttempts>();
         services.AddScoped<SignInFlow>();
         services.AddScoped<IBranchAccess, BranchAccess>();
         services.AddScoped<IUserDirectory, UserDirectory>();

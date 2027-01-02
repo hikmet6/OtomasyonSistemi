@@ -545,6 +545,27 @@ namespace Otomasyon.Modules.Identity.Persistence.Migrations
                     b.ToTable("UserPermissions", "identity");
                 });
 
+            modelBuilder.Entity("Otomasyon.Modules.Identity.Persistence.WrongPasswordCount", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("LastAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("UserId", "DeviceId");
+
+                    b.HasIndex("DeviceId");
+
+                    b.ToTable("WrongPasswordCounts", "identity");
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
                 {
                     b.HasOne("Otomasyon.Modules.Identity.Persistence.AppRole", null)
@@ -672,6 +693,21 @@ namespace Otomasyon.Modules.Identity.Persistence.Migrations
                     b.HasOne("Otomasyon.Modules.Identity.Persistence.Permission", null)
                         .WithMany()
                         .HasForeignKey("PermissionKey")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Otomasyon.Modules.Identity.Persistence.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Otomasyon.Modules.Identity.Persistence.WrongPasswordCount", b =>
+                {
+                    b.HasOne("Otomasyon.Modules.Identity.Persistence.RegisteredDevice", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
