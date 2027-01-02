@@ -297,6 +297,34 @@ public sealed class AdminCommandTests(DeviceFlowApiFactory factory) : IClassFixt
         }
     }
 
+    /// <summary>No single device has enough of them, and still every one refuses.</summary>
+    [Fact]
+    public async Task Four_wrong_ones_on_each_of_five_devices_are_a_refusal_that_is_told_and_lifted()
+    {
+        var admin = await factory.AdministratorAsync();
+        var user = await AdministratorNamedAsync("bes.cihazda.dort");
+        var seats = await Seat.SignedInAsync(factory, admin, user, 5);
+        foreach (var seat in seats)
+        {
+            await seat.GuessAsync(user.UserName, 4);
+        }
+
+        var refused = await seats[0].SignInAsync(user.UserName);
+        var before = await LinesOfAsync(user);
+        var lifted = await RunAsync("activate", user.UserName);
+        var after = await LinesOfAsync(user);
+
+        Assert.Equal(423, refused);
+        Assert.EndsWith("saatine kadar): bütün onaylı cihazlarda", Assert.Single(before.Skip(1)), StringComparison.Ordinal);
+        Assert.Contains("aktif ve kilidi açık", lifted.Out, StringComparison.Ordinal);
+        Assert.Single(after);
+        foreach (var seat in seats)
+        {
+            Assert.Equal(200, await seat.SignInAsync(user.UserName));
+            seat.Dispose();
+        }
+    }
+
     /// <summary>The running service counts the attempts from unapproved browsers itself, where the command does not reach.</summary>
     [Fact]
     public async Task Lifting_a_lock_says_what_it_does_not_lift()

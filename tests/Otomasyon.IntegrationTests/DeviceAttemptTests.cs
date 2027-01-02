@@ -202,29 +202,88 @@ public sealed class DeviceAttemptTests(DeviceAttemptTests.Factory factory) : ICl
         seats.ForEach(s => s.Dispose());
     }
 
-    /// <summary>Hanging up is no way to guess for nothing, nor to stay out of the log.</summary>
-    [Fact]
-    public async Task An_attempt_whose_caller_hangs_up_is_counted_and_logged_all_the_same()
+    /// <summary>When the caller hangs up: as soon as the attempt is counted, or while the password is looked at.</summary>
+    public enum Moment
     {
-        const string address = "203.0.113.30";
+        Counted = 1,
+        LookedAt = 2,
+    }
+
+    /// <summary>Hanging up is no way to guess for nothing, nor to stay out of the log.</summary>
+    [Theory]
+    [InlineData(Moment.Counted)]
+    [InlineData(Moment.LookedAt)]
+    public async Task An_attempt_whose_caller_hangs_up_is_counted_and_logged_all_the_same(Moment moment)
+    {
+        var address = $"203.0.113.{30 + (int)moment}";
         var user = await UserAsync("telefonu.kapatan");
         using var shop = await SignedInAsync(Door.Web, user);
+
+        await HangUpAsync(moment, shop.Key, user.UserName, Seat.Wrong, address);
+
+        Assert.Contains(", cihaz ", Assert.Single(factory.Lines, l => l.Contains(address, StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.Equal([401, 401, 401, 423], await shop.GuessAsync(user.UserName, 4));
+    }
+
+    [Theory]
+    [InlineData(Moment.Counted)]
+    [InlineData(Moment.LookedAt)]
+    public async Task The_right_password_of_a_caller_who_hangs_up_clears_the_count_all_the_same(Moment moment)
+    {
+        var user = await UserAsync("dogru.ve.kapatan");
+        using var shop = await SignedInAsync(Door.Web, user);
+        await shop.GuessAsync(user.UserName, 3);
+
+        await HangUpAsync(moment, shop.Key, user.UserName, TestUsers.Password, $"203.0.113.{40 + (int)moment}");
+
+        Assert.Equal([401, 401, 401, 401, 423], await shop.GuessAsync(user.UserName, 5));
+    }
+
+    /// <summary>Whoever has the password and hangs up must not stay out of the log either.</summary>
+    [Theory]
+    [InlineData(false, "şifre doğru, cihaz onaysız")]
+    [InlineData(true, "şifre doğru, işyeri ağı dışından")]
+    public async Task A_right_password_that_lets_nobody_in_is_logged_though_the_caller_hung_up(bool workNetworkOnly, string reason)
+    {
+        var address = workNetworkOnly ? "203.0.113.45" : "203.0.113.46";
+        var user = await TestUsers.CreateAsync(
+            (await factory.AdministratorAsync()).Http, $"sifresi.bilinen.{Guid.NewGuid().ToString("N")[..6]}", [], workNetworkOnly: workNetworkOnly);
+
+        await HangUpAsync(Moment.LookedAt, null, user.UserName, TestUsers.Password, address);
+
+        Assert.StartsWith($"Başarısız giriş ({reason})", Assert.Single(factory.Lines, l => l.Contains(address, StringComparison.Ordinal)), StringComparison.Ordinal);
+    }
+
+    private async Task HangUpAsync(Moment moment, string? key, string userName, string password, string address)
+    {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        factory.Hasher.Before = caller.Cancel;
+        if (moment == Moment.Counted)
+        {
+            factory.Commits.OnTheNextCommit(caller.Cancel);
+        }
+        else
+        {
+            factory.Hasher.Before = caller.Cancel;
+        }
+
         try
         {
-            var body = JsonSerializer.SerializeToUtf8Bytes(new LoginRequest(user.UserName, Seat.Wrong), JsonSerializerOptions.Web);
+            var body = JsonSerializer.SerializeToUtf8Bytes(new LoginRequest(userName, password), JsonSerializerOptions.Web);
             await factory.Server.SendAsync(
                 http =>
                 {
                     (http.Request.Method, http.Request.Scheme, http.Request.Host) = ("POST", "https", new HostString("localhost"));
                     http.Request.Path = "/api/auth/login";
-                    http.Request.Headers.Cookie = $"{BrowserClient.DeviceCookie}={shop.Key}";
+                    http.Request.Headers.Cookie = key is null ? default : $"{BrowserClient.DeviceCookie}={key}";
                     http.Request.Headers[TestRemoteIpStartupFilter.Header] = address;
                     (http.Request.ContentType, http.Request.ContentLength, http.Request.Body) = ("application/json", body.Length, new MemoryStream(body));
                     http.Features.Set<IHttpRequestBodyDetectionFeature>(new HasBody());
                 },
                 caller.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Nobody is there to get the answer.
         }
         finally
         {
@@ -232,8 +291,6 @@ public sealed class DeviceAttemptTests(DeviceAttemptTests.Factory factory) : ICl
         }
 
         Assert.True(caller.IsCancellationRequested);
-        Assert.Contains(", cihaz ", Assert.Single(factory.Lines, l => l.Contains(address, StringComparison.Ordinal)), StringComparison.Ordinal);
-        Assert.Equal([401, 401, 401, 423], await shop.GuessAsync(user.UserName, 4));
     }
 
     /// <summary>Hashing takes its time, and an administrator who changes the user must not wait for it.</summary>
@@ -398,34 +455,15 @@ public sealed class DeviceAttemptTests(DeviceAttemptTests.Factory factory) : ICl
         }
     }
 
-    /// <summary>The real devices on a clock a test can move, and every look at a password seen.</summary>
-    public sealed class Factory : DesktopApiFactory
+    /// <summary>With the commits of its database seen as well.</summary>
+    public sealed class Factory : WatchedFactory
     {
-        internal WatchedHasher Hasher { get; } = new();
+        public CallerGoneTests.CommitHook Commits { get; } = new();
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             base.ConfigureWebHost(builder);
-            builder.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Singleton<IPasswordHasher<AppUser>>(Hasher)));
-        }
-    }
-
-    /// <summary>Looks at passwords as the application does. A test can count the looks and do something while one is taken.</summary>
-    internal sealed class WatchedHasher : PasswordHasher<AppUser>
-    {
-        private int looks;
-
-        /// <summary>The passwords that were compared with one of a user, or with nobody's when there is no such user.</summary>
-        public int Looks => Volatile.Read(ref looks);
-
-        /// <summary>Runs before each look, on the thread of its request.</summary>
-        public Action? Before { get; set; }
-
-        public override PasswordVerificationResult VerifyHashedPassword(AppUser user, string hashedPassword, string providedPassword)
-        {
-            Interlocked.Increment(ref looks);
-            Before?.Invoke();
-            return base.VerifyHashedPassword(user, hashedPassword, providedPassword);
+            builder.ConfigureTestServices(services => services.ConfigureDbContext<IdentityModuleDbContext>((_, options) => options.AddInterceptors(Commits)));
         }
     }
 }

@@ -82,8 +82,9 @@ internal sealed partial class SignInFlow(
         // "Yalnızca işyeri ağından" must also come from a location's network. Fails closed: an unknown
         // address, or no location with a range at all, refuses the sign-in. Checked before the device
         // step, so a refused attempt registers no device, issues no device cookie and approves nothing.
+        // From the count to the line in the log nothing stops when the caller hangs up, or whoever has the password could stay out of it.
         if (user.WorkNetworkOnly
-            && !await branches.IsInAnyAllowedNetworkAsync(http.Connection.RemoteIpAddress, cancellationToken))
+            && !await branches.IsInAnyAllowedNetworkAsync(http.Connection.RemoteIpAddress, CancellationToken.None))
         {
             await LogRefusedAsync("şifre doğru, işyeri ağı dışından");
             return Results.Problem(
@@ -92,8 +93,8 @@ internal sealed partial class SignInFlow(
         }
 
         // The password is right, so the device becomes known: a new one is registered as pending.
-        var device = await devices.ForSignInAsync(user, http.Request.Headers.UserAgent.ToString(), cancellationToken);
-        var current = await channel.ForUserAsync(user.Id, cancellationToken);
+        var device = await devices.ForSignInAsync(user, http.Request.Headers.UserAgent.ToString(), CancellationToken.None);
+        var current = await channel.ForUserAsync(user.Id, CancellationToken.None);
         if (current == Channels.None && device.Status != DeviceStatus.Approved)
         {
             return await NotApprovedAsync(device.Id, device.Status);
