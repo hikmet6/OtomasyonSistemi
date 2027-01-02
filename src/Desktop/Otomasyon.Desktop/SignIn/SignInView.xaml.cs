@@ -116,7 +116,6 @@ internal sealed partial class SignInView : UserControl
     {
         var server = core.Settings.Server;
         Server.Text = ProgramTexts.ServerOf(server?.Authority);
-        Server.ToolTip = Server.Text;
         OtherServer.Say(packaged is null || packaged == server ? null : ProgramTexts.NotPackagedServer(packaged.Authority, server?.Authority), NoteKind.Warning);
     }
 

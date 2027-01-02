@@ -82,6 +82,8 @@ public sealed class ScreensTests
 
     private const string Folder = @"C:\Users\uzun.kullanici-adi\AppData\Local\Otomasyon\Masaustu\WebView2";
 
+    private static readonly Uri LongServer = new("https://stok.yeni-adresi-uzun-olan-bir-sirket.com.tr.yanlis-yer.ornek:8443");
+
     public static TheoryData<string> Names => [.. All.Keys];
 
     public static MatrixTheoryData<string, double> NamesAndScales => new(All.Keys, [1, 1.25, 1.5, 1.75, 2]);
@@ -213,6 +215,7 @@ public sealed class ScreensTests
 
         stage.Workspaces.SwitchUser();
         stage.PackagedServer = new Uri("https://stok.eski-adresi-uzun-olan-bir-sirket.com.tr");
+        stage.Core.Settings.Server = LongServer;
         foreach (var number in Enumerable.Range(1, DesktopSettings.MostNames))
         {
             stage.Core.Settings.Remember($"kullanici.{number}");
@@ -235,7 +238,9 @@ public sealed class ScreensTests
 
         Assert.Equal(DesktopSettings.MostNames + Workspaces.Most, seen.All<PersonRow>().Count);
         Assert.Empty(Themed.CutOff(view));
-        Assert.All([Place(seen.All<TextBlock>()[0]), Place(seen.Button("Başka kullanıcı")), Place(seen.Button("Ayarlar"))], place => Assert.True(new Rect(room).Contains(place), $"{place}"));
+        Assert.All([Place(seen.All<TextBlock>()[0]), Place(seen.Button("Başka kullanıcı")), Place(view.Server), Place(seen.Button("Ayarlar"))], place => Assert.True(new Rect(room).Contains(place), $"{place}"));
+
+        AssertWhole(view.Server);
 
         var warning = Place(view.OtherServer);
         Assert.True(new Rect(room).Contains(warning) && warning.Left > Place(seen.The<Card>()).Right, $"{warning}");
@@ -254,6 +259,51 @@ public sealed class ScreensTests
 
         Rect Place(FrameworkElement part) => part.TransformToAncestor(view).TransformBounds(new Rect(part.RenderSize));
     });
+
+    /// <summary>On a large screen nobody looks at its edge while they type a password.</summary>
+    [Theory]
+    [InlineData(1366, 704)]
+    [InlineData(1920, 1000)]
+    [InlineData(3840, 2080)]
+    public Task The_warning_about_the_server_stands_close_to_the_card_however_wide_the_window_is(double width, double height) => ProgramStage.RunAsync(stage =>
+    {
+        stage.PackagedServer = new Uri("https://stok.ornek");
+        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, stage.PackagedServer, () => false);
+        var seen = new Seen(view, new Size(width, height));
+
+        var card = seen.The<Card>();
+        var gap = view.OtherServer.TranslatePoint(new Point(0, 0), card).X - card.ActualWidth;
+
+        Assert.InRange(gap, 8, 40);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>Whose server it is stands at the end of an address, and an end that is cut off could hide the wrong one.</summary>
+    [Fact]
+    public Task The_address_of_the_server_is_there_to_its_end_however_long_it_is() => ProgramStage.RunAsync(stage =>
+    {
+        stage.Core.Settings.Remember("ayse");
+        stage.PackagedServer = new Uri("https://stok.ornek");
+        // The longest a name can be: four parts of 63, which have no place to break at.
+        stage.Core.Settings.Server = new Uri("https://" + string.Join('.', Enumerable.Repeat(new string('m', 63), 3)) + "." + new string('m', 57) + ".ornek:65535");
+        var view = new SignInView(stage.Core, stage.Questions, stage.Clock, stage.PackagedServer, () => false);
+        var seen = new Seen(view, Small, 1.5);
+
+        AssertWhole(view.Server);
+        Assert.Empty(Themed.CutOff(view));
+        Assert.All(new FrameworkElement[] { view.Server, view.OtherServer, seen.Button("Ayarlar") }, part =>
+            Assert.True(new Rect(Small).Contains(part.TransformToAncestor(view).TransformBounds(new Rect(part.RenderSize))), part.ToString()));
+        return Task.CompletedTask;
+    });
+
+    /// <summary>All of its words have their place in its lines; WPF says nothing of what it has put dots for.</summary>
+    private static void AssertWhole(TextBlock text)
+    {
+        var free = new TextBlock { Text = text.Text, FontFamily = text.FontFamily, FontSize = text.FontSize, FontWeight = text.FontWeight };
+        free.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var lines = Math.Round(text.ActualHeight / free.DesiredSize.Height);
+        Assert.True(free.DesiredSize.Width <= lines * text.ActualWidth, $"{free.DesiredSize.Width} in {lines} x {text.ActualWidth}");
+    }
 
     /// <summary>A step of the sign-in stands in its view, which has a button more.</summary>
     private static FrameworkElement Make(string name, ProgramStage stage)

@@ -26,7 +26,8 @@
             </Grid.RowDefinitions>
             <Border x:Name="Place" />
             <StackPanel Grid.Row="1" Margin="0,12,0,0" HorizontalAlignment="Center" Orientation="Horizontal">
-                <TextBlock x:Name="Server" Margin="0,0,12,0" MaxWidth="290" VerticalAlignment="Center" Style="{DynamicResource QuietText}" TextTrimming="CharacterEllipsis" />
+                <!-- Never cut off: whose server it is stands at the end of its address. -->
+                <TextBlock x:Name="Server" Margin="0,0,12,0" MaxWidth="290" VerticalAlignment="Center" Style="{DynamicResource QuietText}" TextWrapping="Wrap" />
                 <Button x:Name="SettingsButton" Content="{x:Static app:ProgramTexts.Settings}" Style="{DynamicResource QuietButton}" />
             </StackPanel>
         </Grid>
