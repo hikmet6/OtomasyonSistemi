@@ -125,6 +125,7 @@ internal sealed class DesktopProgram(Surroundings surroundings) : IDisposable
             Clock = clock,
             Log = logs.CreateLogger<MainWindow>(),
             ShowOver = surroundings.ShowOver,
+            IsInFront = surroundings.IsInFront,
             SavePlace = place.Save,
         });
         errors.Raised += window.SayError;

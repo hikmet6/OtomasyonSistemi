@@ -39,6 +39,9 @@ internal sealed class ProgramParts
     /// <summary>Shows a window that waits for an answer over another one, and returns when it is closed.</summary>
     public required Action<Window, Window> ShowOver { get; init; }
 
+    /// <summary>See <see cref="Windows.InFront.Is"/>.</summary>
+    public required Func<Window, bool> IsInFront { get; init; }
+
     /// <summary>Keeps the place of the main window, which is about to close.</summary>
     public required Action<Window> SavePlace { get; init; }
 }

@@ -66,19 +66,24 @@ public sealed class MainWindowUpdatesTests
         Assert.Equal([UpdateTexts.Restarting, UpdateTexts.RestartingText], run.Seen.Texts);
     });
 
-    /// <summary>Somebody sits before the sign-in and has typed nothing yet.</summary>
-    [Fact]
-    public Task Who_is_in_the_window_has_it_before_them_again_after_the_restart() => RunAsync(async run =>
+    /// <summary>
+    /// Somebody sits before the sign-in and has typed nothing yet, or has closed the settings and is in another program: WPF calls the window active then too.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task Only_who_is_in_the_window_has_it_before_them_again_after_the_restart(bool isInFront) => RunAsync(async run =>
     {
         // WPF says so only of a window that is open, and keeps the key to it to itself.
         var key = (DependencyPropertyKey)typeof(Window).GetField("IsActivePropertyKey", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
         run.Window.SetValue(key, true);
+        run.Stage.IsInFront = isInFront;
         run.Trial.Offer(UpdateTrial.Newer);
         run.Open();
 
         await ProgramStage.UntilAsync(() => run.IsClosed, "the end");
 
-        Assert.DoesNotContain("--arkada", Assert.Single(run.Trial.Started));
+        Assert.Equal(!isInFront, Assert.Single(run.Trial.Started).Contains("--arkada"));
     });
 
     /// <summary>Nobody can work there, and the other version may be the one that can.</summary>

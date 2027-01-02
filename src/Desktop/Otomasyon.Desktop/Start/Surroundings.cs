@@ -50,6 +50,9 @@ internal sealed class Surroundings
         window.ShowDialog();
     };
 
+    /// <summary>See <see cref="InFront.Is"/>.</summary>
+    public Func<Window, bool> IsInFront { get; init; } = InFront.Is;
+
     /// <summary>Asks over a window for the place of a file.</summary>
     public Func<SaveRequest, Window, string?> AskPlace { get; init; } = SaveWindow.Ask;
 

@@ -86,7 +86,7 @@ internal sealed partial class MainWindow
 
         // What is happening just now comes to its end first, and a key that was pressed gets where it belongs.
         await Dispatcher.Yield();
-        if (MayRestartByItself && TryRestart(staysBehind: !IsActive))
+        if (MayRestartByItself && TryRestart(staysBehind: !parts.IsInFront(this)))
         {
             await LeaveForGoodAsync();
         }

@@ -118,6 +118,9 @@ internal sealed class ProgramStage : IDisposable
     /// <summary>What stands in each tab of the workspaces that are shown.</summary>
     public Dictionary<WorkspaceTab, StandInPage> Pages { get; } = [];
 
+    /// <summary>Whether the person works in the main window; otherwise they are in another program.</summary>
+    public bool IsInFront { get; set; }
+
     /// <summary>How often the main window gave its place to be kept.</summary>
     public int PlacesKept { get; private set; }
 
@@ -180,6 +183,7 @@ internal sealed class ProgramStage : IDisposable
         Clock = Clock,
         Log = Logs.CreateLogger<MainWindow>(),
         ShowOver = (window, _) => Answer(window),
+        IsInFront = _ => IsInFront,
         SavePlace = _ => PlacesKept++,
     });
 
