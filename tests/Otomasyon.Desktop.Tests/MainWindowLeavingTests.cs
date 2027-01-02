@@ -90,6 +90,24 @@ public sealed class MainWindowLeavingTests
             "the second question");
     });
 
+    /// <summary>"Çıkış yap" and the cross wait for the same answer, and the first of them closes the workspace.</summary>
+    [Fact]
+    public Task The_cross_closes_the_program_also_when_the_person_is_signed_out_by_then() => ProgramStage.RunAsync(async stage =>
+    {
+        var window = Open(stage, out var isClosed);
+        var page = Unsaved(await stage.SignInAsync("ayse"));
+        var signingOut = stage.Workspaces.SignOutAsync();
+        window.Close();
+        // Until the cross waits for the page as well.
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+        page.Unsaved!.SetResult(true);
+
+        Assert.True(await signingOut);
+        await ProgramStage.UntilAsync(isClosed, "the end");
+        Assert.Equal(1, page.Questions);
+    });
+
     /// <summary>The person has gone to another tab without answering: the cross would do nothing any more that they see.</summary>
     [Fact]
     public Task Pressed_again_it_brings_the_question_of_a_page_to_the_front() => ProgramStage.RunAsync(async stage =>

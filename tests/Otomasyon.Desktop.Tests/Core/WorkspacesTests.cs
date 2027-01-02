@@ -511,6 +511,51 @@ public sealed class WorkspacesTests : IDisposable
         Assert.Equal(2, Workspaces.All.Count);
     });
 
+    [Fact]
+    public Task A_workspace_that_was_signed_out_by_the_same_answer_keeps_nobody() => desk.RunAsync(async () =>
+    {
+        var ayse = await desk.SignInAsync("ayse");
+        var page = Open(ayse, "/a");
+        page.Unsaved = new();
+
+        var (leaving, mayLeave, again) = (Workspaces.SignOutAsync(), Workspaces.MayLeaveAsync(), Workspaces.SignOutAsync());
+        page.Unsaved.SetResult(true);
+
+        Assert.True(await leaving);
+        Assert.True(await mayLeave);
+        Assert.True(await again);
+        Assert.Equal((1, 0), (page.Questions, Workspaces.All.Count));
+    });
+
+    /// <summary>The program hears of the answer so late that the next person is at work already.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task Whoever_is_in_front_by_then_is_asked_for_themselves(bool goes) => desk.RunAsync(async () =>
+    {
+        var ayse = await desk.SignInAsync("ayse");
+        var page = Open(ayse, "/a");
+        page.Unsaved = new();
+        var leaving = Workspaces.SignOutAsync();
+        var (late, ui) = (new LateContext(), SynchronizationContext.Current);
+        SynchronizationContext.SetSynchronizationContext(late);
+        var (mayLeave, again) = (Workspaces.MayLeaveAsync(), Workspaces.SignOutAsync());
+        SynchronizationContext.SetSynchronizationContext(ui);
+        page.Unsaved.SetResult(true);
+        Assert.True(await leaving);
+        var mehmet = await desk.SignInAsync("mehmet");
+        var next = Open(mehmet, "/b");
+        next.Unsaved = new();
+
+        late.LetGo();
+
+        // Who signs out twice signs nobody else out, and only the end of the program is asked about.
+        Assert.Equal((true, false, 1), (again.IsCompletedSuccessfully, mayLeave.IsCompleted, next.Questions));
+        next.Unsaved.SetResult(goes);
+        Assert.Equal(goes, await mayLeave);
+        Assert.Equal([mehmet], Workspaces.All);
+    });
+
     /// <summary>It stands in the page still. Whoever comes back and answers it is not asked by the other tabs: nobody wants to leave any more.</summary>
     [Fact]
     public Task Answered_after_the_lock_it_leads_to_no_further_question() => desk.RunAsync(async () =>
@@ -821,6 +866,22 @@ public sealed class WorkspacesTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(Workspaces.CloseAllAsync);
         Assert.Throws<InvalidOperationException>(Workspaces.SwitchUser);
         Assert.Empty(Server.Requests);
+    }
+
+    /// <summary>What is awaited under it goes on when the test says so.</summary>
+    private sealed class LateContext : SynchronizationContext
+    {
+        private readonly Queue<(SendOrPostCallback Callback, object? State)> held = [];
+
+        public override void Post(SendOrPostCallback d, object? state) => held.Enqueue((d, state));
+
+        public void LetGo()
+        {
+            while (held.TryDequeue(out var one))
+            {
+                one.Callback(one.State);
+            }
+        }
     }
 
     private static FakePage Open(Workspace workspace, string address) => FakePage.Load(workspace.Tabs.OpenNew(address)!, workspace.TabServices);

@@ -95,7 +95,7 @@ public sealed class Workspaces : Observable
     public async Task<bool> SignOutAsync()
     {
         host.Ui.Verify();
-        if (Front is not { Locked: null } leaving || !await MayLeaveAsync())
+        if (Front is not { Locked: null } leaving || !await MayLeaveAsync(leaving))
         {
             return false;
         }
@@ -116,18 +116,27 @@ public sealed class Workspaces : Observable
             : EndAsync(workspace);
     }
 
-    /// <summary>Before the program ends: the questions of the workspace in front. Of the locked ones, <see cref="LockedWithTabs"/> is for a warning.</summary>
+    /// <summary>Before the program ends: the questions of whoever is in front. Of the locked ones, <see cref="LockedWithTabs"/> is for a warning.</summary>
     /// <returns>False when the person stays.</returns>
     public async Task<bool> MayLeaveAsync()
     {
         host.Ui.Verify();
-        if (Front is not { Locked: null } front)
+        while (Front is { Locked: null } front)
         {
-            return true;
+            if (!await MayLeaveAsync(front))
+            {
+                return false;
+            }
+
+            if (front == Front)
+            {
+                return true;
+            }
+
+            // Signed out by the same answer. Whoever is in front by now has not been asked yet.
         }
 
-        // Locked while its question was open, the answer came from whoever was there before the lock.
-        return await front.Tabs.MayLeaveAsync() && front == Front && front.Locked is null;
+        return true;
     }
 
     /// <summary>
@@ -167,6 +176,9 @@ public sealed class Workspaces : Observable
         host.Ui.Verify();
         _ = Front?.BackAgainAsync();
     }
+
+    /// <summary>Locked while its question was open, the answer came from whoever was there before the lock. One that was closed by then keeps nobody.</summary>
+    private static async Task<bool> MayLeaveAsync(Workspace workspace) => await workspace.Tabs.MayLeaveAsync() && workspace.Locked is null;
 
     /// <returns>False when there is no room for one more person.</returns>
     private bool TryOpen(DesktopSession session)
