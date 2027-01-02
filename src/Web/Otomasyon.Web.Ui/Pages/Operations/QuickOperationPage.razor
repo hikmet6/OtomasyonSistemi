@@ -382,7 +382,11 @@ else
         (bin, binAhead) = (found.Value, session.ReadingBins);
         binText = OperationTexts.BinName(bin);
         await LoadRowsAsync();
-        loadingBin = !binRead.IsLatest(asked);
+        if (binRead.IsLatest(asked))
+        {
+            // Otherwise the bar is that of a later scan, or nothing is looked up any more.
+            loadingBin = false;
+        }
     }
 
     /// <summary>A scanned shelf takes the form to its location: what is shown belongs to the one before and goes at once, before the shelves are read.</summary>

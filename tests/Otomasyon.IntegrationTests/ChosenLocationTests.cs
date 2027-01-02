@@ -32,6 +32,7 @@ public sealed class ChosenLocationTests
 
     private static readonly Guid Depot = Guid.NewGuid();
     private static readonly Guid Shop = Guid.NewGuid();
+    private static readonly Guid Kiosk = Guid.NewGuid();
     private static readonly Guid Condition = Guid.NewGuid();
     private static readonly BinInfo DepotShelf = Bin(Depot, BinKind.Shelf, "AA01");
     private static readonly BinInfo OtherDepotShelf = Bin(Depot, BinKind.Shelf, "AA02");
@@ -182,6 +183,9 @@ public sealed class ChosenLocationTests
     {
         await using var desk = new Desk(InventoryPermissions.StockExitInternalUse);
         await desk.OpenAsync(typeof(QuickOperationPage));
+        await desk.ScanAsync("AA01");
+        await desk.FillAsync("İç kullanım");
+        var save = desk.Screen.Button("İç kullanım · kaydet");
         var (lookup, shelves) = (new TaskCompletionSource(), new TaskCompletionSource());
         (desk.Lookup, desk.ShopShelves) = (lookup.Task, shelves.Task);
         var scan = desk.ScanAsync("AA02");
@@ -189,6 +193,8 @@ public sealed class ChosenLocationTests
         lookup.SetResult();
         await scan;
         Assert.Equal(Shop, desk.Location);
+        await desk.Screen.RunAsync(() => save.OnClick.InvokeAsync(new()));
+        Assert.Empty(desk.Booked);
 
         shelves.SetResult();
         await choosing;
@@ -196,27 +202,45 @@ public sealed class ChosenLocationTests
         Assert.Empty(desk.Screen.Parts<MudProgressLinear>());
     }
 
-    /// <summary>A scan moves the form to another location, and before its shelves are there the box takes it back: the shelf of the scan does not come after it.</summary>
+    /// <summary>The rows of the shelf before come after the choice: nothing is looked up any more, and the progress bar does not come back.</summary>
+    [Fact]
+    public async Task The_rows_of_the_shelf_before_are_not_waited_for_any_more()
+    {
+        await using var desk = new Desk(InventoryPermissions.StockExitInternalUse);
+        await desk.OpenAsync(typeof(QuickOperationPage));
+        var rows = new TaskCompletionSource();
+        desk.Rows = rows.Task;
+        var scan = desk.ScanAsync("AA01");
+        await desk.ChooseLocationAsync(Shop);
+        rows.SetResult();
+        await scan;
+        Assert.Empty(desk.Screen.Parts<MudProgressLinear>());
+    }
+
+    /// <summary>A scan moves the form to another location, and before its shelves are there a third one, or the first again, is chosen in the box: that choice stands.</summary>
     [Theory]
-    [InlineData(Way.Label)]
-    [InlineData(Way.Found)]
-    public async Task A_scanned_shelf_gives_way_to_a_location_chosen_after_it(Way way)
+    [InlineData(Way.Label, false)]
+    [InlineData(Way.Label, true)]
+    [InlineData(Way.Found, false)]
+    [InlineData(Way.Found, true)]
+    public async Task A_scanned_shelf_gives_way_to_a_location_chosen_after_it(Way way, bool back)
     {
         await using var desk = new Desk(InventoryPermissions.StockExitInternalUse);
         await desk.OpenAsync(typeof(QuickOperationPage));
         var shelves = new TaskCompletionSource();
         desk.ShopShelves = shelves.Task;
         var scan = await desk.ChooseShopAsync(way);
-        await desk.ChooseLocationAsync(Depot);
+        var last = back ? Depot : Kiosk;
+        await desk.ChooseLocationAsync(last);
         shelves.SetResult();
         await scan;
 
-        Assert.Equal((Depot, string.Empty), (desk.Location, desk.Scanned));
+        Assert.Equal((last, string.Empty), (desk.Location, desk.Scanned));
         Assert.Empty(desk.Screen.Parts<MudProgressLinear>());
         Assert.DoesNotContain("MGZ · AA01", await desk.HtmlAsync(), StringComparison.Ordinal);
     }
 
-    /// <summary>Two locations, the depot being the device's. What is booked is kept and refused; whatever is given a task answers once it is done.</summary>
+    /// <summary>Three locations, the depot being the device's. What is booked is kept and refused; whatever is given a task answers once it is done.</summary>
     private sealed class Desk : IAsyncDisposable
     {
         private HtmlRootComponent root;
@@ -238,13 +262,17 @@ public sealed class ChosenLocationTests
             })));
             services.AddSingleton(Fake.Of<IOrdersClient>((name, args) => Task.FromResult<object>(name == nameof(IOrdersClient.CreateAsync)
                 ? Book<OrderOperationResult>(((CreateOrderRequest)args[0]!).BranchId, ((CreateOrderRequest)args[0]!).Lines[0]) : throw new NotSupportedException(name))));
-            services.AddSingleton(Fake.Of<IStockClient>((name, _) => Task.FromResult<object>(name switch
+            services.AddSingleton(Fake.Of<IStockClient>(async (name, _) =>
             {
-                nameof(IStockClient.GetProductStockAsync) => Of(new ProductStockDetail(Product.ProductId, new ProductStockLevels(Product.ProductId, []), [])),
-                nameof(IStockClient.GetBinContentsAsync) => Of(new BinContents(DepotShelf, 1,
-                    [new BinContentRow(Product.ProductId, "RLM-1", "6205", Product.BaseUnitId, Guid.NewGuid(), new DateOnly(2026, 1, 1), Condition, 5, DocumentRef.None)])),
-                _ => throw new NotSupportedException(name),
-            })));
+                await (name == nameof(IStockClient.GetBinContentsAsync) ? Rows : Task.CompletedTask);
+                return name switch
+                {
+                    nameof(IStockClient.GetProductStockAsync) => Of(new ProductStockDetail(Product.ProductId, new ProductStockLevels(Product.ProductId, []), [])),
+                    nameof(IStockClient.GetBinContentsAsync) => Of(new BinContents(DepotShelf, 1,
+                        [new BinContentRow(Product.ProductId, "RLM-1", "6205", Product.BaseUnitId, Guid.NewGuid(), new DateOnly(2026, 1, 1), Condition, 5, DocumentRef.None)])),
+                    _ => throw new NotSupportedException(name),
+                };
+            }));
             services.AddSingleton(Fake.Of<ICatalogClient>((_, _) => Task.FromResult<object>(Of<IReadOnlyList<UnitSummary>>([]))));
             services.AddSingleton(Fake.Of<IPartiesClient>((_, _) => Task.FromResult<object>(ApiResult<PartyListItem>.Failed(["Bulunamadı."]))));
             services.AddSingleton(Fake.Of<ISearchClient>((name, _) => Task.FromResult<object>(name == nameof(ISearchClient.GetCurrentDeviceAsync)
@@ -261,6 +289,9 @@ public sealed class ChosenLocationTests
 
         /// <summary>The lookup of one shelf.</summary>
         public Task Lookup { get; set; } = Task.CompletedTask;
+
+        /// <summary>The rows of a shelf.</summary>
+        public Task Rows { get; set; } = Task.CompletedTask;
 
         /// <summary>The server has the shop under the depot's code by now.</summary>
         public bool CodesChanged { get; set; }
@@ -332,7 +363,7 @@ public sealed class ChosenLocationTests
             switch (name)
             {
                 case nameof(IInventoryClient.GetBinBranchesAsync):
-                    return Of<IReadOnlyList<BinBranchSummary>>([new(Depot, "DEPO", "Depo", true, 2, 2), new(Shop, "MGZ", "Mağaza", true, 1, 1)]);
+                    return Of<IReadOnlyList<BinBranchSummary>>([new(Depot, "DEPO", "Depo", true, 2, 2), new(Shop, "MGZ", "Mağaza", true, 1, 1), new(Kiosk, "SUBE", "Şube", true, 0, 0)]);
                 case nameof(IInventoryClient.GetStorageConditionsAsync):
                     return Of<IReadOnlyList<StorageConditionInfo>>([new(Condition, "Kutulu", 1, true, false, true)]);
                 case nameof(IInventoryClient.GetBinsAsync):
