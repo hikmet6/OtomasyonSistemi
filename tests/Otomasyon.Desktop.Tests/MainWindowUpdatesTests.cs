@@ -369,6 +369,33 @@ public sealed class MainWindowUpdatesTests
         Assert.Equal(isRestart ? 1 : 0, run.Trial.Started.Count);
     });
 
+    /// <summary>The questions are over with the lock, and with them what was wanted last. What is pressed on the sign-in is a wish of its own.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task A_lock_ends_the_question_and_every_wish_before_it(bool isRestart) => RunAsync(async run =>
+    {
+        var page = Unsaved(await run.Stage.SignInAsync("ayse"));
+        run.Open();
+        await run.ReadyAsync();
+        run.Stage.InOver = window => Seen.In(window).Press(Seen.In(window).Buttons[^1]);
+        Action restart = () => run.Seen.Press(UpdateTexts.Restart);
+        var (wanted, other) = isRestart ? (restart, (Action)run.Window.Close) : (run.Window.Close, restart);
+
+        wanted();
+        await ProgramStage.UntilAsync(() => page.Questions == 1, "the question");
+        other();
+        run.Stage.Workspaces.SwitchUser();
+        await run.StaysAsync();
+        Assert.Empty(run.Stage.Asked);
+
+        wanted();
+        await ProgramStage.UntilAsync(() => run.IsClosed, "the end");
+        Assert.Equal(1, page.Questions);
+        Assert.Equal(isRestart ? UpdateTexts.RestartQuestion : ProgramTexts.LeaveQuestion, Assert.Single(run.Stage.Asked)[0]);
+        Assert.Equal(isRestart ? 1 : 0, run.Trial.Started.Count);
+    });
+
     /// <summary>The password goes from the box in the moment the cross is pressed.</summary>
     [Fact]
     public Task A_program_that_is_being_closed_does_not_come_back() => RunAsync(async run =>

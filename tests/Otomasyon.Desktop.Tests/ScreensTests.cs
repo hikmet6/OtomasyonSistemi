@@ -196,11 +196,15 @@ public sealed class ScreensTests
     });
 
     /// <summary>Three people with an open workspace, of whom the sign-in knows no name any more, and all the names it keeps.</summary>
+    /// <param name="triedInVain">What is said beside the card of a version that lies ready; null while none does.</param>
     [Theory]
-    [InlineData(1.25, false)]
-    [InlineData(1.5, false)]
-    [InlineData(1.5, true)]
-    public Task With_everybody_it_can_know_the_sign_in_lets_only_the_names_scroll(double scale, bool hasNote) => ProgramStage.RunAsync(async stage =>
+    [InlineData(1.25, false, null)]
+    [InlineData(1.5, false, null)]
+    [InlineData(1.5, true, null)]
+    [InlineData(1.25, false, false)]
+    [InlineData(1.5, true, false)]
+    [InlineData(1.5, true, true)]
+    public Task With_everybody_it_can_know_the_sign_in_lets_only_the_names_scroll(double scale, bool hasNote, bool? triedInVain) => ProgramStage.RunAsync(async stage =>
     {
         foreach (var name in new[] { "ayse", "mehmet", "can" })
         {
@@ -219,6 +223,11 @@ public sealed class ScreensTests
             view.Say(DesktopTexts.NoRoom + Environment.NewLine + DesktopTexts.ComputerNotKept);
         }
 
+        if (triedInVain is { } inVain)
+        {
+            view.ShowUpdate(new UpdateStatus(UpdateState.Ready, "2027.101.903"), UpdateTexts.Offer(inVain));
+        }
+
         // A screen of 1366 x 768 at this scale, without the title bar and the taskbar.
         var room = new Size(1366 / scale, (768 / scale) - 80);
         var seen = new Seen(view, room, scale);
@@ -231,6 +240,13 @@ public sealed class ScreensTests
         var scroll = seen.The<ScrollViewer>();
         Assert.True(scroll.ViewportHeight >= 2 * seen.All<PersonRow>()[0].ActualHeight, $"{scroll.ViewportHeight}");
         Assert.True(scroll.ScrollableHeight > 0);
+
+        if (triedInVain is not null)
+        {
+            var offer = Place(view.Update);
+            Assert.All([offer, Place(view.UpdateWords), Place(seen.Button(UpdateTexts.Restart))], place => Assert.True(new Rect(room).Contains(place), $"{place}"));
+            Assert.True(offer.Right < Place(seen.The<Card>()).Left, $"{offer}");
+        }
 
         Rect Place(FrameworkElement part) => part.TransformToAncestor(view).TransformBounds(new Rect(part.RenderSize));
     });

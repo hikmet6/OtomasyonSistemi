@@ -60,6 +60,27 @@ public sealed class BottomBarTests
         Assert.False(bar.Way.IsVisible);
     });
 
+    /// <summary>A file was saved while the connection is cut, in the smallest window the texts are made for.</summary>
+    [Fact]
+    public Task The_button_of_a_message_and_a_cut_have_room_beside_each_other() => ShellStage.RunAsync(async stage =>
+    {
+        var bar = stage.Show(await stage.SignInAsync("ayse"), width: 910, height: 432).Bottom;
+        stage.Settle();
+        stage.Line.Become(LiveConnectionState.Reconnecting);
+        stage.Settle();
+        stage.Clock.Advance(LiveTexts.ShowAfter);
+        stage.Core.Workspaces.Front!.TabServices.GetRequiredService<StatusLine>().Say("Kaydedildi: " + new string('a', 300) + ".pdf", way: new("Klasörü aç", () => { }));
+        stage.Settle();
+
+        Assert.Equal(("Bağlantı kesik", "WarningBrush"), Said(bar));
+        Assert.DoesNotContain(Themed.CutOff(bar), part => !part.Contains("aaa", StringComparison.Ordinal));
+        FrameworkElement[] row = [bar.Message, bar.Way, bar.Server, bar.Connection, bar.Version];
+        var places = row.Select(part => part.TransformToAncestor(bar).TransformBounds(new Rect(part.RenderSize))).ToList();
+        Assert.All(places.Zip(places.Skip(1)), pair => Assert.True(pair.First.Right <= pair.Second.Left, $"{pair}"));
+        Assert.True(places[0].Width > 300, $"{places[0]}");
+        Assert.True(places[^1].Right <= bar.ActualWidth, $"{places[^1]}");
+    });
+
     [Fact]
     public Task A_message_of_one_person_is_not_in_the_bar_of_another() => ShellStage.RunAsync(async stage =>
     {

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Otomasyon.Desktop.Core;
 using Otomasyon.Desktop.Core.Sessions;
 using Otomasyon.Desktop.Core.Settings;
+using Otomasyon.Desktop.Device;
 using Otomasyon.IntegrationTests;
 using Otomasyon.Modules.Identity.Contracts;
 using Otomasyon.Web.Ui.Auth;
@@ -200,6 +201,26 @@ public sealed class DesktopSignInTests : IDisposable
         await signIn.SignInAsync("ayse", Password);
 
         Assert.Equal([null, null, "GIZLI-CIHAZ"], server.Requests.Select(asked => Read(asked).DeviceToken));
+    });
+
+    /// <summary>The package holds it as its maker typed it, and the settings as it is read: the token belongs to the same server before and after the next start.</summary>
+    [Fact]
+    public Task The_server_of_a_package_gets_its_token_back_however_its_address_is_written() => ui.RunAsync(async () =>
+    {
+        var file = new DeviceTokenFile(folder.Of("cihaz.bin"), logs.CreateLogger<DeviceTokenFile>());
+        settings.Server = new Uri("https://PAKET.ornek:443");
+        await new DesktopSignIn(settings, file, pool, ui, clock, logs).SignInAsync("ayse", Password);
+
+        var next = new DesktopSettings(folder.Path, logs.CreateLogger<DesktopSettings>());
+        var again = new DesktopSignIn(next, new DeviceTokenFile(folder.Of("cihaz.bin"), logs.CreateLogger<DeviceTokenFile>()), pool, ui, clock, logs);
+        await again.SignInAsync("ayse", Password);
+        // Typed by hand later on, and then another one.
+        next.Server = new Uri("https://paket.ornek/");
+        await again.SignInAsync("ayse", Password);
+        next.Server = FakeServer.Address;
+        await again.SignInAsync("ayse", Password);
+
+        Assert.Equal([null, "GIZLI-CIHAZ", "GIZLI-CIHAZ", null], server.Requests.Select(asked => Read(asked).DeviceToken));
     });
 
     /// <summary>It may be slow, and another program may have the file for a moment.</summary>
