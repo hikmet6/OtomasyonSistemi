@@ -2,7 +2,7 @@
 
 Durum: kabul edildi (2027-01-01); yapımını sahip 2027-01-01'de sonraya bıraktı.
 
-Uygulamada "Yazdır" yazıcı sormamalı (sahip kararı S49), web'deki kâğıt sayfaları da olduğu gibi kalmalı. Uygulama ve `IPagePrinter` henüz yazılmadı; denemeler kâğıda değil, PDF dosyası yazan bir sanal yazıcıya yapıldı (`.scratch/masaustu/olcum-sekme-ve-yazdirma.md`).
+Uygulamada "Yazdır" yazıcı sormamalı (sahip kararı S49), web'deki kâğıt sayfaları da olduğu gibi kalmalı. `IPagePrinter` henüz yazılmadı; denemeler kâğıda değil, PDF dosyası yazan bir sanal yazıcıya yapıldı (`.scratch/masaustu/olcum-sekme-ve-yazdirma.md`).
 
 Karar uygulanana kadar olağan yazdırma penceresi (`window.print`) kullanılır. Aşağıda kalıcı yol olarak reddedilmiştir; şimdilik kabul edilebilir, çünkü sahip pencerenin açılmasına razıdır, web'de de bu pencereyle basılır ve ortak sayfalar değişmez.
 

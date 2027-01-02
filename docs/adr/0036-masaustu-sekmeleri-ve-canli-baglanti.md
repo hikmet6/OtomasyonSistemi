@@ -2,7 +2,7 @@
 
 Durum: kabul edildi (2027-01-01).
 
-Ortak ekranlar `NavigationManager`, `NavigationLock` ve adres parametrelerine DI scope'u başına bağlıdır; sekmelerde de değişmeden çalışmalıdır. Uygulama ve `IPreferenceStore` henüz yazılmadı; sekme kararı, saklanmayan bir deneme programının ölçümlerine dayanır (`.scratch/masaustu/olcum-sekme-ve-yazdirma.md`).
+Ortak ekranlar `NavigationManager`, `NavigationLock` ve adres parametrelerine DI scope'u başına bağlıdır; sekmelerde de değişmeden çalışmalıdır. Sekme kararı, uygulama yazılmadan önce saklanmayan bir deneme programının ölçümlerine dayandı (`.scratch/masaustu/olcum-sekme-ve-yazdirma.md`).
 
 ## Kural
 
@@ -26,9 +26,9 @@ Ortak ekranlar `NavigationManager`, `NavigationLock` ve adres parametrelerine DI
 ## Consequences
 
 - WPF ile sayfanın üstüne hiçbir şey çizilemez; yalnız açılır pencereler (`Popup`) ve pencereler üstte durur.
-- Bakımı bizde olan yaklaşık 200 satır kod beklenir. JS çağrılarını cevaplamak Blazor'un iç mesajlarının metin biçimine dayanır: bir .NET güncellemesi bozabilir, bunu bir test tutmalıdır.
+- `TabView` ve yanındaki dosyalar (`src/Desktop/Otomasyon.Desktop/Tabs`) bizim bakımımızdadır. JS çağrılarını cevaplamak Blazor'un iç mesajlarının metin biçimine dayanır: bir .NET güncellemesi bozabilir, bunu bir test tutmalıdır.
 - Kapanış sırasında yapılan JS çağrıları sayfaya ulaşmaz.
-- `LiveUpdates`, 2 saniyeden az önce yeniden okuduysa `Resumed`'ı atlar (`MergeWindow`). Bu 2 saniye içinde gizlenip yeniden gösterilen sekmenin kaçırdığı sinyal kaybolur; masaüstünün canlı bağlantısı bunu hesaba katmalıdır.
+- `LiveUpdates`, 2 saniyeden az önce yeniden okuduysa `Resumed`'ı atlar (`MergeWindow`). Bu 2 saniye içinde gizlenip yeniden gösterilen sekmenin kaçırdığı sinyal kaybolur; masaüstünün canlı bağlantısı (`TabLiveTransport`) bunu hesaba katar.
 - 10 sekme denemede 646 MB commit, 375 MB özel çalışma kümesi tuttu (gizli sekmelerin bellek hedefi düşürülmeden; hızlı bir Windows 11 bilgisayar, örnek sayfalar). Gerçek ekranlarla ölçülmedi.
 - WebView2 kendini günceller; davranış bir gün değişebilir.
-- Denenmedi: yavaş bilgisayar, Windows 10, birden çok ekran, gerçek uzak masaüstü, uyku ve uyanma, canlı bağlantının sekmeler arasında paylaşılması.
+- Denenmedi: yavaş bilgisayar, Windows 10, birden çok ekran, gerçek uzak masaüstü, uyku ve uyanma.

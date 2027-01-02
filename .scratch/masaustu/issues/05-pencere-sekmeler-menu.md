@@ -1,6 +1,6 @@
 # 05 – Pencere, sekmeler ve menü
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 03, 04
 
 ## Kapsam
@@ -34,3 +34,7 @@ Blocked by: 03, 04
 - [ ] Son seçilen lokasyon ve etiket sayfası ayarları program yeniden açılınca da hatırlanır.
 - [ ] Beklenmeyen hatalar veri klasöründeki günlüğe yazılır; günlükte token ve şifre olmaz.
 - [ ] Ortak sayfalar web'de eskisi gibi görünür.
+
+## Comments
+
+- 2027-01-02: Yapıldı, incelendi ve onarıldı. Yukarıdaki kutular tek tek işaretlenmedi. Windows 10, yavaş bilgisayar ve gerçek sunucu denenmedi.

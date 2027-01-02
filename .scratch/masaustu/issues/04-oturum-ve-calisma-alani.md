@@ -1,6 +1,6 @@
 # 04 – Oturum ve çalışma alanı
 
-Status: ready-for-agent
+Status: resolved
 Blocked by: 01, 02
 
 ## Kapsam
@@ -23,3 +23,7 @@ Blocked by: 01, 02
 - [ ] Kilitlenen çalışma alanının canlı bağlantısı durur; aynı kişi dönünce yeniden başlar.
 - [ ] Gerçek API host'una karşı token ile giriş `tests/Otomasyon.IntegrationTests` içinde sınanır.
 - [ ] Mimari testleri `Desktop*` sınırlarını denetler.
+
+## Comments
+
+- 2027-01-02: Yapıldı. Yukarıdaki kutular tek tek işaretlenmedi.

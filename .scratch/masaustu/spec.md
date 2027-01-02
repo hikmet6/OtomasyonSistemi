@@ -26,8 +26,8 @@ Kaynaklar: sahip kararları `sorular.md`, araştırma `arastirma-calisma-ortami.
 | Proje | Hedef | İçerik |
 |---|---|---|
 | `src/Web/Otomasyon.Web.Http` | `net10.0` | `Web.Client`'tan taşınan tipli API istemcileri (`ApiHttp`, bütün `Http*Client`'lar, `SessionExpiryHandler`, SignalR taşıması). Davranış değişmez; tarayıcı ve masaüstü aynı kopyayı kullanır |
-| `src/Desktop/Otomasyon.Desktop.Core` | `net10.0`, WPF yok | Oturum ve token ile giriş istemcisi, çalışma alanı ve sekme modeli, canlı bağlantı paylaşımı, ayar modeli, güncelleme kararı |
-| `src/Desktop/Otomasyon.Desktop` | `net10.0-windows`, `EnableWindowsTargeting` | WPF pencereleri, kendi WebView2 sekmelerimiz, DPAPI, güncelleyici, dosya pencereleri |
+| `src/Desktop/Otomasyon.Desktop.Core` | `net10.0`, WPF yok | Oturum ve token ile giriş istemcisi, çalışma alanı ve sekme modeli, canlı bağlantı paylaşımı, ayar modeli, firma logosunun okunması |
+| `src/Desktop/Otomasyon.Desktop` | `net10.0-windows`, `EnableWindowsTargeting` | WPF pencereleri, kendi WebView2 sekmelerimiz, DPAPI, güncelleme (denetim, imza, yeniden başlatma kararı), dosya pencereleri, günlük |
 | `tests/Otomasyon.Desktop.Tests` | `net10.0-windows` | `Desktop.Core` ve WPF projesinin testleri |
 
 - `Web.Client`'ta kalanlar: yönlendirici, çerezli `AuthenticationStateProvider`, JS uyarlamaları, `wwwroot`.
@@ -48,7 +48,7 @@ Ayrıntı: ADR 0034.
 ## Çalışma alanı ve hızlı kullanıcı değiştirme
 
 - Bir çalışma alanı = giriş yapmış bir kişi: oturumu, canlı bağlantısı, açık sekmeleri.
-- Bu bilgisayarda giriş yapmış kullanıcı adları hatırlanır (yalnız ad); listeden silinebilir.
+- Bu bilgisayarda giriş yapmış kullanıcı adları hatırlanır (yalnız ad); listeden silinebilir (en çok 10 ad).
 - "Kullanıcı değiştir" hatırlanan adlarla giriş ekranını açar; ad seçilince yalnız şifre istenir.
 - Öbür kişinin çalışma alanı gizli ve kilitli kalır; canlı bağlantısı durur. Dönmek için o kişinin şifresi istenir; aynı sekmeler görünür.
 - Dönüş yeniden giriştir (yeni token, eskisi silinir); bilgisayarda yerel kilit açma yoktur.
@@ -75,9 +75,9 @@ Sahibin verdiği DIA ekran görüntüsünden düzen ve sıklık alınır; logosu
 
 **Pencere**
 
-- En solda tam boy, dar, koyu şerit: üstte firma logosu (yoksa adı), altında "Menü", "Bildirimler" (okunmamış bildirim sayısıyla) ve "Görevler" (bekleyen iş sayısıyla); en altta tarih ve saat.
+- En solda tam boy, dar, koyu şerit: üstte firma logosu (yoksa adının baş harfleri; adın tamamı üzerine gelince görünür), altında "Menü", "Bildirimler" (okunmamış bildirim sayısıyla) ve "Görevler" (bekleyen iş sayısıyla); en altta tarih ve saat.
 - "Menü" ağaç menüyü "menüde ara" kutusuyla yandan açar. Başta kapalıdır; asıl menü ana sayfadır.
-- Üstte aynı koyu renkte sekme şeridi: simge, ad ve kapatma çarpısı; öndeki sekme açık renklidir; sonda "+". Sağ uçta kullanıcının adı ve menüsü (Kullanıcı değiştir, Ayarlar, Çıkış).
+- Üstte aynı koyu renkte sekme şeridi: simge, ad ve kapatma çarpısı; öndeki sekme açık renklidir; sonda "+". Sağ uçta kullanıcının adı ve menüsü (bu bilgisayarın kayıtlı adı, Kullanıcı değiştir, Ayarlar, Çıkış yap).
 - Şeridin altında sayfanın ince, açık çubuğu: ürün arama, lokasyon, canlı işareti (ortak bir Blazor yerleşiminden).
 - Altta açık durum çubuğu: solda uygulamanın son mesajı ve saati (bağlantı, güncelleme); sağda sunucu, bağlantı ve sürüm.
 
@@ -108,7 +108,7 @@ Pencere sormadan yazdırma sonraya bırakıldı (`issues/06-yazdirma.md`, ADR 00
 
 - Excel ve PDF "indir": kaydetme penceresi.
 - "PDF aç": uygulama içinde görüntüleyici; ince çubuğunda "Yazdır" (olağan yazdırma penceresini açar) ve "Kaydet".
-- Firma logosu: web, logoyu adresinden çerezle yükler; WebView'da çerez yoktur. Masaüstünde yalnız bu adresi program cevaplar: logo baytlarını kişinin oturumuyla alır ve bellekte tutar. Ortak sayfalar değişmez.
+- Firma logosu: web, logoyu adresinden çerezle yükler; WebView'da çerez yoktur. Masaüstünde yalnız bu adresi program cevaplar: logo baytlarını kişinin oturumuyla alır ve bellekte tutar. Aynı baytlar sol şeritte de gösterilir (yan yatık bir JPEG fotoğraf düzeltilerek). Ortak sayfalar değişmez.
 - Stok verisi bilgisayarda saklanmaz: API verisi yalnız .NET belleğinden geçer. WebView gizli kipte çalışır ve program kapanınca sayfaların verisini unutur; ekranların hatırladıkları (son seçilen lokasyon, etiket sayfası) programın ayar dosyasındadır (ADR 0036).
 
 ## Kurulum ve güncelleme
@@ -120,8 +120,9 @@ Ayrıntı: ADR 0035.
 - İlk kurulum: kurulum dosyası tarayıcıyla sunucunun `/masaustu/` adresinden indirilir; adresi yönetim rehberi verir. Web sayfalarına yeni bağlantı eklenmez.
 - Paket sunucu sürümünün içindedir ve API host'u `/masaustu/` altında anonim verir (gizli bir şey taşımaz). Uygulama sunucunun sürümünü alır; geri dönüşten sonra eski sürümü de alır.
 - Sürüm yayın damgasından gelir: yıl.aygün.saatdakika (ör. `2027.101.903`).
-- Açılışta denetler (en çok birkaç saniye), indirmeyi gösterir, yeni sürümle yeniden başlar.
-- Açıkken sunucu değişince (canlı bağlantı geri gelince) ve saatte bir "Yeni sürüm hazır · Yeniden başlat" şeridi çıkar. Kimsenin işinin üstüne kendiliğinden yeniden başlamaz.
+- Açılışta, yarım saatte bir, canlı bağlantı geri gelince, bilgisayar uyanınca ya da ağ dönünce ve başka sunucu seçilince denetler. Açılış cevabı beklemez. İndirme giriş ekranında gösterilir.
+- Kimse bir şey yapmazken (açık çalışma alanı yok, giriş ya da WebView2 sorun ekranı) yeni sürümle kendiliğinden yeniden başlar. Yoksa "Yeni sürüm hazır" şeridi "Yeniden başlat" ve "Sonra" (4 saat) ile çıkar. Kimsenin işinin üstüne yeniden başlamaz.
+- Yeniden başlatıldığı halde kurulamayan sürüm için bir daha kendiliğinden yeniden başlamaz ve bunu söyler.
 - Güncelleme ancak akış dosyasının imzası doğruysa alınır.
 - `deploy/masaustu-paket.sh` paketi yayın yapan Windows bilgisayarında hazırlar; `deploy/publish.sh` sürüme koyar. Açık bir anahtarla yalnız web yayınlanabilir. Sunucu derlemesi ve betikleri Windows istemez.
 - Sunucu adresi pakette yoksa (paketleme betiği yazar) ilk açılışta sorulur. Yalnız `https`; `http` yalnız localhost için.
@@ -169,6 +170,8 @@ Program ikinci kez başlatılırsa ikinci bir kopya açılmaz, açık pencere ö
 
 ## Burada denenemeyenler
 
+- Bitmiş programın kurulum dosyasıyla kurulması ve güncellenmesi; SmartScreen ve Akıllı Uygulama Denetimi.
+- Kâğıda basmak.
 - İki Windows 10 bilgisayar.
 - Epson L3250.
 - Gerçek sunucu.
