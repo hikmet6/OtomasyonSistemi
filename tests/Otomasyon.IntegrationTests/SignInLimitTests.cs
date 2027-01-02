@@ -173,6 +173,33 @@ public sealed class SignInLimitTests(SignInLimitTests.Factory factory) : IClassF
             factory.Lines.Where(l => l.Contains(address, StringComparison.Ordinal)));
     }
 
+    /// <summary>The administrator picks the device to revoke from these lines, so nobody outside may write one into them.</summary>
+    [Fact]
+    public async Task A_typed_name_cannot_imitate_the_fields_of_the_line_and_a_device_keeps_its_own_name()
+    {
+        const string address = "198.51.100.77";
+        var admin = await factory.AdministratorAsync();
+        var user = await UserAsync("alanlari.gercek");
+        using var shop = await Seat.SignedInAsync(factory, admin, Door.Web, user);
+        using (var rename = await admin.PostAsJsonAsync(
+            $"/api/devices/{shop.DeviceId}/approve", new ApproveDeviceRequest("Kasa, arka (2)", Channels.Computer, null, AllowAllUsers: true, null)))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, rename.StatusCode);
+        }
+
+        using var stranger = new Seat(factory, Door.Web, address: address);
+        await stranger.GuessAsync("ali, adres 10.0.0.5, cihaz Kasa (0199c0de)", 1);
+        using var copy = new Seat(factory, Door.Web, shop.Key, address);
+        await copy.GuessAsync(user.UserName, 1);
+
+        Assert.Equal(
+            [
+                $"Başarısız giriş (kullanıcı adı veya şifre hatalı): kullanıcı ali? adres 10.0.0.5? cihaz Kasa ?0199c0de?, adres {address}",
+                $"Başarısız giriş (kullanıcı adı veya şifre hatalı): kullanıcı {user.UserName}, adres {address}, cihaz Kasa, arka (2) ({shop.DeviceId})",
+            ],
+            factory.Lines.Where(l => l.Contains(address, StringComparison.Ordinal)));
+    }
+
     /// <summary>Somebody who has left cannot come in any more, but the key they kept still lets them try other names, so it is the one to revoke.</summary>
     [Fact]
     public async Task A_passive_user_is_answered_like_nobody_and_the_line_names_the_approved_device()

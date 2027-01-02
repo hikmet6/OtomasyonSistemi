@@ -139,11 +139,11 @@ internal sealed partial class SignInFlow(
         {
             if (deviceId is { } id && await devices.NameOfAsync(id) is { } device)
             {
-                SignInRefusedOnDevice(log, reason, Plain(userName), address, Plain(device), id);
+                SignInRefusedOnDevice(log, reason, PlainTyped(userName), address, Plain(device), id);
             }
             else
             {
-                SignInRefused(log, reason, Plain(userName), address);
+                SignInRefused(log, reason, PlainTyped(userName), address);
             }
         }
     }
@@ -188,6 +188,12 @@ internal sealed partial class SignInFlow(
 
         return left == 0 ? SignInResult.LockedOut : SignInResult.Failed;
     }
+
+    /// <summary>
+    /// The user name as somebody typed it. Commas and brackets set the fields of the line apart and no real name has them, so without them
+    /// nobody outside writes an address or a device of their own into the line.
+    /// </summary>
+    private static string PlainTyped(string userName) => Plain(string.Concat(userName.Select(c => c is ',' or '(' or ')' ? '?' : c)));
 
     /// <summary>A user's or a device's name as somebody typed it, for one line of the log: without what would start another line or hide a part of this one.</summary>
     private static string Plain(string text)
