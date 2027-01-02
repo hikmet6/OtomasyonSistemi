@@ -23,7 +23,7 @@ else
 {
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4">
-            <OperationLocationSelect Session="session" OnChanged="LocationChangedAsync" OnReadAgain="LocationFoundAsync" Disabled="busy" />
+            <OperationLocationSelect Session="session" OnChosen="LocationChosen" OnChanged="LocationChangedAsync" OnReadAgain="LocationFoundAsync" Disabled="busy" />
         </MudItem>
     </MudGrid>
 
@@ -290,10 +290,12 @@ else
         await LastPricesAsync();
     }
 
+    /// <summary>What was said of the form is about the location before. A refusal that comes after the choice is not, and stays when the new shelves come.</summary>
+    private void LocationChosen() => failure = Held ? failure : null;
+
     // What asks for each line in turn goes through a copy: a line may be added or deleted while an answer is awaited.
     private async Task LocationChangedAsync()
     {
-        failure = Held ? failure : null;
         DropForeignShelves();
         foreach (var line in lines.ToList())
         {

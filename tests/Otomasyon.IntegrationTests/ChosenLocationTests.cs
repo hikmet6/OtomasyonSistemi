@@ -130,6 +130,7 @@ public sealed class ChosenLocationTests
         shelves.SetResult();
         await choosing;
         Assert.Single(desk.Booked);
+        Assert.Contains("Kaydedilmedi.", await desk.HtmlAsync(), StringComparison.Ordinal); // why it was not booked
     }
 
     /// <summary>
@@ -175,6 +176,34 @@ public sealed class ChosenLocationTests
         await desk.FillAsync(action);
         await desk.Screen.ClickAsync($"{action} · kaydet");
         Assert.Equal([("MGZ", "MGZ:AA01")], desk.Booked);
+    }
+
+    /// <summary>
+    /// The rows of Hasarlı, with the form under one of them, go at the choice: its button would write the goods of the location before. Until the new
+    /// shelves are there nothing calls the area empty.
+    /// </summary>
+    [Theory]
+    [InlineData(InventoryPermissions.StockExitWaste, "Fire yaz")]
+    [InlineData(InventoryPermissions.DamagedRestore, "Rafa geri al")]
+    public async Task The_rows_of_Hasarli_go_as_soon_as_another_location_is_chosen(string permission, string action)
+    {
+        await using var desk = new Desk(permission);
+        await desk.OpenAsync(typeof(DamagedPage));
+        await desk.Screen.ClickAsync(action);
+        var save = desk.Screen.Buttons(action)[^1];
+        Assert.Equal(2, desk.Screen.Buttons(action).Count);
+
+        var shelves = new TaskCompletionSource();
+        desk.ShopShelves = shelves.Task;
+        var choosing = desk.ChooseLocationAsync(Shop);
+        Assert.Empty(desk.Screen.Buttons(action));
+        await desk.Screen.RunAsync(() => save.OnClick.InvokeAsync(new())); // pressed while the screen was being drawn anew
+        Assert.Empty(desk.Booked);
+        Assert.DoesNotContain("alanı boş", await desk.HtmlAsync(), StringComparison.Ordinal);
+
+        shelves.SetResult();
+        await choosing;
+        Assert.Single(desk.Screen.Buttons(action));
     }
 
     /// <summary>A shelf of the location before is still looked up when another location is chosen: its answer does not take the form back there.</summary>

@@ -18,7 +18,7 @@ else
 {
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4">
-            <OperationLocationSelect Session="session" OnChanged="LocationChangedAsync" OnReadAgain="LocationFoundAsync" Disabled="busy" />
+            <OperationLocationSelect Session="session" OnChosen="LocationChosenAsync" OnChanged="LoadAreaAsync" OnReadAgain="LocationFoundAsync" Disabled="busy" />
         </MudItem>
     </MudGrid>
 
@@ -205,7 +205,6 @@ else
     private readonly LatestRead cardRead = new();
     private RowAction? active;
     private StockOperationResult? done;
-    private Guid? doneAt;
     private string summary = string.Empty;
     private string? searchText;
     private bool busy;
@@ -258,15 +257,11 @@ else
     /// <summary>The same of a form under a row.</summary>
     private bool IsHeld(RowAction action) => action.Keys.Holds(RowRequest(action));
 
-    /// <summary>Raised once the shelves of the location are there: by then a mark may have been sent for it, and may be written.</summary>
-    private async Task LocationChangedAsync()
+    /// <summary>The mark and the rows are of the location before: a button under a row would write its goods. What is marked from now on is for the new one.</summary>
+    private Task LocationChosenAsync()
     {
-        if (!MarkHeld && (done is null || doneAt != session.Branch?.BranchId))
-        {
-            NewMark();
-        }
-
-        await LoadAreaAsync();
+        NewMark();
+        return LoadAreaAsync();
     }
 
     private Task LocationFoundAsync()
@@ -294,7 +289,8 @@ else
         areaRows = [];
         areaError = null;
         loadingArea = false;
-        if (session.Area(BinKind.Damaged) is not { } area)
+        // While the shelves of a location just chosen are read, the area the session knows is still that of the one before.
+        if (session.ReadingBins || session.Area(BinKind.Damaged) is not { } area)
         {
             areaError = session.BinsError;
             return;
@@ -426,7 +422,7 @@ else
 
     private void Done(StockOperationResult result, OperationLineModel line)
     {
-        (done, doneAt) = (result, session.Branch?.BranchId);
+        done = result;
         summary = OperationTexts.Summary(result, session.BinCode, session.Lookups, _ => line.BaseUnitName);
         searchText = line.Product?.InternalCode;
     }

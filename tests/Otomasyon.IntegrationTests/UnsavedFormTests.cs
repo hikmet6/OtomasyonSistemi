@@ -164,7 +164,7 @@ public sealed class UnsavedFormTests
         desk.Shop.Silent = true;
         await desk.Shop.FillAndSaveAsync(desk.Screen);
         await desk.Screen.TypeAsync("Not", "sabah");
-        await desk.Screen.RunAsync(() => desk.Screen.Parts<OperationLocationSelect>().Single().OnChanged.InvokeAsync());
+        await desk.Screen.RunAsync(() => desk.Screen.Parts<OperationLocationSelect>().Single().OnChosen.InvokeAsync());
 
         Assert.Equal((null, null, null), StockFormShop.On(desk.Screen));
         await desk.LeavesAsync();

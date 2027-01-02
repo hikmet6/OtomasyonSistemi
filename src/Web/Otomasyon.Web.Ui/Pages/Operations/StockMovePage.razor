@@ -19,7 +19,7 @@ else
 {
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4">
-            <OperationLocationSelect Session="session" OnChanged="LocationChanged" OnReadAgain="LocationFound" Disabled="busy" />
+            <OperationLocationSelect Session="session" OnChosen="NewForm" OnChanged="StateHasChanged" OnReadAgain="LocationFound" Disabled="busy" />
         </MudItem>
     </MudGrid>
 
@@ -127,7 +127,6 @@ else
     private string? note;
     private ApiResult? failure;
     private StockOperationResult? saved;
-    private Guid? savedAt;
     private string summary = string.Empty;
     private bool busy;
 
@@ -220,17 +219,6 @@ else
         line.FromConditionId = value?.ConditionId;
     }
 
-    /// <summary>
-    /// Raised once the shelves of the location are there: by then the form may have been filled and sent for it, and may be written.
-    /// </summary>
-    private void LocationChanged()
-    {
-        if (!Held && (saved is null || savedAt != session.Branch?.BranchId))
-        {
-            NewForm();
-        }
-    }
-
     private void LocationFound()
     {
         if (Held)
@@ -247,6 +235,7 @@ else
 
     private void NewForm()
     {
+        rowRead.Start(); // a card still on its way is for the form that goes
         line = new OperationLineModel();
         row = null;
         cardError = null;
@@ -285,7 +274,7 @@ else
         }
 
         keys.Succeeded();
-        (saved, savedAt) = (result.Value!, session.Branch?.BranchId);
+        saved = result.Value!;
         summary = OperationTexts.MoveSummary(saved, session.BinCode, session.Lookups, _ => line.BaseUnitName);
     }
 }

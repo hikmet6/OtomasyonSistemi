@@ -83,6 +83,24 @@ public sealed class QuoteOrderScreenTests
         Assert.Equal(shop, Assert.Single(desk.Sent).BranchId);
     }
 
+    /// <summary>Refused for the location just chosen: the message at its box stays when the shelves, which the window does not need, come after it.</summary>
+    [Fact]
+    public async Task A_refused_location_stays_said_when_its_shelves_come()
+    {
+        var (shop, shelves) = (Guid.NewGuid(), new TaskCompletionSource());
+        await using var desk = new Desk(Rights) { Second = shop };
+        desk.Store.Kept.Add(Branch.ToString());
+        desk.Answers.Enqueue(() => desk.Refuse("branchId", "Bu lokasyonda sipariş açamazsınız."));
+        await desk.OpenAsync();
+        desk.Shelves = shelves.Task;
+        var choosing = desk.Screen.RunAsync(() => desk.Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Lokasyon").ValueChanged.InvokeAsync(shop));
+        await desk.Screen.ClickAsync(Send);
+        shelves.SetResult();
+        await choosing;
+
+        Assert.Contains("Bu lokasyonda sipariş açamazsınız.", await desk.WindowAsync(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_part_of_an_alternative_goes_with_what_was_typed()
     {
@@ -938,14 +956,18 @@ public sealed class QuoteOrderScreenTests
                 return ApiResult<PartySummary>.Success(
                     new(Party, "C-1", "Çelik Rulman", PartyKind.Company, null, null, null, null, null, !Candidate, false, true, Now, null, [1]) { IsCandidate = Candidate });
             }));
-            services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name switch
+            services.AddSingleton(Fake.Of<IInventoryClient>(async (name, _) =>
             {
-                nameof(IInventoryClient.GetBinBranchesAsync) => ApiResult<IReadOnlyList<BinBranchSummary>>.Success(
-                    [new(Branch, "DEPO", "Ana Depo", true, 1, 1), .. Second is { } second ? [new BinBranchSummary(second, "MGZ", "Mağaza", true, 1, 1)] : Array.Empty<BinBranchSummary>()]),
-                nameof(IInventoryClient.GetStorageConditionsAsync) => ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([]),
-                nameof(IInventoryClient.GetBinsAsync) => ApiResult<IReadOnlyList<BinInfo>>.Success([]),
-                _ => throw new NotSupportedException(name),
-            })));
+                await (name == nameof(IInventoryClient.GetBinsAsync) ? Shelves : Task.CompletedTask);
+                return name switch
+                {
+                    nameof(IInventoryClient.GetBinBranchesAsync) => ApiResult<IReadOnlyList<BinBranchSummary>>.Success(
+                        [new(Branch, "DEPO", "Ana Depo", true, 1, 1), .. Second is { } second ? [new BinBranchSummary(second, "MGZ", "Mağaza", true, 1, 1)] : Array.Empty<BinBranchSummary>()]),
+                    nameof(IInventoryClient.GetStorageConditionsAsync) => ApiResult<IReadOnlyList<StorageConditionInfo>>.Success([]),
+                    nameof(IInventoryClient.GetBinsAsync) => ApiResult<IReadOnlyList<BinInfo>>.Success([]),
+                    _ => throw new NotSupportedException(name),
+                };
+            }));
             services.AddSingleton(Fake.Of<IStockOperationsClient>((name, _) => throw new NotSupportedException(name)));
             services.AddSingleton(Fake.Of<ISearchClient>((name, _) => name == nameof(ISearchClient.GetCurrentDeviceAsync)
                 ? Task.FromResult<object>(ApiResult<CurrentDeviceResponse>.Failed(["yok"])) : throw new NotSupportedException(name)));
@@ -959,6 +981,9 @@ public sealed class QuoteOrderScreenTests
 
         /// <summary>What the browser keeps of the chosen locations.</summary>
         public SlowStore Store { get; } = new();
+
+        /// <summary>The shelves of a location.</summary>
+        public Task Shelves { get; set; } = Task.CompletedTask;
 
         /// <summary>A location besides <see cref="Branch"/>.</summary>
         public Guid? Second { get; init; }

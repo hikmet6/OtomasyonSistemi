@@ -277,6 +277,76 @@ public sealed class LateAnswerTests
         }
     }
 
+    /// <summary>What was typed for a new location before its shelves came is not taken away when they come.</summary>
+    [Theory]
+    [InlineData(typeof(StockEntryPage), "Raf")]
+    [InlineData(typeof(StockExitPage), "Kaynak raf")]
+    [InlineData(typeof(StockMovePage), "Kaynak raf")]
+    [InlineData(typeof(ConditionChangePage), "Raf")]
+    [InlineData(typeof(DamagedPage), "Kaynak raf")]
+    public async Task What_was_typed_before_the_shelves_of_its_new_location_came_stays(Type page, string box)
+    {
+        await using var desk = new Desk();
+        await desk.OpenAsync(page);
+        var shelves = new TaskCompletionSource();
+        (desk.Shelves, desk.SlowAt) = (shelves.Task, Shop);
+        var moving = desk.ChooseLocationAsync(Shop);
+        await desk.ChooseProductAsync(Tracked);
+        await desk.Screen.TypeAsync("Miktar", "3");
+        if (page == typeof(StockExitPage))
+        {
+            await desk.Screen.ClickAsync("Raf seç");
+        }
+
+        await desk.Screen.RunAsync(() => desk.Picker(box).ResolveAsync("B:MGZ:AA01"));
+        shelves.SetResult();
+        await moving;
+
+        Assert.Equal(
+            (Tracked.ProductId, 3m, ShopShelf.Id),
+            (desk.Screen.Parts<ProductPicker>()[0].Value?.ProductId, desk.Screen.Parts<QuantityField>()[0].Quantity, desk.Picker(box).Value?.Id));
+    }
+
+    /// <summary>Raf Taşı and Muhafaza Değiştir: the card of a row of the location before comes after the choice and is not for the new form.</summary>
+    [Theory]
+    [InlineData(typeof(StockMovePage), "Kaynak raf")]
+    [InlineData(typeof(ConditionChangePage), "Raf")]
+    public async Task The_card_of_a_row_of_the_location_before_does_not_fill_the_new_form(Type page, string box)
+    {
+        await using var desk = new Desk();
+        await desk.OpenAsync(page);
+        var card = new TaskCompletionSource();
+        desk.Card = card.Task;
+        var tapped = desk.Screen.RunAsync(() => desk.Picker(box).ResolveAsync("AA01")); // its only row comes chosen
+        await desk.UntilAsync(() => desk.CardsAsked == 1);
+        await desk.ChooseLocationAsync(Shop);
+        card.SetResult();
+        await tapped;
+
+        Assert.Null(desk.Screen.Parts<ProductPicker>()[0].Value);
+    }
+
+    /// <summary>Goods marked at a new location before its shelves came: the rows of the location before do not come back with the answer.</summary>
+    [Fact]
+    public async Task A_mark_before_the_shelves_came_does_not_bring_back_the_rows_of_the_location_before()
+    {
+        await using var desk = new Desk { Succeeds = true };
+        await desk.OpenAsync(typeof(DamagedPage));
+        Assert.Single(desk.Screen.Buttons("Fire yaz"));
+        var shelves = new TaskCompletionSource();
+        (desk.Shelves, desk.SlowAt) = (shelves.Task, Shop);
+        var moving = desk.ChooseLocationAsync(Shop);
+        await desk.ChooseProductAsync(Tracked);
+        await desk.Screen.TypeAsync("Miktar", "3");
+        await desk.Screen.ClickAsync("Hasarlıya al");
+        Assert.Equal(Shop, Assert.Single(desk.Sent).BranchId);
+        Assert.Empty(desk.Screen.Buttons("Fire yaz"));
+
+        shelves.SetResult();
+        await moving;
+        Assert.Single(desk.Screen.Buttons("Fire yaz"));
+    }
+
     /// <summary>Hızlı İşlem: a shelf of the new location scanned before its shelves came is not taken out of the form again.</summary>
     [Fact]
     public async Task A_shelf_scanned_before_the_shelves_of_its_new_location_came_stays()
@@ -749,6 +819,9 @@ public sealed class LateAnswerTests
         /// <summary>The card of a tapped row.</summary>
         public Task Card { get; set; } = Task.CompletedTask;
 
+        /// <summary>How often a card was asked for.</summary>
+        public int CardsAsked { get; private set; }
+
         /// <summary>A post is written and answered.</summary>
         public bool Succeeds { get; set; }
 
@@ -835,6 +908,7 @@ public sealed class LateAnswerTests
             switch (name)
             {
                 case nameof(IStockOperationsClient.GetFormAsync):
+                    CardsAsked++;
                     await Card;
                     return Of(Tracked);
                 case nameof(IStockOperationsClient.GetReasonsAsync):
