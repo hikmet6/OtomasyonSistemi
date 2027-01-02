@@ -1,6 +1,7 @@
 using MudBlazor;
 using Otomasyon.Modules.Inventory.Contracts;
 using Otomasyon.Web.Ui.Identity;
+using Otomasyon.Web.Ui.Reports;
 using Otomasyon.Web.Ui.Search;
 
 namespace Otomasyon.Web.Ui.Operations;
@@ -80,6 +81,29 @@ public static class OrderScreen
         $"/depodan-getir?gonderen={sender}&urun={product}"
         + (quantity is > 0 and var some ? "&miktar=" + some.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) : null)
         + (customer is { } who ? $"&musteri={who}" : null);
+
+    /// <summary>
+    /// Whether an address is one of <see cref="FetchAddress"/> that takes along all that was filled in on Stok Çıkış: the only row, with its quantity,
+    /// and the customer.
+    /// </summary>
+    /// <param name="address">As the router knows it, without the slash before it.</param>
+    /// <param name="lines">The rows of the form.</param>
+    /// <param name="customer">The customer chosen.</param>
+    /// <param name="unread">A box of the form has a text that gives no value: no address can have it.</param>
+    public static bool FetchCarries(string address, IEnumerable<OperationLineModel> lines, Guid? customer, bool unread)
+    {
+        if (unread || address.Split('?', '#')[0] != "depodan-getir" || lines.Where(l => l.Entered).ToList() is not [{ Product: { } product } line])
+        {
+            return false;
+        }
+
+        var query = ReportTexts.ParseQuery(address);
+        return Id("urun") == product.ProductId
+            && (line.Quantity is null || !string.IsNullOrEmpty(query.GetValueOrDefault("miktar")))
+            && (customer is null || Id("musteri") == customer);
+
+        Guid? Id(string name) => Guid.TryParse(query.GetValueOrDefault(name), out var id) ? id : null;
+    }
 
     public const string Withdraw = "İsteği geri çek";
 

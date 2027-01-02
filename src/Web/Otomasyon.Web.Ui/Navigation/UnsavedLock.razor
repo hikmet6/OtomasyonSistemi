@@ -14,6 +14,10 @@
     [Parameter, EditorRequired]
     public Func<Task<bool>> MayLeave { get; set; } = null!;
 
+    /// <summary>Whether this address (without the slash before it) takes along what the page has: nothing is lost, so nothing is asked. Signing out always asks.</summary>
+    [Parameter]
+    public Func<string, bool>? Carries { get; set; }
+
     protected override void OnInitialized() => Changes.Question = AskAsync;
 
     private async Task<bool> AskAsync() => !Unsaved || await MayLeave();
@@ -22,8 +26,9 @@
     {
         // A session that ended or was signed out goes to the sign-in page: there is nothing left to save with, and staying would show an empty page.
         // The link of the page itself changes nothing on it.
-        var target = PathOf(Navigation.ToAbsoluteUri(context.TargetLocation).ToString());
-        if (target != "giris" && target != PathOf(Navigation.Uri) && !await AskAsync())
+        var address = Navigation.ToAbsoluteUri(context.TargetLocation).AbsoluteUri;
+        var target = PathOf(address);
+        if (target != "giris" && target != PathOf(Navigation.Uri) && Carries?.Invoke(Navigation.ToBaseRelativePath(address)) != true && !await AskAsync())
         {
             context.PreventNavigation();
         }

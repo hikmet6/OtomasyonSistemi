@@ -144,7 +144,6 @@ Sunucu açıldıktan sonra:
 Denenmeyenlerin tam listesi `.scratch/masaustu/spec.md` içinde "Henüz denenmeyenler" başlığındadır.
 
 Ne zaman düzeltileceğine karar verilmemiş kusurlar:
-- dolu Stok Giriş, Stok Çıkış, Raf Taşı / Düzelt ve Yeni sipariş formları sekme ya da sayfa kapanınca sormadan gider (`.scratch/masaustu/issues/09-son-denetim.md`)
 - onaylı bir cihazın kopyalanmış anahtarıyla başkasının hesabı 15 dakika kilitlenebilir (`.scratch/masaustu/issues/11-kopya-cihaz-anahtariyla-kilitleme.md`)
 - canlı bağlantıda eskiden kalan üç kusur (`.scratch/masaustu/issues/10-canli-baglantida-eski-kusurlar.md`)
 - lokasyon değiştirilip hemen Kaydet'e basılırsa kayıt eski lokasyona gidebilir; aynı yerde öteki küçük kusurlar (`.scratch/solid-duzenleme/issues/10-possible-bugs.md`, "Left, all low")

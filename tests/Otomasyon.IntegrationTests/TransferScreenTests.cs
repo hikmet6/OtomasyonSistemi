@@ -1655,10 +1655,20 @@ public sealed class TransferScreenTests
     {
         public Navigation() => Initialize("https://localhost/", "https://localhost/");
 
-        protected override void NavigateToCore(string uri, NavigationOptions options)
+        protected override void NavigateToCore(string uri, NavigationOptions options) => _ = GoAsync(uri);
+
+        protected override void SetNavigationLockState(bool value)
         {
-            Uri = ToAbsoluteUri(uri).AbsoluteUri;
-            NotifyLocationChanged(isInterceptedLink: false);
+        }
+
+        /// <summary>A page with something unsaved is asked first, as in the browser.</summary>
+        private async Task GoAsync(string uri)
+        {
+            if (await NotifyLocationChangingAsync(uri, null, isNavigationIntercepted: false))
+            {
+                Uri = ToAbsoluteUri(uri).AbsoluteUri;
+                NotifyLocationChanged(isInterceptedLink: false);
+            }
         }
     }
 }

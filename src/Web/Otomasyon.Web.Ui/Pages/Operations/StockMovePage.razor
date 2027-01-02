@@ -4,8 +4,10 @@
 @inject IStockOperationsClient Operations
 @inject LocationPreference Location
 @inject UnreadNumbers Unread
+@inject IDialogService Dialogs
 
 <PageTitle>Raf Taşı / Düzelt</PageTitle>
+<UnsavedLock Unsaved="Unsaved" MayLeave="MayLeaveAsync" />
 
 <MudText Typo="Typo.h4" Class="mb-3">Raf Taşı / Düzelt</MudText>
 
@@ -60,7 +62,7 @@ else
                               Held="() => Held" />
                 </MudItem>
                 <MudItem xs="12" sm="6" md="4">
-                    <QuantityField @key="line" Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId"
+                    <QuantityField @key="line" Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId" ReadabilityChanged="StateHasChanged"
                                    Error="@(OperationTexts.LineError(failure, 0, "quantity") ?? OperationTexts.LineError(failure, 0, "fromBatchId"))" />
                     @if (row is { } chosen)
                     {
@@ -129,6 +131,10 @@ else
     private string summary = string.Empty;
     private bool busy;
 
+    private bool Unsaved => saved is null && (line.Entered || Unread.Any(null));
+
+    private async Task<bool> MayLeaveAsync() => !Unsaved || await Dialogs.MayLeaveFormAsync(unknown: busy || Held);
+
     /// <summary>
     /// The form as it stands was sent and its answer is not known. The card of a tapped row alone does not ask: a form sent before it came
     /// had no product, and that is always refused.
@@ -147,11 +153,16 @@ else
         reasons = kinds.Contains(StockOperationKind.Correction) ? await session.ReasonsAsync(StockReasonScope.Correction) : [];
     }
 
+    /// <summary>As on Stok Çıkış: an unsaved form goes along to the other tab, a saved one does not come back.</summary>
     private void TabChanged(int index)
     {
         kind = kinds[index];
+        if (saved is not null)
+        {
+            NewForm();
+        }
+
         failure = null;
-        saved = null;
     }
 
     private void ProductChosen(ProductStockForm? form)

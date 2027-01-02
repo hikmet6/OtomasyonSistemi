@@ -65,6 +65,9 @@ public sealed class OperationLineModel : IPricedLine
     /// <summary>The chosen product's stock reads: choosing another product drops an answer still on its way (review 11, M2).</summary>
     public LatestRead ProductRead { get; } = new();
 
+    /// <summary>The line has something the user would lose: a shelf or a day alone is none.</summary>
+    public bool Entered => Product is not null || Quantity is not null;
+
     /// <summary>The quantity in base units, as the suggestion and the "Rafta 3 var" band count it.</summary>
     public decimal? BaseQuantity => Quantity is not { } quantity ? null
         : UnitId is { } unit && Product?.Units.FirstOrDefault(u => u.UnitId == unit) is { } other ? quantity * other.Factor

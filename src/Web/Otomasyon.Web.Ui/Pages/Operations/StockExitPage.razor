@@ -7,9 +7,11 @@
 @inject LocationPreference Location
 @inject NavigationManager Navigation
 @inject UnreadNumbers Unread
+@inject IDialogService Dialogs
 @inject GeneralRateReader Rates
 
 <PageTitle>Stok Çıkış</PageTitle>
+<UnsavedLock Unsaved="Unsaved" MayLeave="MayLeaveAsync" Carries="Carries" />
 
 <MudText Typo="Typo.h4" Class="mb-3">Stok Çıkış</MudText>
 
@@ -102,11 +104,11 @@ else
                     <MudItem xs="12" md="6">
                         <ProductPicker Value="line.Product" ValueChanged="form => ProductChosenAsync(line, form)" BranchId="session.Branch?.BranchId"
                                        AutoFocus="index == 0" Error="@OperationTexts.LineError(failure, index, "productId")" />
-                        <ExitStockInfo Line="line" Session="session" ForCustomer="@(tab is ExitTab.Sale or ExitTab.Reserve)" CustomerId="customer?.Id" OtherRows="lines.Any(l => l != line && l.Product is not null)" />
+                        <ExitStockInfo Line="line" Session="session" ForCustomer="@(tab is ExitTab.Sale or ExitTab.Reserve)" CustomerId="customer?.Id" OtherRows="lines.Any(l => l != line && l.Product is not null)" OnLeave="LeaveAgreed" />
                     </MudItem>
                     <MudItem xs="12" sm="6" md="3">
                         <QuantityField Form="line.Product" Quantity="line.Quantity" QuantityChanged="q => QuantityChangedAsync(line, q)"
-                                       UnitId="line.UnitId" UnitIdChanged="u => UnitChangedAsync(line, u)"
+                                       UnitId="line.UnitId" UnitIdChanged="u => UnitChangedAsync(line, u)" ReadabilityChanged="StateHasChanged"
                                        Error="@(OperationTexts.LineError(failure, index, "quantity") ?? OperationTexts.LineError(failure, index, "unitId"))" />
                     </MudItem>
                     @if (tab is ExitTab.Sale or ExitTab.Reserve && canPrice)
@@ -185,6 +187,9 @@ else
     private string? searchText;
     private bool busy;
 
+    /// <summary>"Depodan getir" asked about the other rows and is on its way: the lock does not ask again.</summary>
+    private bool leaveAgreed;
+
     public enum ExitTab
     {
         Sale,
@@ -193,11 +198,35 @@ else
         InternalUse,
     }
 
+    private bool Unsaved => saved is null && (customer is not null || lines.Any(l => l.Entered) || Unread.Any(null));
+
+    private async Task<bool> MayLeaveAsync() => (leaveAgreed && !Unknown) || !Unsaved || await Dialogs.MayLeaveFormAsync(Unknown);
+
+    /// <summary>"Depodan getir" of the only row takes the form along, but not what became of one that was sent.</summary>
+    private bool Carries(string address) => !Unknown && OrderScreen.FetchCarries(address, lines, customer?.Id, Unread.Any(null));
+
+    private void LeaveAgreed(string address)
+    {
+        // The lock is asked before NavigateTo returns. Should the page stay all the same, it asks again the next time.
+        leaveAgreed = true;
+        try
+        {
+            Navigation.NavigateTo(address);
+        }
+        finally
+        {
+            leaveAgreed = false;
+        }
+    }
+
     /// <summary>
     /// The form as it stands was sent and its answer is not known: only the user changes it now. The suggested shelves and the last prices
     /// are shown but not sent, so they are read for it as ever.
     /// </summary>
     private bool Held => KindOf(tab) is { } kind ? keys.Holds(Marked(OperationOf(kind))) : keys.Holds(Marked(Reservation()));
+
+    /// <summary>A save is on its way, or its answer was lost: nobody may say that the form was not saved.</summary>
+    private bool Unknown => busy || Held;
 
     private bool ReserveOpen => session.Branch is null || session.ReservedAreaOpen;
 

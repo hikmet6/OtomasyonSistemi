@@ -8,12 +8,14 @@
 @inject NavigationManager Navigation
 @inject ISnackbar Snackbar
 @inject UnreadNumbers Unread
+@inject IDialogService Dialogs
 @inject GeneralRateReader Rates
 @implements IDisposable
 
 @* Yeni sipariş (T2-03): who wants what, by when. Nothing moves: what is free is set aside on its shelf (Tahsisli) and the
    rest waits, which each line says before saving. Goods that go into Ayrılanlar at once are "Müşteri için ayır". *@
 <PageTitle>Yeni sipariş</PageTitle>
+<UnsavedLock Unsaved="Unsaved" MayLeave="MayLeaveAsync" />
 
 <MudButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Href="/siparisler" Class="mb-2">@OrderScreen.Title</MudButton>
 <MudText Typo="Typo.h4" Class="mb-3">Yeni sipariş</MudText>
@@ -57,7 +59,7 @@
                 }
             </MudItem>
             <MudItem xs="12" sm="6" md="3">
-                <QuantityField Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId"
+                <QuantityField Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId" ReadabilityChanged="StateHasChanged"
                                Error="@(OperationTexts.LineError(failure, index, "quantity") ?? OperationTexts.LineError(failure, index, "unitId"))" />
             </MudItem>
             @if (canPrice)
@@ -105,11 +107,19 @@
     private string? note;
     private ApiResult? failure;
     private bool busy;
+    private bool saved;
 
     // The page was left: an answer still on its way neither moves the user nor speaks (T2-06, P-4).
     private bool disposed;
 
     public void Dispose() => disposed = true;
+
+    private bool Unsaved => !saved && (customer is not null || lines.Any(l => l.Entered) || Unread.Any(null));
+
+    private async Task<bool> MayLeaveAsync() => !Unsaved || await Dialogs.MayLeaveFormAsync(unknown: busy || Held);
+
+    /// <summary>The form as it stands was sent and its answer is not known.</summary>
+    private bool Held => keys.Holds(Request());
 
     private static DateOnly Today => ReservationDates.Today(DateTimeOffset.UtcNow);
 
@@ -153,6 +163,15 @@
         }
     }
 
+    private CreateOrderRequest Request() => new(
+        null, session.Branch?.BranchId ?? Guid.Empty, customer?.Id ?? Guid.Empty, null, string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
+        [.. lines.Select(l => l.ToOrderLine(canPrice))])
+    {
+        Type = CustomerOrderType.Order,
+        Priority = priority,
+        DeliveryDate = deliveryDate is { } day ? DateOnly.FromDateTime(day) : null,
+    };
+
     private async Task SaveAsync()
     {
         if (await Unread.StopAsync(null))
@@ -160,22 +179,17 @@
             return;
         }
 
-        if (busy || session.Branch is not { } branch)
+        if (busy || session.Branch is null)
         {
             return;
         }
 
         busy = true;
         failure = null;
-        var request = new CreateOrderRequest(
-            null, branch.BranchId, customer?.Id ?? Guid.Empty, null, string.IsNullOrWhiteSpace(note) ? null : note.Trim(), [.. lines.Select(l => l.ToOrderLine(canPrice))])
-        {
-            Type = CustomerOrderType.Order,
-            Priority = priority,
-            DeliveryDate = deliveryDate is { } day ? DateOnly.FromDateTime(day) : null,
-        };
+        var request = Request();
         var result = await Orders.CreateAsync(request with { IdempotencyKey = keys.KeyFor(request) });
         busy = false;
+        keys.Answered(result);
         if (disposed)
         {
             return;
@@ -188,6 +202,7 @@
         }
 
         keys.Succeeded();
+        saved = true;
         var header = result.Value!.Order.Header;
         Snackbar.Add(header.WaitingCount == 0 ? $"{header.Code} kaydedildi; hepsi tahsis edildi." : $"{header.Code} kaydedildi; {header.WaitingCount} ürün bekliyor.",
             header.WaitingCount == 0 ? Severity.Success : Severity.Info);

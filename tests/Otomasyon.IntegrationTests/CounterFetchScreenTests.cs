@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
@@ -582,7 +583,104 @@ public sealed class CounterFetchScreenTests
         await place.Screen.ClickAsync(answer);
         await asking;
 
+        Assert.Equal(1, place.Asked);
         Assert.Equal(leaves ? $"https://localhost/depodan-getir?gonderen={Depot}&urun={Bearing}&miktar=3" : "https://localhost/stok-cikis", place.Screen.Service<NavigationManager>().Uri);
+    }
+
+    /// <summary>The only row goes along with its quantity and its customer: nothing is lost, so nothing is asked.</summary>
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("3", false)]
+    [InlineData(null, true)]
+    [InlineData("3", true)]
+    public async Task Stock_exit_takes_its_only_row_along_without_a_question(string? quantity, bool customer)
+    {
+        await using var place = new Place();
+        await place.FillExitAsync(quantity, customer);
+        await place.Screen.ClickAsync("Satır ekle");
+        var address = place.Screen.Button("Depodan getir").Href!;
+
+        await place.GoAsync(address);
+
+        Assert.Equal((0, "https://localhost" + address), (place.Asked, place.Address));
+    }
+
+    /// <summary>The window of the same product leads there with the product alone.</summary>
+    [Theory]
+    [InlineData("3", false, "urun={0}")]
+    [InlineData("3", true, "urun={0}&miktar=3")]
+    [InlineData("3", true, "urun={0}&musteri={1}")]
+    [InlineData("3", true, "urun={0}&miktar=3&musteri={2}")]
+    [InlineData("3", false, "urun={2}&miktar=3")]
+    [InlineData("3", false, "miktar=3&not=urun={0}")]
+    [InlineData(null, true, "urun={0}")]
+    [InlineData("iki", false, "urun={0}&miktar=3")]
+    public async Task Stock_exit_asks_when_the_address_leaves_something_behind(string? quantity, bool customer, string query)
+    {
+        await using var place = new Place();
+        await place.FillExitAsync(quantity, customer);
+
+        await place.GoAsync($"/depodan-getir?gonderen={Depot}&" + string.Format(CultureInfo.InvariantCulture, query, Bearing, Ayse.Id, Belt));
+
+        Assert.Equal((1, "https://localhost/stok-cikis"), (place.Asked, place.Address));
+        Assert.Contains(StockFormShop.Question, await place.WindowsAsync(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The address takes the row along, but not what became of it: the goods may be sold already.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Stock_exit_sent_without_an_answer_asks_before_it_goes_there(bool otherRow)
+    {
+        await using var place = new Place { SaleAnswer = Unanswered };
+        await place.FillExitAsync("3", customer: true);
+        if (otherRow)
+        {
+            await place.Screen.ClickAsync("Satır ekle");
+            await place.ChooseAsync(1, Belt);
+        }
+
+        await place.Screen.RunAsync(() => place.Screen.Parts<MudButton>().Single(b => b.Class?.Contains("op-save", StringComparison.Ordinal) == true).OnClick.InvokeAsync(new()));
+        if (otherRow)
+        {
+            _ = place.Screen.ClickAsync("Depodan getir");
+            await place.UntilAsync(() => Task.FromResult(place.Screen.Buttons("Devam et").Count == 1));
+            await place.Screen.ClickAsync("Devam et");
+        }
+        else
+        {
+            await place.GoAsync(place.Screen.Button("Depodan getir").Href!);
+        }
+
+        await place.UntilAsync(async () => (await place.WindowsAsync()).Contains(StockFormShop.UnknownQuestion, StringComparison.Ordinal));
+        Assert.Equal("https://localhost/stok-cikis", place.Address);
+    }
+
+    /// <summary>"Devam et" is for the move it was said of: held back by something else, the form asks the next time.</summary>
+    [Fact]
+    public async Task Stock_exit_asks_again_after_a_move_that_did_not_happen()
+    {
+        await using var place = new Place();
+        await place.FillExitAsync("3", customer: false);
+        await place.Screen.ClickAsync("Satır ekle");
+        await place.ChooseAsync(1, Belt);
+        using (place.Screen.Service<NavigationManager>().RegisterLocationChangingHandler(context =>
+        {
+            context.PreventNavigation();
+            return ValueTask.CompletedTask;
+        }))
+        {
+            var asking = place.Screen.ClickAsync("Depodan getir");
+            await place.UntilAsync(() => Task.FromResult(place.Screen.Buttons("Devam et").Count == 1));
+            await place.Screen.ClickAsync("Devam et");
+            await asking;
+            Assert.Equal((1, "https://localhost/stok-cikis"), (place.Asked, place.Address));
+        }
+
+        await place.GoAsync("/bildirimler");
+
+        Assert.Equal((2, "https://localhost/stok-cikis"), (place.Asked, place.Address));
+        Assert.Contains(StockFormShop.Question, await place.WindowsAsync(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -679,6 +777,7 @@ public sealed class CounterFetchScreenTests
                 nameof(IStockOperationsClient.GetReasonsAsync) => Of<IReadOnlyList<StockReasonInfo>>([]),
                 nameof(IStockOperationsClient.SuggestAsync) => Of<IReadOnlyList<PickSuggestionInfo>>([]),
                 nameof(IStockOperationsClient.GetLastSalePriceAsync) => Of(new LastSalePriceResult(null)),
+                nameof(IStockOperationsClient.PostAsync) when SaleAnswer is { } answer => ApiResult<StockOperationResult>.Failed(answer),
                 _ => throw new NotSupportedException(name),
             })));
             services.AddSingleton(Fake.Of<IPartiesClient>((name, _) => Task.FromResult<object>(name switch
@@ -690,6 +789,14 @@ public sealed class CounterFetchScreenTests
             services.AddSingleton(Fake.Of<ISearchClient>((name, _) => Task.FromResult<object>(name == nameof(ISearchClient.GetCurrentDeviceAsync)
                 ? ApiResult<CurrentDeviceResponse>.Failed(["Cihaz yok."]) : ApiResult<ProductSummary>.Failed(["Kart okunamadı."]))));
         });
+
+        /// <summary>How many questions came up since the page was shown.</summary>
+        public int Asked { get; private set; }
+
+        public string Address => navigation.Uri;
+
+        /// <summary>What a sale is answered with.</summary>
+        public ApiResult? SaleAnswer { get; init; }
 
         public ComponentRenderer Screen { get; }
 
@@ -745,7 +852,35 @@ public sealed class CounterFetchScreenTests
             navigation.NavigateTo(address);
             windows = await Screen.ShowAsync<MudDialogProvider>([]);
             root = await Screen.ShowAsync<T>([]);
+            Screen.Service<IDialogService>().DialogInstanceAddedAsync += _ =>
+            {
+                Asked++;
+                return Task.CompletedTask;
+            };
         }
+
+        /// <summary>Stok Çıkış with one row.</summary>
+        public async Task FillExitAsync(string? quantity, bool customer)
+        {
+            await ShowAsync<StockExitPage>("stok-cikis");
+            await ChooseAsync(0, Bearing);
+            if (quantity is not null)
+            {
+                await Screen.TypeAsync("Miktar", quantity);
+            }
+
+            if (customer)
+            {
+                await Screen.RunAsync(() => Screen.Parts<PartyPicker>().Single().ValueChanged.InvokeAsync(Ayse));
+            }
+        }
+
+        /// <summary>A link is followed; a page with something unsaved may ask.</summary>
+        public Task GoAsync(string address) => Screen.RunAsync(() =>
+        {
+            navigation.NavigateTo(address);
+            return Task.CompletedTask;
+        });
 
         public async Task OpenProductAsync(Guid product)
         {

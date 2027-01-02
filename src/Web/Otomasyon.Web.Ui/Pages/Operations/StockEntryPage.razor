@@ -4,9 +4,11 @@
 @inject IStockOperationsClient Operations
 @inject LocationPreference Location
 @inject UnreadNumbers Unread
+@inject IDialogService Dialogs
 @inject GeneralRateReader Rates
 
 <PageTitle>Stok Giriş</PageTitle>
+<UnsavedLock Unsaved="Unsaved" MayLeave="MayLeaveAsync" />
 
 <MudText Typo="Typo.h4" Class="mb-3">Stok Giriş</MudText>
 
@@ -82,7 +84,7 @@ else
                                        AutoFocus="index == 0" Error="@OperationTexts.LineError(failure, index, "productId")" />
                     </MudItem>
                     <MudItem xs="12" sm="6" md="4">
-                        <QuantityField Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId"
+                        <QuantityField Form="line.Product" @bind-Quantity="line.Quantity" @bind-UnitId="line.UnitId" ReadabilityChanged="StateHasChanged"
                                        Error="@(OperationTexts.LineError(failure, index, "quantity") ?? OperationTexts.LineError(failure, index, "unitId"))" />
                     </MudItem>
                     <MudItem xs="12" sm="6" md="6" lg="3">
@@ -189,6 +191,10 @@ else
     private string? searchText;
     private bool busy;
 
+    private bool Unsaved => saved is null && (supplier is not null || lines.Any(l => l.Entered) || Unread.Any(null));
+
+    private async Task<bool> MayLeaveAsync() => !Unsaved || await Dialogs.MayLeaveFormAsync(unknown: busy || Held);
+
     /// <summary>The form as it stands was sent and its answer is not known: only the user changes it now.</summary>
     private bool Held => keys.Holds(Request());
 
@@ -207,11 +213,16 @@ else
         reasons = kinds.Contains(StockOperationKind.Adjustment) ? await session.ReasonsAsync(StockReasonScope.Adjustment) : [];
     }
 
+    /// <summary>As on Stok Çıkış: an unsaved form goes along to the other tab, a saved one does not come back.</summary>
     private void TabChanged(int index)
     {
         kind = kinds[index];
+        if (saved is not null)
+        {
+            NewForm();
+        }
+
         failure = null;
-        saved = null;
     }
 
     private void LocationChanged()

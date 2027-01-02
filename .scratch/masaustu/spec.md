@@ -63,7 +63,7 @@ Ayrıntı: ADR 0034.
 - Sekme içindeki bağlantı sekmede kalır. `target=_blank`, Ctrl ve orta tık uygulamada yeni sekme açar. Dış adresler bilgisayarın tarayıcısında açılır.
 - "Ana Sayfa" hep açıktır, ilk sıradadır, kapatılamaz ve yerinden gitmez: oradan seçilen ekran kendi sekmesinde açılır.
 - Son sekmeden sonraki "+" ana sayfa görünümlü yeni bir sekme açar; orada seçilen ekran o sekmede açılır, başka sekmede açık olsa da.
-- Sekme adı sayfa başlığından gelir. Kapatırken o sekmenin `UnsavedChanges`'ı sorar; "Stok Giriş", "Stok Çıkış", "Raf Taşı / Düzelt" ve "Yeni sipariş" ekranları ona soru vermez, doldurulan form sormadan gider.
+- Sekme adı sayfa başlığından gelir. Kapatırken o sekmenin `UnsavedChanges`'ı sorar; "Stok Giriş", "Stok Çıkış", "Raf Taşı / Düzelt" ve "Yeni sipariş" ekranları, ürün, miktar ya da müşteri/tedarikçi girilip kaydedilmediyse web'de de sorar; yalnız not, gerekçe, tarih ya da raf yazılmışsa sormaz.
 - Çalışma alanı başına en çok 12 sekme.
 - Gizli sekme canlı sinyal almaz; yeniden gösterilince, sinyal kaçırdıysa, bir kez "yeniden oku" alır (`ILiveTransport.Resumed`).
 - Çalışma alanı başına tek hub bağlantısı vardır; sekmeler paylaşır. Her olay ve ortak ekranların zamanlayıcıları ekranlara arayüz iş parçacığında ulaşır (arayüz iş parçacığının `TimeProvider`'ı).

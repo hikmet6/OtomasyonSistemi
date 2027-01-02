@@ -421,6 +421,10 @@ public sealed class LeftPageTests
             public Navigation() => Initialize("https://localhost/", "https://localhost/");
 
             protected override void NavigateToCore(string uri, NavigationOptions options) => Uri = ToAbsoluteUri(uri).AbsoluteUri;
+
+            protected override void SetNavigationLockState(bool value)
+            {
+            }
         }
     }
 }

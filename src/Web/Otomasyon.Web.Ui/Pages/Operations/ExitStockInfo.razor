@@ -4,7 +4,6 @@
    between locations is a Transfer, T2-06). A customer's goods can be asked for there, also only the part that is missing here
    (T2-08, K9). *@
 @inject IDialogService Dialogs
-@inject NavigationManager Navigation
 @if (Line.Product is { } product && Line.Levels is { } levels && Session.Branch is { } branch)
 {
     var here = levels.Branches.FirstOrDefault(b => b.BranchId == branch.BranchId);
@@ -62,6 +61,10 @@
     [Parameter]
     public bool OtherRows { get; set; }
 
+    /// <summary>The user agreed that the other rows go: the page goes to this address without its own question.</summary>
+    [Parameter, EditorRequired]
+    public EventCallback<string> OnLeave { get; set; }
+
     [CascadingParameter]
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
@@ -72,7 +75,7 @@
     {
         if (await Dialogs.ShowMessageBoxAsync(OrderScreen.Fetch, "Formdaki öbür satırlar silinir. Devam edilsin mi?", yesText: "Devam et", cancelText: "Vazgeç") == true)
         {
-            Navigation.NavigateTo(address);
+            await OnLeave.InvokeAsync(address);
         }
     }
 

@@ -29,4 +29,4 @@ Blocked by: 01, 02, 03, 04, 05, 07, 08
 
 ## Sonraki işler
 
-- "Stok Giriş", "Stok Çıkış", "Raf Taşı / Düzelt" ve "Yeni sipariş" formları, sekmeleri kapatılınca sorulmadan gider; web'de de öyledir. Soru eklemek ortak ekranların ayrı bir işidir.
+- "Stok Giriş", "Stok Çıkış", "Raf Taşı / Düzelt" ve "Yeni sipariş" formları, sekmeleri kapatılınca sorulmadan gider; web'de de öyledir. Soru eklemek ortak ekranların ayrı bir işidir. **Yapıldı (2027-01-02):** ortak ekranlarda, web ve masaüstünde; ürün, miktar ya da müşteri/tedarikçi girilip kaydedilmediyse sorar.
