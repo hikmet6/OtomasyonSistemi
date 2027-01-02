@@ -32,10 +32,10 @@ else
 
     /// <summary>
     /// Raised as soon as another location takes the place of one, before its bins are read: the page lets go of what belongs to the location
-    /// before. The first location takes the place of none and leaves the form as it is.
+    /// before, which it is given. The first location takes the place of none and leaves the form as it is.
     /// </summary>
     [Parameter]
-    public EventCallback OnLeft { get; set; }
+    public EventCallback<Guid> OnLeft { get; set; }
 
     /// <summary>
     /// Raised as soon as a location is chosen, the first one too, before its bins are read and after <see cref="OnLeft"/>: for what follows from the
@@ -80,10 +80,10 @@ else
 
     private async Task ChooseAsync(Guid? branchId)
     {
-        var first = Session.Branch is null;
+        var before = Session.Branch?.BranchId;
         var bins = Session.ChooseAsync(branchId);
         // What the page still reads for these two does not hold up the bins, nor what waits for them.
-        var left = first ? Task.CompletedTask : OnLeft.InvokeAsync();
+        var left = before is { } place ? OnLeft.InvokeAsync(place) : Task.CompletedTask;
         var chosen = OnChosen.InvokeAsync();
         await bins;
         if (Session.Branch?.BranchId == branchId)

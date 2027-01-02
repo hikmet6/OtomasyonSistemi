@@ -44,6 +44,16 @@ public sealed class LateAnswerTests
     private static readonly BinInfo ShopDamaged = new(Guid.NewGuid(), Shop, "MGZ", BinKind.Damaged, BinAreas.DamagedCode, null, true, true);
     private static readonly ProductStockForm Tracked = new(Guid.NewGuid(), "RLM-1", "6205", true, Guid.NewGuid(), "Adet", false, [], true, false);
 
+    /// <summary>The forms that are emptied when another location is chosen: the box of their shelf and their button.</summary>
+    private static readonly Dictionary<Type, (string Box, string Save)> Emptied = new()
+    {
+        [typeof(StockMovePage)] = ("Kaynak raf", "Taşı"), [typeof(ConditionChangePage)] = ("Raf", "Durumu değiştir"), [typeof(DamagedPage)] = ("Kaynak raf", "Hasarlıya al"),
+    };
+
+    public static MatrixTheoryData<Type, string> WaitingForms => new(Emptied.Keys, ["nothing", "shelves came", "typed", "saved", "lost"]);
+
+    public static MatrixTheoryData<Type, string> FormsNotInDoubt => new(Emptied.Keys, ["refused", "changed"]);
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -551,6 +561,116 @@ public sealed class LateAnswerTests
         await desk.Screen.ClickAsync("Kaydet");
         SentTheSame(desk);
     }
+
+    /// <summary>
+    /// The forms that are emptied at the choice: one whose answer is missing waits under its location and stands there again, with its notice and its
+    /// key, whatever was done at the other one. There nothing of it is shown or sent, and its goods do not stand in what is typed there.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(WaitingForms))]
+    public async Task A_lost_form_waits_at_its_location(Type page, string there)
+    {
+        var (box, save) = Emptied[page];
+        await using var desk = new Desk();
+        await desk.OpenAsync(page);
+        await FillAsync(desk, box, "AA01", "3");
+        await desk.Screen.ClickAsync(save);
+        var lost = Assert.Single(desk.Sent);
+
+        var shelves = new TaskCompletionSource();
+        (desk.Shelves, desk.SlowAt) = (shelves.Task, Shop);
+        var moving = desk.ChooseLocationAsync(Shop);
+        AssertEmpty(desk, box);
+        Assert.DoesNotContain(Lost, await desk.HtmlAsync(), StringComparison.Ordinal);
+        if (there == "shelves came")
+        {
+            shelves.SetResult();
+            await moving;
+            AssertEmpty(desk, box);
+        }
+
+        if (there is "typed" or "saved" or "lost")
+        {
+            await FillAsync(desk, box, "AA01", "5");
+        }
+
+        if (there is "saved" or "lost")
+        {
+            desk.Succeeds = there == "saved";
+            await desk.Screen.ClickAsync(save);
+            desk.Succeeds = false;
+            Assert.Equal((Shop, ShopShelf.Id), (desk.Sent[1].BranchId, desk.Sent[1].Lines[0].FromBinId!.Value));
+        }
+
+        await desk.ChooseLocationAsync(Depot);
+        shelves.TrySetResult();
+        await moving;
+        Assert.Contains(Lost, await desk.HtmlAsync(), StringComparison.Ordinal);
+        await desk.Screen.ClickAsync(save);
+        Assert.Equal(IdempotencyKeyHolder.Fingerprint(lost), IdempotencyKeyHolder.Fingerprint(desk.Sent[^1]));
+
+        if (there == "lost")
+        {
+            // Each location has its own.
+            await desk.ChooseLocationAsync(Shop);
+            await desk.Screen.ClickAsync(save);
+            Assert.Equal(IdempotencyKeyHolder.Fingerprint(desk.Sent[1]), IdempotencyKeyHolder.Fingerprint(desk.Sent[^1]));
+        }
+    }
+
+    /// <summary>A form that was refused, or changed since its answer was lost, is not in doubt as it stands: it goes with its location.</summary>
+    [Theory]
+    [MemberData(nameof(FormsNotInDoubt))]
+    public async Task A_form_that_is_not_in_doubt_does_not_come_back(Type page, string why)
+    {
+        var (box, save) = Emptied[page];
+        await using var desk = new Desk { Available = why == "refused" ? 1 : null };
+        await desk.OpenAsync(page);
+        await FillAsync(desk, box, "AA01", "3");
+        await desk.Screen.ClickAsync(save);
+        if (why == "changed")
+        {
+            await desk.Screen.TypeAsync("Not", "sabah");
+        }
+
+        await desk.ChooseLocationAsync(Shop);
+        await desk.ChooseLocationAsync(Depot);
+        AssertEmpty(desk, box);
+
+        if (why == "changed")
+        {
+            // The very same goods entered again are that save again, not a second one.
+            await FillAsync(desk, box, "AA01", "3");
+            await desk.Screen.ClickAsync(save);
+            SentTheSame(desk);
+        }
+    }
+
+    /// <summary>A form waits with the tab it was sent from: under the other one it would be another operation.</summary>
+    [Fact]
+    public async Task A_lost_move_comes_back_under_its_tab()
+    {
+        await using var desk = new Desk(InventoryPermissions.StockMoveCorrect);
+        await desk.OpenAsync(typeof(StockMovePage));
+        await FillAsync(desk, "Kaynak raf", "AA01", "3");
+        await desk.Screen.ClickAsync("Taşı");
+        await desk.ChooseLocationAsync(Shop);
+        await desk.Screen.RunAsync(() => desk.Screen.Parts<MudTabs>().Single().ActivePanelIndexChanged.InvokeAsync(1));
+        Assert.Single(desk.Screen.Buttons("Düzelt"));
+        await desk.ChooseLocationAsync(Depot);
+        await desk.Screen.ClickAsync("Taşı");
+        SentTheSame(desk);
+    }
+
+    private static async Task FillAsync(Desk desk, string box, string shelf, string quantity)
+    {
+        await desk.ChooseProductAsync(Tracked);
+        await desk.Screen.RunAsync(() => desk.Picker(box).ResolveAsync(shelf));
+        await desk.Screen.TypeAsync("Miktar", quantity);
+    }
+
+    private static void AssertEmpty(Desk desk, string box) => Assert.Equal(
+        (null, null, null), (desk.Screen.Parts<ProductPicker>()[0].Value, desk.Screen.Parts<QuantityField>()[0].Quantity, desk.Picker(box).Value));
 
     /// <summary>The same of a form under a row of Hasarlı, also when the other location was there in full: opened anew it would have another key.</summary>
     [Theory]

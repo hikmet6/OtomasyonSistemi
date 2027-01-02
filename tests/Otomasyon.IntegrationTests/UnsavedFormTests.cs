@@ -170,6 +170,46 @@ public sealed class UnsavedFormTests
         await desk.LeavesAsync();
     }
 
+    /// <summary>
+    /// Raf Taşı: a form without an answer waits under its location. The page left from the other one is asked about, empty or filled, for nobody would
+    /// see the form again; and so it is back at its own.
+    /// </summary>
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("filled")]
+    [InlineData("back")]
+    public async Task A_form_that_waits_at_another_location_is_asked_about(string there)
+    {
+        var second = Guid.NewGuid();
+        await using var desk = await Desk.OpenAsync(StockForm.Move, second);
+        desk.Shop.Silent = true;
+        await desk.Shop.FillAndSaveAsync(desk.Screen);
+        var sent = StockFormShop.On(desk.Screen);
+        await desk.ChooseLocationAsync(second);
+        Assert.Equal((null, null, null), StockFormShop.On(desk.Screen));
+        if (there == "filled")
+        {
+            await desk.Shop.FillAsync(desk.Screen, Filled.Product);
+        }
+        else if (there == "back")
+        {
+            await desk.ChooseLocationAsync(StockFormShop.First);
+            Assert.Equal(sent, StockFormShop.On(desk.Screen));
+        }
+
+        await desk.AskedAsync(() => desk.GoAsync(Elsewhere), StockFormShop.Stay, unknown: true);
+        Assert.Equal(desk.Shop.Address, desk.Address);
+
+        if (there == "back")
+        {
+            // Written at last: nothing is in doubt any more, here or there.
+            desk.Shop.Silent = false;
+            await desk.Screen.ClickAsync("Taşı");
+            await desk.ChooseLocationAsync(second);
+            await desk.LeavesAsync();
+        }
+    }
+
     /// <summary>The order came while the question stood there: the page goes to it, and nobody is asked again.</summary>
     [Fact]
     public async Task An_order_saved_under_the_question_opens()
@@ -285,9 +325,9 @@ public sealed class UnsavedFormTests
         private readonly Browser browser;
         private HtmlRootComponent windows;
 
-        private Desk(StockForm form)
+        private Desk(StockForm form, Guid? second)
         {
-            Shop = new StockFormShop(form);
+            Shop = new StockFormShop(form) { Second = second };
             browser = new Browser(Shop.Address);
             Screen = ComponentRenderer.CreateFor(StockFormShop.Permissions, services =>
             {
@@ -316,9 +356,12 @@ public sealed class UnsavedFormTests
 
         public MudSelect<Guid?> Reason => Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Gerekçe");
 
-        public static async Task<Desk> OpenAsync(StockForm form)
+        public Task ChooseLocationAsync(Guid location) =>
+            Screen.RunAsync(() => Screen.Parts<MudSelect<Guid?>>().Single(s => s.Label == "Lokasyon").ValueChanged.InvokeAsync(location));
+
+        public static async Task<Desk> OpenAsync(StockForm form, Guid? second = null)
         {
-            var desk = new Desk(form);
+            var desk = new Desk(form, second);
             desk.windows = await desk.Screen.ShowAsync<MudDialogProvider>([]);
             await desk.Screen.ShowAsync<SignOutItem>([]);
             await (form switch

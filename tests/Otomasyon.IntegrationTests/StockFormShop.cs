@@ -55,6 +55,11 @@ internal sealed class StockFormShop(StockForm form)
     /// <summary>The save got no answer: it may be written.</summary>
     public bool Silent { get; set; }
 
+    /// <summary>A location besides the one the form starts at.</summary>
+    public Guid? Second { get; init; }
+
+    public static Guid First => Branch;
+
     /// <summary>A save is answered once this is done.</summary>
     public Task Gate { get; set; } = Task.CompletedTask;
 
@@ -84,7 +89,8 @@ internal sealed class StockFormShop(StockForm form)
     {
         services.AddSingleton(Fake.Of<IInventoryClient>((name, _) => Task.FromResult<object>(name switch
         {
-            nameof(IInventoryClient.GetBinBranchesAsync) => Of<IReadOnlyList<BinBranchSummary>>([new(Branch, "DEPO", "Merkez Depo", true, 2, 2)]),
+            nameof(IInventoryClient.GetBinBranchesAsync) => Of<IReadOnlyList<BinBranchSummary>>(
+                [new(Branch, "DEPO", "Merkez Depo", true, 2, 2), .. Second is { } second ? [new BinBranchSummary(second, "MGZ", "Mağaza", true, 1, 1)] : Array.Empty<BinBranchSummary>()]),
             nameof(IInventoryClient.GetStorageConditionsAsync) => Of<IReadOnlyList<StorageConditionInfo>>([]),
             nameof(IInventoryClient.GetBinsAsync) => Of<IReadOnlyList<BinInfo>>([new(Guid.NewGuid(), Branch, "DEPO", BinKind.Reserved, "AYRILANLAR", null, true, true)]),
             _ => throw new NotSupportedException(name),

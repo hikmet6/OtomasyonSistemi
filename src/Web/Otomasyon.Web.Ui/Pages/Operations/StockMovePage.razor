@@ -19,7 +19,7 @@ else
 {
     <MudGrid Spacing="2" Class="mb-1">
         <MudItem xs="12" sm="4">
-            <OperationLocationSelect Session="session" OnLeft="NewForm" OnChanged="LocationFound" OnReadAgain="LocationFound" Disabled="busy" />
+            <OperationLocationSelect Session="session" OnLeft="LocationLeft" OnChanged="LocationFound" OnReadAgain="LocationFound" Disabled="busy" />
         </MudItem>
     </MudGrid>
 
@@ -113,7 +113,7 @@ else
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     private OperationSession session = null!;
-    private readonly IdempotencyKeyHolder keys = new();
+    private UnansweredForms forms = null!;
     private List<StockOperationKind> kinds = [];
     private StockOperationKind kind;
     private OperationLineModel line = new();
@@ -130,21 +130,23 @@ else
     private string summary = string.Empty;
     private bool busy;
 
-    private bool Unsaved => saved is null && (line.Entered || Unread.Any(null));
+    /// <summary>A form that waits under another location goes with the page too.</summary>
+    private bool Unsaved => forms.Waiting || (saved is null && (line.Entered || Unread.Any(null)));
 
-    private async Task<bool> MayLeaveAsync() => !Unsaved || await Dialogs.MayLeaveFormAsync(unknown: busy || keys.Unanswered);
+    private async Task<bool> MayLeaveAsync() => !Unsaved || await Dialogs.MayLeaveFormAsync(unknown: busy || forms.Unanswered);
 
     /// <summary>
     /// The form as it stands was sent and its answer is not known. The card of a tapped row alone does not ask: a form sent before it came
     /// had no product, and that is always refused.
     /// </summary>
-    private bool Held => keys.Holds(Request());
+    private bool Held => forms.Keys.Holds(Request());
 
     private bool NoteRequired => kind == StockOperationKind.Correction && reasons.FirstOrDefault(r => r.Id == reasonId)?.RequiresNote == true;
 
     protected override async Task OnInitializedAsync()
     {
         session = new OperationSession(Inventory, Operations, Location);
+        forms = new UnansweredForms(session);
         var user = (await AuthState).User;
         kinds = [.. new[] { StockOperationKind.Move, StockOperationKind.Correction }.Where(k => user.HasPermission(StockOperationRoutes.PermissionOf(k)))];
         kind = kinds.FirstOrDefault();
@@ -219,6 +221,16 @@ else
         line.FromConditionId = value?.ConditionId;
     }
 
+    private void LocationLeft(Guid left)
+    {
+        var back = forms.Leave(left, Request(), new EnteredForm(kind, line, row, reasonId, note, failure));
+        NewForm();
+        if (back is not null)
+        {
+            (kind, line, row, reasonId, note, failure) = back;
+        }
+    }
+
     private void LocationFound()
     {
         if (Held)
@@ -264,16 +276,16 @@ else
         var request = Request();
         busy = true;
         failure = null;
-        var result = await Operations.PostAsync(kind, request with { IdempotencyKey = keys.KeyFor(request) });
+        var result = await Operations.PostAsync(kind, request with { IdempotencyKey = forms.Keys.KeyFor(request) });
         busy = false;
-        keys.Answered(result);
+        forms.Keys.Answered(result);
         if (!result.Succeeded)
         {
             failure = result;
             return;
         }
 
-        keys.Succeeded();
+        forms.Keys.Succeeded();
         saved = result.Value!;
         summary = OperationTexts.MoveSummary(saved, session.BinCode, session.Lookups, _ => line.BaseUnitName);
     }

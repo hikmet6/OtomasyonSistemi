@@ -181,7 +181,7 @@ else
     private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     private OperationSession session = null!;
-    private readonly IdempotencyKeyHolder markKeys = new();
+    private UnansweredForms marks = null!;
     private bool canMark;
     private bool canWaste;
     private bool canRestore;
@@ -245,6 +245,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         session = new OperationSession(Inventory, Operations, Location);
+        marks = new UnansweredForms(session);
         var user = (await AuthState).User;
         canMark = user.HasPermission(InventoryPermissions.DamagedMark);
         canWaste = user.HasPermission(InventoryPermissions.StockExitWaste);
@@ -261,15 +262,21 @@ else
     }
 
     /// <summary>The mark as it stands was sent and its answer is not known: only the user changes it now.</summary>
-    private bool MarkHeld => markKeys.Holds(MarkRequest());
+    private bool MarkHeld => marks.Keys.Holds(MarkRequest());
 
     /// <summary>The same of a form under a row.</summary>
     private bool IsHeld(RowAction action) => action.Keys.Holds(RowRequest(action));
 
     /// <summary>The mark and the rows are of the location before: a button under a row would write its goods. What is marked from now on is for the new one.</summary>
-    private Task LocationLeftAsync()
+    private Task LocationLeftAsync(Guid left)
     {
+        var back = marks.Leave(left, MarkRequest(), new EnteredForm(StockOperationKind.Damage, mark, null, markReasonId, markNote, markFailure));
         NewMark();
+        if (back is not null)
+        {
+            (_, mark, _, markReasonId, markNote, markFailure) = back;
+        }
+
         return LoadAreaAsync();
     }
 
@@ -374,16 +381,16 @@ else
         var request = MarkRequest();
         busy = true;
         markFailure = null;
-        var result = await Operations.PostAsync(StockOperationKind.Damage, request with { IdempotencyKey = markKeys.KeyFor(request) });
+        var result = await Operations.PostAsync(StockOperationKind.Damage, request with { IdempotencyKey = marks.Keys.KeyFor(request) });
         busy = false;
-        markKeys.Answered(result);
+        marks.Keys.Answered(result);
         if (!result.Succeeded)
         {
             markFailure = result;
             return;
         }
 
-        markKeys.Succeeded();
+        marks.Keys.Succeeded();
         Done(result.Value!, mark);
         await LoadAreaAsync();
     }
